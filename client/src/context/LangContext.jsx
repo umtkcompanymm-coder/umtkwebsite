@@ -67,6 +67,7 @@ const EN_SITE = {
   'ခန့်မှန်း လစဉ်ငွေ ကြည့်ပါ': 'See the estimate',
   'ငွေကြေးယူနစ်': 'Currency',
   'အိမ်ခြံမြေဈေး': 'Property price',
+  'ဤစာရင်း၏ ဈေးဖြင့် လစဉ် ဆပ်ရမည့်ငွေ ခန့်မှန်းရန်': 'Estimate monthly payments with this property\'s price',
   'ငွေသွင်း (down payment)': 'Down payment',
   'ချေးငွေ ပမာဏ': 'Loan amount',
   'စုစုပေါင်း အတိုး': 'Total interest',

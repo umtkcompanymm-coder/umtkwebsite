@@ -14,6 +14,7 @@ const EN = {
   'စာရင်းများ ကြည့်ရန်': 'View listings',
   'ဖုန်းခေါ်ရန်': 'Call',
   'ချေးငွေ/အရစ်ကျ တွက်စက်': 'Loan / installment calculator',
+  'ဤစာရင်း၏ ဈေးဖြင့် လစဉ် ဆပ်ရမည့်ငွေ ခန့်မှန်းရန်': 'Estimate monthly payments with this property\'s price',
   'အိမ်ခြံမြေဈေး (သိန်း)': 'Property price (lakh)',
   'ငွေသွင်း (%)': 'Down payment (%)',
   'သက်တမ်း (နှစ်)': 'Loan term (years)',

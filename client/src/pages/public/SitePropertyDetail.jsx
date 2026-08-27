@@ -17,61 +17,8 @@ import { useFavorites } from '../../hooks/useFavorites.js';
 
 const fileUrl = (m) => m?.url || (m?.kind && m?.filename ? `/uploads/${m.kind}/${m.filename}` : '');
 
-// 💰 ချေးငွေ/အရစ်ကျ တွက်စက် — လစဉ် ဆပ်ရမည့်ငွေ ခန့်မှန်း
-// သိန်းဖြင့် ဈေးထည့် (lakh = 100,000 ကျပ်) · down payment % · သက်တမ်း (နှစ်) · အတိုးနှုန်း (%/နှစ်)
-function MortgageCalculator({ p }) {
-  const { t } = useLang();
-  const kyat = (lakh) => Math.round(Number(lakh) * 100000).toLocaleString();
-  const priceLakh = Math.round((Number(p.price) || 0) / 100000);
-  const [open, setOpen] = useState(false);
-  const [downPct, setDownPct] = useState(30);
-  const [years, setYears] = useState(10);
-  const [rate, setRate] = useState(10);
-  if (!priceLakh) return null;
-  const loanLakh = Math.max(0, priceLakh * (1 - downPct / 100));
-  const r = rate / 100 / 12;
-  const n = years * 12;
-  const monthly = r > 0 && n > 0 && loanLakh > 0 ? Math.round((loanLakh * r) / (1 - Math.pow(1 + r, -n))) : 0;
-  return (
-    <div className="card card-pad mb-4">
-      <button type="button" className="card-title" style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '1.05em', textAlign: 'left' }}
-        onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        💰 {t('ချေးငွေ/အရစ်ကျ တွက်စက်')} {open ? '▴' : '▾'}
-      </button>
-      {open && (
-        <div className="mt-3">
-          <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
-            <div className="field" style={{ flex: '1 1 160px' }}>
-              <label>{t('အိမ်ခြံမြေဈေး (သိန်း)')}</label>
-              <input className="input" type="number" value={priceLakh} disabled />
-            </div>
-            <div className="field" style={{ flex: '1 1 160px' }}>
-              <label>{t('ငွေသွင်း (%)')}</label>
-              <input className="input" type="number" min="0" max="100" value={downPct} onChange={(e) => setDownPct(Math.min(100, Math.max(0, Number(e.target.value) || 0)))} />
-            </div>
-            <div className="field" style={{ flex: '1 1 140px' }}>
-              <label>{t('သက်တမ်း (နှစ်)')}</label>
-              <input className="input" type="number" min="1" max="30" value={years} onChange={(e) => setYears(Math.min(30, Math.max(1, Number(e.target.value) || 1)))} />
-            </div>
-            <div className="field" style={{ flex: '1 1 140px' }}>
-              <label>{t('အတိုးနှုန်း (%/နှစ်)')}</label>
-              <input className="input" type="number" min="1" max="30" step="0.5" value={rate} onChange={(e) => setRate(Math.min(30, Math.max(1, Number(e.target.value) || 1)))} />
-            </div>
-          </div>
-          <div className="mt-3" style={{ padding: 12, borderRadius: 10, background: 'color-mix(in srgb, var(--brand) 8%, transparent)', border: '1px solid color-mix(in srgb, var(--brand) 25%, transparent)' }}>
-            <div className="text-sm muted">{t('ခန့်မှန်း လစဉ် ဆပ်ရမည့်ငွေ')} ({t('ခန့်မှန်းချက်သာ')})</div>
-            <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--brand-600)' }}>
-              {monthly.toLocaleString()} {t('သိန်း')} <span className="muted" style={{ fontSize: 14, fontWeight: 400 }}>(≈ {kyat(monthly)} {t('ကျပ်')})</span>
-            </div>
-            <div className="text-xs muted mt-2">
-              {t('ချေးငွေ')}: {loanLakh.toLocaleString()} {t('သိန်း')} · {t('ငွေသွင်း')}: {Math.round(priceLakh * downPct / 100).toLocaleString()} {t('သိန်း')}
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
+// 💰 ချေးငွေ/အရစ်ကျ တွက်စက် — တစ်နေရာတည်း (/loan-calculator စာမျက်နှာ) တွင် သုံးရန် ·
+// Property Detail မှာ ဤစာရင်း၏ ဈေး/ငွေကြေးကို ယူပြီး စာမျက်နှာသို့ link ချိတ်သည် (multi-currency ပံ့ပိုး)
 // ကီးဘုတ် (Enter/Space) ဖြင့်လည်း gallery item ကို ဖွင့်နိုင်ရန် — အတွင်းက ခလုတ်/link များကိုမူ မသက်ရောက်စေရ
 const openOnKey = (fn) => (e) => {
   if (e.target !== e.currentTarget) return;
@@ -266,7 +213,16 @@ export default function SitePropertyDetail() {
             </div>
           </div>
 
-          <MortgageCalculator p={p} />
+          {p.price ? (
+            <Link to={`/loan-calculator?price=${encodeURIComponent(p.price)}&currency=${encodeURIComponent(p.currency || 'MMK')}`}
+              className="card card-pad mb-4 loan-calc-link" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, textDecoration: 'none', color: 'var(--text-1)' }}>
+              <span>
+                <span className="bold">💰 {t('ချေးငွေ/အရစ်ကျ တွက်စက်')}</span>
+                <span className="muted text-sm" style={{ display: 'block', marginTop: 2 }}>{t('ဤစာရင်း၏ ဈေးဖြင့် လစဉ် ဆပ်ရမည့်ငွေ ခန့်မှန်းရန်')}</span>
+              </span>
+              <span className="btn btn-outline btn-sm" style={{ flexShrink: 0 }}>{t('ဖွင့်ကြည့်ရန်')} →</span>
+            </Link>
+          ) : null}
 
           <div className="spec-grid mb-4">
             {p.bedrooms ? <div className="spec-item"><div className="k">{t('အိပ်ခန်း')}</div><div className="v">🛏 {p.bedrooms}</div></div> : null}

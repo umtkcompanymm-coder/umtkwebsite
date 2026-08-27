@@ -9,8 +9,14 @@ import { formatMMKAmount } from '../../api.js';
 // ငွေကြေးယူနစ် (MMK သိန်း / USD / THB / CNY စသည်) အလိုက် ပြောင်းလဲ ပြနိုင်သည်။
 export default function LoanCalculator() {
   const { t } = useLang();
-  const [currency, setCurrency] = useState('MMK');
-  const [price, setPrice] = useState(500000000);      // ပမာဏ (ယူနစ်အလိုက်)
+  // Property Detail မှ link (?price=...&currency=...) — စာရင်း၏ ဈေး/ငွေကြေးဖြင့် ကြိုဖြည့်ပေးသည်
+  // (မလာလျှင် default MMK 500,000,000 ကို သုံးသည်)
+  const qParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const qPrice = qParams ? Number(qParams.get('price')) : NaN;
+  const qCur = qParams ? String(qParams.get('currency') || '').toUpperCase() : '';
+  const validCur = CURRENCIES.includes(qCur) ? qCur : '';
+  const [currency, setCurrency] = useState(validCur || 'MMK');
+  const [price, setPrice] = useState(Number.isFinite(qPrice) && qPrice > 0 ? qPrice : 500000000); // ပမာဏ (ယူနစ်အလိုက်)
   const [downPct, setDownPct] = useState(30);
   const [years, setYears] = useState(10);
   const [rate, setRate] = useState(10);
