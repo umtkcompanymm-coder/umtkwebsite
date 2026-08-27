@@ -5,7 +5,7 @@ import { useToast } from '../../components/Toast.jsx';
 import MapDrawer from '../../components/MapDrawer.jsx';
 import PropCard from '../../components/PropCard.jsx';
 import SocialLinks from '../../components/SocialLinks.jsx';
-import ChatButtons from '../../components/ChatButtons.jsx';
+import ChatButtons, { intlPhone, chatMessage } from '../../components/ChatButtons.jsx';
 import PropertySocialLinks from '../../components/PropertySocialLinks.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
 import { TYPE_LABELS, priceText, areaText, docMeta } from '../../components/Labels.jsx';
@@ -13,6 +13,7 @@ import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import ImgFallback from '../../components/ImgFallback.jsx';
 import Lightbox from '../../components/Lightbox.jsx';
+import Modal from '../../components/Modal.jsx';
 import { useFavorites } from '../../hooks/useFavorites.js';
 
 const fileUrl = (m) => m?.url || (m?.kind && m?.filename ? `/uploads/${m.kind}/${m.filename}` : '');
@@ -40,6 +41,30 @@ export default function SitePropertyDetail() {
   // အပေါ်မှ စပြ (logo ပေါ်သည်) — landscape ပုံကျ cover_pos အတိုင်း
   const [heroPortrait, setHeroPortrait] = useState(false);
   const [compare, setCompare] = useState(null); // ဈေးနှိုင်းယှဉ် (အမျိုးအစားတူ + အကျယ်အလိုက်)
+  // 🚩 Report — scam/spam သတင်းပို့ (anti-scam)
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportForm, setReportForm] = useState({ reason: '', details: '', name: '', phone: '' });
+  const [reportBusy, setReportBusy] = useState(false);
+
+  const REPORT_REASONS = [
+    t('အတုအယောင် / မရှိသော စာရင်း'),
+    t('ဈေးနှုန်း လှည့်ဖြားမှု'),
+    t('Spam / ကြော်ငြာ လွန်း'),
+    t('သတင်း မမှန်ကန်သော အချက်အလက်'),
+    t('အခြား'),
+  ];
+
+  const submitReport = async (e) => {
+    e.preventDefault();
+    if (!reportForm.reason) { toast(t('အကြောင်းရင်း ရွေးပါ'), 'warning'); return; }
+    setReportBusy(true);
+    try {
+      await api.post(`/api/public/properties/${p.id}/report`, reportForm);
+      toast(t('သတင်းပို့ပြီးပါပြီ — စီမံခန့်ခွဲသူအဖွဲ့က စစ်ဆေးပါမည်'), 'success');
+      setReportOpen(false);
+      setReportForm({ reason: '', details: '', name: '', phone: '' });
+    } catch (err) { toast(err.message, 'error'); } finally { setReportBusy(false); }
+  };
 
   useEffect(() => {
     api.get(`/api/public/properties/${id}`).then(setData).catch(() => setData(null));
@@ -305,6 +330,9 @@ export default function SitePropertyDetail() {
             {/* h2 — page h1 နောက် heading ဆက်ရန် (h1→h3 skip ကို ရှောင် — Lighthouse heading-order) */}
             <h2>{t('စိတ်ဝင်စားပါသလား?')}</h2>
             <p className="text-sm muted">{t('ဤအိမ်ခြံမြေအကြောင်း အသေးစိတ် သိလိုပါက ဖောင်ဖြည့်၍ ပေးပို့ပါ — မကြာမီ ဆက်သွယ်ပါမည်။')}</p>
+            {p.owner_user_id && !p.direct_contact && (
+              <div className="alert" style={{ fontSize: 13, marginBottom: 12 }}>🛡️ {t('ဤစာရင်းကို UMTK အဖွဲ့မှ တဆင့် ဆက်သွယ်ပေးပါမည်')}</div>
+            )}
             <form onSubmit={submit}>
               <div className="field"><label htmlFor="inq-d-name">{t('အမည် *')}</label><input id="inq-d-name" className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
               <div className="field"><label htmlFor="inq-d-phone">{t('ဖုန်းနံပါတ်')}</label><input id="inq-d-phone" className="input" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
@@ -316,8 +344,23 @@ export default function SitePropertyDetail() {
 
           {p.owner_user_id && (
             <div className="card card-pad mt-4">
-              <div className="card-title">🏪 {t('စာရင်းတင်သူ')}</div>
-              <p className="text-sm muted" style={{ marginBottom: 10 }}>{t('ဤစာရင်းကို အကျိုးဆောင်/ကုမ္ပဏီ မှ တင်ထားခြင်း ဖြစ်သည် — ပရိုဖိုင်နှင့် အခြားစာရင်းများ ကြည့်ရန်')}</p>
+              <div className="card-title">🏪 {t('စာရင်းတင်သူ')} {p.owner?.verified && <span title="Verified" style={{ color: '#1d4ed8' }}>✔️</span>}</div>
+              {p.direct_contact && p.owner ? (
+                <>
+                  <p className="text-sm" style={{ marginBottom: 8 }}><b>{p.owner.name}</b>{p.owner.agency ? ` — ${p.owner.agency}` : ''}</p>
+                  {p.owner.phone && (
+                    <div className="chat-btns" style={{ marginBottom: 8 }}>
+                      <a className="chat-btn chat-call" href={`tel:${p.owner.phone}`}>📞 <span>{p.owner.phone}</span></a>
+                      <a className="chat-btn chat-whatsapp" href={`https://wa.me/${intlPhone(p.owner.phone)}?text=${encodeURIComponent(chatMessage(s, p))}`} target="_blank" rel="noreferrer">
+                        <img className="chat-btn-img" src="/icons/whatsapp.png" alt="WhatsApp" /><span>WhatsApp</span>
+                      </a>
+                    </div>
+                  )}
+                  {p.owner.email && <p className="text-sm muted" style={{ marginBottom: 10 }}>✉️ {p.owner.email}</p>}
+                </>
+              ) : (
+                <p className="text-sm muted" style={{ marginBottom: 10 }}>🛡️ {t('ဤစာရင်းကို UMTK အဖွဲ့မှ တဆင့် ဆက်သွယ်ပေးပါမည် — အကျိုးဆောင်၏ တိုက်ရိုက် ဆက်သွယ်ရန် မရရှိနိုင်သေးပါ')}</p>
+              )}
               <Link to={`/agent/${p.owner_user_id}`} className="btn btn-outline btn-block">{t('🏪 အကျိုးဆောင် ပရိုဖိုင် ကြည့်ရန် →')}</Link>
             </div>
           )}
@@ -330,6 +373,12 @@ export default function SitePropertyDetail() {
             <div className="col text-sm" style={{ marginTop: 14 }}>
               <SocialLinks s={s} withPhoneEmail />
             </div>
+          </div>
+
+          <div className="text-center" style={{ marginTop: 14 }}>
+            <button type="button" className="btn-link muted" style={{ fontSize: 12.5 }} onClick={() => setReportOpen(true)}>
+              🚩 {t('ဤစာရင်းကို သတင်းပို့ရန်')}
+            </button>
           </div>
         </div>
         </div>
@@ -347,6 +396,35 @@ export default function SitePropertyDetail() {
       {lbIndex !== null && mediaItems.length > 0 && (
         <Lightbox items={mediaItems} index={lbIndex} onClose={() => setLbIndex(null)} />
       )}
+
+      <Modal open={reportOpen} onClose={() => setReportOpen(false)} title={t('🚩 စာရင်း သတင်းပို့ခြင်း')}>
+        <form onSubmit={submitReport}>
+          <div className="field">
+            <label htmlFor="rep-reason">{t('အကြောင်းရင်း *')}</label>
+            <select id="rep-reason" className="select" value={reportForm.reason} onChange={(e) => setReportForm({ ...reportForm, reason: e.target.value })}>
+              <option value="">{t('— ရွေးပါ —')}</option>
+              {REPORT_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="rep-details">{t('အသေးစိတ် (ရွေးချယ်နိုင်)')}</label>
+            <textarea id="rep-details" className="textarea" rows={3} value={reportForm.details} onChange={(e) => setReportForm({ ...reportForm, details: e.target.value })} placeholder="…" />
+          </div>
+          <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div className="field">
+              <label htmlFor="rep-name">{t('အမည်')}</label>
+              <input id="rep-name" className="input" value={reportForm.name} onChange={(e) => setReportForm({ ...reportForm, name: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor="rep-phone">{t('ဖုန်းနံပါတ်')}</label>
+              <input id="rep-phone" className="input" value={reportForm.phone} onChange={(e) => setReportForm({ ...reportForm, phone: e.target.value })} />
+            </div>
+          </div>
+          <button className="btn btn-primary btn-block" disabled={reportBusy} type="submit">
+            {reportBusy ? t('ပေးပို့နေသည်…') : t('🚩 သတင်းပို့မည်')}
+          </button>
+        </form>
+      </Modal>
     </div>
   );
 }

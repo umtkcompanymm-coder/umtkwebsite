@@ -42,6 +42,12 @@ export default function PortalSettings() {
   if (loading) return <PageSkeleton variant="form" />;
 
   const s = me?.stats || {};
+  const mcfg = me?.monetization || { mode: 'free' };
+  const planPaid = me?.user?.plan_tier === 'paid' && (!me?.user?.plan_until || new Date(me.user.plan_until) > new Date());
+  const modeLabel =
+    mcfg.mode === 'paid' ? t('လစဉ်ကြေးစနစ် (Paid)') :
+    mcfg.mode === 'trial' ? `${t('အခမဲ့ကာလ (Free Trial)')}${mcfg.free_until ? ` — ${String(mcfg.free_until).slice(0, 10)} အထိ` : ''}` :
+    t('လုံးဝ အခမဲ့ (Totally Free)');
   return (
     <form onSubmit={save}>
       <h2 className="mb-4">⚙️ {t('ပရိုဖိုင် / ဆက်တင်')}</h2>
@@ -59,12 +65,22 @@ export default function PortalSettings() {
         <div className="chart-card">
           <div className="card-title mb-2">💳 {t('အကောင့် အခြေအနေ')}</div>
           <div className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
-            <span className="muted">{t('Plan')}</span>
-            <b>{me?.paid ? '💰 Paid' : '🆓 Free'}</b>
+            <span className="muted">{t('လက်ရှိ ငွေကောက်ခံမှုပုံစံ')}</span>
+            <b>{modeLabel}</b>
           </div>
           <div className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
-            <span className="muted">{t('စာရင်း အသုံးပြုမှု')}</span>
-            <b>{s.total ?? 0} / {me?.paid ? '∞' : (me.user?.listing_limit ?? 5)}</b>
+            <span className="muted">{t('ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်မှု')}</span>
+            {me?.direct_contact
+              ? <b style={{ color: '#16a34a' }}>✅ {t('ရနိုင်သည်')}</b>
+              : <b style={{ color: '#d97706' }}>🛡️ {t('UMTK မှတဆင့်သာ')}</b>}
+          </div>
+          <div className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
+            <span className="muted">{t('စာရင်းတင်ခြင်း')}</span>
+            <b>🎫 {t('လုံးဝ အခမဲ့')}</b>
+          </div>
+          <div className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
+            <span className="muted">{t('စုစုပေါင်း စာရင်း')}</span>
+            <b>{s.total ?? 0} · {t('အကန့်အသတ်မဲ့')}</b>
           </div>
           <div className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
             <span className="muted">{t('စုစုပေါင်း ကြည့်ရှုမှု')}</span>
@@ -75,8 +91,11 @@ export default function PortalSettings() {
             <b>{s.new_inquiries ?? 0}</b>
           </div>
           <div className="muted text-sm mt-3">
-            🆓 Free plan — {t('စာရင်း ၅ ခု အထိ တင်နိုင်သည်')} · 💰 Paid — {t('အကန့်အသတ်မဲ့ + ထိပ်တန်း ကြော်ငြာ နေရာ')}
-            <div className="mt-2">{t('အဆင့်မြှင့်ရန် စနစ်စီမံခန့်ခွဲသူကို ဆက်သွယ်ပါ')}</div>
+            🎫 {t('စာရင်းတင်ခြင်း လုံးဝ အခမဲ့ — အကန့်အသတ်မဲ့ စာရင်း တင်နိုင်သည်')}
+            {mcfg.mode === 'paid' && !planPaid && (
+              <div style={{ marginTop: 8 }}>💡 {t('ဖောက်သည်က သင့်ကို တိုက်ရိုက် ဆက်သွယ်နိုင်ရန် — လစဉ်ကြေး plan လိုအပ်ပါသည် (Admin မှ သတ်မှတ်ပေးမည်)')}</div>
+            )}
+            {mcfg.price_monthly && <div style={{ marginTop: 8 }}>💰 {t('လစဉ်ကြေး')}: {Number(mcfg.price_monthly).toLocaleString()} ကျပ်</div>}
           </div>
         </div>
       </div>

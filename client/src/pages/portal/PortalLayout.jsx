@@ -36,8 +36,6 @@ export default function PortalLayout() {
   };
 
   const used = me?.stats?.total ?? 0;
-  const limit = me?.user?.listing_limit ?? 5;
-  const pct = Math.min(100, Math.round((used / Math.max(limit, 1)) * 100));
 
   return (
     <div className="admin-shell">
@@ -50,9 +48,8 @@ export default function PortalLayout() {
           <div className="name">{t('Agent Portal')}</div>
           <div className="sub">{me?.user?.agency_name || me?.user?.full_name || settings?.tagline || ''}</div>
           {me && (
-            <div className="portal-quota">
-              <div className="portal-quota-bar"><div className="portal-quota-fill" style={{ width: `${pct}%` }} /></div>
-              <div className="portal-quota-text">{t('စာရင်း')}: {used}/{me?.paid ? '∞' : limit}</div>
+            <div className="portal-quota" style={{ marginTop: 8 }}>
+              <div className="portal-quota-text">🎫 {t('စာရင်းတင်ခြင်း — အခမဲ့ · အကန့်အသတ်မဲ့')} · {t('စာရင်း')}: {used}</div>
             </div>
           )}
         </div>
@@ -78,7 +75,7 @@ export default function PortalLayout() {
           <button className="btn btn-ghost burger" onClick={() => setOpenMobile(!openMobile)}>☰</button>
           <div className="page-title">{t('🏪 Agent / Company Portal')}</div>
           <div className="topbar-user">
-            <span className="badge" style={{ background: 'var(--primary,#14532d)', color: '#fff' }}>{me?.paid ? '💰 Paid' : '🆓 Free'}</span>
+            <span className="badge" style={{ background: 'var(--primary,#14532d)', color: '#fff' }}>🎫 {t('စာရင်းတင်ခြင်း အခမဲ့')}</span>
             <Link to="/portal/settings" className="btn-link">{me?.user?.full_name || user?.full_name || ''}</Link>
           </div>
         </header>

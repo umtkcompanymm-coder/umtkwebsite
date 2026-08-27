@@ -9,6 +9,7 @@ import { withUrlAll, PHOTOS_COL, COVER_POS_COL } from '../lib/media.js';
 import { parseAiQuery, bestNameMatch } from '../lib/aiParse.js';
 import { shortCache } from '../lib/publicCache.js';
 import { countPropertyView, countKnowledgeView } from '../lib/views.js';
+import { getMonetizationConfig, isEffectivelyPaid } from '../lib/monetization.js';
 import { buildContactStripSvg, getContactInfo, getLogoBuffer, buildPhotoWatermarkComposite } from '../lib/images.js';
 import sharp from 'sharp';
 import fs from 'fs';
@@ -537,9 +538,15 @@ router.get('/agents', shortCache(60 * 1000, 'agents'), async (req, res) => {
 router.get('/agents/:id', async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const agent = await q1(
-    `SELECT u.id, u.full_name, u.email, u.phone, u.agency_name, u.agent_verified, u.avatar, u.created_at
+    `SELECT u.id, u.full_name, u.email, u.phone, u.agency_name, u.agent_verified, u.avatar,
+            u.plan_tier, u.plan_until, u.created_at
      FROM users u WHERE u.id = $1 AND u.role = 'agent' AND u.active = true`, [id]);
   if (!agent) return res.status(404).json({ error: 'Agent not found' });
+  // Monetization — agent ၏ ဖုန်း/အီးမေးလ်ကို ဖောက်သည်က တိုက်ရိုက် မြင်ခွင့်ရှိမရှိ
+  const cfg = await getMonetizationConfig();
+  agent.direct_contact = isEffectivelyPaid(agent, cfg);
+  // Monetization — free agent ၏ ဖုန်း/အီးမေးလ်ကို ဖောက်သည်က မမြင်ရ
+  if (!agent.direct_contact) { agent.phone = ''; agent.email = ''; }
   const listings = await query(
     `SELECT p.id, p.code, p.title, p.type, p.status, p.purpose, p.price, p.rent_price, p.currency,
        p.area_value, p.area_unit, p.area_computed, p.area_computed_unit, p.township, p.region, p.ward_village,
@@ -564,11 +571,34 @@ router.get('/agents/:id', async (req, res) => {
 // ============================================================
 router.get('/properties/:id', async (req, res) => {
   const id = parseInt(req.params.id, 10);
+  if (!id || id < 1) return res.status(404).json({ error: 'Property not found' });
   const row = await q1(
     `SELECT p.*,
        COALESCE((SELECT full_name FROM users WHERE id = p.updated_by), (SELECT full_name FROM users WHERE id = p.created_by), '') AS last_editor_name
      FROM properties p WHERE p.id = $1 AND p.is_active = true`, [id]);
   if (!row) return res.status(404).json({ error: 'Property not found' });
+  // Monetization — စာရင်းပိုင်ရှင် (ပြင်ပ agent) ရှိလျှင် တိုက်ရိုက် ဆက်သွယ်ခွင့်ရှိမရှိ ထည့်ပေးသည်
+  // (owner info ပါ — paid agent ကို ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်၊ free agent ကို Company မှတဆင့်)
+  let owner = null;
+  let directContact = false;
+  if (row.owner_user_id) {
+    const cfg = await getMonetizationConfig();
+    const o = await q1(
+      `SELECT id, full_name, phone, email, agency_name, agent_verified, avatar, plan_tier, plan_until
+       FROM users WHERE id = $1 AND active = true`, [row.owner_user_id]);
+    if (o) {
+      directContact = isEffectivelyPaid(o, cfg);
+      owner = {
+        id: o.id, name: o.full_name,
+        // Monetization — တိုက်ရိုက် ဆက်သွယ်ခွင့်မရှိသော (free) agent ၏ ဖုန်း/အီးမေးလ်ကို ဖောက်သည်ကို မပေါက်စေရ
+        phone: directContact ? (o.phone || '') : '',
+        email: directContact ? (o.email || '') : '',
+        agency: o.agency_name || '', verified: !!o.agent_verified, avatar: o.avatar || '',
+      };
+    }
+  }
+  row.direct_contact = directContact;
+  row.owner = owner;
   // media + related — parallel (Render round-trip နှေးခြင်း လျှော့ရန်) · views counter ကို fire-and-forget လုပ်သည် (page load ကို မထိခိုက်စေရ)
   const [media, related] = await Promise.all([
     query(`SELECT * FROM property_media WHERE property_id = $1 ORDER BY is_cover DESC, id`, [id]),
@@ -583,6 +613,28 @@ router.get('/properties/:id', async (req, res) => {
   // fire-and-forget — page load ကို မထိခိုက်စေရန် · response ထဲမှာ DB ထဲက လက်ရှိတန်ဖိုး ပြသည်
   countPropertyView(id, req).catch(() => {});
   res.json({ property: row, media: withUrlAll(media.rows), related: related.rows });
+});
+
+// ---------------- PUBLIC LISTING REPORT (🚩 scam/spam သတင်းပို့) ----------------
+// Website မှ စာရင်းတစ်ခုကို သတင်းပို့နိုင်သည် — rate-limit (IP ၁ နာရီ ၅ ကြိမ်) ·
+// admin မှ /app/reports တွင် ကြည့်၍ ဖြေရှင်း (resolve) သို့မဟုတ် စာရင်း ဖျက် (takedown) လုပ်သည်
+const reportLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 5, keyPrefix: 'report', message: 'သတင်းပို့မှု များလွန်းနေပါသည် — ခဏအကြာတွင် ပြန်ကြိုးစားပါ' });
+
+router.post('/properties/:id/report', reportLimit, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!id || id < 1) return res.status(404).json({ error: 'Property not found' });
+  const prop = await q1('SELECT id FROM properties WHERE id = $1 AND is_active = true', [id]);
+  if (!prop) return res.status(404).json({ error: 'Property not found' });
+  const b = req.body || {};
+  const reason = String(b.reason || '').trim();
+  if (!reason) return res.status(400).json({ error: 'အကြောင်းရင်း ရွေးပါ' });
+  await q1(
+    `INSERT INTO property_reports (property_id, reason, details, reporter_name, reporter_phone)
+     VALUES ($1,$2,$3,$4,$5)`,
+    [id, reason.slice(0, 100), String(b.details || '').trim().slice(0, 2000),
+     String(b.name || '').trim().slice(0, 100), String(b.phone || '').trim().slice(0, 50)]
+  );
+  res.status(201).json({ ok: true, message: 'သတင်းပို့ပြီးပါပြီ — စီမံခန့်ခွဲသူအဖွဲ့က စစ်ဆေးပါမည်' });
 });
 
 // ---------------- PUBLIC SALES STATS (website chart) ----------------
@@ -702,9 +754,27 @@ router.post('/inquiries', inquiryLimit, async (req, res) => {
   const b = req.body || {};
   if (!b.name) return res.status(400).json({ error: 'အမည် ထည့်ရပါမည်' });
   if (!b.phone && !b.email) return res.status(400).json({ error: 'ဖုန်းနံပါတ် သို့မဟုတ် အီးမေးလ် ထည့်ရပါမည်' });
+  // Monetization — စာရင်းပိုင်ရှင် (agent) က တိုက်ရိုက် ဆက်သွယ်ခွင့်ရှိသူ မဟုတ်လျှင်
+  // မေးမြန်းချက်ကို Company (UMTK) မှတဆင့်သာ လက်ခံပြီး agent ၏ inbox ထဲ မပေါက်စေရ
+  let routedTo = 'agent';
+  try {
+    const pid = b.property_id ? parseInt(b.property_id, 10) : null;
+    if (pid) {
+      const ownerRow = await q1(
+        `SELECT u.id, u.plan_tier, u.plan_until FROM properties p
+         JOIN users u ON u.id = p.owner_user_id AND u.active = true
+         WHERE p.id = $1`, [pid]);
+      if (ownerRow) {
+        const cfg = await getMonetizationConfig();
+        if (!isEffectivelyPaid(ownerRow, cfg)) routedTo = 'company';
+      }
+    }
+  } catch (e) {
+    console.error('inquiry routing failed:', e.message);
+  }
   const row = await q1(
-    `INSERT INTO inquiries (property_id, name, phone, email, message) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-    [b.property_id ? parseInt(b.property_id, 10) : null, b.name, b.phone || '', b.email || '', b.message || '']
+    `INSERT INTO inquiries (property_id, name, phone, email, message, routed_to) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+    [b.property_id ? parseInt(b.property_id, 10) : null, b.name, b.phone || '', b.email || '', b.message || '', routedTo]
   );
 
   // CRM — မေးမြန်းလာသူကို Client အဖြစ် အလိုအလျောက် မှတ်တမ်းတင်ခြင်း (lead_source = website)

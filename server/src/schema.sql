@@ -55,7 +55,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_name TEXT DEFAULT '';      -- 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS agent_verified BOOLEAN NOT NULL DEFAULT false;  -- verified badge (admin မှ ပေး)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_tier TEXT NOT NULL DEFAULT 'free';  -- 'free' | 'paid'
 ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_until TIMESTAMPTZ;          -- paid သက်တမ်း (NULL = အကန့်အသတ်မဲ့/current)
-ALTER TABLE users ADD COLUMN IF NOT EXISTS listing_limit INTEGER NOT NULL DEFAULT 5;  -- free tier: စာရင်း အများဆုံး ၅ ခု
+ALTER TABLE users ADD COLUMN IF NOT EXISTS listing_limit INTEGER NOT NULL DEFAULT 999999;  -- စာရင်းတင်ခြင်း အခမဲ့/အကန့်အသတ်မဲ့ (admin မှ ချိန်ညှိနိုင်)
 
 -- Activity log (user actions)
 CREATE TABLE IF NOT EXISTS activity_logs (
@@ -135,6 +135,23 @@ CREATE TABLE IF NOT EXISTS properties (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Listing reports (scam/spam ကာကွယ်ရေး — 🚩 Report button)
+CREATE TABLE IF NOT EXISTS property_reports (
+  id SERIAL PRIMARY KEY,
+  property_id INTEGER REFERENCES properties(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL DEFAULT '',
+  details TEXT DEFAULT '',
+  reporter_name TEXT DEFAULT '',
+  reporter_phone TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open',   -- open | resolved
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  resolved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  resolved_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_property_reports_status ON property_reports(status);
+CREATE INDEX IF NOT EXISTS idx_property_reports_property ON property_reports(property_id);
+
 -- idempotent for databases created before this column existed
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS building_name TEXT DEFAULT '';
@@ -356,6 +373,9 @@ CREATE TABLE IF NOT EXISTS inquiries (
 CREATE INDEX IF NOT EXISTS idx_inquiries_created ON inquiries (created_at DESC);
 -- idempotent for databases created before this column existed
 ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL;
+-- Monetization — မေးမြန်းချက် ဘယ်သူဆီ သွားသနည်း (agent = စာရင်းပိုင်ရှင် ဆီ တိုက်ရိုက် ·
+-- company = monetization မစသေးသူ/အခမဲ့ agent ကြောင့် UMTK မှတဆင့် ဆက်သွယ်ပေးရမည့်)
+ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS routed_to TEXT NOT NULL DEFAULT 'agent';
 
 -- Buyer wanted listings (ဝယ်လိုသူများ တင်သော လိုအပ်ချက်စာရင်း — agents မှ ကိုက်ညီသော စာရင်းနှင့် တွဲ/ဆက်သွယ်နိုင်)
 CREATE TABLE IF NOT EXISTS wanted_listings (

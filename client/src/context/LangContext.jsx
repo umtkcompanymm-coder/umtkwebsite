@@ -194,6 +194,51 @@ const EN_SITE = {
   '⚙️ Staff / Admin ဝင်ရန်': '⚙️ Staff / Admin sign in',
   '🔐 နှစ်ဆင့် အတည်ပြုချက်': '🔐 Two-factor verification',
   '🏪 Agent/Company အကောင့်': '🏪 Agent/Company account',
+
+  // 🎫 Free posting — unlimited
+  'အကန့်အသတ်မဲ့': 'Unlimited',
+  'စာရင်းတင်ခြင်း': 'Listing posting',
+  'စာရင်းတင်ခြင်း အခမဲ့': 'Free listing posting',
+  'စာရင်းတင်ခြင်း — အခမဲ့ · အကန့်အသတ်မဲ့': 'Posting — free & unlimited',
+  'လုံးဝ အခမဲ့': 'Completely free',
+  'လုံးဝ အခမဲ့ — အကန့်အသတ်မဲ့': 'Completely free — unlimited',
+  'စာရင်းတင်ခြင်း လုံးဝ အခမဲ့ — အကန့်အသတ်မဲ့ စာရင်း တင်နိုင်သည်': 'Listing posting is completely free — post unlimited listings',
+  'အကောင့်ဖွင့်ပြီးသည်နှင့် ချက်ချင်း စာရင်းတင်နိုင်သည် — စာရင်းတင်ခြင်း လုံးဝ အခမဲ့ (အကန့်အသတ်မဲ့)': 'Post instantly after registering — listing posting is completely free (unlimited)',
+
+  // 🚩 Listing reports (scam/spam ကာကွယ်ရေး)
+  '🚩 ဤစာရင်းကို သတင်းပို့ရန်': '🚩 Report this listing',
+  '🚩 စာရင်း သတင်းပို့ခြင်း': '🚩 Report Listing',
+  'အတုအယောင် / မရှိသော စာရင်း': 'Fake / nonexistent listing',
+  'ဈေးနှုန်း လှည့်ဖြားမှု': 'Misleading price',
+  'Spam / ကြော်ငြာ လွန်း': 'Spam / excessive ads',
+  'သတင်း မမှန်ကန်သော အချက်အလက်': 'False information',
+  'အခြား': 'Other',
+  'အကြောင်းရင်း': 'Reason',
+  'အကြောင်းရင်း *': 'Reason *',
+  '— ရွေးပါ —': '— Select —',
+  'အသေးစိတ် (ရွေးချယ်နိုင်)': 'Details (optional)',
+  '🚩 သတင်းပို့မည်': '🚩 Submit report',
+  'သတင်းပို့ပြီးပါပြီ — စီမံခန့်ခွဲသူအဖွဲ့က စစ်ဆေးပါမည်': 'Report submitted — our team will review it',
+  'အကြောင်းရင်း ရွေးပါ': 'Please select a reason',
+  'စာရင်း သတင်းပို့မှုများ': 'Listing Reports',
+  'Website 🚩 Report ခလုတ်မှ ဝင်လာသော သတင်းပို့ချက်များ — ဖြေရှင်းပါ သို့မဟုတ် scam ဆိုလျှင် စာရင်း ဖျက်ပါ': 'Reports submitted via the website 🚩 button — resolve them, or delete the listing if it is a scam',
+  'ဖွင့်ထားသည်': 'Open',
+  'ဖြေရှင်းပြီး': 'Resolved',
+  'သတင်းပို့သူ': 'Reported by',
+  'ဖြေရှင်းပြီးပါပြီ': 'Marked resolved',
+  '🚩 စာရင်း ဖျက်မည်': '🚩 Remove listing',
+  'ဤ report ကို ဖြေရှင်းပြီး စာရင်းကို ဖျက်ပါမည် (scam အတည်ပြုလျှင်)။ ပြန်၍မရပါ။': 'This resolves the report and deletes the listing (if confirmed as a scam). This cannot be undone.',
+  'စာရင်း ဖျက်မည်': 'Delete listing',
+  'စာရင်း ဖျက်ပြီး report ပိတ်ပြီးပါပြီ': 'Listing removed and report closed',
+  'Report ပိတ်ပြီးပါပြီ': 'Report closed',
+  'သတင်းပို့မှု မရှိပါ — အကောင်းပါ': 'No reports — all good',
+  'ဖြေရှင်းပြီးသော သတင်းပို့မှု မရှိသေးပါ': 'No resolved reports yet',
+  'စာရင်း ဖျက်': 'Delete listing',
+
+  // 💰 Monetization — ဆိုက် (website) မျက်နှာစာများ
+  'ဤစာရင်းကို UMTK အဖွဲ့မှ တဆင့် ဆက်သွယ်ပေးပါမည် — အကျိုးဆောင်၏ တိုက်ရိုက် ဆက်သွယ်ရန် မရရှိနိုင်သေးပါ': 'You will be contacted through UMTK — direct contact for this agent is not available yet',
+  'ဤစာရင်းကို UMTK အဖွဲ့မှ တဆင့် ဆက်သွယ်ပေးပါမည်': 'You will be contacted through the UMTK team',
+  'ဆက်သွယ်ရန် — UMTK မှတဆင့်': 'Contact — via UMTK',
 };
 
 export function LangProvider({ children }) {

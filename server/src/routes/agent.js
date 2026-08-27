@@ -3,13 +3,15 @@
 //  ပြင်ပ Company/Agency/Agent အကောင့်များအတွက် —
 //  · ကိုယ့်စာရင်းများကိုသာ စီမံနိုင် (tenant isolation: owner_user_id)
 //  · တင်သည်နှင့် ချက်ချင်း ပေါ်သည် (auto-publish)
-//  · free tier: စာရင်း ၅ ခု အထိ (users.listing_limit) — paid ဖြင့် တိုးနိုင်
+//  · စာရင်းတင်ခြင်း လုံးဝ အခမဲ့ — အကန့်အသတ်မဲ့ (users.listing_limit မလိုအပ်)
 // ============================================================
 import { Router } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { query, q1 } from '../db.js';
+import { store as rateStore } from '../lib/rateLimitStore.js';
 import { requireAuth, requireAgent } from '../middleware/auth.js';
+import { getMonetizationConfig, isEffectivelyPaid } from '../lib/monetization.js';
 import { logActivity } from '../lib/audit.js';
 import { recordPropertyChanges } from '../lib/history.js';
 import { makePhotoThumb } from '../lib/images.js';
@@ -38,6 +40,7 @@ function isPaid(user) {
 // ---------------- Profile + stats (dashboard) ----------------
 router.get('/me', async (req, res) => {
   const me = await q1('SELECT * FROM users WHERE id = $1', [req.user.id]);
+  const mcfg = await getMonetizationConfig();
   const stats = await q1(
     `SELECT
        (SELECT COUNT(*)::int FROM properties WHERE owner_user_id = $1) AS total,
@@ -53,9 +56,12 @@ router.get('/me', async (req, res) => {
       id: me.id, username: me.username, full_name: me.full_name, email: me.email,
       phone: me.phone, role: me.role, avatar: me.avatar || '', agency_name: me.agency_name || '',
       agent_verified: !!me.agent_verified, plan_tier: me.plan_tier || 'free',
-      listing_limit: me.listing_limit ?? 5, created_at: me.created_at,
+      plan_until: me.plan_until || null,
+      listing_limit: me.listing_limit ?? 999999, created_at: me.created_at,
     },
     paid: isPaid(me),
+    direct_contact: isEffectivelyPaid(me, mcfg),
+    monetization: { mode: mcfg.mode, free_until: mcfg.free_until, price_monthly: mcfg.price_monthly },
     stats,
   });
 });
@@ -111,13 +117,13 @@ router.get('/properties/:id', async (req, res) => {
 });
 
 router.post('/properties', async (req, res) => {
-  const me = await q1('SELECT * FROM users WHERE id = $1', [req.user.id]);
-  // Quota — free tier: listing_limit (5) · paid: အကန့်အသတ်မဲ့ (listing_limit=999 သို့ admin သတ်မှတ်)
-  if (!isPaid(me)) {
-    const used = await q1('SELECT COUNT(*)::int AS n FROM properties WHERE owner_user_id = $1', [req.user.id]);
-    if (used.n >= (me.listing_limit ?? 5)) {
-      return res.status(403).json({ error: `Free tier ဖြင့် စာရင်း အများဆုံး ${me.listing_limit ?? 5} ခု တင်နိုင်ပါသည် — ပိုတင်ရန် paid plan သို့ အဆင့်မြှင့်ပါ` });
-    }
+  // စာရင်းတင်ခြင်း — လုံးဝ အခမဲ့ · အကန့်အသတ်မဲ့ (quota မရှိ)
+  // Anti-spam: agent တစ်ဦး ၁ နာရီအတွင်း အများဆုံး ၁၀ ခုသာ (ပုံမှန် agent တွေကို မထိခိုက် — bot/flood သာ ပိတ်)
+  const rl = await rateStore.hit(`agent-post:${req.user.id}`, 60 * 60 * 1000, 10);
+  if (!rl.ok) {
+    const retryAfter = Math.max(1, Math.ceil(rl.retryAfterMs / 1000));
+    res.set('Retry-After', String(retryAfter));
+    return res.status(429).json({ error: `စာရင်းတင်ခြင်း များလွန်းနေပါသည် — ${Math.ceil(retryAfter / 60)} မိနစ်အကြာတွင် ပြန်ကြိုးစားပါ (anti-spam)` });
   }
   const raw = await applyNewLocation(req, await applyNewOptions(req, await applyNewAgent(req, req.body || {})));
   const body = pickProperty(raw);
@@ -239,12 +245,14 @@ router.patch('/media/:id/cover', async (req, res) => {
 
 // ---------------- Own inquiries (ကိုယ့်စာရင်းပေါ်က မေးမြန်းချက်များ) ----------------
 router.get('/inquiries', async (req, res) => {
+  // Monetization — agent က တိုက်ရိုက် ဆက်သွယ်ခွင့်ရှိသော စာရင်းများမှ မေးမြန်းချက်များသာ inbox ထဲ ပေါ်သည်
+  // (free agent စာရင်းများမှ မေးမြန်းချက်ကို Company မှတဆင့် စီမံသည်)
   const rows = await query(
     `SELECT i.id, i.property_id, i.name, i.phone, i.email, i.message, i.status, i.created_at,
-            p.code, p.title, p.township, p.region
+            i.routed_to, p.code, p.title, p.township, p.region
      FROM inquiries i
      JOIN properties p ON p.id = i.property_id
-     WHERE p.owner_user_id = $1
+     WHERE p.owner_user_id = $1 AND i.routed_to = 'agent'
      ORDER BY i.created_at DESC
      LIMIT 200`,
     [req.user.id]

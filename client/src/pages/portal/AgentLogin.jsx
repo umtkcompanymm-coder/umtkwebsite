@@ -40,7 +40,7 @@ const FEATURES = [
   { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>🚀</span>, title: 'Auto-publish', desc: 'တင်သည်နှင့် website ပေါ်တွင် ချက်ချင်း ဖော်ပြပါမည်' },
   { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>📊</span>, title: 'ကိုယ်ပိုင် Dashboard', desc: 'စာရင်း · ကြည့်ရှုမှု · မေးမြန်းချက်များ တစ်နေရာတည်းတွင်' },
   { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>📩</span>, title: 'Inquiry Inbox', desc: 'ဝယ်ယူလိုသူများ၏ မေးမြန်းချက်များကို ချက်ချင်း ရရှိမည်' },
-  { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>🎫</span>, title: 'Free Plan', desc: 'စာရင်း ၅ ခု အခမဲ့ — ချက်ချင်း စတင်နိုင်သည်' },
+  { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>🎫</span>, title: 'အကန့်အသတ်မဲ့', desc: 'စာရင်းတင်ခြင်း လုံးဝ အခမဲ့ — ချက်ချင်း စတင်နိုင်သည်' },
 ];
 
 export default function AgentLogin() {
@@ -193,7 +193,7 @@ export default function AgentLogin() {
                   {busy ? '⏳ …' : <>{t('📝 အကောင့်ဖွင့်ပြီး ဝင်မည်')} {I.arrow}</>}
                 </button>
                 <div className="pl-terms">
-                  {I.check} {t('အကောင့်ဖွင့်ပြီးသည်နှင့် ချက်ချင်း စာရင်းတင်နိုင်သည် — free plan ဖြင့် စာရင်း ၅ ခု')}
+                  {I.check} {t('အကောင့်ဖွင့်ပြီးသည်နှင့် ချက်ချင်း စာရင်းတင်နိုင်သည် — စာရင်းတင်ခြင်း လုံးဝ အခမဲ့ (အကန့်အသတ်မဲ့)')}
                 </div>
               </>
             )}

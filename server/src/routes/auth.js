@@ -177,7 +177,7 @@ router.post('/verify-otp', otpFailTracker, async (req, res) => {
 
 // ---------------- Public Marketplace — Agent/Company အကောင့် ဖွင့်ခြင်း ----------------
 // ပြင်ပ အကျိုးဆောင်/ကုမ္ပဏီ/အေဂျင်စီများ ကိုယ်တိုင် စာရင်းဖွင့်နိုင်သည် (role='agent') —
-// Admin ခွင့်ပြုချက် မလို · free tier: စာရင်း ၅ ခု အထိ · အောင်သည်နှင့် အလိုအလျောက် ဝင်ပြီးသား (auto-login)
+// Admin ခွင့်ပြုချက် မလို · စာရင်းတင်ခြင်း လုံးဝ အခမဲ့ · အောင်သည်နှင့် အလိုအလျောက် ဝင်ပြီးသား (auto-login)
 const registerLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 10, keyPrefix: 'register', message: 'အကောင့်ဖွင့်မှု များလွန်းသည် — ၁ နာရီအကြာတွင် ပြန်ကြိုးစားပါ' });
 
 router.post('/register', registerLimit, async (req, res) => {
@@ -192,7 +192,7 @@ router.post('/register', registerLimit, async (req, res) => {
   const hash = await bcrypt.hash(password, 10);
   const row = await q1(
     `INSERT INTO users (username, password_hash, full_name, email, phone, role, agency_name, active, listing_limit)
-     VALUES ($1,$2,$3,$4,$5,'agent',$6,true,5) RETURNING *`,
+     VALUES ($1,$2,$3,$4,$5,'agent',$6,true,999999) RETURNING *`,
     [mail, hash, String(full_name).trim(), mail, String(phone).trim(), String(agency_name || '').trim()]
   );
   await logActivity({ id: row.id, username: row.username }, 'agent_register', 'user', row.id, { via: 'public' });
@@ -479,7 +479,7 @@ export async function safeUser(u) {
     agency_name: u.agency_name || '',
     agent_verified: !!u.agent_verified,
     plan_tier: u.plan_tier || 'free',
-    listing_limit: u.listing_limit ?? 5,
+    listing_limit: u.listing_limit ?? 999999,
   };
 }
 

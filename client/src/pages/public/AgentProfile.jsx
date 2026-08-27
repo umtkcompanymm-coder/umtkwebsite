@@ -33,8 +33,14 @@ export default function AgentProfile() {
             <h2 style={{ margin: 0 }}>{a.full_name} {a.agent_verified && <span title="Verified" style={{ color: '#1d4ed8' }}>✔️</span>}</h2>
             {a.agency_name && <div className="muted">{a.agency_name}</div>}
             <div className="row" style={{ gap: 14, marginTop: 8, flexWrap: 'wrap' }}>
-              {a.phone && <span className="muted">📞 {a.phone}</span>}
-              {a.email && <span className="muted">✉️ {a.email}</span>}
+              {a.direct_contact ? (
+                <>
+                  {a.phone && <span className="muted">📞 {a.phone}</span>}
+                  {a.email && <span className="muted">✉️ {a.email}</span>}
+                </>
+              ) : (
+                <span className="muted">🛡️ {t('ဆက်သွယ်ရန် — UMTK မှတဆင့်')}</span>
+              )}
               <span className="muted">🏠 {data.listings.length} {t('စာရင်း')}</span>
             </div>
           </div>

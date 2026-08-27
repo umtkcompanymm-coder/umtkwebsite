@@ -53,10 +53,10 @@ export default function PortalDashboard() {
       </div>
 
       {me && (
-        <div className="chart-card mb-4">
-          <div className="row-between mb-2">
-            <div className="card-title">💳 {t('Plan')}: {me.paid ? 'Paid' : 'Free'} — {t('စာရင်း')} {s.total ?? 0}/{me.paid ? '∞' : (me.user?.listing_limit ?? 5)}</div>
-            <span className="muted text-sm">{t('ပိုတင်ရန် paid plan သို့ အဆင့်မြှင့်ရန် စနစ်စီမံခန့်ခွဲသူကို ဆက်သွယ်ပါ')}</span>
+        <div className="chart-card mb-4" style={{ borderColor: 'var(--success, #16a34a)', background: 'var(--success-50, #f0fdf4)' }}>
+          <div className="row-between">
+            <div className="card-title">🎫 {t('စာရင်းတင်ခြင်း')}: {t('လုံးဝ အခမဲ့ — အကန့်အသတ်မဲ့')}</div>
+            <span className="muted text-sm">{t('စုစုပေါင်း စာရင်း')}: {s.total ?? 0}</span>
           </div>
         </div>
       )}

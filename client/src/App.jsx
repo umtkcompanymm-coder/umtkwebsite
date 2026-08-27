@@ -40,6 +40,7 @@ const AboutPageAdmin = lazy(() => import('./pages/admin/AboutPageAdmin.jsx'));
 const BackupPage = lazy(() => import('./pages/admin/BackupPage.jsx'));
 const InquiriesPage = lazy(() => import('./pages/admin/InquiriesPage.jsx'));
 const InquiryDetail = lazy(() => import('./pages/admin/InquiryDetail.jsx'));
+const ReportsPage = lazy(() => import('./pages/admin/ReportsPage.jsx'));
 const WantedPage = lazy(() => import('./pages/admin/WantedPage.jsx'));
 const AccountSettings = lazy(() => import('./pages/admin/AccountSettings.jsx'));
 const HelpPage = lazy(() => import('./pages/admin/HelpPage.jsx'));
@@ -187,6 +188,7 @@ export default function App() {
         <Route path="admin" element={<RequirePerm perm={['users.manage', 'groups.manage', 'locations.manage', 'settings.manage', 'announcements.manage', 'inquiries.manage']}><Page variant="form"><AdminPanel /></Page></RequirePerm>} />
         <Route path="inquiries" element={<RequirePerm perm="inquiries.manage"><Page variant="table"><InquiriesPage /></Page></RequirePerm>} />
         <Route path="inquiries/:id" element={<RequirePerm perm="inquiries.manage"><Page variant="detail"><InquiryDetail /></Page></RequirePerm>} />
+        <Route path="property-reports" element={<RequirePerm perm="properties.edit"><Page variant="table"><ReportsPage /></Page></RequirePerm>} />
         <Route path="wanted" element={<RequirePerm perm="wanted.manage"><Page variant="table"><WantedPage /></Page></RequirePerm>} />
         <Route path="settings" element={<RequirePerm perm="settings.manage"><Page variant="form"><SettingsPage /></Page></RequirePerm>} />
         <Route path="about-page" element={<RequirePerm perm="settings.manage"><Page variant="form"><AboutPageAdmin /></Page></RequirePerm>} />
