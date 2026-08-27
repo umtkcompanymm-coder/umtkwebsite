@@ -1,5 +1,8 @@
 # 🏠 UMTK Real Estate Management System
 
+[![CI — Client Tests](https://github.com/heinzawkoservice/umtknewapp/actions/workflows/ci.yml/badge.svg)](https://github.com/heinzawkoservice/umtknewapp/actions/workflows/ci.yml)
+[![Lighthouse CI](https://github.com/heinzawkoservice/umtknewapp/actions/workflows/lighthouse.yml/badge.svg)](https://github.com/heinzawkoservice/umtknewapp/actions/workflows/lighthouse.yml)
+
 အိမ်၊ ခြံ၊ မြေ အကျိုးဆောင် လုပ်ငန်းများအတွက် အပြည့်အစုံ Web App — Admin (Webapp) နှင့် Customer Website နှစ်ခုလုံး ပါဝင်သည်။
 
 ---
@@ -18,7 +21,7 @@
 | 🔐 **လုံခြုံရေး** | Login rate-limit · 2FA (Email OTP / Authenticator TOTP) · User Permission / Group · Password-on-save · Activity log · ပြောင်းလဲမှုမှတ်တမ်း (History) |
 | 🌐 **Website (Customer View)** | အိမ်ခြံမြေစာရင်း ရှာဖွေ/စစ်ထုတ် · မြေပုံ · ကြော်ငြာ/သတင်း · ဆက်သွယ်ရန် (WhatsApp/Viber/Telegram/Gmail) · EN/MM ဘာသာပြန် · Dark Mode · PWA (ဖုန်းမှာ App လိုထည့်လို့ရ) |
 | ⚙️ **Administration** | Company Logo/အမည် · Theme အရောင် · Font (Pyidaungsu) · Website အကျယ် · Unit စာရင်းများ · မြို့နယ်/ရပ်ကွက်စာရင်း · အကျိုးဆောင်များ · Backup & Restore |
-| 🧪 **Automated Test** | `server/test` — node:test API/security tests (လက်ရှိ 92 tests — Auth / Permission / Properties CRUD / Upload Security / CSRF / Excel / Backup / Cloud / Views / Knowledge) |
+| 🧪 **Automated Test** | `server/test` — node:test API/security tests (လက်ရှိ 103 tests — Auth / Permission / Properties CRUD / Featured / Upload Security / CSRF / Excel / Backup / Cloud / Views / Knowledge) |
 
 ---
 
