@@ -150,6 +150,11 @@ function UsersTab() {
     try { await api.put(`/api/admin/users/${u.id}`, { active: !u.active }); toast(u.active ? t('အကောင့် ပိတ်ပြီးပါပြီ') : t('အကောင့် ဖွင့်ပြီးပါပြီ')); load(); }
     catch (e) { toast(e.message, 'error'); }
   };
+  // ✔️ Verified အမှတ်အသား — ပြင်ပ Agent အကောင့်ကို အတည်ပြုလျှင် public profile/စာရင်းများတွင် ✔️ ပြသည်
+  const toggleVerify = async (u) => {
+    try { await api.put(`/api/admin/users/${u.id}`, { agent_verified: !u.agent_verified }); toast(u.agent_verified ? t('Verified ဖြုတ်ပြီးပါပြီ') : t('✔️ Verified ပေးပြီးပါပြီ')); load(); }
+    catch (e) { toast(e.message, 'error'); }
+  };
   const del = async (u) => {
     if (!(await confirm({ title: t('User ဖျက်မည်'), message: `"${u.username}" ကို ဖျက်မည်လား?`, danger: true, okText: t('ဖျက်မည်') }))) return;
     try { await api.del(`/api/admin/users/${u.id}`); toast('ဖျက်ပြီးပါပြီ'); load(); }
@@ -194,9 +199,12 @@ function UsersTab() {
                     <div className="col" style={{ gap: 3, alignItems: 'flex-start' }}>
                       <span className={`badge badge-${u.role}`}>{ROLE_LABELS[u.role] || u.role}</span>
                       {u.role === 'agent' && (
-                        u.plan_tier === 'paid' && (!u.plan_until || new Date(u.plan_until) > new Date())
-                          ? <span className="badge" style={{ background: '#fef3c7', color: '#92400e' }}>⭐ Paid{u.plan_until ? ` · ${String(u.plan_until).slice(0, 10)}` : ''}</span>
-                          : <span className="badge" style={{ background: 'var(--surface-2)', color: 'var(--text-2)' }}>Free</span>
+                        <>
+                          {u.plan_tier === 'paid' && (!u.plan_until || new Date(u.plan_until) > new Date())
+                            ? <span className="badge" style={{ background: '#fef3c7', color: '#92400e' }}>⭐ Paid{u.plan_until ? ` · ${String(u.plan_until).slice(0, 10)}` : ''}</span>
+                            : <span className="badge" style={{ background: 'var(--surface-2)', color: 'var(--text-2)' }}>Free</span>}
+                          {u.agent_verified && <span className="badge" style={{ background: '#dcfce7', color: '#166534' }}>✔️ {t('Verified')}</span>}
+                        </>
                       )}
                     </div>
                   </td>
@@ -206,7 +214,14 @@ function UsersTab() {
                   <td><span className={`badge ${u.active ? 'badge-available' : 'badge-cancelled'}`}>{u.active ? t('ဖွင့်ထား') : t('ပိတ်ထား')}</span></td>
                   <td>
                     <div className="row" style={{ gap: 5 }}>
-                      {u.role === 'agent' && <button className="btn btn-sm btn-outline" onClick={() => setPlanUser(u)}>💳 Plan</button>}
+                      {u.role === 'agent' && (
+                        <>
+                          <button className="btn btn-sm btn-outline" onClick={() => toggleVerify(u)} title={t('ပြင်ပ Agent ကို အတည်ပြုချက် ✔️ ပေး/ဖြုတ်')}>
+                            {u.agent_verified ? '✔️ ' + t('ဖြုတ်မည်') : '✔️ ' + t('Verify')}
+                          </button>
+                          <button className="btn btn-sm btn-outline" onClick={() => setPlanUser(u)}>💳 Plan</button>
+                        </>
+                      )}
                       <button className="btn btn-sm btn-outline" onClick={() => setResetUser(u)}>{t('စကားဝှက်ပြန်')}</button>
                       <button className="icon-btn" onClick={() => { setEditing(u); setShowForm(true); }}><IconEdit /></button>
                       <button className="icon-btn danger" onClick={() => del(u)} disabled={me?.id === u.id}><IconTrash /></button>

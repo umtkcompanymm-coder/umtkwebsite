@@ -539,6 +539,8 @@ router.get('/agents', async (req, res) => {
   const cfg = await getMonetizationConfig();
   for (const a of rows.rows) {
     a.direct_contact = isEffectivelyPaid(a, cfg);
+    // plan_paid — လစဉ်ကြေး အမှန်တကယ် ပေးထားမှသာ true (free mode တွင် အားလုံး direct ဖြစ်သော်လည်း လစဉ်ကြေး ပေးထားသည်ဟု မဆိုလို)
+    a.plan_paid = a.plan_tier === 'paid' && (!a.plan_until || new Date(a.plan_until) > new Date());
     if (!a.direct_contact) a.phone = '';
     delete a.plan_tier; delete a.plan_until;
   }

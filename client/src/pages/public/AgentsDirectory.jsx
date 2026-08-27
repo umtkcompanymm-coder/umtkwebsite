@@ -44,9 +44,11 @@ export default function AgentsDirectory() {
                   {a.agency_name && <div className="muted text-sm" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.agency_name}</div>}
                   <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
                     <span className="badge" style={{ background: 'var(--surface-2)', color: 'var(--text-2)' }}>🏠 {a.listing_count ?? 0} {t('စာရင်း')}</span>
-                    {a.direct_contact
+                    {a.plan_paid
                       ? <span className="badge" style={{ background: '#fef3c7', color: '#92400e' }}>⭐ Paid</span>
-                      : <span className="badge" style={{ background: '#dbeafe', color: '#1e40af' }}>🏢 {t('UMTK မှတဆင့်')}</span>}
+                      : a.direct_contact
+                        ? <span className="badge" style={{ background: '#dcfce7', color: '#166534' }}>✅ {t('တိုက်ရိုက် ဆက်သွယ်နိုင်')}</span>
+                        : <span className="badge" style={{ background: '#dbeafe', color: '#1e40af' }}>🏢 {t('UMTK မှတဆင့်')}</span>}
                   </div>
                 </div>
               </div>

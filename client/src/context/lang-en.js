@@ -2110,5 +2110,12 @@ const EN = {
   'UMTK မှတဆင့်': 'Via UMTK',
   'Agent တိုက်ရိုက်': 'Direct to agent',
   'Company (UMTK) မှတဆင့်': 'Via company (UMTK)',
+  'Verified': 'Verified',
+  'Verify': 'Verify',
+  'ဖြုတ်မည်': 'Remove',
+  'ပြင်ပ Agent ကို အတည်ပြုချက် ✔️ ပေး/ဖြုတ်': 'Grant / remove the verified badge for this external agent',
+  'Verified ဖြုတ်ပြီးပါပြီ': 'Verified badge removed',
+  '✔️ Verified ပေးပြီးပါပြီ': '✔️ Marked as verified',
+  'တိုက်ရိုက် ဆက်သွယ်နိုင်': 'Direct contact available',
 };
 export default EN;

@@ -243,6 +243,7 @@ const EN_SITE = {
   'ပြင်ပ Company/Agency/Agent များ — ⭐ Paid အကျိုးဆောင်ကို ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်သည်': 'External companies, agencies & agents — ⭐ paid agents can be contacted directly by customers',
   'အကျိုးဆောင် မရှိသေးပါ': 'No agents yet',
   'UMTK မှတဆင့်': 'Via UMTK',
+  'တိုက်ရိုက် ဆက်သွယ်နိုင်': 'Direct contact available',
 };
 
 export function LangProvider({ children }) {
