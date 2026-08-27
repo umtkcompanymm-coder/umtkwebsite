@@ -1567,12 +1567,12 @@ describe('Public Marketplace — Agent accounts', () => {
     password: 'alicepass123', agency_name: 'Alice Properties', ...over,
   });
 
-  it('register → 201 role=agent, auto-login, listing_limit 5', async () => {
+  it('register → 201 role=agent, auto-login, unlimited listing_limit', async () => {
     const r = await request(port, '/api/auth/register', { method: 'POST', body: agentBody() });
     assert.equal(r.status, 201);
     assert.equal(r.body.user.role, 'agent');
     assert.equal(r.body.user.agency_name, 'Alice Properties');
-    assert.equal(r.body.user.listing_limit, 5);
+    assert.equal(r.body.user.listing_limit, 999999);
     assert.ok(r.cookie, 'register should auto-login (session cookie)');
     assert.ok(r.csrf, 'register should set CSRF cookie');
   });
@@ -1638,22 +1638,16 @@ describe('Public Marketplace — Agent accounts', () => {
     assert.equal(bobList.body.total, 0);
   });
 
-  it('free-tier quota — 6th listing rejected with 403', async () => {
+  it('free posting — unlimited listings (no quota)', async () => {
     const alice = await login(port, 'alice@test.com', 'alicepass123');
-    // Alice already has 1 → add 4 more (limit 5)
-    for (let i = 0; i < 4; i++) {
+    // Alice already has 1 → add 5 more (ယခင် free-tier limit 5 ကို ကျော်လွန်၍လည်း ရသည်)
+    for (let i = 0; i < 5; i++) {
       const c = await request(port, '/api/agent/properties', {
         method: 'POST', cookie: alice.cookie, csrfCookie: alice.csrf, csrfHeader: alice.csrf,
-        body: { title: `Alice Listing ${i + 2}`, type: 'land', purpose: 'sale', price: 100000000, currency: 'MMK' },
+        body: { title: `Alice Free Listing ${i + 2}`, type: 'land', purpose: 'sale', price: 100000000, currency: 'MMK' },
       });
-      assert.equal(c.status, 201);
+      assert.equal(c.status, 201, `listing ${i + 2} should post (free/unlimited)`);
     }
-    const over = await request(port, '/api/agent/properties', {
-      method: 'POST', cookie: alice.cookie, csrfCookie: alice.csrf, csrfHeader: alice.csrf,
-      body: { title: 'Sixth Listing', type: 'land', purpose: 'sale', price: 50000000, currency: 'MMK' },
-    });
-    assert.equal(over.status, 403);
-    assert.match(over.body.error, /Free tier/);
   });
 
   it('public agent profile shows active listings', async () => {
@@ -1661,7 +1655,7 @@ describe('Public Marketplace — Agent accounts', () => {
     const prof = await request(port, `/api/public/agents/${alice.body.user.id}`);
     assert.equal(prof.status, 200);
     assert.equal(prof.body.agent.full_name, 'Alice Agent');
-    assert.ok(prof.body.listings.length >= 5, 'profile should list agent active listings');
+    assert.ok(prof.body.listings.length >= 6, 'profile should list all agent active listings (unlimited)');
     const dir = await request(port, '/api/public/agents');
     assert.ok(dir.body.items.some((a) => a.id === alice.body.user.id), 'directory should include agent');
   });
@@ -1682,5 +1676,184 @@ describe('Public Marketplace — Agent accounts', () => {
     assert.equal(del.status, 200);
     const after = await request(port, '/api/agent/properties', { cookie: alice.cookie });
     assert.ok(!after.body.items.some((p) => p.id === pid), 'deleted listing should be gone');
+  });
+});
+
+// ============================================================
+// 🚩 Listing reports (scam/spam ကာကွယ်ရေး)
+// ============================================================
+describe('Listing reports — public 🚩 + admin resolve/takedown', () => {
+  let reportPropId = null;
+
+  it('public report → 201 · admin list shows it', async () => {
+    // agent alice (marketplace tests မှ) ရှိပြီးသား — သူ့စာရင်း တစ်ခုကို report လုပ်သည်
+    const alice = await login(port, 'alice@test.com', 'alicepass123');
+    const mine = await request(port, '/api/agent/properties', { cookie: alice.cookie });
+    reportPropId = mine.body.items[0].id;
+    assert.ok(reportPropId, 'alice should have a listing to report');
+
+    const r = await request(port, `/api/public/properties/${reportPropId}/report`, {
+      method: 'POST',
+      body: { reason: 'အတုအယောင် / မရှိသော စာရင်း', details: 'ဖုန်းကိုင်လို့ မရပါ', name: 'Khaing', phone: '0912345678' },
+    });
+    assert.equal(r.status, 201);
+
+    const list = await request(port, '/api/properties/reports?status=open', { cookie: adminCookie });
+    assert.equal(list.status, 200);
+    assert.ok(list.body.open_count >= 1, 'admin should see open report count');
+    const found = list.body.items.find((x) => x.property_id === reportPropId);
+    assert.ok(found, 'report should appear in admin list');
+    assert.equal(found.reason, 'အတုအယောင် / မရှိသော စာရင်း');
+    assert.equal(found.reporter_name, 'Khaing');
+  });
+
+  it('report missing reason → 400', async () => {
+    const r = await request(port, `/api/public/properties/${reportPropId}/report`, {
+      method: 'POST',
+      body: { details: 'no reason' },
+    });
+    assert.equal(r.status, 400);
+  });
+
+  it('admin resolve → status resolved', async () => {
+    const list = await request(port, '/api/properties/reports?status=open', { cookie: adminCookie });
+    const rep = list.body.items.find((x) => x.property_id === reportPropId);
+    const r = await request(port, `/api/properties/reports/${rep.id}`, {
+      method: 'PATCH', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { status: 'resolved' },
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.report.status, 'resolved');
+  });
+
+  it('staff without properties.edit permission → 403', async () => {
+    const list = await request(port, '/api/properties/reports', { cookie: nopermCookie });
+    assert.equal(list.status, 403);
+  });
+
+  it('admin takedown deletes the listing and closes report', async () => {
+    // report အသစ် တစ်ခု ပြန်ဖွင့်
+    await request(port, `/api/public/properties/${reportPropId}/report`, {
+      method: 'POST',
+      body: { reason: 'Spam / ကြော်ငြာ လွန်း', name: 'Moe' },
+    });
+    const list = await request(port, '/api/properties/reports?status=open', { cookie: adminCookie });
+    const rep = list.body.items.find((x) => x.property_id === reportPropId);
+    const r = await request(port, `/api/properties/reports/${rep.id}`, {
+      method: 'DELETE', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.property_deleted, true);
+    const gone = await request(port, `/api/public/properties/${reportPropId}`);
+    assert.equal(gone.status, 404, 'listing should be gone after takedown');
+  });
+});
+
+// ============================================================
+// 💰 Monetization — Agent လစဉ်ကြေးစနစ် (inquiry routing + direct contact)
+// ကုမ္ပဏီက ငွေကောက်ခံမည့်အချိန်ကို ရွေးနိုင်: free (အားလုံး) / trial (ရက်အထိ) / paid
+// paid ပေးထားသော agent သာ ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင် — မပေးရသေးသူ → Company မှတဆင့်
+// ============================================================
+describe('Monetization — inquiry routing & direct contact', () => {
+  let aliceId = null;
+  let alicePropId = null;
+
+  it('free mode (default) — inquiry routed to agent, detail has direct contact', async () => {
+    const alice = await login(port, 'alice@test.com', 'alicepass123');
+    aliceId = alice.body.user.id;
+    const mine = await request(port, '/api/agent/properties', { cookie: alice.cookie });
+    alicePropId = mine.body.items[0].id;
+    assert.ok(alicePropId, 'alice should have a listing');
+
+    const r = await request(port, '/api/public/inquiries', {
+      method: 'POST',
+      body: { property_id: alicePropId, name: 'Buyer U', phone: '09987654321', message: 'ဈေး ညှိနိုင်လား?' },
+    });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.inquiry.routed_to, 'agent', 'free mode → agent routed');
+
+    const inbox = await request(port, '/api/agent/inquiries', { cookie: alice.cookie });
+    assert.ok(inbox.body.items.some((i) => i.id === r.body.inquiry.id), 'agent inbox shows inquiry in free mode');
+
+    const pub = await request(port, `/api/public/properties/${alicePropId}`);
+    assert.equal(pub.body.property.direct_contact, true, 'free mode → direct contact available');
+    assert.equal(pub.body.property.owner.id, aliceId);
+    assert.ok(pub.body.property.owner.phone, 'owner phone exposed in free mode');
+  });
+
+  it('paid mode — free agent: inquiry routed to company, contact hidden', async () => {
+    const s = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { monetization_mode: 'paid' },
+    });
+    assert.equal(s.status, 200);
+
+    const alice = await login(port, 'alice@test.com', 'alicepass123');
+    const r = await request(port, '/api/public/inquiries', {
+      method: 'POST',
+      body: { property_id: alicePropId, name: 'Buyer V', phone: '09111110000', message: 'test' },
+    });
+    assert.equal(r.body.inquiry.routed_to, 'company', 'paid mode + free agent → company routed');
+
+    const inbox = await request(port, '/api/agent/inquiries', { cookie: alice.cookie });
+    assert.ok(!inbox.body.items.some((i) => i.id === r.body.inquiry.id), 'free agent inbox must NOT show company-routed inquiry');
+
+    const pub = await request(port, `/api/public/properties/${alicePropId}`);
+    assert.equal(pub.body.property.direct_contact, false, 'paid mode + free agent → no direct contact');
+    assert.equal(pub.body.property.owner.phone, '', 'owner phone hidden for free agent in paid mode');
+    assert.equal(pub.body.property.owner.email, '', 'owner email hidden for free agent in paid mode');
+
+    const prof = await request(port, `/api/public/agents/${aliceId}`);
+    assert.equal(prof.body.agent.direct_contact, false, 'agent profile hides direct contact in paid mode');
+    assert.equal(prof.body.agent.phone, '', 'agent profile phone hidden');
+  });
+
+  it('admin marks agent paid → direct contact restored + inbox works', async () => {
+    const u = await request(port, `/api/admin/users/${aliceId}`, {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { plan_tier: 'paid', plan_until: null },
+    });
+    assert.equal(u.status, 200);
+
+    const alice = await login(port, 'alice@test.com', 'alicepass123');
+    const me = await request(port, '/api/agent/me', { cookie: alice.cookie });
+    assert.equal(me.body.paid, true);
+    assert.equal(me.body.direct_contact, true);
+    assert.equal(me.body.monetization.mode, 'paid');
+
+    const pub = await request(port, `/api/public/properties/${alicePropId}`);
+    assert.equal(pub.body.property.direct_contact, true, 'paid agent → direct contact restored');
+    assert.ok(pub.body.property.owner.phone, 'paid agent phone visible');
+
+    const r = await request(port, '/api/public/inquiries', {
+      method: 'POST',
+      body: { property_id: alicePropId, name: 'Buyer W', phone: '09222220000' },
+    });
+    assert.equal(r.body.inquiry.routed_to, 'agent', 'paid agent → inquiry to agent');
+    const inbox = await request(port, '/api/agent/inquiries', { cookie: alice.cookie });
+    assert.ok(inbox.body.items.some((i) => i.id === r.body.inquiry.id), 'paid agent inbox shows inquiry');
+  });
+
+  it('trial mode — free until future date, then paid rules apply', async () => {
+    const s = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { monetization_mode: 'trial', monetization_free_until: '2999-01-01' },
+    });
+    assert.equal(s.status, 200);
+    const pub = await request(port, `/api/public/properties/${alicePropId}`);
+    assert.equal(pub.body.property.direct_contact, true, 'trial period → still direct');
+  });
+
+  it('cleanup — restore totally-free mode and free plan', async () => {
+    await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { monetization_mode: 'free', monetization_free_until: '' },
+    });
+    await request(port, `/api/admin/users/${aliceId}`, {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { plan_tier: 'free', plan_until: null },
+    });
+    const pub = await request(port, `/api/public/properties/${alicePropId}`);
+    assert.equal(pub.body.property.direct_contact, true, 'back to free → direct contact everywhere');
   });
 });
