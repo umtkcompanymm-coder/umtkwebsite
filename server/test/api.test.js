@@ -1557,3 +1557,130 @@ describe('Wanted Listings — buyer posts, agent matches', () => {
     assert.ok(!l.body.items.some((x) => x.id === id), 'deleted wanted should be gone');
   });
 });
+
+// ============================================================
+// 🏪 Public Marketplace — Agent အကောင့် (register/portal/isolation/quota)
+// ============================================================
+describe('Public Marketplace — Agent accounts', () => {
+  const agentBody = (over = {}) => ({
+    full_name: 'Alice Agent', email: 'alice@test.com', phone: '09123456789',
+    password: 'alicepass123', agency_name: 'Alice Properties', ...over,
+  });
+
+  it('register → 201 role=agent, auto-login, listing_limit 5', async () => {
+    const r = await request(port, '/api/auth/register', { method: 'POST', body: agentBody() });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.user.role, 'agent');
+    assert.equal(r.body.user.agency_name, 'Alice Properties');
+    assert.equal(r.body.user.listing_limit, 5);
+    assert.ok(r.cookie, 'register should auto-login (session cookie)');
+    assert.ok(r.csrf, 'register should set CSRF cookie');
+  });
+
+  it('register duplicate email → 409', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST', body: agentBody({ full_name: 'Alice 2', phone: '09111111111' }),
+    });
+    assert.equal(r.status, 409);
+  });
+
+  it('register invalid email / short password → 400', async () => {
+    const bad1 = await request(port, '/api/auth/register', { method: 'POST', body: agentBody({ email: 'not-an-email' }) });
+    assert.equal(bad1.status, 400);
+    const bad2 = await request(port, '/api/auth/register', { method: 'POST', body: agentBody({ password: 'short' }) });
+    assert.equal(bad2.status, 400);
+  });
+
+  it('login by email works for agent', async () => {
+    const r = await login(port, 'alice@test.com', 'alicepass123');
+    assert.ok(r.cookie);
+    assert.equal(r.body.user.role, 'agent');
+  });
+
+  it('agent portal requires agent role (staff → 403)', async () => {
+    const r = await request(port, '/api/agent/me', { cookie: staffCookie });
+    assert.equal(r.status, 403);
+  });
+
+  it('agent creates own listing → auto-publish to public site', async () => {
+    const alice = await login(port, 'alice@test.com', 'alicepass123');
+    const c = await request(port, '/api/agent/properties', {
+      method: 'POST', cookie: alice.cookie, csrfCookie: alice.csrf, csrfHeader: alice.csrf,
+      body: { title: 'Alice Test House', type: 'house', purpose: 'sale', price: 250000000, currency: 'MMK', township: 'Bahan', region: 'Yangon' },
+    });
+    assert.equal(c.status, 201);
+    assert.equal(c.body.property.owner_user_id, alice.body.user.id);
+    assert.equal(c.body.property.is_active, true, 'auto-publish');
+    assert.match(c.body.property.code, /^TEST-\d{4}$/);
+    const pub = await request(port, '/api/public/properties');
+    assert.ok(pub.body.items.some((p) => p.id === c.body.property.id), 'agent listing should be publicly visible');
+  });
+
+  it('tenant isolation — other agent cannot edit/delete own listing', async () => {
+    const alice = await login(port, 'alice@test.com', 'alicepass123');
+    const bobReg = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Bob Agent', email: 'bob@test.com', phone: '09876543210', password: 'bobpass123', agency_name: 'Bob Realty' },
+    });
+    assert.equal(bobReg.status, 201);
+    const bob = await login(port, 'bob@test.com', 'bobpass123');
+    const mine = await request(port, '/api/agent/properties', { cookie: alice.cookie });
+    const pid = mine.body.items[0].id;
+    const put = await request(port, `/api/agent/properties/${pid}`, {
+      method: 'PUT', cookie: bob.cookie, csrfCookie: bob.csrf, csrfHeader: bob.csrf, body: { title: 'hacked' },
+    });
+    assert.equal(put.status, 404, 'other agent should not see/edit foreign listing');
+    const del = await request(port, `/api/agent/properties/${pid}`, {
+      method: 'DELETE', cookie: bob.cookie, csrfCookie: bob.csrf, csrfHeader: bob.csrf,
+    });
+    assert.equal(del.status, 404);
+    const bobList = await request(port, '/api/agent/properties', { cookie: bob.cookie });
+    assert.equal(bobList.body.total, 0);
+  });
+
+  it('free-tier quota — 6th listing rejected with 403', async () => {
+    const alice = await login(port, 'alice@test.com', 'alicepass123');
+    // Alice already has 1 → add 4 more (limit 5)
+    for (let i = 0; i < 4; i++) {
+      const c = await request(port, '/api/agent/properties', {
+        method: 'POST', cookie: alice.cookie, csrfCookie: alice.csrf, csrfHeader: alice.csrf,
+        body: { title: `Alice Listing ${i + 2}`, type: 'land', purpose: 'sale', price: 100000000, currency: 'MMK' },
+      });
+      assert.equal(c.status, 201);
+    }
+    const over = await request(port, '/api/agent/properties', {
+      method: 'POST', cookie: alice.cookie, csrfCookie: alice.csrf, csrfHeader: alice.csrf,
+      body: { title: 'Sixth Listing', type: 'land', purpose: 'sale', price: 50000000, currency: 'MMK' },
+    });
+    assert.equal(over.status, 403);
+    assert.match(over.body.error, /Free tier/);
+  });
+
+  it('public agent profile shows active listings', async () => {
+    const alice = await login(port, 'alice@test.com', 'alicepass123');
+    const prof = await request(port, `/api/public/agents/${alice.body.user.id}`);
+    assert.equal(prof.status, 200);
+    assert.equal(prof.body.agent.full_name, 'Alice Agent');
+    assert.ok(prof.body.listings.length >= 5, 'profile should list agent active listings');
+    const dir = await request(port, '/api/public/agents');
+    assert.ok(dir.body.items.some((a) => a.id === alice.body.user.id), 'directory should include agent');
+  });
+
+  it('toggle active hides from public; delete removes own listing', async () => {
+    const alice = await login(port, 'alice@test.com', 'alicepass123');
+    const mine = await request(port, '/api/agent/properties', { cookie: alice.cookie });
+    const pid = mine.body.items[0].id;
+    const off = await request(port, `/api/agent/properties/${pid}/active`, {
+      method: 'PATCH', cookie: alice.cookie, csrfCookie: alice.csrf, csrfHeader: alice.csrf, body: { is_active: false },
+    });
+    assert.equal(off.body.property.is_active, false);
+    const pub = await request(port, '/api/public/properties');
+    assert.ok(!pub.body.items.some((p) => p.id === pid), 'inactive listing should hide from public');
+    const del = await request(port, `/api/agent/properties/${pid}`, {
+      method: 'DELETE', cookie: alice.cookie, csrfCookie: alice.csrf, csrfHeader: alice.csrf,
+    });
+    assert.equal(del.status, 200);
+    const after = await request(port, '/api/agent/properties', { cookie: alice.cookie });
+    assert.ok(!after.body.items.some((p) => p.id === pid), 'deleted listing should be gone');
+  });
+});

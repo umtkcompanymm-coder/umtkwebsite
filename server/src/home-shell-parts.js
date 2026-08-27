@@ -9,6 +9,7 @@ const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt
 export const HERO_H1 = "သင်လိုချင်သော အိမ်၊ ခြံ၊ မြေ — ဤနေရာတွင် ရှာဖွေပါ";
 const SVG_ATTRS = "viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"";
 const GEAR_SVG = `<svg ${SVG_ATTRS}><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.2a1.7 1.7 0 00-1-1.5 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.2a1.7 1.7 0 001.5-1 1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3h.1a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.2a1.7 1.7 0 001 1.5h.1a1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9v.1a1.7 1.7 0 001.5 1h.2a2 2 0 110 4h-.2a1.7 1.7 0 00-1.5 1z"></path></svg>`;
+const USER_SVG = `<svg ${SVG_ATTRS}><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>`;
 const MENU_SVG = `<svg ${SVG_ATTRS}><path d="M3 6h18M3 12h18M3 18h18"></path></svg>`;
 const CHEV_SVG = `<svg ${SVG_ATTRS}><path d="M6 9l6 6 6-6"></path></svg>`;
 
@@ -52,10 +53,11 @@ export function prerenderHomeShell(brand) {
 // nav/hero builders — စာသားနှင့် structure က Home.jsx/SiteLayout.jsx နှင့် အတိအကျ ကိုက်ညေံရမည်
 const nav = (logoHtml, nameHtml, gearSvg, menuSvg) => `<nav class="site-nav"><div class="site-nav-inner">` +
   `<a class="site-logo" href="/">${logoHtml}<span>${nameHtml}</span></a>` +
-  `<div class="site-links"><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/contact">ဆက်သွယ်ရန်</a><a class="admin-link" title="Admin" href="/login">${gearSvg} Admin</a></div>` +
+  `<div class="site-links"><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/contact">ဆက်သွယ်ရန်</a></div>` +
+  `<div class="site-actions"><div class="site-login"><button type="button" class="site-login-btn" aria-expanded="false" aria-haspopup="true">${USER_SVG} ဝင်ရန်</button></div></div>` +
   `<button type="button" class="site-menu-btn " aria-label="မီနူး" aria-expanded="false">${menuSvg}</button>` +
   `</div>` +
-  `<div class="site-mobile-menu "><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/contact">ဆက်သွယ်ရန်</a><a class="admin-link" href="/login">${gearSvg} Admin</a><div class="mobile-lang"><span class="mobile-lang-label">🌐 ဘာသာစကား</span><div class="mobile-lang-toggle" role="group" aria-label="ဘာသာစကား"><button type="button" class="on" aria-pressed="true">မြန်မာ</button><button type="button" class="" aria-pressed="false">English</button></div></div></div>` +
+  `<div class="site-mobile-menu "><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/contact">ဆက်သွယ်ရန်</a><div class="mobile-login"><a href="/login">${gearSvg} Staff / Admin ဝင်ရန်</a><a href="/portal/login">🏪 Agent / Company ဝင်ရန်</a></div><div class="mobile-lang"><span class="mobile-lang-label">🌐 ဘာသာစကား</span><div class="mobile-lang-toggle" role="group" aria-label="ဘာသာစကား"><button type="button" class="on" aria-pressed="true">မြန်မာ</button><button type="button" class="" aria-pressed="false">English</button></div></div></div>` +
   `</nav>`;
 // brandHero=true ဆိုလျှင် — ကုမ္ပဏီ အမည် + logo + tagline ထင်ရှားစွာ (brand_hero ဆက်တင်)
 // ⚠️ element အကြား whitespace တစ်လုံးမျှ မထည့်ရ (Home.jsx ၏ brand hero markup နှင့် byte-exact ဖြစ်ရန်)

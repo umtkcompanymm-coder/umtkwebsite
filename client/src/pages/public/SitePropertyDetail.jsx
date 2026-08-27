@@ -314,6 +314,14 @@ export default function SitePropertyDetail() {
             </form>
           </div>
 
+          {p.owner_user_id && (
+            <div className="card card-pad mt-4">
+              <div className="card-title">🏪 {t('စာရင်းတင်သူ')}</div>
+              <p className="text-sm muted" style={{ marginBottom: 10 }}>{t('ဤစာရင်းကို အကျိုးဆောင်/ကုမ္ပဏီ မှ တင်ထားခြင်း ဖြစ်သည် — ပရိုဖိုင်နှင့် အခြားစာရင်းများ ကြည့်ရန်')}</p>
+              <Link to={`/agent/${p.owner_user_id}`} className="btn btn-outline btn-block">{t('🏪 အကျိုးဆောင် ပရိုဖိုင် ကြည့်ရန် →')}</Link>
+            </div>
+          )}
+
           <div className="card card-pad mt-4">
             <div className="card-title">{t('📱 ချက်ချင်း မေးမြန်းရန်')}</div>
             <p className="text-sm muted" style={{ marginBottom: 10 }}>{t('အိမ်ခြံမြေနာမည်ပါပြီး — ခလုတ်နှိပ်လိုက်ရုံဖြင့် ဖုန်းအက်ပ်တွင် ဖွင့်ပေးပါမည်')}</p>

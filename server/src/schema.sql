@@ -50,6 +50,12 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_method TEXT NOT NULL DEFAULT 'ema
 ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_chat_id TEXT DEFAULT '';  -- Telegram Bot OTP အတွက် chat ID
 -- profile picture (Account Settings)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT DEFAULT '';
+-- Public Marketplace — ပြင်ပ Company/Agency/Agent အကောင့်များ (role='agent')
+ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_name TEXT DEFAULT '';      -- ကုမ္ပဏီ/အေဂျင်စီ အမည်
+ALTER TABLE users ADD COLUMN IF NOT EXISTS agent_verified BOOLEAN NOT NULL DEFAULT false;  -- verified badge (admin မှ ပေး)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_tier TEXT NOT NULL DEFAULT 'free';  -- 'free' | 'paid'
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_until TIMESTAMPTZ;          -- paid သက်တမ်း (NULL = အကန့်အသတ်မဲ့/current)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS listing_limit INTEGER NOT NULL DEFAULT 5;  -- free tier: စာရင်း အများဆုံး ၅ ခု
 
 -- Activity log (user actions)
 CREATE TABLE IF NOT EXISTS activity_logs (
@@ -153,6 +159,9 @@ ALTER TABLE properties ADD COLUMN IF NOT EXISTS instagram_url TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS linkedin_url TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS x_url TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS featured_until TIMESTAMPTZ;
+-- Public Marketplace — ပြင်ပ agent မှ တင်သော စာရင်း ပိုင်ရှင် (tenant isolation: ကိုယ့်စာရင်းကိုသာ စီမံနိုင်)
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_properties_owner_user ON properties (owner_user_id);
 CREATE INDEX IF NOT EXISTS idx_properties_featured ON properties (featured_until DESC) WHERE featured_until IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_properties_updated_at ON properties (updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_properties_type ON properties (type);

@@ -186,6 +186,14 @@ const EN_SITE = {
   'Dark Mode — စနစ်ဆက်တင်အတိုင်း ဖွင့်ထား (နှိပ်၍ ကိုယ်ပိုင် ပိတ်မည်)': 'Dark Mode — ON per system settings (click to override OFF)',
   'Dark Mode — ကိုယ်ပိုင်ရွေးချယ်မှု ပိတ်ထား (နှိပ်၍ ဖွင့်မည်)': 'Dark Mode — your personal choice is OFF (click to turn on)',
   'Dark Mode — စနစ်ဆက်တင်အတိုင်း ပိတ်ထား (နှိပ်၍ ကိုယ်ပိုင် ဖွင့်မည်)': 'Dark Mode — OFF per system settings (click to override ON)',
+
+  // ⚙️ Staff / Admin login — modern split-panel
+  '⚙️ Staff / Admin Portal': '⚙️ Staff / Admin Portal',
+  'သင့်အဖွဲ့၏ စီမံခန့်ခွဲမှု — စာရင်း၊ ဈေးနှုန်း၊ ဖောက်သည်၊ ဘဏ်စာရင်းများကို တစ်နေရာတည်းတွင် ထိန်းချုပ်ပါ': 'Run your agency — listings, pricing, clients & finances in one place',
+  '🏪 Agent/Company အတွက်': '🏪 For Agent/Company',
+  '⚙️ Staff / Admin ဝင်ရန်': '⚙️ Staff / Admin sign in',
+  '🔐 နှစ်ဆင့် အတည်ပြုချက်': '🔐 Two-factor verification',
+  '🏪 Agent/Company အကောင့်': '🏪 Agent/Company account',
 };
 
 export function LangProvider({ children }) {

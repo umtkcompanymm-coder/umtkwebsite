@@ -64,7 +64,8 @@ function genOtp() {
 router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
   const { username, password } = req.body || {};
   if (!username || !password) return res.status(400).json({ error: 'Username and password required' });
-  const user = await q1('SELECT * FROM users WHERE username = $1', [username]);
+  // username သို့မဟုတ် email ဖြင့် ဝင်နိုင်သည် (Public Marketplace — agent များက email ဖြင့် ဝင်သည်)
+  const user = await q1('SELECT * FROM users WHERE LOWER(username) = LOWER($1) OR LOWER(email) = LOWER($1) LIMIT 1', [String(username).trim()]);
   if (!user) { loginFailTracker.noteFailure(req); return res.status(401).json({ error: 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ' }); }
   if (!user.active) { loginFailTracker.noteFailure(req); return res.status(403).json({ error: 'အကောင့် ပိတ်ထားပါသည်' }); }
   const ok = await bcrypt.compare(password, user.password_hash);
@@ -172,6 +173,40 @@ router.post('/verify-otp', otpFailTracker, async (req, res) => {
   setSessionCookie(res, req, token);
   rotateCsrf(res, req);
   res.json({ user: { ...(await safeUser(user)), permissions } });
+});
+
+// ---------------- Public Marketplace — Agent/Company အကောင့် ဖွင့်ခြင်း ----------------
+// ပြင်ပ အကျိုးဆောင်/ကုမ္ပဏီ/အေဂျင်စီများ ကိုယ်တိုင် စာရင်းဖွင့်နိုင်သည် (role='agent') —
+// Admin ခွင့်ပြုချက် မလို · free tier: စာရင်း ၅ ခု အထိ · အောင်သည်နှင့် အလိုအလျောက် ဝင်ပြီးသား (auto-login)
+const registerLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 10, keyPrefix: 'register', message: 'အကောင့်ဖွင့်မှု များလွန်းသည် — ၁ နာရီအကြာတွင် ပြန်ကြိုးစားပါ' });
+
+router.post('/register', registerLimit, async (req, res) => {
+  const { full_name, email, phone, password, agency_name } = req.body || {};
+  if (!full_name || !String(full_name).trim()) return res.status(400).json({ error: 'အမည် ထည့်ပါ' });
+  const mail = String(email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return res.status(400).json({ error: 'Email မှန်ကန်စွာ ထည့်ပါ' });
+  if (!phone || !String(phone).trim()) return res.status(400).json({ error: 'ဖုန်းနံပါတ် ထည့်ပါ' });
+  if (!password || password.length < 8) return res.status(400).json({ error: 'စကားဝှက် အနည်းဆုံး 8 လုံး ထည့်ပါ' });
+  const dup = await q1('SELECT id FROM users WHERE LOWER(username) = $1 OR LOWER(email) = $1', [mail]);
+  if (dup) return res.status(409).json({ error: 'ဤ email ဖြင့် အကောင့် ရှိပြီးသားပါ — login လုပ်ပါ' });
+  const hash = await bcrypt.hash(password, 10);
+  const row = await q1(
+    `INSERT INTO users (username, password_hash, full_name, email, phone, role, agency_name, active, listing_limit)
+     VALUES ($1,$2,$3,$4,$5,'agent',$6,true,5) RETURNING *`,
+    [mail, hash, String(full_name).trim(), mail, String(phone).trim(), String(agency_name || '').trim()]
+  );
+  await logActivity({ id: row.id, username: row.username }, 'agent_register', 'user', row.id, { via: 'public' });
+  // ချက်ချင်း login (auto-login) — session cookie + CSRF token
+  const token = signToken(row);
+  const payload = jwt.decode(token);
+  await q1(
+    `INSERT INTO user_sessions (user_id, token_jti, user_agent, ip) VALUES ($1,$2,$3,$4)`,
+    [row.id, payload.jti, req.headers['user-agent'] || '', req.ip || req.socket?.remoteAddress || '']
+  );
+  setSessionCookie(res, req, token);
+  rotateCsrf(res, req);
+  const permissions = await getEffectivePermissions(row.id);
+  res.status(201).json({ user: { ...(await safeUser(row)), permissions } });
 });
 
 // စကားဝှက်မေ့လျှင် — email သို့ reset link ပို့
@@ -440,6 +475,11 @@ export async function safeUser(u) {
     totp_enabled: !!u.totp_enabled,
     telegram_linked: !!(u.telegram_chat_id && (await isTelegramEnabled())),
     must_change_password: !!u.must_change_password,
+    // Public Marketplace — agent profile fields
+    agency_name: u.agency_name || '',
+    agent_verified: !!u.agent_verified,
+    plan_tier: u.plan_tier || 'free',
+    listing_limit: u.listing_limit ?? 5,
   };
 }
 

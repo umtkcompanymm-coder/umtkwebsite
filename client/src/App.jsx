@@ -54,6 +54,15 @@ const SiteAbout = lazy(() => import('./pages/public/SiteAbout.jsx'));
 const PlacementPage = lazy(() => import('./pages/public/PlacementPage.jsx'));
 const SiteKnowledge = lazy(() => import('./pages/public/SiteKnowledge.jsx'));
 const LoanCalculator = lazy(() => import('./pages/public/LoanCalculator.jsx'));
+// 🏪 Public Marketplace — Agent/Company Portal (ပြင်ပ အကျိုးဆောင်များအတွက်)
+const AgentLogin = lazy(() => import('./pages/portal/AgentLogin.jsx'));
+const PortalLayout = lazy(() => import('./pages/portal/PortalLayout.jsx'));
+const PortalDashboard = lazy(() => import('./pages/portal/PortalDashboard.jsx'));
+const PortalListings = lazy(() => import('./pages/portal/PortalListings.jsx'));
+const PortalListingForm = lazy(() => import('./pages/portal/PortalListingForm.jsx'));
+const PortalInquiries = lazy(() => import('./pages/portal/PortalInquiries.jsx'));
+const PortalSettings = lazy(() => import('./pages/portal/PortalSettings.jsx'));
+const AgentProfile = lazy(() => import('./pages/public/AgentProfile.jsx'));
 
 function PageLoader({ variant }) {
   return <PageSkeleton variant={variant} />;
@@ -63,6 +72,15 @@ function RequireAuth({ children }) {
   const { user, loading } = useAuth();
   if (loading) return <PageSkeleton variant="generic" />;
   if (!user) return <Navigate to="/login" replace />;
+  return children;
+}
+
+// 🏪 Agent Portal — agent role ရှိမှသာ ဝင်နိုင်သည် (staff/admin → /app · မဝင်ရသေးလျှင် /portal/login)
+function RequireAgent({ children }) {
+  const { user, loading } = useAuth();
+  if (loading) return <PageSkeleton variant="generic" />;
+  if (!user) return <Navigate to="/portal/login" replace />;
+  if (user.role !== 'agent') return <Navigate to="/app" replace />;
   return children;
 }
 
@@ -103,6 +121,26 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/reset-password" element={<ResetPassword />} />
 
+      {/* 🏪 Agent / Company Portal — Public Marketplace */}
+      <Route path="/portal/login" element={<AgentLogin />} />
+      <Route
+        path="/portal"
+        element={
+          <RequireAgent>
+            <Page variant="generic">
+              <PortalLayout />
+            </Page>
+          </RequireAgent>
+        }
+      >
+        <Route index element={<Page variant="dashboard"><PortalDashboard /></Page>} />
+        <Route path="properties" element={<Page variant="table"><PortalListings /></Page>} />
+        <Route path="properties/new" element={<Page variant="form"><PortalListingForm /></Page>} />
+        <Route path="properties/:id/edit" element={<Page variant="form"><PortalListingForm /></Page>} />
+        <Route path="inquiries" element={<Page variant="table"><PortalInquiries /></Page>} />
+        <Route path="settings" element={<Page variant="form"><PortalSettings /></Page>} />
+      </Route>
+
       {/* Public customer-view website */}
       <Route path="/" element={<ToastProvider><SiteLayout /></ToastProvider>}>
         {/* Home က eager (lazy မဟုတ်) — Suspense/Page wrapper ထည့်လျှင် hydration က fallback နှင့်
@@ -115,6 +153,7 @@ export default function App() {
         <Route path="about" element={<Page><SiteAbout /></Page>} />
         <Route path="knowledge" element={<Page><SiteKnowledge /></Page>} />
         <Route path="loan-calculator" element={<Page><LoanCalculator /></Page>} />
+        <Route path="agent/:id" element={<Page><AgentProfile /></Page>} />
         <Route path="ad/:placement" element={<Page><PlacementPage /></Page>} />
       </Route>
 

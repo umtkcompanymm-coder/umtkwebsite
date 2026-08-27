@@ -23,7 +23,7 @@ router.use(requireAuth);
 // req.body.ads (array) ကို ဦးစားပေး — မရှိလျှင် flat ad_id/ad_website (အရင်ပုံစံ) ကို list ၁ ခုအဖြစ် ပြောင်း
 // row တစ်ခုချင်းစီ — နောက်ဆုံးကြော်ငြာနှင့် အတိအကျတူပါက ထပ်မထည့် (re-save တိုင်း duplicate မဖြစ်စေရန်) ·
 // ပြောင်းလဲပါက insertAd က အဟောင်းကို superseded ပြောင်းပြီး မှတ်တမ်းသစ် ထည့်သည် (ဈေးနှုန်းသမိုင်း)
-async function syncPropertyAds(req, propertyId, body, fallback) {
+export async function syncPropertyAds(req, propertyId, body, fallback) {
   const list = Array.isArray(body?.ads)
     ? body.ads.filter((a) => a && (a.ad_id || a.ad_website || a.agent_name))
     : [];
@@ -78,7 +78,7 @@ const PROPERTY_FIELDS = [
   'tags', 'features', 'is_active',
 ];
 
-function pickProperty(body) {
+export function pickProperty(body) {
   const out = {};
   for (const f of PROPERTY_FIELDS) {
     if (body[f] !== undefined) out[f] = body[f];
@@ -112,7 +112,7 @@ function pickProperty(body) {
 }
 
 // After save: compute polygon areas and store them
-async function applyPolygonAreas(id, polygon) {
+export async function applyPolygonAreas(id, polygon) {
   if (!polygon) return;
   const c = computePolygonAreas(polygon);
   await q1(
@@ -125,7 +125,7 @@ async function applyPolygonAreas(id, polygon) {
 // code သည် auto-generated (PR-0001…) ဖြစ်လို့ code နှင့်သာ ကာကွယ်၍မရ — နေရာဒေသ အချက်အလက်များဖြင့် စစ်သည်:
 //   (၁) အိမ်/အကွက်အမှတ် (lot_no) ရှိလျှင် → တိုင်း + မြို့နယ် + ရပ်ကွက် + lot_no + အကျယ်အဝန်း (ဖြည့်ထားသော field အကုန် တူရမည်)
 //   (၂) lot_no မရှိလျှင် → တိုင်း + မြို့နယ် + ရပ်ကွက် + အကျယ်အဝန်း + လိပ်စာ (အနည်းဆုံး ၂ ခု ရှိမှ စစ်နိုင်သည်)
-async function findDuplicateProperty(f, excludeId = null) {
+export async function findDuplicateProperty(f, excludeId = null, ownerOnly = null) {
   const norm = (s) => (s === undefined || s === null ? '' : String(s).trim().toLowerCase());
   const num = (v) => (v === undefined || v === null || v === '' ? null : parseFloat(v));
   const conds = [];
@@ -163,6 +163,8 @@ async function findDuplicateProperty(f, excludeId = null) {
   }
   if (conds.length === 0) return null;
   if (excludeId) { params.push(parseInt(excludeId, 10)); conds.push(`p.id <> $${params.length}`); }
+  // Public Marketplace — agent က ကိုယ့်စာရင်းများကြားတွင်သာ duplicate စစ်သည် (internal စာရင်းများနှင့် မထိခိုက်)
+  if (ownerOnly) { params.push(parseInt(ownerOnly, 10)); conds.push(`p.owner_user_id = $${params.length}`); }
   const row = await q1(
     `SELECT p.id, p.code, p.title, p.region, p.township, p.ward_village, p.lot_no, p.area_value
      FROM properties p WHERE ${conds.join(' AND ')} ORDER BY p.updated_at DESC LIMIT 1`,
@@ -171,7 +173,7 @@ async function findDuplicateProperty(f, excludeId = null) {
   return row || null;
 }
 
-const dupMsg = (d) =>
+export const dupMsg = (d) =>
   `တူညီသော စာရင်း ရှိနေပြီးသားပါ — ${d.code || '#' + d.id} (${d.title || ''}) · ${[d.region, d.township, d.ward_village].filter(Boolean).join('၊ ') || 'နေရာမှတ်တမ်း'}`;
 
 // ---------------- LIST ----------------
@@ -891,7 +893,7 @@ router.get('/:id/view-history', requirePerm('properties.view'), async (req, res)
 // အကျိုးဆောင်သစ် — အိမ်ခြံမြေစာရင်းထည့်တုန်း တစ်ခါတည်း ထည့်ချင်လျှင် (agents.manage မလို)
 // body.new_agent_name (နှင့် new_agent_phone) ပါလာလျှင် — agents ဇယားတွင် မရှိသေးပါက အသစ်ထည့်၊
 // ပြီးလျှင် body.agent_name / body.agent_phone ကို ဖြည့်ပေး (စာရင်းထည့်ချိန် ရွေးထားသော agent ရှိပါက မထိ)
-async function applyNewAgent(req, raw) {
+export async function applyNewAgent(req, raw) {
   const name = String(raw?.new_agent_name || '').trim();
   if (!name || String(raw.agent_name || '').trim()) return raw; // agent ရွေးပြီးသား သို့မဟုတ် နာမည်မပါ → မလို
   const phone = String(raw?.new_agent_phone || '').trim();
@@ -937,7 +939,7 @@ function optionEntryKeys(entry) {
 // မြို့နယ်/တိုင်း/ရပ်ကွက်သစ် — body.new_region / new_township / new_ward_village ပါလာလျှင် locations ဇယားထဲ ထည့်ပေးသည်
 // (Administration → နေရာစာရင်း နှင့် အတူတူ — /api/properties/locations မှ ဤဇယားကိုပါ ဖတ်သည်၊
 //  ထို့ကြောင့် form dropdown / filter / public website အားလုံးတွင် ပေါ်သည်)
-async function applyNewLocation(req, raw) {
+export async function applyNewLocation(req, raw) {
   const region = String(raw?.new_region || '').trim();
   const township = String(raw?.new_township || '').trim();
   const ward = String(raw?.new_ward_village || '').trim();
@@ -973,7 +975,7 @@ async function applyNewLocation(req, raw) {
   return raw;
 }
 
-async function applyNewOptions(req, raw) {
+export async function applyNewOptions(req, raw) {
   for (const [field, listKey] of Object.entries(NEW_OPT_KEYS)) {
     const name = String(raw?.[`new_${field}`] || '').trim();
     if (!name || String(raw[field] || '').trim() !== name) continue; // form တန်ဖိုးနှင့် တူမှသာ ထည့်

@@ -517,6 +517,47 @@ router.get('/properties/featured', async (req, res) => {
   res.json({ items: rows.rows });
 });
 
+// ---------------- PUBLIC AGENT PROFILES (Public Marketplace) ----------------
+// ပြင်ပ Agent/Company အကောင့်များ — လက်ရှိ တက်ကြွသော စာရင်းရှိသူများသာ စာရင်းတွင် ပေါ်သည်
+router.get('/agents', shortCache(60 * 1000, 'agents'), async (req, res) => {
+  const rows = await query(
+    `SELECT u.id, u.full_name, u.agency_name, u.agent_verified, u.phone, u.avatar,
+            (SELECT COUNT(*)::int FROM properties p WHERE p.owner_user_id = u.id AND p.is_active = true AND p.status = 'available') AS listing_count,
+            (SELECT COALESCE(SUM(p.views),0)::int FROM properties p WHERE p.owner_user_id = u.id) AS total_views,
+            u.created_at
+     FROM users u
+     WHERE u.role = 'agent' AND u.active = true
+       AND EXISTS (SELECT 1 FROM properties p WHERE p.owner_user_id = u.id AND p.is_active = true)
+     ORDER BY listing_count DESC, u.id
+     LIMIT 200`
+  );
+  res.json({ items: rows.rows });
+});
+
+router.get('/agents/:id', async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const agent = await q1(
+    `SELECT u.id, u.full_name, u.email, u.phone, u.agency_name, u.agent_verified, u.avatar, u.created_at
+     FROM users u WHERE u.id = $1 AND u.role = 'agent' AND u.active = true`, [id]);
+  if (!agent) return res.status(404).json({ error: 'Agent not found' });
+  const listings = await query(
+    `SELECT p.id, p.code, p.title, p.type, p.status, p.purpose, p.price, p.rent_price, p.currency,
+       p.area_value, p.area_unit, p.area_computed, p.area_computed_unit, p.township, p.region, p.ward_village,
+       p.facing, p.bedrooms, p.bathrooms, p.floors, p.tags, p.updated_at,
+       (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
+       ${COVER_POS_COL()} AS cover_pos
+     FROM properties p
+     WHERE p.owner_user_id = $1 AND p.is_active = true AND p.status = 'available'
+     ORDER BY p.featured_until DESC NULLS LAST, p.updated_at DESC`,
+    [id]
+  );
+  const testimonials = await query(
+    `SELECT id, name, role, content, rating, created_at FROM testimonials WHERE agent_id = $1 ORDER BY created_at DESC LIMIT 10`,
+    [id]
+  );
+  res.json({ agent, listings: listings.rows, testimonials: testimonials.rows });
+});
+
 // ---------------- PUBLIC PROPERTY DETAIL ----------------
 // ============================================================
 //  PUBLIC PROPERTY DETAIL — view counting (unique visitor)

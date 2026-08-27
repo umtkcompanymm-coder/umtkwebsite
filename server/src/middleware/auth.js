@@ -82,3 +82,11 @@ export function requireRole(...roles) {
     return res.status(403).json({ error: 'Permission denied' });
   };
 }
+
+// Public Marketplace — ပြင်ပ Agent/Company အကောင့် သာ ဝင်ခွင့်ရသော portal API များအတွက်
+// (admin/manager/staff က /api/agent ကို မသုံးနိုင် — သူတို့သည် /app + permissions ကိုသာ သုံးသည်)
+export function requireAgent(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: 'Authentication required' });
+  if (req.user.role === 'agent') return next();
+  return res.status(403).json({ error: 'Agent အကောင့်ဖြင့်သာ ဝင်နိုင်ပါသည်' });
+}

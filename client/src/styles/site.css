@@ -10,14 +10,15 @@
 
 .site-nav {
   position: sticky; top: 0; z-index: 500;
-  background: rgba(255,255,255,0.94);
-  backdrop-filter: blur(10px);
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  backdrop-filter: blur(14px) saturate(1.4);
   border-bottom: 1px solid var(--border);
+  box-shadow: 0 1px 0 rgba(255,255,255,0.5) inset, 0 8px 28px -20px rgba(6, 10, 22, 0.3);
 }
 .site-nav-inner {
   max-width: var(--site-width, 1200px); margin: 0 auto;
-  display: flex; align-items: center; gap: 18px;
-  padding: 12px 20px;
+  display: flex; align-items: center; gap: 14px;
+  padding: 13px 20px;
 }
 .site-logo { display: flex; align-items: center; gap: 10px; font-weight: 800; color: var(--text); font-size: calc(18px * var(--font-scale)); }
 /* Company name — ပိုထင်ရှားရန် အနည်းငယ် ပိုထူ (header ရဲ့ ဘေးစာသားများနှင့် ခွဲထွက်မြင်ရ) */
@@ -35,53 +36,79 @@
 /* Website (public) တစ်ခုလုံး — hover လုပ်လျှင် link အောက်မျဉ်း (underline) မပေါ်စေရန် —
    clickable ဖြစ်ကြောင်းကို အရောင်/border ဖြင့်သာ ဖော်ပြသည် (Admin ဘက်နှင့် တစ်ပြေးညီ) */
 .site-page a:hover { text-decoration: none; }
-.site-links { display: flex; gap: 4px; margin-left: auto; align-items: center; }
+
+/* ── Nav links — modern rounded pill (hover/active) ── */
+.site-links { display: flex; gap: 2px; align-items: center; }
 .site-links a {
-  padding: 8px 14px; border-radius: 8px;
+  padding: 8px 13px; border-radius: 999px;
   color: var(--text-2); font-weight: 600; font-size: calc(14px * var(--font-scale));
-  transition: all 0.14s;
+  transition: background 0.16s ease, color 0.16s ease;
   /* nav စာသားများ ဘယ်တော့မှ နှစ်ကြောင်း မဖြစ်စေရန် (နေရာကျဉ်းလျှင် အောက်က breakpoint က ကျစ်အောင် ချိန်သည်) */
   white-space: nowrap;
 }
 .site-logo span { white-space: nowrap; }
-.site-links a:hover { background: var(--bg); color: var(--brand-600); text-decoration: none; }
-.site-links a.active { color: var(--brand-600); background: var(--brand-50); }
-.site-links .admin-link {
-  margin-left: 6px;
-  border: 1.5px solid var(--brand);
-  color: var(--brand-600);
+.site-links a:hover { background: var(--brand-50); color: var(--brand-600); text-decoration: none; }
+.site-links a.active { color: var(--brand-600); background: var(--brand-50); font-weight: 700; }
+
+/* ── Right cluster: favorites + theme + login dropdown ── */
+.site-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.site-actions .nav-fav {
+  position: relative; width: 38px; height: 38px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 17px; line-height: 1;
   border-radius: 999px;
-  padding: 7px 14px;
-  background: var(--brand-50);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 700;
+  border: 1.5px solid var(--border); background: var(--surface); color: var(--text-2);
+  transition: all 0.16s ease;
 }
-.site-links .admin-link svg { width: 17px; height: 17px; }
-.site-links .admin-link:hover { background: var(--brand); color: #fff; text-decoration: none; }
-.site-links .lang-toggle {
-  margin-left: 6px;
-  border: 1.5px solid var(--border, #cbd5e1);
-  background: #fff;
-  color: var(--text-2);
-  border-radius: 999px;
-  padding: 7px 13px;
-  font-weight: 700;
-  font-size: calc(13px * var(--font-scale));
-  cursor: pointer;
-  transition: all 0.16s;
+.site-actions .nav-fav:hover { background: var(--brand-50); border-color: var(--brand); color: var(--brand-600); }
+.site-actions .nav-fav.active { background: #fff0f3; border-color: #fda4af; color: #e11d48; }
+.site-login { position: relative; }
+.site-login-btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 9px 16px; border: none; border-radius: 999px; cursor: pointer;
+  background: linear-gradient(120deg, var(--brand), color-mix(in srgb, var(--brand) 58%, var(--accent)));
+  color: #fff; font-weight: 800; font-size: calc(13.5px * var(--font-scale));
+  box-shadow: 0 8px 20px -10px color-mix(in srgb, var(--brand) 65%, transparent);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
 }
-.site-links .lang-toggle:hover { border-color: var(--brand); color: var(--brand-600); background: var(--brand-50); }
+.site-login-btn svg { width: 17px; height: 17px; }
+.site-login-btn:hover { filter: brightness(1.07); box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--brand) 80%, transparent); }
+.site-login-btn:active { transform: scale(0.97); }
+.site-login-menu {
+  position: absolute; top: calc(100% + 10px); right: 0; min-width: 232px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+  box-shadow: 0 20px 48px -14px rgba(6, 10, 22, 0.3);
+  padding: 7px; display: flex; flex-direction: column; gap: 2px;
+  animation: pop-in 0.18s ease;
+}
+.site-login-menu::before {
+  content: ''; position: absolute; top: -6px; right: 22px;
+  width: 12px; height: 12px; background: var(--surface);
+  border-left: 1px solid var(--border); border-top: 1px solid var(--border);
+  transform: rotate(45deg);
+}
+.site-login-menu a {
+  display: flex; align-items: center; gap: 10px;
+  padding: 11px 13px; border-radius: 11px;
+  color: var(--text-2); font-weight: 600; font-size: calc(13.5px * var(--font-scale));
+  text-decoration: none; transition: background 0.14s ease, color 0.14s ease;
+}
+.site-login-menu a:hover { background: var(--brand-50); color: var(--brand-600); text-decoration: none; }
+.site-login-menu a svg { width: 17px; height: 17px; opacity: 0.8; }
+
+/* dark mode — dropdown/surface များကို ချိန်သည် */
+.dark-mode .site-login-menu { border-color: color-mix(in srgb, #fff 10%, transparent); }
+.dark-mode .site-login-menu::before { background: var(--surface); border-color: color-mix(in srgb, #fff 10%, transparent); }
 
 /* ---- အလယ်အလတ် အကျယ် (tablet / ကျဉ်းသော window) — nav ကို ကျစ်အောင် ချိန်၍ wrap မဖြစ်စေရန် ---- */
 @media (max-width: 1080px) {
-  .site-nav-inner { gap: 12px; padding: 10px 16px; }
+  .site-nav-inner { gap: 10px; padding: 10px 16px; }
   .site-logo { font-size: calc(15px * var(--font-scale)); }
   .site-logo img { width: 34px; height: 34px; }
-  .site-links { gap: 2px; }
-  .site-links a { padding: 6px 10px; font-size: calc(13px * var(--font-scale)); }
-  .site-links .admin-link { padding: 6px 11px; }
+  .site-links { gap: 1px; }
+  .site-links a { padding: 6px 9px; font-size: calc(13px * var(--font-scale)); }
+  .site-actions { gap: 6px; }
+  .site-login-btn { padding: 8px 13px; }
 }
 
 /* ---- Hamburger button — desktop တွင် ဝှက် · mobile တွင် ပြ ---- */
@@ -117,6 +144,7 @@
   .site-logo img { width: 34px; height: 34px; flex-shrink: 0; }
   /* desktop nav ကို ဝှက် — hamburger ဖြင့် ဖွင့်သည် */
   .site-links { display: none; }
+  .site-actions { display: none; }
   .site-menu-btn { display: inline-flex; width: 46px; height: 46px; }
   .site-mobile-menu {
     display: block;
@@ -152,6 +180,21 @@
     font-weight: 700;
   }
   .site-mobile-menu .admin-link svg { width: 18px; height: 18px; }
+  /* Login entries — mobile menu တွင် အုပ်စုခွဲပြထားသည် */
+  .site-mobile-menu .mobile-login {
+    margin: 8px 14px;
+    border: 1.5px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--surface);
+  }
+  .site-mobile-menu .mobile-login a {
+    border-bottom: 1px solid var(--border);
+    color: var(--brand-600);
+    font-weight: 700;
+  }
+  .site-mobile-menu .mobile-login a:last-child { border-bottom: none; }
+  .site-mobile-menu .mobile-login svg { width: 18px; height: 18px; }
 
   /* ဘာသာစကား ပြောင်းရန် — hamburger menu ထဲ (footer မသွားရဘဲ) */
   .site-mobile-menu .mobile-lang {
