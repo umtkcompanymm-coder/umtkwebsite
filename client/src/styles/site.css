@@ -74,6 +74,11 @@
 .site-login-btn svg { width: 17px; height: 17px; }
 .site-login-btn:hover { filter: brightness(1.07); box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--brand) 80%, transparent); }
 .site-login-btn:active { transform: scale(0.97); }
+.site-login-admin {
+  font-size: 12px; color: var(--text-2); text-decoration: none; padding: 3px 6px;
+  border-radius: 6px; margin-left: 4px; white-space: nowrap; opacity: 0.85;
+}
+.site-login-admin:hover { color: var(--brand); background: var(--brand-50); opacity: 1; text-decoration: none; }
 .site-login-menu {
   position: absolute; top: calc(100% + 10px); right: 0; min-width: 232px;
   background: var(--surface); border: 1px solid var(--border); border-radius: 16px;

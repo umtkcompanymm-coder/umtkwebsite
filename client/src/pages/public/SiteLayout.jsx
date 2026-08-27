@@ -34,10 +34,8 @@ export default function SiteLayout() {
   const { lang, setLang, t } = useLang();
   const { ids: favIds } = useFavorites();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [loginOpen, setLoginOpen] = useState(false);
   const menuBtnRef = useRef(null);
   const menuRef = useRef(null); // mobile menu panel — ၎င်း အတွင်းနှိပ်လျှင် menu မပိတ်စေရန်
-  const loginRef = useRef(null); // login dropdown — အပြင်နှိပ်လျှင် ပိတ်ရန်
   const location = useLocation();
   // Website — ဝင်ထားသော User ရှိလျှင် သူ၏ ကိုယ်ပိုင်ရွေးချယ်မှု (Admin နှင့် ထပ်တူ)၊
   // မရှိလျှင် guest (website visitor) — Dark Mode / Glass / Theme တစ်ခါချိန်းနှင့် နှစ်ဖက်လုံး သက်ရောက်ရန်
@@ -66,18 +64,6 @@ export default function SiteLayout() {
       document.removeEventListener('keydown', onKey);
     };
   }, [menuOpen]);
-  // Login dropdown — အပြင်နှိပ်/Esc နှိပ်လျှင် ပိတ်သည်
-  useEffect(() => {
-    if (!loginOpen) return;
-    const onDoc = (e) => { if (isInsideRefs(e, [loginRef])) return; setLoginOpen(false); };
-    const onKey = (e) => { if (e.key === 'Escape') setLoginOpen(false); };
-    document.addEventListener('click', onDoc);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('click', onDoc);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [loginOpen]);
   return (
     <div className="site-page" style={{ '--site-width': SITE_WIDTHS[s.site_width] || '1200px' }}>
       <nav className="site-nav">
@@ -100,16 +86,12 @@ export default function SiteLayout() {
               ❤️{favIds.length > 0 ? <span className="fav-count">{favIds.length}</span> : null}
             </NavLink>
             <ThemeBar topbar />
-            <div className="site-login" ref={loginRef}>
-              <button type="button" className={`site-login-btn${loginOpen ? ' open' : ''}`} aria-expanded={loginOpen} aria-haspopup="true" onClick={(e) => { e.stopPropagation(); setLoginOpen((o) => !o); }}>
+            <div className="site-login">
+              {/* ဝင်ရန် → Agent/Company Portal login ကို တိုက်ရိုက် (Admin အတွက် ဘေးမှာ သေးငယ်သော link) */}
+              <Link to="/portal/login" className="site-login-btn">
                 <IconUser /> {t('ဝင်ရန်')}
-              </button>
-              {loginOpen && (
-                <div className="site-login-menu">
-                  <Link to="/login" onClick={() => setLoginOpen(false)}><IconSettings /> {t('Staff / Admin')}</Link>
-                  <Link to="/portal/login" onClick={() => setLoginOpen(false)}>🏪 {t('Agent / Company')}</Link>
-                </div>
-              )}
+              </Link>
+              <Link to="/login" className="site-login-admin" title={t('Staff / Admin')}>⚙️ {t('Admin')}</Link>
             </div>
           </div>
           <button type="button" ref={menuBtnRef}

@@ -54,7 +54,7 @@ export function prerenderHomeShell(brand) {
 const nav = (logoHtml, nameHtml, gearSvg, menuSvg) => `<nav class="site-nav"><div class="site-nav-inner">` +
   `<a class="site-logo" href="/">${logoHtml}<span>${nameHtml}</span></a>` +
   `<div class="site-links"><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/contact">ဆက်သွယ်ရန်</a></div>` +
-  `<div class="site-actions"><div class="site-login"><button type="button" class="site-login-btn" aria-expanded="false" aria-haspopup="true">${USER_SVG} ဝင်ရန်</button></div></div>` +
+  `<div class="site-actions"><div class="site-login"><a class="site-login-btn" href="/portal/login">${USER_SVG} ဝင်ရန်</a><a class="site-login-admin" href="/login">⚙️ Admin</a></div></div>` +
   `<button type="button" class="site-menu-btn " aria-label="မီနူး" aria-expanded="false">${menuSvg}</button>` +
   `</div>` +
   `<div class="site-mobile-menu "><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/contact">ဆက်သွယ်ရန်</a><div class="mobile-login"><a href="/login">${gearSvg} Staff / Admin ဝင်ရန်</a><a href="/portal/login">🏪 Agent / Company ဝင်ရန်</a></div><div class="mobile-lang"><span class="mobile-lang-label">🌐 ဘာသာစကား</span><div class="mobile-lang-toggle" role="group" aria-label="ဘာသာစကား"><button type="button" class="on" aria-pressed="true">မြန်မာ</button><button type="button" class="" aria-pressed="false">English</button></div></div></div>` +
