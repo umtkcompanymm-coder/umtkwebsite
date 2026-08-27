@@ -34,7 +34,7 @@ const DEFAULTS = {
   pdf_watermark_opacity: '0.14',  // PDF watermark အား (opacity 0.05–0.40) — ပိုထူလေ ဖျက်ရခက်လေ
   pdf_watermark_font: '56',  // PDF watermark company-name font size (pt)
   pdf_watermark_spacing: '140',  // PDF watermark diagonal ကြား အကွာအဝေး (pt — သေးလေ သိပ်လေ)
-  primary_color: '#0284c7',  // မူလအရောင် (sky cyan — company logo ၏ သမုဒ္ဒရာ/UMTK စာလုံးအရောင်) — client CSS base နှင့် DEFAULT_THEME တို့နှင့် တသမတ်တည်း
+  primary_color: '#16a34a',  // မူလအရောင် — default green (client styles/base.css --brand နှင့် တသမတ်တည်း)
   accent_color: '#ef4444',   // accent (red — logo swoosh)
   marker_color_sale: '#16a34a',  // မြေပုံ marker — ရောင်းရန်
   marker_color_rent: '#2563eb',  // မြေပုံ marker — ငှားရန်

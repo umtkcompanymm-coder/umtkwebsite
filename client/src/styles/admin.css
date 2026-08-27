@@ -247,7 +247,34 @@
   display: flex; align-items: center; gap: 14px;
   padding: 12px 22px;
 }
-.admin-topbar .page-title { font-size: calc(17px * var(--font-scale)); font-weight: 700; }
+.admin-topbar .page-title {
+  display: flex; align-items: center; gap: 10px;
+  font-size: calc(17px * var(--font-scale)); font-weight: 700;
+  min-width: 0;
+}
+/* Topbar ရှိ ကုမ္ပဏီ logo — သေးငယ်သော rounded chip (sidebar brand နှင့် ကိုက်ညီ) */
+.topbar-logo {
+  width: 34px; height: 34px; flex-shrink: 0;
+  border-radius: 10px;
+  padding: 3px; box-sizing: border-box;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--brand) 16%, #fff), color-mix(in srgb, var(--brand) 8%, #fff));
+  border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--border));
+  box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--brand) 35%, transparent);
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
+}
+.topbar-logo img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit; }
+/* Page ပြောင်းတိုင်း soft fade-up — admin ကို ပိုခေတ်မီ/ချောမွေ့စေရန် */
+.admin-content > * {
+  animation: admin-rise 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes admin-rise {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-content > * { animation: none; }
+}
 .burger { display: none; }
 .burger svg { transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.2s ease; }
 .burger:hover svg { transform: scale(1.1) translateX(1px); }

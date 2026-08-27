@@ -245,7 +245,12 @@ export default function AdminLayout() {
             <button className="icon-btn burger" aria-label={t('မီနူး')} title={t('မီနူး')} onClick={() => setOpen(true)}>
               <IconMenu />
             </button>
-            <div className="page-title">{settings?.company_name || 'Dashboard'}</div>
+            <div className="page-title">
+              <span className="topbar-logo">
+                {settings?.logo ? <img src={settings.logo} alt="logo" /> : <img src="/icons/umtk-logo.png" alt={settings?.company_name || 'UMTK Real Estate'} />}
+              </span>
+              <span className="topbar-title-text">{settings?.company_name || 'Dashboard'}</span>
+            </div>
             <div className="spacer" />
             <div className="lang-toggle" role="group" aria-label={t('ဘာသာစကား')}>
               <button type="button" className={lang === 'my' ? 'on' : ''} aria-pressed={lang === 'my'} onClick={() => setLang('my')}>မြန်မာ</button>
