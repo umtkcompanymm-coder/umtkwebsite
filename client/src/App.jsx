@@ -1,0 +1,166 @@
+import { Suspense, lazy, useEffect } from 'react';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { useAuth } from './context/AuthContext.jsx';
+import { PageSkeleton } from './components/Skeleton.jsx';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
+
+// Core shell — ပထမဆုံး ပြသရန် လိုအပ်သော အပိုင်းများ (eager)
+import SiteLayout from './pages/public/SiteLayout.jsx';
+// Login/Reset — homepage (LCP) မှ မလိုအပ်သော စာမျက်နှာများ — lazy: /login, /reset-password ဝင်မှသာ load
+const Login = lazy(() => import('./pages/Login.jsx'));
+const ResetPassword = lazy(() => import('./pages/ResetPassword.jsx'));
+// Admin shell — lazy: admin.css (62KB) ကို admin app (/app) ဝင်မှသာ load (homepage payload မပါစေရန်)
+const AdminLayout = lazy(() => import('./components/AdminLayout.jsx'));
+// Home က landing page (ပေါ့ပါးသော — recharts/leaflet မပါတော့) — lazy လုပ်ထားလျှင် chunk load ကြားကာလတွင်
+// page တို၍ footer က viewport အောက်ခြေမှ ခုန်ပြီး CLS ဖြစ်သည် — ထို့ကြောင့် eager load လုပ်သည်
+import Home from './pages/public/Home.jsx';
+import { ToastProvider } from './components/Toast.jsx';
+import { can } from './lib/permissions.js';
+
+// Route စာမျက်နှာများ — lazy (code-split) — စာမျက်နှာဖွင့်မှ load ဖြစ်သည်။
+// ဒါကြောင့် ပထမဆုံး load မှာ leaflet/turf/recharts ပါသော စာမျက်နှာများ မလိုအပ်ဘဲ ဆွဲမချတော့ပါ။
+const Dashboard = lazy(() => import('./pages/admin/Dashboard.jsx'));
+const Properties = lazy(() => import('./pages/admin/Properties.jsx'));
+const PropertyForm = lazy(() => import('./pages/admin/PropertyForm.jsx'));
+const PropertyDetail = lazy(() => import('./pages/admin/PropertyDetail.jsx'));
+const MapPage = lazy(() => import('./pages/admin/MapPage.jsx'));
+const AiPage = lazy(() => import('./pages/admin/AiPage.jsx'));
+const Transactions = lazy(() => import('./pages/admin/Transactions.jsx'));
+const Agents = lazy(() => import('./pages/admin/Agents.jsx'));
+const AgentDetail = lazy(() => import('./pages/admin/AgentDetail.jsx'));
+const AgentsManage = lazy(() => import('./pages/admin/AgentsManage.jsx'));
+const Clients = lazy(() => import('./pages/admin/Clients.jsx'));
+const Reports = lazy(() => import('./pages/admin/Reports.jsx'));
+const SalesStats = lazy(() => import('./pages/admin/SalesStats.jsx'));
+const MarketWatch = lazy(() => import('./pages/admin/MarketWatch.jsx'));
+const HistoryPage = lazy(() => import('./pages/admin/HistoryPage.jsx'));
+const AdminPanel = lazy(() => import('./pages/admin/AdminPanel.jsx'));
+const SettingsPage = lazy(() => import('./pages/admin/SettingsPage.jsx'));
+const AboutPageAdmin = lazy(() => import('./pages/admin/AboutPageAdmin.jsx'));
+const BackupPage = lazy(() => import('./pages/admin/BackupPage.jsx'));
+const InquiriesPage = lazy(() => import('./pages/admin/InquiriesPage.jsx'));
+const InquiryDetail = lazy(() => import('./pages/admin/InquiryDetail.jsx'));
+const WantedPage = lazy(() => import('./pages/admin/WantedPage.jsx'));
+const AccountSettings = lazy(() => import('./pages/admin/AccountSettings.jsx'));
+const HelpPage = lazy(() => import('./pages/admin/HelpPage.jsx'));
+const Knowledge = lazy(() => import('./pages/admin/Knowledge.jsx'));
+const ChatbotFaqs = lazy(() => import('./pages/admin/ChatbotFaqs.jsx'));
+const Announcements = lazy(() => import('./pages/admin/Announcements.jsx'));
+const Listing = lazy(() => import('./pages/public/Listing.jsx'));
+const SitePropertyDetail = lazy(() => import('./pages/public/SitePropertyDetail.jsx'));
+const FavoritesPage = lazy(() => import('./pages/public/FavoritesPage.jsx'));
+const SiteContact = lazy(() => import('./pages/public/SiteContact.jsx'));
+const SiteAbout = lazy(() => import('./pages/public/SiteAbout.jsx'));
+const PlacementPage = lazy(() => import('./pages/public/PlacementPage.jsx'));
+const SiteKnowledge = lazy(() => import('./pages/public/SiteKnowledge.jsx'));
+const LoanCalculator = lazy(() => import('./pages/public/LoanCalculator.jsx'));
+
+function PageLoader({ variant }) {
+  return <PageSkeleton variant={variant} />;
+}
+
+function RequireAuth({ children }) {
+  const { user, loading } = useAuth();
+  if (loading) return <PageSkeleton variant="generic" />;
+  if (!user) return <Navigate to="/login" replace />;
+  return children;
+}
+
+// ခွင့်ပြုချက် (permission) မရှိသော လမ်းကြောင်းများကို Dashboard သို့ ပြန်ညွှန်သည်
+function RequirePerm({ perm, children }) {
+  const { user, loading } = useAuth();
+  if (loading) return <PageSkeleton variant="generic" />;
+  if (!user) return <Navigate to="/login" replace />;
+  if (!can(user.permissions || [], perm)) return <Navigate to="/app" replace />;
+  return children;
+}
+
+// Scroll-to-top on route change — SPA ဖြင့် စာမျက်နှာပြောင်းလျှင် browser သည် scroll position ကို
+// နေရာတွင်ထားတတ်သည် — ရှည်သော စာမျက်နှာမှ တိုသော စာမျက်နှာသို့ သွားလျှင် အောက်ဆုံးသို့ clamp ဖြစ်၍
+// စာမျက်နှာ၏ အလယ်/အောက်ခြေကို မြင်နေရသည် — pathname ပြောင်းတိုင်း အပေါ်ဆုံးသို့ ပြန်ပို့သည်
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  return null;
+}
+
+// Suspense wrapper — lazy စာမျက်နှာ load နေစဉ် စာမျက်နှာပုံစံ skeleton ပြသည်
+// variant ကို route တစ်ခုချင်းစီက သူ့ပုံစံ (dashboard/listing/detail/form…) ပေးနိုင်သည်
+// ErrorBoundary — chunk load မအောင် (network ပြတ်) ပါက skeleton မှာ ရစ်နေမည့်အစား ပြန်စမ်းရန် ခလုတ်ပြသည်
+function Page({ children, variant }) {
+  return (
+    <ErrorBoundary>
+      <Suspense fallback={<PageLoader variant={variant} />}>{children}</Suspense>
+    </ErrorBoundary>
+  );
+}
+
+export default function App() {
+  return (
+    <>
+    <ScrollToTop />
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
+
+      {/* Public customer-view website */}
+      <Route path="/" element={<ToastProvider><SiteLayout /></ToastProvider>}>
+        {/* Home က eager (lazy မဟုတ်) — Suspense/Page wrapper ထည့်လျှင် hydration က fallback နှင့်
+            ရောထွေး၍ mismatch ဖြစ်သည် (static pre-render shell နှင့် မကိုက်ညီ) → တိုက်ရိုက် render */}
+        <Route index element={<Home />} />
+        <Route path="properties" element={<Page variant="listing"><Listing /></Page>} />
+        <Route path="properties/:id" element={<Page variant="detail"><SitePropertyDetail /></Page>} />
+        <Route path="favorites" element={<Page><FavoritesPage /></Page>} />
+        <Route path="contact" element={<Page><SiteContact /></Page>} />
+        <Route path="about" element={<Page><SiteAbout /></Page>} />
+        <Route path="knowledge" element={<Page><SiteKnowledge /></Page>} />
+        <Route path="loan-calculator" element={<Page><LoanCalculator /></Page>} />
+        <Route path="ad/:placement" element={<Page><PlacementPage /></Page>} />
+      </Route>
+
+      {/* Admin app */}
+      <Route
+        path="/app"
+        element={
+          <RequireAuth>
+            <Page variant="generic">
+              <AdminLayout />
+            </Page>
+          </RequireAuth>
+        }
+      >
+        <Route index element={<RequirePerm perm="dashboard"><Page variant="dashboard"><Dashboard /></Page></RequirePerm>} />
+        <Route path="properties" element={<RequirePerm perm="properties.view"><Page variant="table"><Properties /></Page></RequirePerm>} />
+        <Route path="properties/new" element={<RequirePerm perm="properties.create"><Page variant="form"><PropertyForm /></Page></RequirePerm>} />
+        <Route path="properties/:id" element={<RequirePerm perm="properties.view"><Page variant="detail"><PropertyDetail /></Page></RequirePerm>} />
+        <Route path="properties/:id/edit" element={<RequirePerm perm="properties.edit"><Page variant="form"><PropertyForm /></Page></RequirePerm>} />
+        <Route path="map" element={<RequirePerm perm="map.view"><Page variant="map"><MapPage /></Page></RequirePerm>} />
+        <Route path="transactions" element={<RequirePerm perm="transactions.view"><Page variant="table"><Transactions /></Page></RequirePerm>} />
+        <Route path="agents" element={<RequirePerm perm="agents.manage"><Page variant="table"><Agents /></Page></RequirePerm>} />
+        <Route path="agents/manage" element={<RequirePerm perm="agents.manage"><Page variant="table"><AgentsManage /></Page></RequirePerm>} />
+        <Route path="agents/:id" element={<RequirePerm perm="agents.manage"><Page variant="detail"><AgentDetail /></Page></RequirePerm>} />
+        <Route path="clients" element={<RequirePerm perm="clients.view"><Page variant="table"><Clients /></Page></RequirePerm>} />
+        <Route path="reports" element={<RequirePerm perm="reports.view"><Page variant="dashboard"><Reports /></Page></RequirePerm>} />
+        <Route path="ai" element={<RequirePerm perm="reports.view"><Page variant="dashboard"><AiPage /></Page></RequirePerm>} />
+        <Route path="sales-stats" element={<RequirePerm perm="reports.manage"><Page variant="table"><SalesStats /></Page></RequirePerm>} />
+        <Route path="ads" element={<RequirePerm perm="properties.view"><Page variant="table"><MarketWatch /></Page></RequirePerm>} />
+        <Route path="history" element={<RequirePerm perm={['history.view', 'activity.view']}><Page variant="table"><HistoryPage /></Page></RequirePerm>} />
+        <Route path="admin" element={<RequirePerm perm={['users.manage', 'groups.manage', 'locations.manage', 'settings.manage', 'announcements.manage', 'inquiries.manage']}><Page variant="form"><AdminPanel /></Page></RequirePerm>} />
+        <Route path="inquiries" element={<RequirePerm perm="inquiries.manage"><Page variant="table"><InquiriesPage /></Page></RequirePerm>} />
+        <Route path="inquiries/:id" element={<RequirePerm perm="inquiries.manage"><Page variant="detail"><InquiryDetail /></Page></RequirePerm>} />
+        <Route path="wanted" element={<RequirePerm perm="wanted.manage"><Page variant="table"><WantedPage /></Page></RequirePerm>} />
+        <Route path="settings" element={<RequirePerm perm="settings.manage"><Page variant="form"><SettingsPage /></Page></RequirePerm>} />
+        <Route path="about-page" element={<RequirePerm perm="settings.manage"><Page variant="form"><AboutPageAdmin /></Page></RequirePerm>} />
+        <Route path="backup" element={<RequirePerm perm="backup.manage"><Page><BackupPage /></Page></RequirePerm>} />
+        <Route path="account" element={<Page variant="form"><AccountSettings /></Page>} />
+        <Route path="help" element={<Page><HelpPage /></Page>} />
+        <Route path="knowledge" element={<RequirePerm perm="knowledge.manage"><Page variant="table"><Knowledge /></Page></RequirePerm>} />
+        <Route path="chatbot" element={<RequirePerm perm="chatbot.manage"><Page variant="table"><ChatbotFaqs /></Page></RequirePerm>} />
+        <Route path="announcements" element={<RequirePerm perm="announcements.manage"><Page variant="table"><Announcements /></Page></RequirePerm>} />
+      </Route>
+
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+    </>
+  );
+}

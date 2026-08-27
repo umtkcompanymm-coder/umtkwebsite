@@ -1,0 +1,254 @@
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { api } from '../../api.js';
+import PropCard from '../../components/PropCard.jsx';
+import SiteMap from '../../components/SiteMap.jsx';
+import { useLang } from '../../context/LangContext.jsx';
+import { useToast } from '../../components/Toast.jsx';
+import { SkGrid } from '../../components/Skeleton.jsx';
+import { LAND_TYPE_OPTIONS, DOC_TYPE_OPTIONS } from '../../components/Labels.jsx';
+import SearchableSelect from '../../components/SearchableSelect.jsx';
+
+// 🔔 စာရင်းအသစ် အကြောင်းကြားချက် (Property Alert) — ကိုက်ညီသော စာရင်းအသစ် ပေါ်တိုင်း email ပို့
+function AlertBox({ townships, regions, type, purpose, township, region }) {
+  const { t } = useLang();
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState('');
+  const [maxLakh, setMaxLakh] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!email.trim()) { toast(t('အီးမေးလ် ထည့်ပါ'), 'warning'); return; }
+    setBusy(true);
+    try {
+      await api.post('/api/public/alerts', {
+        email, township, region, purpose, type, max_price_lakh: maxLakh || null,
+      });
+      toast(t('စာရင်းသွင်းပြီးပါပြီ — ကိုက်ညီသော စာရင်းအသစ် ပေါ်တိုင်း အကြောင်းကြားပါမည်'));
+      setEmail(''); setMaxLakh(''); setOpen(false);
+    } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
+  };
+  return (
+    <div className="card card-pad mb-4">
+      <button type="button" className="card-title" style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '1.05em', textAlign: 'left' }}
+        onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        🔔 {t('စာရင်းအသစ် အကြောင်းကြားချက်')} {open ? '▴' : '▾'}
+      </button>
+      {open && (
+        <form onSubmit={submit} className="mt-3">
+          <p className="text-sm muted" style={{ marginTop: 0 }}>{t('လက်ရှိ စစ်ထုတ်မှုများနှင့် ကိုက်ညီသော စာရင်းအသစ် ပေါ်တိုင်း အီးမေးလ်ဖြင့် အကြောင်းကြားပါမည်')}</p>
+          <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+            <div className="field" style={{ flex: '1 1 220px' }}>
+              <label htmlFor="al-email">{t('အီးမေးလ် *')}</label>
+              <input id="al-email" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
+            </div>
+            <div className="field" style={{ flex: '1 1 160px' }}>
+              <label>{t('ဈေးအများဆုံး (သိန်း)')}</label>
+              <input className="input" type="number" min="1" value={maxLakh} onChange={(e) => setMaxLakh(e.target.value)} placeholder="5000" />
+            </div>
+          </div>
+          <div className="text-xs muted mt-2">
+            {t('ရွေးချယ်ထားသော')}: {purpose ? `${t('ရည်ရွယ်ချက်')}: ${purpose === 'sale' ? t('ရောင်းရန်') : purpose === 'rent' ? t('ငှားရန်') : purpose} · ` : ''}{type ? `${t('အမျိုးအစား')}: ${type} · ` : ''}{region ? `${region} · ` : ''}{township || t('မြို့နယ် အားလုံး')}
+          </div>
+          <button className="btn btn-primary mt-2" disabled={busy}>{busy ? t('စာရင်းသွင်းနေသည်…') : '🔔 ' + t('အကြောင်းကြားချက် ရယူမည်')}</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+export default function Listing() {
+  const { t } = useLang();
+  const [params, setParams] = useSearchParams();
+  const [items, setItems] = useState([]);
+  const [townships, setTownships] = useState([]);
+  const [regions, setRegions] = useState([]);
+  const [wards, setWards] = useState([]);
+  const [wardByTownship, setWardByTownship] = useState({});
+  const [townshipByRegion, setTownshipByRegion] = useState({});
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [allMap, setAllMap] = useState([]);
+
+  const q = params.get('q') || '';
+  // ရှာဖွေရေးအကွက် — စာလုံးတစ်လုံးစီ API ၂ ကြိမ် (စာရင်း + မြေပုံ) ခေါ်နေခြင်းကို ရှောင်ရန် 300ms debounce
+  const [qInput, setQInput] = useState(q);
+  // URL ပြောင်းလဲလျှင် (link click ကဲ့သို့) — ရှာဖွေရေးအကွက်ကို ပြန်ချိန်သည်
+  useEffect(() => { setQInput(q); }, [q]);
+  // qInput ပြောင်းမှသာ URL ၏ q ကို debounce ဖြင့် ပြောင်းသည်
+  useEffect(() => {
+    if (qInput === q) return; // URL နှင့် တူညီနေပြီ — (mount အပါအဝင်) မလုပ်ပါ
+    const t = setTimeout(() => {
+      setParams((prev) => {
+        const p = new URLSearchParams(prev);
+        if (qInput) p.set('q', qInput); else p.delete('q');
+        return p;
+      });
+    }, 300);
+    return () => clearTimeout(t);
+  }, [qInput, q]);
+  const type = params.get('type') || '';
+  const purpose = params.get('purpose') || '';
+  const land_type = params.get('land_type') || '';
+  const doc_type = params.get('doc_type') || '';
+  const township = params.get('township') || '';
+  const region = params.get('region') || '';
+  const ward = params.get('ward') || '';
+  const min_price = params.get('min_price') || '';
+  const max_price = params.get('max_price') || '';
+  const sort = params.get('sort') || 'newest';
+
+  useEffect(() => {
+    (async () => {
+      setLoading(true);
+      setPage(1);
+      const p = new URLSearchParams({ page: 1, limit: 12 });
+      if (q) p.set('q', q);
+      if (type) p.set('type', type);
+      if (purpose) p.set('purpose', purpose);
+      if (land_type) p.set('land_type', land_type);
+      if (doc_type) p.set('doc_type', doc_type);
+      if (township) p.set('township', township);
+      if (region) p.set('region', region);
+      if (ward) p.set('ward', ward);
+      if (min_price) p.set('min_price', min_price);
+      if (max_price) p.set('max_price', max_price);
+      if (sort === 'price_low') { p.set('sort', 'price'); p.set('dir', 'asc'); }
+      if (sort === 'price_high') { p.set('sort', 'price'); p.set('dir', 'desc'); }
+      try {
+        const res = await api.get(`/api/public/properties?${p}`);
+        setItems(res.items);
+        setTotal(res.total);
+        setTownships(res.townships);
+        setRegions(res.regions || []);
+        setWards(res.wards || []);
+        setWardByTownship(res.wardByTownship || {});
+        setTownshipByRegion(res.townshipByRegion || {});
+      } catch { setItems([]); } finally { setLoading(false); }
+    })();
+  }, [q, type, purpose, land_type, doc_type, township, region, ward, min_price, max_price, sort]);
+
+  // မြေပုံပေါ်တွင် ပြသရန် — နေရာရှိသော အိမ်ခြံမြေအားလုံး (filter များ လိုက်နာ)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const p = new URLSearchParams({ page: 1, limit: 500 });
+      if (q) p.set('q', q);
+      if (type) p.set('type', type);
+      if (purpose) p.set('purpose', purpose);
+      if (land_type) p.set('land_type', land_type);
+      if (doc_type) p.set('doc_type', doc_type);
+      if (township) p.set('township', township);
+      if (region) p.set('region', region);
+      if (ward) p.set('ward', ward);
+      if (min_price) p.set('min_price', min_price);
+      if (max_price) p.set('max_price', max_price);
+      try {
+        const res = await api.get(`/api/public/properties?${p}`);
+        if (!cancelled) setAllMap(res.items || []);
+      } catch { if (!cancelled) setAllMap([]); }
+    })();
+    return () => { cancelled = true; };
+  }, [q, type, purpose, land_type, doc_type, township, region, ward, min_price, max_price]);
+
+  // filter/search ပြောင်းတိုင်း အပေါ်ဆုံးသို့ — ရလဒ်စာရင်း တိုသွားပါက browser က scroll ကို
+  // အောက်ဆုံးသို့ clamp လုပ်တတ်သည် (အောက်ရောက်နေချိန် ရှာလျှင် အောက်ဆုံးကို မြင်နေရသည်)
+  useEffect(() => { window.scrollTo(0, 0); }, [q, type, purpose, land_type, doc_type, township, region, ward, min_price, max_price, sort]);
+
+  const loadMore = async () => {
+    const next = page + 1;
+    const p = new URLSearchParams({ page: next, limit: 12 });
+    if (q) p.set('q', q);
+    if (type) p.set('type', type);
+    if (purpose) p.set('purpose', purpose);
+    if (land_type) p.set('land_type', land_type);
+    if (doc_type) p.set('doc_type', doc_type);
+    if (township) p.set('township', township);
+    if (region) p.set('region', region);
+    if (ward) p.set('ward', ward);
+    if (min_price) p.set('min_price', min_price);
+    if (max_price) p.set('max_price', max_price);
+    if (sort === 'price_low') { p.set('sort', 'price'); p.set('dir', 'asc'); }
+    if (sort === 'price_high') { p.set('sort', 'price'); p.set('dir', 'desc'); }
+    const res = await api.get(`/api/public/properties?${p}`);
+    setItems((cur) => [...cur, ...res.items]);
+    setPage(next);
+  };
+
+  const setParam = (k, v) => {
+    const p = new URLSearchParams(params);
+    if (v) p.set(k, v); else p.delete(k);
+    setParams(p);
+  };
+
+  // မြို့နယ်ရွေးထားလျှင် ထိုမြို့နယ်၏ ရပ်ကွက်များသာ · မရွေးရသေးလျှင် အားလုံး
+  const wardOptions = (township && wardByTownship[township]?.length ? wardByTownship[township] : wards) || [];
+  // တိုင်း/ပြည်နယ် ရွေးထားလျှင် ထိုဒေသ၏ မြို့နယ်များသာ · မရွေးရသေးလျှင် အားလုံး
+  const townshipOptions = (region && townshipByRegion[region]?.length ? townshipByRegion[region] : townships) || [];
+
+  return (
+    <div>
+      <section className="site-section">
+        <h1>{t('အိမ်ခြံမြေစာရင်း')}</h1>
+        <div className="sec-sub">{t('ရရှိနိုင်သော အိမ်ခြံမြေ')} {total} {t('ခု')}</div>
+
+        <AlertBox townships={townships} regions={regions} type={type} purpose={purpose} township={township} region={region} />
+
+        <div className="site-filters">
+          <input className="input" style={{ flex: '2 1 220px' }} placeholder={t('ရှာရန်… (မြို့နယ်/ရပ်ကွက် အပါအဝင်)')} aria-label={t('ရှာရန်')} value={qInput}
+            onChange={(e) => setQInput(e.target.value)} />
+          <SearchableSelect style={{ flex: '1 1 140px' }} options={[{ value: 'house', label: t('အိမ်') }, { value: 'land', label: t('မြေကွက်') }, { value: 'condo', label: t('ကွန်ဒို') }, { value: 'farm', label: t('ခြံ/လယ်မြေ') }, { value: 'shop', label: t('ဆိုင်') }, { value: 'office', label: t('ရုံး') }]} value={type} onChange={(v) => setParam('type', v)} emptyLabel={t('အမျိုးအစားအားလုံး')} placeholder={t('အမျိုးအစား')} />
+          <SearchableSelect style={{ flex: '1 1 140px' }} options={[{ value: 'sale', label: t('ရောင်းရန်') }, { value: 'rent', label: t('ငှားရန်') }]} value={purpose} onChange={(v) => setParam('purpose', v)} emptyLabel={t('ရောင်း/ငှားအားလုံး')} placeholder={t('ရည်ရွယ်ချက်')} />
+          <SearchableSelect style={{ flex: '1 1 150px' }} options={LAND_TYPE_OPTIONS} value={land_type} onChange={(v) => setParam('land_type', v)} emptyLabel={t('မြေအမျိုးအစားအားလုံး')} placeholder={t('မြေအမျိုးအစား')} />
+          <SearchableSelect style={{ flex: '1 1 150px' }} options={DOC_TYPE_OPTIONS} value={doc_type} onChange={(v) => setParam('doc_type', v)} emptyLabel={t('စာရွက်စာတမ်းအားလုံး (ဂရံ)')} placeholder={t('စာရွက်စာတမ်း')} />
+          <SearchableSelect style={{ flex: '1 1 140px' }} options={regions.map((x) => ({ value: x, label: x }))} value={region} onChange={(r) => {
+            const p = new URLSearchParams(params);
+            if (r) p.set('region', r); else p.delete('region');
+            // တိုင်းပြောင်းလျှင် ထိုဒေသစာရင်းထဲ မပါတော့သော မြို့နယ်/ရပ်ကွက်ဟောင်းကို ရှင်းသည် (cascade)
+            const ts = (r && townshipByRegion[r]) || [];
+            if (township && !ts.includes(township)) { p.delete('township'); p.delete('ward'); }
+            setParams(p);
+          }} emptyLabel={t('တိုင်း/ပြည်နယ်အားလုံး')} placeholder={t('တိုင်း/ပြည်နယ်')} />
+          <SearchableSelect style={{ flex: '1 1 140px' }} options={townshipOptions.map((x) => ({ value: x, label: x }))} value={township} onChange={(tv) => {
+            const p = new URLSearchParams(params);
+            if (tv) p.set('township', tv); else p.delete('township');
+            // မြို့နယ်ပြောင်းလျှင် ထိုမြို့နယ်၏ ရပ်ကွက်စာရင်းထဲ မပါတော့သော ရပ်ကွက်ဟောင်းကို ရှင်းသည်
+            const newWards = wardByTownship[tv] || [];
+            if (ward && !newWards.includes(ward)) p.delete('ward');
+            setParams(p);
+          }} emptyLabel={t('မြို့နယ်အားလုံး')} placeholder={t('မြို့နယ်')} />
+          <SearchableSelect style={{ flex: '1 1 140px' }} options={wardOptions.map((x) => ({ value: x, label: x }))} value={ward} onChange={(v) => setParam('ward', v)} emptyLabel={t('ရပ်ကွက်အားလုံး')} placeholder={t('ရပ်ကွက်/ကျေးရွာ')} />
+          <SearchableSelect style={{ flex: '1 1 140px' }} options={[{ value: 'newest', label: t('အသစ်ဆုံး') }, { value: 'price_low', label: t('ဈေးနည်းဆုံး') }, { value: 'price_high', label: t('ဈေးအများဆုံး (sort)') }]} value={sort} onChange={(v) => setParam('sort', v)} placeholder={t('စီရန်')} />
+          <input className="input" style={{ flex: '1 1 120px' }} type="number" placeholder={t('ဈေးအနည်းဆုံး')} aria-label={t('ဈေးအနည်းဆုံး')} value={min_price} onChange={(e) => setParam('min_price', e.target.value)} />
+          <input className="input" style={{ flex: '1 1 120px' }} type="number" placeholder={t('ဈေးအများဆုံး (max)')} aria-label={t('ဈေးအများဆုံး')} value={max_price} onChange={(e) => setParam('max_price', e.target.value)} />
+        </div>
+
+        {loading ? <SkGrid count={6} /> : items.length ? (
+          <>
+            <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
+              {items.map((p) => <PropCard key={p.id} p={p} />)}
+            </div>
+            {items.length < total && (
+              <div className="mt-4" style={{ textAlign: 'center' }}>
+                <button className="btn btn-outline btn-lg" onClick={loadMore}>{t('နောက်ထပ်ကြည့်ရန်')} ({items.length} / {total})</button>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="empty"><h2>{t('အိမ်ခြံမြေ မတွေ့ပါ')}</h2><p>{t('စစ်ထုတ်မှုများ ပြောင်းကြည့်ပါ')}</p></div>
+        )}
+
+        {allMap.length > 0 && (
+          <div className="mb-4">
+            <div className="card-title">{t('🗺️ မြေပုံပေါ်တွင် ကြည့်ရန်')}</div>
+            <div className="site-map-card">
+              <SiteMap items={allMap} height={400} />
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

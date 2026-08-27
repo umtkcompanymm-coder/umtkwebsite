@@ -1,0 +1,633 @@
+-- ============================================================
+--  Real Estate Management System - PostgreSQL Schema
+-- ============================================================
+
+-- App settings / company branding
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT ''
+);
+
+-- User groups (ခွင့်ပြုချက် အဖွဲ့များ)
+CREATE TABLE IF NOT EXISTS user_groups (
+  id SERIAL PRIMARY KEY,
+  name TEXT UNIQUE NOT NULL,
+  description TEXT DEFAULT '',
+  permissions TEXT[] DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Users
+CREATE TABLE IF NOT EXISTS users (
+  id SERIAL PRIMARY KEY,
+  username TEXT UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  full_name TEXT NOT NULL DEFAULT '',
+  email TEXT DEFAULT '',
+  phone TEXT DEFAULT '',
+  role TEXT NOT NULL DEFAULT 'staff',        -- admin | manager | staff | viewer
+  group_id INTEGER REFERENCES user_groups(id) ON DELETE SET NULL,
+  permissions TEXT[] DEFAULT '{}',          -- per-user ခွင့်ပြုချက် (group နှင့် ပေါင်းစပ်အသုံးပြုသည်)
+  active BOOLEAN NOT NULL DEFAULT true,
+  avatar TEXT DEFAULT '',
+  must_change_password BOOLEAN NOT NULL DEFAULT false,  -- default အားနည်းသော password ဖြင့် ပထမဆုံး ဝင်လျှင် ပြောင်းခိုင်းရန်
+  last_login TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- idempotent for databases created before these columns existed
+ALTER TABLE users ADD COLUMN IF NOT EXISTS group_id INTEGER REFERENCES user_groups(id) ON DELETE SET NULL;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions TEXT[] DEFAULT '{}';
+-- password reset + login OTP (email) — feature: password reset email & 2FA
+ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token_expires TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_code TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_code_expires TIMESTAMPTZ;
+-- Authenticator App (TOTP) 2FA — per-user
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_backup_codes TEXT[] DEFAULT '{}';  -- hashed backup codes (sha256)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_method TEXT NOT NULL DEFAULT 'email';  -- 'email' | 'authenticator' | 'telegram'
+ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_chat_id TEXT DEFAULT '';  -- Telegram Bot OTP အတွက် chat ID
+-- profile picture (Account Settings)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT DEFAULT '';
+
+-- Activity log (user actions)
+CREATE TABLE IF NOT EXISTS activity_logs (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  username TEXT DEFAULT '',
+  action TEXT NOT NULL,
+  entity_type TEXT DEFAULT '',
+  entity_id INTEGER,
+  details JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_activity_logs_created ON activity_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_activity_logs_user ON activity_logs (user_id);
+
+-- Properties (real estate listings)
+CREATE TABLE IF NOT EXISTS properties (
+  id SERIAL PRIMARY KEY,
+  code TEXT UNIQUE,
+  title TEXT NOT NULL,
+  type TEXT NOT NULL DEFAULT 'land',         -- house | condo | land | farm | shop | office | other
+  status TEXT NOT NULL DEFAULT 'available',  -- available | sold | rented | withdrawn
+  purpose TEXT NOT NULL DEFAULT 'sale',      -- sale | rent | both
+  price NUMERIC(15,2),
+  rent_price NUMERIC(15,2),
+  currency TEXT NOT NULL DEFAULT 'MMK',
+  -- Area: manual input + value computed from drawn polygon
+  area_value NUMERIC(14,4),
+  area_unit TEXT DEFAULT 'acres',            -- acres | sqft | sqm | perches
+  area_computed NUMERIC(14,4),
+  area_computed_unit TEXT DEFAULT 'acres',
+  description TEXT,
+  address TEXT,
+  township TEXT DEFAULT '',
+  region TEXT DEFAULT '',
+  latitude DOUBLE PRECISION,
+  longitude DOUBLE PRECISION,
+  google_map_url TEXT DEFAULT '',
+  polygon JSONB,                             -- GeoJSON polygon drawn by user
+  polygon_area_acres NUMERIC(14,6),
+  polygon_area_sqft NUMERIC(14,4),
+  polygon_area_sqm NUMERIC(14,4),
+  bedrooms INTEGER,
+  bathrooms INTEGER,
+  floors INTEGER,
+  facing TEXT DEFAULT '',
+  owner_name TEXT DEFAULT '',
+  owner_phone TEXT DEFAULT '',
+  agent_name TEXT DEFAULT '',               -- အကျိုးဆောင် အမည်
+  agent_phone TEXT DEFAULT '',              -- အကျိုးဆောင် ဖုန်း
+  -- Myanmar land-record details
+  building_name TEXT DEFAULT '',          -- အဆောက်အဦး/ အိမ်/ ကွင်းအမည်
+  ward_village TEXT DEFAULT '',          -- ရပ်ကွက်/ ကျေးရွာ
+  street TEXT DEFAULT '',                -- လမ်း (Online ကြော်ငြာများ နှိုင်းယှဉ်ရန်)
+  lot_no TEXT DEFAULT '',                -- အိမ်/ ကွင်း/ အကွက်အမှတ်
+  parcel_no TEXT DEFAULT '',             -- ဦးပိုင်/ မြေကွက်အမှတ်
+  land_type TEXT DEFAULT '',             -- မြေအမျိုးအစား
+  doc_type TEXT DEFAULT '',              -- စာရွက်စာတမ်းအမျိုးအစား
+  owner_status TEXT DEFAULT '',          -- alive | deceased
+  dim_length NUMERIC(14,4),              -- အလျား (ပေ)
+  dim_width NUMERIC(14,4),               -- အနံ (ပေ)
+  frontage_ft NUMERIC(14,4),             -- မျက်နှာစာ ပေအကျယ်
+  price_per_sqft NUMERIC(15,2),          -- 1 စတုရန်းပေ ဈေးနှုန်း
+  tags TEXT[] DEFAULT '{}',
+  features JSONB,
+  entry_date DATE,                        -- Data သွင်းသည့်နေ့ (Last Update အတွက် အခြေခံ)
+  fb_url TEXT DEFAULT '',                  -- Social Media ကြော်ငြာလင့် (ဤအိမ်ခြံမြေ သီးသန့်)
+  tiktok_url TEXT DEFAULT '',
+  youtube_url TEXT DEFAULT '',
+  instagram_url TEXT DEFAULT '',
+  views INTEGER NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  -- ထိပ်တန်း ကြော်ငြာ (featured/promoted) — သတ်မှတ်ထားသော ရက် (featured_until) မတိုင်မီ website ရှေ့မျက်နှာစာတွင် တွန်းပြသည်
+  featured_until TIMESTAMPTZ,              -- NULL/အတိတ်ဆိုလျှင် featured မဟုတ်
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- idempotent for databases created before this column existed
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS building_name TEXT DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS ward_village TEXT DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS street TEXT DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS lot_no TEXT DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS parcel_no TEXT DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS land_type TEXT DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS doc_type TEXT DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS owner_status TEXT DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS agent_name TEXT DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS agent_phone TEXT DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS dim_length NUMERIC(14,4);
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS dim_width NUMERIC(14,4);
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS frontage_ft NUMERIC(14,4);
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS price_per_sqft NUMERIC(15,2);
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS entry_date DATE;
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS fb_url TEXT DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS tiktok_url TEXT DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS youtube_url TEXT DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS instagram_url TEXT DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS linkedin_url TEXT DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS x_url TEXT DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS featured_until TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_properties_featured ON properties (featured_until DESC) WHERE featured_until IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_properties_updated_at ON properties (updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_properties_type ON properties (type);
+CREATE INDEX IF NOT EXISTS idx_properties_status ON properties (status);
+CREATE INDEX IF NOT EXISTS idx_properties_township ON properties (township);
+CREATE INDEX IF NOT EXISTS idx_properties_purpose ON properties (purpose);
+
+-- Property media (photos / videos / documents)
+CREATE TABLE IF NOT EXISTS property_media (
+  id SERIAL PRIMARY KEY,
+  property_id INTEGER NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'photo',        -- photo | video | document
+  filename TEXT NOT NULL,
+  original_name TEXT NOT NULL DEFAULT '',
+  mime TEXT DEFAULT '',
+  size BIGINT DEFAULT 0,
+  caption TEXT DEFAULT '',
+  is_cover BOOLEAN NOT NULL DEFAULT false,  -- စာရင်း/ကတ်များတွင် ပြရမည့် မူလပုံ
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- idempotent for databases created before this column existed
+ALTER TABLE property_media ADD COLUMN IF NOT EXISTS is_cover BOOLEAN NOT NULL DEFAULT false;
+-- မူလပုံ ပြသပုံ ချိန်ညှိချက် — object-position (CSS "x% y%") — Portrait/Landscape နှစ်မျိုးလုံး
+-- Cover လှအောင် မြင်ချင်သည့် နေရာ (focal point) ကို Admin မှ ရွေးထားနိုင်သည်
+ALTER TABLE property_media ADD COLUMN IF NOT EXISTS cover_pos TEXT NOT NULL DEFAULT '50% 50%';
+CREATE INDEX IF NOT EXISTS idx_property_media_prop ON property_media (property_id);
+CREATE INDEX IF NOT EXISTS idx_property_media_cover ON property_media (property_id, is_cover) WHERE is_cover;
+
+-- Property ပုံများကို DB ထဲတွင်လည်း base64 သိုလှောင်ခြင်း (avatar_data pattern အတိုင်း) —
+-- Render ကဲ့သို့ ephemeral filesystem တွင် restart/deploy တိုင်း uploads/ ဖျက်ခံရသော်လည်း
+-- /uploads/photo/:file route က disk မှ မရလျှင် property_media.data (base64) မှ ပြန်ကျွေးသည်။
+-- data = base64 ပုံ · mime က ရှိပြီးသား mime column ကိုသုံး · photo (> MAX_DB_*) မဟုတ်လျှင် '' (disk ဖြင့်သာ)
+ALTER TABLE property_media ADD COLUMN IF NOT EXISTS data TEXT DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_property_media_filename ON property_media (filename);
+
+-- Property change history (every field change is recorded)
+CREATE TABLE IF NOT EXISTS property_history (
+  id SERIAL PRIMARY KEY,
+  property_id INTEGER NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+  field TEXT DEFAULT '',
+  old_value JSONB,
+  new_value JSONB,
+  changed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  username TEXT DEFAULT '',
+  changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_property_history_prop ON property_history (property_id, changed_at DESC);
+
+-- Clients (CRM)
+CREATE TABLE IF NOT EXISTS clients (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  phone TEXT DEFAULT '',
+  email TEXT DEFAULT '',
+  type TEXT NOT NULL DEFAULT 'buyer',        -- buyer | seller | renter | landlord | both
+  status TEXT NOT NULL DEFAULT 'new',        -- new | interested | negotiating | won | lost (CRM pipeline)
+  budget_min NUMERIC DEFAULT NULL,
+  budget_max NUMERIC DEFAULT NULL,
+  preferred_townships TEXT[] DEFAULT '{}',
+  preferred_types TEXT[] DEFAULT '{}',
+  lead_source TEXT DEFAULT '',              -- website | facebook | referral | walk-in | other
+  assigned_to INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  address TEXT DEFAULT '',
+  notes TEXT DEFAULT '',
+  tags TEXT[] DEFAULT '{}',
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- idempotent for databases created before these CRM columns existed
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'new';
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS budget_min NUMERIC(15,2);
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS budget_max NUMERIC(15,2);
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS preferred_townships TEXT[] DEFAULT '{}';
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS preferred_types TEXT[] DEFAULT '{}';
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS lead_source TEXT DEFAULT '';
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS assigned_to INTEGER REFERENCES users(id) ON DELETE SET NULL;
+
+-- CRM — Client ဆက်သွယ်မှုမှတ်တမ်း (ဖုန်းခေါ် / WhatsApp / email / မှတ်စု)
+CREATE TABLE IF NOT EXISTS client_notes (
+  id SERIAL PRIMARY KEY,
+  client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'note',        -- note | call | whatsapp | email
+  note TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_client_notes_client ON client_notes (client_id, created_at DESC);
+
+-- CRM — Client တွဲဖိုင်များ (ID card, စာချုပ်, ဓာတ်ပုံ)
+CREATE TABLE IF NOT EXISTS client_media (
+  id SERIAL PRIMARY KEY,
+  client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'photo',       -- photo | video | document
+  filename TEXT NOT NULL,
+  original_name TEXT DEFAULT '',
+  mime TEXT DEFAULT '',
+  size BIGINT DEFAULT 0,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_client_media_client ON client_media (client_id, id);
+
+-- Follow-up tasks (CRM)
+CREATE TABLE IF NOT EXISTS follow_ups (
+  id SERIAL PRIMARY KEY,
+  client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  property_id INTEGER REFERENCES properties(id) ON DELETE SET NULL,
+  title TEXT NOT NULL DEFAULT '',
+  due_date DATE,
+  status TEXT NOT NULL DEFAULT 'pending',    -- pending | done | overdue | cancelled
+  notes TEXT DEFAULT '',
+  assigned_to INTEGER REFERENCES users(id) ON DELETE SET NULL,  -- တာဝန်ယူမည့် User
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_followups_due ON follow_ups (due_date);
+CREATE INDEX IF NOT EXISTS idx_followups_assigned ON follow_ups (assigned_to, status);
+CREATE INDEX IF NOT EXISTS idx_followups_status ON follow_ups (status);
+CREATE INDEX IF NOT EXISTS idx_clients_active ON clients (is_active);
+-- idempotent for databases created before this column existed
+ALTER TABLE follow_ups ADD COLUMN IF NOT EXISTS assigned_to INTEGER REFERENCES users(id) ON DELETE SET NULL;
+-- Follow-up အလိုအလျောက် သတိပေးချက် — နောက်ဆုံး သတိပေးခဲ့သော အချိန် (တစ်နေ့ တစ်ကြိမ်သာ ပို့ရန်)
+ALTER TABLE follow_ups ADD COLUMN IF NOT EXISTS last_reminded_at TIMESTAMPTZ;
+
+-- Transactions (sales / rentals) - a property can be transacted many times
+CREATE TABLE IF NOT EXISTS transactions (
+  id SERIAL PRIMARY KEY,
+  property_id INTEGER NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+  client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+  kind TEXT NOT NULL DEFAULT 'sale',         -- sale | rent
+  price NUMERIC(15,2),
+  currency TEXT NOT NULL DEFAULT 'MMK',
+  commission NUMERIC(15,2) DEFAULT 0,
+  commission_pct NUMERIC(6,2) DEFAULT 0,
+  deal_date DATE,
+  status TEXT NOT NULL DEFAULT 'completed',  -- pending | completed | cancelled
+  notes TEXT DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_transactions_property ON transactions (property_id);
+CREATE INDEX IF NOT EXISTS idx_transactions_client ON transactions (client_id);
+-- ရောင်း/ငှား မှတ်တမ်းကို အကျိုးဆောင် (Agent) နှင့် ချိတ်ရန် — agent detail စာမျက်နှာတွင် စုပြရန်
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS agent_name TEXT DEFAULT '';
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS agent_phone TEXT DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_transactions_agent_name ON transactions (agent_name);
+CREATE INDEX IF NOT EXISTS idx_transactions_dealdate ON transactions (deal_date);
+-- Report/Dashboard aggregates filter (status='completed' AND deal_date) — full-scan ရှောင်ရန်
+CREATE INDEX IF NOT EXISTS idx_transactions_status_deal ON transactions (status, deal_date);
+CREATE INDEX IF NOT EXISTS idx_transactions_kind ON transactions (kind);
+-- Properties active-filter aggregates
+CREATE INDEX IF NOT EXISTS idx_properties_active ON properties (is_active);
+CREATE INDEX IF NOT EXISTS idx_properties_region ON properties (region);
+CREATE INDEX IF NOT EXISTS idx_properties_ward ON properties (ward_village);
+CREATE INDEX IF NOT EXISTS idx_properties_street ON properties (street);
+
+-- Transaction media (contracts, photos, videos attached to a deal)
+-- Client ကို အကျိုးဆောင် (Agent) နှင့် ချိတ်ရန် — agent detail စာမျက်နှာတွင် စုပြရန်
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS agent_name TEXT DEFAULT '';
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS agent_phone TEXT DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_clients_agent_name ON clients (agent_name);
+
+CREATE TABLE IF NOT EXISTS transaction_media (
+  id SERIAL PRIMARY KEY,
+  transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'document',     -- photo | video | document
+  filename TEXT NOT NULL,
+  original_name TEXT NOT NULL DEFAULT '',
+  mime TEXT DEFAULT '',
+  size BIGINT DEFAULT 0,
+  caption TEXT DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_transaction_media_tx ON transaction_media (transaction_id);
+
+-- Public website inquiries
+CREATE TABLE IF NOT EXISTS inquiries (
+  id SERIAL PRIMARY KEY,
+  property_id INTEGER REFERENCES properties(id) ON DELETE SET NULL,
+  client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,  -- CRM ချိတ်ဆက် (website မှ မေးမြန်းလာသူ)
+  name TEXT NOT NULL DEFAULT '',
+  phone TEXT DEFAULT '',
+  email TEXT DEFAULT '',
+  message TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'new',        -- new | contacted | closed
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_inquiries_created ON inquiries (created_at DESC);
+-- idempotent for databases created before this column existed
+ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL;
+
+-- Buyer wanted listings (ဝယ်လိုသူများ တင်သော လိုအပ်ချက်စာရင်း — agents မှ ကိုက်ညီသော စာရင်းနှင့် တွဲ/ဆက်သွယ်နိုင်)
+CREATE TABLE IF NOT EXISTS wanted_listings (
+  id SERIAL PRIMARY KEY,
+  client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,  -- CRM ချိတ်ဆက် (website မှ တင်လာသူ)
+  name TEXT NOT NULL DEFAULT '',
+  phone TEXT DEFAULT '',
+  email TEXT DEFAULT '',
+  property_type TEXT DEFAULT '',
+  purpose TEXT NOT NULL DEFAULT 'sale',        -- sale | rent | both
+  region TEXT DEFAULT '',
+  township TEXT DEFAULT '',
+  budget_min NUMERIC,
+  budget_max NUMERIC,
+  currency TEXT NOT NULL DEFAULT 'MMK',
+  notes TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'new',          -- new | contacted | matched | closed
+  matched_property_id INTEGER REFERENCES properties(id) ON DELETE SET NULL,  -- ကိုက်ညီသော စာရင်း (agent မှ ချိတ်)
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_wanted_created ON wanted_listings (created_at DESC);
+
+-- Backups (metadata of created backups)
+CREATE TABLE IF NOT EXISTS backups (
+  id SERIAL PRIMARY KEY,
+  filename TEXT NOT NULL,
+  size BIGINT DEFAULT 0,
+  note TEXT DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Managed location lists (မြို့နယ်/ရပ်ကွက် — Administration မှ ကြိုထည့်ထားသော စာရင်း)
+-- Row တစ်ခုတွင် region+township+ward — ward မရှိသော township သည် ward='' ဖြင့် ထားနိုင်သည်
+CREATE TABLE IF NOT EXISTS locations (
+  id SERIAL PRIMARY KEY,
+  region TEXT NOT NULL DEFAULT '',
+  township TEXT NOT NULL DEFAULT '',
+  ward TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (region, township, ward)
+);
+CREATE INDEX IF NOT EXISTS idx_locations_region ON locations (region);
+CREATE INDEX IF NOT EXISTS idx_locations_township ON locations (township);
+
+-- Website ကြော်ငြာ / သတင်းများ (banner slider + news section)
+CREATE TABLE IF NOT EXISTS announcements (
+  id SERIAL PRIMARY KEY,
+  title TEXT NOT NULL,
+  message TEXT DEFAULT '',
+  link TEXT DEFAULT '',
+  image TEXT DEFAULT '',
+  video TEXT DEFAULT '',
+  placement TEXT NOT NULL DEFAULT 'banner',  -- banner | news
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  active BOOLEAN NOT NULL DEFAULT true,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_announcements_active ON announcements (active, placement, sort_order);
+-- idempotent for databases created before the video column existed
+ALTER TABLE announcements ADD COLUMN IF NOT EXISTS video TEXT DEFAULT '';
+
+-- အကျိုးဆောင်များ (Agent) — အိမ်ခြံမြေစာရင်းတွင် ရွေးရန် စီမံထားသော စာရင်း
+CREATE TABLE IF NOT EXISTS agents (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  active BOOLEAN NOT NULL DEFAULT true,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Online ကြော်ငြာမှတ်တမ်းများ (Ads) — အိမ်ခြံမြေတစ်ခုတွင် ကြော်ငြာ အများအပြား ရှိနိုင်သည်
+-- Row တစ်ခုစီ = ကြော်ငြာ တစ်ကြိမ်ချင်း (သို့) ကြော်ငြာတစ်ခုရဲ့ ဈေးနှုန်း အပ်ဒိတ် — ရက်စွဲအလိုက် ဈေးနှုန်းသမိုင်း ဖြစ်သည်
+CREATE TABLE IF NOT EXISTS ads (
+  id SERIAL PRIMARY KEY,
+  property_id INTEGER NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+  ad_id TEXT DEFAULT '',                 -- ကြော်ငြာ ID (ကြော်ငြာတင်သည့် ဆိုက်မှ)
+  ad_website TEXT DEFAULT '',            -- ကြော်ငြာတင်သည့် website
+  agent_name TEXT DEFAULT '',            -- ကြော်ငြာတင်သူ (အကျိုးဆောင်)
+  agent_phone TEXT DEFAULT '',
+  price NUMERIC(15,2),                   -- ကြော်ငြာဈေး
+  currency TEXT NOT NULL DEFAULT 'MMK',
+  ad_date DATE,                          -- ကြော်ငြာတင်သည့်ရက်
+  status TEXT NOT NULL DEFAULT 'active', -- active | superseded | removed — ကြော်ငြာဟောင်း (superseded) ဖြစ်ပါက timeline တွင် အရောင်ဖျော့ပြမည်
+  note TEXT DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_ads_property ON ads (property_id, ad_date DESC, id DESC);
+
+-- ဒေသအလိုက် Line ဇယား (region-trend) အတွက် နှစ်ဟောင်း/လက်စွဲ စာရင်း
+-- ရောင်း/ဝယ်/ငှား အကွက်အရေအတွက် — လ/နှစ် + ဒေသ (+ မြို့နယ် optional) + အရေအတွက် + ငွေပမာဏ (optional)
+-- township='' ဆိုလျှင် ဒေသတစ်ခုလုံးအတွက် စာရင်း ဖြစ်သည်
+CREATE TABLE IF NOT EXISTS sales_stats (
+  id SERIAL PRIMARY KEY,
+  year INTEGER NOT NULL,
+  month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
+  region TEXT NOT NULL DEFAULT '',
+  township TEXT NOT NULL DEFAULT '',
+  count INTEGER NOT NULL DEFAULT 0 CHECK (count >= 0),
+  amount NUMERIC(15,2),
+  currency TEXT NOT NULL DEFAULT 'MMK',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_sales_stats_period ON sales_stats (year, month);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_stats_uniq ON sales_stats (year, month, region, township);
+-- idempotent — ငွေကြေး ကော်လံ (အရင်က မရှိသော database များအတွက်)
+ALTER TABLE sales_stats ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'MMK';
+
+-- ---------- Avatar/ပရိုဖိုင်ပုံ များကို DB ထဲတွင် base64 သိုလှောင်ခြင်း ----------
+-- Render ကဲ့သို့ ephemeral filesystem တွင် restart/deploy တိုင်း uploads/ ဖိုလ်ဒါ ဖျက်ခံရသည်။
+-- ထို့ကြောင့် ပုံဖိုင်ကို disk တွင် သိမ်းရုံသာမက DB ထဲတွင်လည်း base64 အဖြစ် သိမ်းသည်
+-- (brand logo ၏ logo_data pattern အတိုင်း) — /uploads/photo/:file route က disk မှ မရလျှင် DB မှ ပြန်ကျွေးသည်။
+-- avatar = ပုံ URL (/uploads/photo/xxx) · avatar_data = base64 · avatar_mime = image type
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data TEXT DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_mime TEXT DEFAULT '';
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS avatar TEXT DEFAULT '';
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS avatar_data TEXT DEFAULT '';
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS avatar_mime TEXT DEFAULT '';
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS avatar TEXT DEFAULT '';
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS avatar_data TEXT DEFAULT '';
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS avatar_mime TEXT DEFAULT '';
+
+-- အားနည်းသော မူလ password (admin123) ဖြင့် ကျန်နေသော အကောင့်များကို ပြောင်းခိုင်းရန်
+ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT false;
+
+-- ---------- Website view tracking (unique visitor) ----------
+-- ရေတွက်ခြင်း: bot ဖယ်ပြီး · IP တစ်ခု ၂၄ နာရီအတွင်း property တစ်ခုကို ၁ ကြိမ်သာ ရေတွက်သည်
+-- (ip_hash = sha256(IP) — privacy အတွက် raw IP ကို မသိမ်း)
+CREATE TABLE IF NOT EXISTS property_view_log (
+  id BIGSERIAL PRIMARY KEY,
+  property_id INTEGER NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+  ip_hash TEXT NOT NULL,
+  viewed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- တူညီသော IP + property + နေ့ → တစ်ကြိမ်သာ (race-safe)
+-- (timestamptz::date က index တွင် immutable မဟုတ်သောကြောင့် AT TIME ZONE 'UTC' သုံး)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_property_view_day
+  ON property_view_log (property_id, ip_hash, ((viewed_at AT TIME ZONE 'UTC')::date));
+-- အဟောင်းမှတ်တမ်း ရှင်းရန် (periodic cleanup)
+CREATE INDEX IF NOT EXISTS idx_property_view_at ON property_view_log (viewed_at);
+
+-- ---------- Knowledge articles (Website အသိပညာ page) ----------
+CREATE TABLE IF NOT EXISTS knowledge (
+  id SERIAL PRIMARY KEY,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  post_type TEXT NOT NULL DEFAULT 'article',  -- article (ဆောင်းပါး) | qa (Q&A) | interview (အင်တာဗျူး)
+  excerpt TEXT NOT NULL DEFAULT '',           -- qa=short answer preview · interview=one-line နိဒါန်း
+  interviewee TEXT NOT NULL DEFAULT '',       -- interview အခါ ဧည့်သည်အမည်
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  active BOOLEAN NOT NULL DEFAULT true,
+  category TEXT NOT NULL DEFAULT '',          -- ကဏ္ဍ: buy | sell | rent | tax | legal | guide ('') = မရွေးရသေး
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_knowledge_active ON knowledge (active, sort_order, id DESC);
+-- idempotent for databases created before the category column existed
+ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_knowledge_category ON knowledge (category);
+-- Pin (ထိပ်ဆုံးတင်ရန်) — manual sort_order နံပါတ်စနစ် အစား ★ နှိပ်ရုံဖြင့် ထိပ်ဆုံးပြ · အသစ်ဆုံးက ထိပ်ဆုံးမှ အလိုအလျောက်ပြ
+ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS idx_knowledge_pinned ON knowledge (pinned, created_at DESC);
+-- Cover tile (မျက်နှာဖုံး) — admin မှ emoji + အရောင် ရွေးထားနိုင်သည် (မရွေးပါက ခေါင်းစဉ်မှ အလိုအလျောက်)
+ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS cover_emoji TEXT NOT NULL DEFAULT '';
+ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS cover_color TEXT NOT NULL DEFAULT '';
+-- Post type (article/qa/interview) — idempotent for databases created before these columns existed
+ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS post_type TEXT NOT NULL DEFAULT 'article';
+ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS excerpt TEXT NOT NULL DEFAULT '';
+ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS interviewee TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS knowledge_files (
+  id SERIAL PRIMARY KEY,
+  knowledge_id INTEGER NOT NULL REFERENCES knowledge(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'document',
+  filename TEXT NOT NULL,
+  original_name TEXT NOT NULL DEFAULT '',
+  mime TEXT DEFAULT '',
+  size BIGINT DEFAULT 0,
+  caption TEXT DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_knowledge_files_knowledge ON knowledge_files (knowledge_id);
+
+-- ---------- Knowledge view counting (unique visitor — property_view_log ပုံစံ) ----------
+-- ရေတွက်ခြင်း: bot ဖယ်ပြီး · IP တစ်ခု ၂၄ နာရီအတွင်း article တစ်ခုကို ၁ ကြိမ်သာ ရေတွက်သည်
+-- (ip_hash = sha256(IP) — privacy အတွက် raw IP ကို မသိမ်း)
+ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS views INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_knowledge_views ON knowledge (views DESC);
+
+CREATE TABLE IF NOT EXISTS knowledge_view_log (
+  id BIGSERIAL PRIMARY KEY,
+  knowledge_id INTEGER NOT NULL REFERENCES knowledge(id) ON DELETE CASCADE,
+  ip_hash TEXT NOT NULL,
+  viewed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- တူညီသော IP + article + နေ့ → တစ်ကြိမ်သာ (race-safe)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_knowledge_view_day
+  ON knowledge_view_log (knowledge_id, ip_hash, ((viewed_at AT TIME ZONE 'UTC')::date));
+-- အဟောင်းမှတ်တမ်း ရှင်းရန် (periodic cleanup)
+CREATE INDEX IF NOT EXISTS idx_knowledge_view_at ON knowledge_view_log (viewed_at);
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_jti TEXT UNIQUE NOT NULL,
+  user_agent TEXT DEFAULT '',
+  ip TEXT DEFAULT '',
+  last_seen TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions (user_id, created_at DESC);
+
+-- Customer testimonials — ဖောက်သည် ချီးကျူးစာများ (Admin က ထည့်/အတည်ပြု → About page မှာ ပြသည်)
+CREATE TABLE IF NOT EXISTS testimonials (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  role TEXT DEFAULT '',            -- ဖောက်သည်/ဝယ်ယူသူ/ငှားရမ်းသူ စသည်
+  content TEXT NOT NULL DEFAULT '',
+  rating INTEGER DEFAULT 5,        -- 1..5 (star) — Admin ထည့်နိုင်
+  approved BOOLEAN NOT NULL DEFAULT true,
+  sort_order INTEGER DEFAULT 0,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_testimonials_approved ON testimonials (approved, sort_order DESC, id DESC);
+-- Agent Rating — ချီးကျူးစာကို အကျိုးဆောင် တစ်ဦးချင်းစီတွင် ချိတ်ရန်
+ALTER TABLE testimonials ADD COLUMN IF NOT EXISTS agent_id INTEGER REFERENCES agents(id) ON DELETE SET NULL;
+
+-- Help chapter edits — Admin က Help စာမျက်နှာမှ တည်းဖြတ်ထားသော အကြောင်းအရာ (JSONB overrides)
+-- (default content က server/src/routes/help.js ထဲမှာ — ဒီဇယားထဲ ရှိလျှင် အဲ့ဒါကို ဦးစားပေး)
+CREATE TABLE IF NOT EXISTS help_overrides (
+  chapter_key TEXT PRIMARY KEY,
+  data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ---------- Property Alerts (စာရင်းအသစ် အကြောင်းကြားချက်) ----------
+-- Website မှ "ဤအခြေအနေနှင့် ကိုက်ညီသော စာရင်းအသစ် ပေါ်ပါက အကြောင်းကြားပါ" စာရင်းသွင်းသူများ
+-- filter တူသော အိမ်ခြံမြေ အသစ် ပေါ်တိုင်း email/Telegram ဖြင့် အကြောင်းကြားသည်
+CREATE TABLE IF NOT EXISTS property_alerts (
+  id SERIAL PRIMARY KEY,
+  email TEXT DEFAULT '',
+  phone TEXT DEFAULT '',
+  telegram_chat_id TEXT DEFAULT '',
+  township TEXT DEFAULT '',          -- ဗလာဆိုလျှင် အားလုံး
+  region TEXT DEFAULT '',
+  purpose TEXT DEFAULT '',           -- sale | rent | both | '' (အားလုံး)
+  type TEXT DEFAULT '',              -- house | land | ... | '' (အားလုံး)
+  max_price NUMERIC(15,2),           -- သိန်းဖြင့် (NULL = ကန့်သတ်မထား)
+  token TEXT DEFAULT '',             -- unsubscribe/token စစ်ရန်
+  active BOOLEAN NOT NULL DEFAULT true,
+  last_notified_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_property_alerts_active ON property_alerts (active);
+
+-- ---------- AI Chatbot FAQ (မကြာခဏ မေးလေ့ရှိသော မေးခွန်းများ) ----------
+-- Admin က ထည့်ထားသော Q&A — website AI chat (searchSiteContent) က
+-- မေးခွန်း စာလုံးများ ကိုက်ညီမှု ရှိလျှင် တိုက်ရိုက် အဖြေ ပေးသည်
+CREATE TABLE IF NOT EXISTS chatbot_faqs (
+  id SERIAL PRIMARY KEY,
+  question TEXT NOT NULL,            -- ပြသမည့် မေးခွန်း (suggested chip / list)
+  keywords TEXT NOT NULL DEFAULT '',  -- ကိုက်ညီမှု စစ်ရန် စာလုံးများ (space ခွဲ) — ဗလာဆိုလျှင် question မှ ယူ
+  answer TEXT NOT NULL DEFAULT '',    -- အဖြေ
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  active BOOLEAN NOT NULL DEFAULT true,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_chatbot_faqs_active ON chatbot_faqs (active, sort_order, id);

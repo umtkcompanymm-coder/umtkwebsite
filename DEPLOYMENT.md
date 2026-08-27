@@ -1,0 +1,361 @@
+# 🚀 Deployment Guide — z.com Production (UMTK Real Estate)
+
+> **ဒီဖိုင်ကို အရင်ဖတ်ပါ။** ဤ project ကို လက်ခံရရှိသူတိုင်း (AI / Developer) — local မှာ ပြင်ပြီးရင် **live site ကို update လုပ်နည်း** ဒီမှာပါ။
+
+## 🌍 Production နေရာ
+
+| အရာ | တန်ဖိုး |
+|---|---|
+| **Live Website** | `https://umtkrealestate.com` (HTTP → HTTPS auto-redirect) |
+| **Server** | z.com Private Hosting (CloudPanel) — Ubuntu 24.04 · IP `118.27.151.191` |
+| **App folder (server)** | `/opt/realestate` (client + server + deploy) |
+| **Process** | PM2 `re-app` (port 3001) — nginx reverse proxy (clp-nginx နှင့် အတူ) |
+| **DB** | PostgreSQL `realestate_db` (user `reapp`) — password က `/opt/realestate/server/.env` ထဲမှာ |
+| **Uploads** | `/opt/realestate/server/uploads` (ဓာတ်ပုံ/ဗီဒီယို — git ထဲမပါ) |
+| **Backup** | နေ့စဉ် 02:30 → `/opt/realestate-backups` (DB dump + uploads, 14 ရက် သိမ်း) |
+
+## ⚠️ အရေးကြီးဆုံး — သိထားရမယ့်အချက်
+
+- GitHub repo က **PRIVATE** ဖြစ်သည် → server ပေါ်မှာ `git pull` (GitHub မှ) **မလုပ်နိုင်**။
+- Server ကို deploy လုပ်နည်းမှာ **git bundle** သာ အသုံးပြုသည် (setup ရော update ရော)။
+- **Server root password** ကို repo ထဲ **ဘယ်တော့မှ မထည့်ပါနဲ့** — owner ကိုသာ မေးပါ (z.com account password နဲ့ အတူတူ)။
+- Local မှာ commit မလုပ်ရသေးသော ပြောင်းလဲမှုများသည် server သို့ **မရောက်ပါ** — update မလုပ်မီ **commit & push ရပါမည်**။
+
+---
+
+## 🔄 Update (ပုံမှန် — အသုံးအများဆုံး)
+
+> Server ပေါ်တွင် `/root/update.sh` ရှိပြီးသား (repo ၏ `deploy/update.sh` မိတ္တူ)။
+
+**ဆင့် ၁ — Local (Windows / ဘာသာရပ်မဆို):** project folder ထဲမှာ
+
+```bash
+git bundle create app-update.bundle main
+scp app-update.bundle root@118.27.151.191:/root/
+```
+
+**ဆင့် ၂ — Server (SSH / VNC console, root):**
+
+```bash
+bash /root/update.sh
+```
+
+`update.sh` က အလိုအလျောက်: bundle မှ code ယူ → server deps → DB schema (idempotent) → client build → `pm2 restart re-app` → **site live** ✅
+
+**Data safety:** DB + uploads ကို မထိပါ — code သာပြောင်းသည်။ ပြီးနောက် verify:
+
+```bash
+curl -sk https://umtkrealestate.com/api/health   # {"ok":true} ရရမည်
+pm2 status                                        # re-app online
+```
+
+### 🖱️ အလွယ်ဆုံး — Windows double-click updater (Codebuff/AI မလို)
+
+Project folder ထဲက **`deploy/update-zcom.bat`** ကို **double-click** လုပ်ပါ — password ၂ ကြိမ် ရိုက်ရုံဖြင့် bundle ဆောက် → server သို့ပို့ → update → site ဖွင့် အကုန်အလိုအလျောက်။
+
+### ⭐ နည်းသစ် — One-Click Deploy (git repo မလို — `deploy/deploy-zcom.bat`)
+
+> **ဒီနည်းက အကြံပြုသည်** — local folder မှာ git repo မရှိရင်တောင် (GitHub က zip ဒေါင်းထားတာ၊ ဘယ် folder မှာ ထားထားလဲ) အလုပ်လုပ်သည်။
+
+1. **`deploy/deploy-zcom.bat`** ကို **double-click** လုပ်ပါ
+2. **Server IP** (Enter နှိပ်လျှင် default `118.27.151.191`) နှင့် **Root password** — နှစ်ခုသာ ရိုက်ရသည်
+3. ကျန် အကုန် အလိုအလျောက်: server မှ git history ယူ → ဒီ folder ရဲ့ ဖိုင်များ စီ → commit → bundle → SFTP upload → `update.sh` run → commit + health verify
+
+Script: `deploy/deploy-zcom.py` — အလုပ်လုပ်ပုံ:
+
+- server (`/opt/realestate`) ရဲ့ **git history ကို bundle ယူ**ပြီး temp တွင် clone — ဒီနည်းဖြင့် local မှာ history မရှိလည်း server နှင့် `--ff-only` merge ကိုက်ညီသည်
+- ဒီ folder မှ ဖိုင်များကို စီသည် (tracked ပြောင်းလဲမှု + အသစ် — gitignore များ မပါ) — **ဖျက်ခြင်း မလုပ်** (လုံခြုံ)
+- commit → `app-update.bundle` (main) → upload → `bash /root/update.sh` → deployed commit == local ဖြစ်ကြောင်း + `/api/health` verify
+- Password ကို repo ထဲ မသိမ်း — run တစ်ကြိမ်ချင်းစီသာ prompt / `RE_ROOT_PASSWORD` env var
+
+ကိုယ်တိုင် run လိုလျှင်:
+
+```bash
+python deploy/deploy-zcom.py --server 118.27.151.191
+```
+
+SSH မလိုဘဲ pipeline စမ်းရန် (local test mode):
+
+```bash
+python deploy/deploy-zcom.py --local-test C:/path/to/fake-server-repo
+```
+
+### 🖥️ Browser-only (CloudPanel + VNC — terminal မသုံးချင်သူ)
+
+1. CloudPanel (https://118.27.151.191:8443) → **File Manager** မှ `app-update.bundle` ကို site folder (ဥပမာ `/home/<site-user>/htdocs/...`) သို့ upload (drag & drop)
+2. z.com panel → **VNC Console** ဖွင့်ပြီး: `bash /root/update.sh /home/<site-user>/htdocs/<site>/app-update.bundle`
+
+---
+
+## 🆕 Initial Deploy (အသစ်တည်ဆောက်လျှင်)
+
+```bash
+# 1) server ပေါ်တွင် repo ကို ရောက်အောင် — bundle နည်း:
+git bundle create full.bundle --all
+scp full.bundle root@118.27.151.191:/root/
+# server:
+git clone /root/full.bundle /opt/realestate
+
+# 2) setup script (setup.sh က PostgreSQL/Node/Chromium/PM2/nginx/SSL/backup အကုန်လုပ်ပေးသည်):
+cd /opt/realestate && bash deploy/setup.sh --domain umtkrealestate.com --with-ssl
+```
+
+- Default DB: `realestate_db` / user `reapp` / password `UMTK@121317` (setup.sh ထဲ) — `--db-pass` ဖြင့် ပြောင်းနိုင်။
+- Setup ပြီးရင် admin login: `https://umtkrealestate.com/app` → `admin` / `admin123` → **password ချက်ချင်းပြောင်းပါ**။
+- အပြည့်အစုံ: [`docs/deploy-zcom.md`](docs/deploy-zcom.md) · nginx template: [`deploy/nginx-realestate.conf`](deploy/nginx-realestate.conf)
+
+---
+
+## 🔑 SSH ဝင်နည်း (server ပေါ်လုပ်ရန်)
+
+```bash
+ssh root@118.27.151.191     # password = z.com account password (owner ထံမှ ရယူ)
+```
+
+- z.com web panel: `https://cp-mm-v2.cloud.z.com` (VNC Console လည်း ရသည်) · CloudPanel: `https://118.27.151.191:8443`
+
+---
+
+## 🔒 SSL လက်မှတ် သက်တမ်းတိုးခြင်း (Auto-renewal)
+
+Let's Encrypt လက်မှတ်သည် **90 ရက်** သက်တမ်းရှိသည်။ `setup.sh --with-ssl` က certbot auto-renewal cron ကို အလိုအလျောက် ထည့်ပေးသည်။ စစ်ရန်:
+
+```bash
+# certbot renewal timer စစ်ရန်
+systemctl list-timers | grep certbot
+# သို့မဟုတ် manual renewal test
+sudo certbot renew --dry-run
+```
+
+ certbot မအောင်လျှင် (DNS မပျံ့ / port 80 block):
+
+```bash
+sudo certbot --nginx -d umtkrealestate.com -d www.umtkrealestate.com --redirect
+```
+
+> ⚠️ CloudPanel server များတွင် certbot က `default.conf` ထဲ 444 block ထည့်တတ်သည် — `setup.sh` က auto-clean ပါပြီးသား။
+
+---
+
+## 📋 PM2 Log Rotation
+
+PM2 logs သည် disk ပြည့်နေအောင် ကြီးလာနိုင်သည်။ Log rotation တပ်ရန်:
+
+```bash
+# pm2-logrotate ထည့်
+npm install -g pm2-logrotate
+pm2 install pm2-logrotate
+
+# Configuration
+pm2 set pm2-logrotate:max_size 10M        # 10MB ပြည့်လျှင် rotate
+pm2 set pm2-logrotate:retain 7             # 7 ဖိုင်သာ ထား
+pm2 set pm2-logrotate:compress true        # gzip ဖြင့် ဖိချ
+pm2 set pm2-logrotate:dateFormat YYYY-MM-DD_HH-mm-ss
+pm2 set pm2-logrotate:workerInterval 30    # 30 စက္ကန့်တိုင်း စစ်
+pm2 set pm2-logrotate:rotateInterval '0 0 * * *'  # နေ့စဉ် midnight
+```
+
+Logs ကြည့်ရန်:
+
+```bash
+pm2 logs re-app --lines 100   # နောက်ဆုံး 100 line
+pm2 logs re-app --err         # error သာ
+pm2 monit                     # real-time monitoring (CPU/memory/logs)
+```
+
+---
+
+## ⏪ Rollback (Update မအောင်ဖြစ်လျှင်)
+
+`update.sh` က `--ff-only` merge သုံးသည် — conflict ဖြစ်လျှင် merge ပျက်ပြီး app က အဟောင်းအတိုင်း ဆက်အလုပ်လုပ်နေမည်။ သို့သော် update ပြီးပြီးချင်း site ပျက်နေလျှင်:
+
+```bash
+# 1) PM2 status စစ်
+pm2 status                     # re-app online/errored?
+pm2 logs re-app --lines 50     # error ကြည့်
+
+# 2) App restart ကြိုးစား
+pm2 restart re-app
+
+# 3) Rollback — ဟောင်းသော commit ကို ပြန်သွား
+cd /opt/realestate
+git log --oneline -10           # ဟောင်းသော commit hash ရှာ
+git checkout <old-commit-hash>  # ဥပမာ git checkout abc1234
+cd server && npm install
+cd ../client && npm install && npm run build
+cd ../server && pm2 restart re-app
+
+# 4) အမှန်တကယ် rollback လိုလျှင် — bundle အဟောင်းဖြင့်
+git checkout main               # main ပြန်
+git reset --hard <old-commit>   # commit အဟောင်းသို့ ပြန်
+cd server && npm install
+cd ../client && npm install && npm run build
+cd ../server && pm2 restart re-app
+```
+
+> ⚠️ Rollback သည် **code သာ** ပြန်ပြောင်းသည် — DB schema ပြောင်းထားလျှင် migration ပြန်ရန် လိုနိုင်သည်။ DB backup မှ ပြန်ဆည်းနည်းကို အောက်ပါ Disaster Recovery section တွင် ကြည့်ပါ။
+
+---
+
+## 🆘 Disaster Recovery (ဒေတာပျက်စီးမှု ပြန်ဆည်းခြင်း)
+
+### DB Backup မှ ပြန်ဆည်း
+
+```bash
+# Backup ဖိုင်များကြည့်
+ls -lh /opt/realestate-backups/db-*.dump | tail -5
+
+# DB အသစ်ဖန်တီးပြီး restore
+sudo -u postgres dropdb realestate_db
+sudo -u postgres createdb -O reapp realestate_db
+pg_restore -U reapp -d realestate_db /opt/realestate-backups/db-2024-01-15.dump
+
+# App restart
+pm2 restart re-app
+```
+
+### Uploads ပြန်ဆည်း
+
+```bash
+# Uploads backup မှ restore
+rsync -a /opt/realestate-backups/uploads/ /opt/realestate/server/uploads/
+```
+
+### Full Server Restore (Server အသစ်တွင်)
+
+```bash
+# 1) setup.sh ဖြင့် server အသစ်တည်ဆောက်
+sudo bash setup.sh --domain umtkrealestate.com --with-ssl
+
+# 2) Backup မှ DB restore
+pg_restore -U reapp -d realestate_db /opt/realestate-backups/db-LATEST.dump
+
+# 3) Uploads restore
+rsync -a /opt/realestate-backups/uploads/ /opt/realestate/server/uploads/
+
+# 4) App restart
+pm2 restart re-app
+```
+
+---
+
+## 🔒 Security Hardening (အကြံပြုချက်)
+
+| အကြောင်းအရာ | လုပ်ဆောင်ရန် |
+|---|---|
+| **SSH Key-only Auth** | Password login ပိတ်: `/etc/ssh/sshd_config` ထဲ `PasswordAuthentication no` · `systemctl restart sshd` |
+| **Fail2ban** | `apt install fail2ban` — SSH brute-force ကာကွယ် |
+| **UFW Firewall** | `ufw allow 22,80,443/tcp && ufw enable` — port 3001 မဖွင့်ပါနှင့် |
+| **Auto-updates** | `apt install unattended-upgrades` — security patches အလိုအလျောက် |
+| **DB Password** | Default `UMTK@121317` ကို ပြောင်းပါ: `ALTER ROLE reapp WITH PASSWORD 'new-secure-password';` · `.env` ထဲပါ ပြောင်းပါ |
+| **JWT_SECRET** | Default မသုံးပါနှင့် — random 64+ char သုံးပါ: `openssl rand -hex 48` |
+| **Admin Password** | `admin123` ကို ချက်ချင်းပြောင်းပါ |
+
+---
+
+## 📊 Disk Space Monitoring
+
+Uploads (ဓာတ်ပုံ/ဗီဒီယို) ကြောင့် disk ပြည့်နိုင်သည်။ Monitor လုပ်ရန်:
+
+```bash
+# Disk usage စစ်
+df -h /opt/realestate
+
+# Uploads ဘယ်လောက်ကြီးလဲ
+du -sh /opt/realestate/server/uploads/
+
+# Auto-alert script (cron ထဲထည့်)
+cat > /etc/cron.d/disk-alert <<'EOF'
+0 */6 * * * root df -h /opt/realestate | awk 'NR==2 && int($5)>80{print "⚠️ Disk usage " $5 " on " $6}' | mail -s "Disk Alert" admin@umtkrealestate.com 2>/dev/null || true
+EOF
+```
+
+> ⚠️ **Disk 80% ပြည့်လျှင်:** old uploads ဖျက် · backup ဖိုင်များရှင်း · DB vacuum: `VACUUM FULL realestate_db;`
+
+---
+
+## 🔧 ထပ်ဖြည့် Environment Variables
+
+DEPLOYMENT.md ထဲမပါသေးသော `.env` options:
+
+| Variable | ရှင်းလင်းချက် | Default |
+|---|---|---|
+| `SITE_URLS` | CORS whitelist ထဲ ထပ်ထည့်ရန် (comma-separated) — `www` · `staging` · etc. | *(ထည့်ရန် မလို)* |
+| `REDIS_URL` | Multi-instance deploy တွင် rate limit counter များ Redis တွင် သိမ်းရန် | *(single instance မလို)* |
+| `PDF_WARM` | `0` = server boot ချိန် Chrome warm-up ပိတ် (memory ချွေတရန်) · `1` = ဖွင့် (ပထမဆုံး PDF export မြန်ရန်) | `1` |
+| `TRUST_PROXY` | Nginx/reverse proxy နောက်ကွယ်တွင် `true` — rate limit IP မှန်မှန်ရေတွက်ရန် | `false` |
+
+---
+
+## 📋 Quick Reference (အမြန်စစ်ရန်)
+
+```bash
+# App status
+pm2 status                           # re-app online?
+curl -sk https://umtkrealestate.com/api/health   # {"ok":true}
+
+# Logs
+pm2 logs re-app --lines 50           # recent logs
+pm2 logs re-app --err                # errors only
+
+# Restart
+pm2 restart re-app
+
+# Disk
+ df -h /opt/realestate               # disk usage
+du -sh /opt/realestate/server/uploads/  # uploads size
+
+# DB
+psql -U reapp -d realestate_db -c "SELECT count(*) FROM properties;"  # record count
+
+# Backup
+ls -lh /opt/realestate-backups/db-*.dump | tail -5  # recent backups
+```
+
+---
+
+## 🧯 အဖြစ်များသောအခက် (troubleshooting)
+
+| ပြဿနာ | ဖြေရှင်းနည်း |
+|---|---|
+| Site 502 / down | `pm2 logs re-app --lines 50` · `pm2 restart re-app` · `curl http://localhost:3001/api/health` |
+| `permission denied for schema public` | DB ပိုင်ရှင် မှားနေသည် — `ALTER DATABASE realestate_db OWNER TO reapp;` |
+| nginx site မလာ | vhost ဖိုင်နာမည် `.conf` ဖြစ်ရမည် (`/etc/nginx/sites-enabled/realestate.conf`) · `nginx -t && systemctl reload nginx` |
+| certbot က domain ကို 444 block ထည့်သည် | setup.sh ထဲမှာ auto-clean ပါပြီးသား — ကိုယ်တိုင်ဆိုလျှင် `default.conf` မှ certbot block ဖျက်ပါ |
+| Update ပြီးမှ site က အဟောင်းပြ | browser cache ရှင်းပါ · static assets hashed ဖြစ်လို့ refresh လုပ်ရုံနဲ့ ရတတ်သည် |
+| Disk space ပြည့် | `du -sh server/uploads/` · old uploads ဖျက် · backup ဖိုင်ရှင်း · `VACUUM FULL realestate_db;` |
+| PM2 app errored | `pm2 logs re-app --lines 100` · `.env` ထဲ DB password / JWT_SECRET စစ် · `pm2 restart re-app` |
+| SSL certificate expired | `sudo certbot renew --dry-run` · `sudo certbot --nginx -d umtkrealestate.com -d www.umtkrealestate.com --redirect` |
+| Memory ပြည့် (PDF export) | 2GB RAM server: swap ထည့်: `fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile` |
+| PDF export က `Failed to launch the browser process: Code: 127 … libavahi-common.so.3 …` | Chrome system deps မရှိခြင်း — `apt-get install -y libavahi-common3 libavahi-client3 libnspr4 libatk1.0-0 libdrm2 libxkbcommon0` ပြီး `pm2 restart re-app` · နောက် deploy များမှာ `deploy/install-chrome-deps.sh` (update.sh ထဲ ပါပြီး) က ကိုယ်တိုင် ပြင်ပေးမည် |
+| DB connection refused | PostgreSQL ရပ်နေ: `systemctl status postgresql` · `systemctl start postgresql` |
+| Port 3001 မရနိုင် | Process တစ်ခုခု သုံးနေ: `lsof -i :3001` · kill · `pm2 restart re-app` |
+
+---
+
+## 🐍 Python Deploy Script (update-zcom.py)
+
+Windows မှာ Python + paramiko ရှိလျှင် `deploy/update-zcom.py` ဖြင့် တစ်ခါတည်း deploy လုပ်နိုင်သည် — bundle ဆောက် · SFTP ပို့ · update.sh run · verify အကုန်ပါသည်။
+
+```bash
+# Password env var ဖြင့်
+set RE_ROOT_PASSWORD=yourpassword
+python deploy/update-zcom.py
+
+# သို့မဟုတ် prompt မှာ ရိုက်ထည့်
+python deploy/update-zcom.py
+
+# Auto-commit uncommitted changes ပါ
+python deploy/update-zcom.py --commit
+
+# Verification ကျော်လွှား
+python deploy/update-zcom.py --no-verify
+```
+
+> `paramiko` package လိုအပ်: `pip install paramiko`
+
+---
+
+## 🤖 Codebuff နှင့် အလုပ်လုပ်လျှင်
+
+"**app update လုပ်ပေးပါ**" ဆိုရုံဖြင့် Codebuff က: bundle ဆောက် → scp → `update.sh` run → verify အကုန်လုပ်ပေးနိုင်သည် (SSH access ရှိလျှင်)။

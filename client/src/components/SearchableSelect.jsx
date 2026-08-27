@@ -1,0 +1,157 @@
+import { createPortal } from 'react-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useLang } from '../context/LangContext.jsx';
+import { IconChevronDown } from './Icons.jsx';
+
+// Searchable Select — ရိုက်ရှာလို့ရသော ရွေးစာရင်း (Keyboard navigation ပါဝင်သည်)
+// native <select> တွင် ရှည်သော option စာသားများ ဖြတ်တောက်ခံရခြင်း (စာကွယ်နေခြင်း) မဖြစ်စေရန် —
+// custom menu ဖြင့် option စာသား အပြည့် ပြသည် (Market Watch / Property Form စသည်တို့တွင် သုံးသည်)
+// menu ကို portal (document.body) မှ fixed နေရာချထားသည် — overflow:hidden ရှိသော မိဘ (ဥပမာ site hero)
+// ကြောင့် menu ဖြတ်တောက်ခံရခြင်း မရှိစေရန်
+// Keyboard: trigger ပေါ် Enter/Space/↓ ဖွင့်ရန် · menu ထဲ ↓/↑/Home/End ရွှေ့ရန် · Enter ရွေးရန် · Esc ပိတ်ရန်
+// options: string[] သို့မဟုတ် { value, label }[]
+// emptyLabel — "အားလုံး"/"— ရွေးပါ —" ကဲ့သို့ ဗလာ option (မလိုပါက ထားခဲ့ပါ)
+// addLabel + onAdd — "➕ အသစ်ထည့်မည်…" ကဲ့သို့ menu အောက်ဆုံး ခလုတ်
+export default function SearchableSelect({
+  options = [], value = '', onChange,
+  placeholder = '— ရွေးပါ —',
+  emptyLabel = '',
+  addLabel = '',
+  onAdd,
+  style,
+  disabled,
+}) {
+  const { t } = useLang();
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const [pos, setPos] = useState(null);
+  // hi = ကီးဘုတ်ဖြင့် အလင်းပြ ရွေးထားသော item အညွှန်း (menu အတွင်း Arrow/Enter သုံးရန်)
+  const [hi, setHi] = useState(0);
+  const ref = useRef(null);
+  const menuRef = useRef(null);
+
+  const close = () => setOpen(false);
+
+  const opts = options.map((o) => (o && typeof o === 'object' ? o : { value: String(o), label: String(o) }));
+  // value နှိုင်းယှဉ်ရာတွင် String-coerce — id (number) ကဲ့သို့ မတူညီသော type များလည်း ကိုက်ညီစေရန်
+  const sv = String(value ?? '');
+  const current = opts.find((o) => String(o.value) === sv);
+  const ql = q.trim().toLowerCase();
+  const filtered = ql ? opts.filter((o) => String(o.label).toLowerCase().includes(ql)) : opts;
+  // menu အတွင်း ရွေးလို့ရသော item စာရင်း — [emptyLabel?] → [filtered options...] → [addLabel?]
+  const items = [
+    ...(emptyLabel ? [{ kind: 'empty' }] : []),
+    ...filtered.map((o) => ({ kind: 'opt', o })),
+    ...(addLabel ? [{ kind: 'add' }] : []),
+  ];
+  const hiSafe = Math.min(hi, Math.max(items.length - 1, 0));
+
+  const selectAt = (i) => {
+    const it = items[i];
+    if (!it) return;
+    if (it.kind === 'empty') onChange('');
+    else if (it.kind === 'opt') onChange(it.o.value);
+    else if (it.kind === 'add') onAdd && onAdd();
+    close();
+  };
+
+  const toggle = () => {
+    if (open) { close(); return; }
+    setQ('');
+    // လက်ရှိ ရွေးထားသော တန်ဖိုးဆီ အလင်းပြပေးရန် (Enter နှိပ်လျှင် ထိုတန်ဖိုး ပြန်ရွေးမည်)
+    const curIdx = items.findIndex((it) => it.kind === 'opt' && String(it.o.value) === sv);
+    setHi(curIdx >= 0 ? curIdx : 0);
+    setOpen(true);
+  };
+
+  useEffect(() => {
+    // menu သည် portal ထဲ ရောက်နေသောကြောင့် outside-click စစ်ရာတွင် menu ကိုပါ ထည့်စဉ်းစားသည်
+    const onDoc = (e) => {
+      if (ref.current && (ref.current.contains(e.target) || menuRef.current?.contains(e.target))) return;
+      close();
+    };
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, []);
+
+  // menu နေရာချ — trigger အောက်တွင် fixed ချသည် (viewport ၏ အောက်နားနီးလျှင် အပေါ်သို့ ကပ်သည်)
+  useEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const r = ref.current?.getBoundingClientRect();
+      if (!r) return;
+      const top = Math.min(r.bottom + 4, Math.max(4, window.innerHeight - 280));
+      setPos({ top, left: r.left, width: r.width });
+    };
+    place();
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  }, [open]);
+
+  // menu အတွင်း ကီးဘုတ် — ↓/↑/Home/End/Enter/Escape
+  const onMenuKey = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(h + 1, items.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
+    else if (e.key === 'Home') { e.preventDefault(); setHi(0); }
+    else if (e.key === 'End') { e.preventDefault(); setHi(items.length - 1); }
+    else if (e.key === 'Enter') { e.preventDefault(); selectAt(hiSafe); }
+  };
+
+  // trigger ပေါ် ကီးဘုတ် — Enter/Space/↓ ဖွင့်ရန်
+  const onTriggerKey = (e) => {
+    if (disabled) return;
+    if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') { e.preventDefault(); toggle(); }
+    else if (e.key === 'Escape') close();
+  };
+
+  // menu သည် open && pos မှသာ mount ဖြစ်သော်လည်း JSX ကို render တိုင်း ဆောက်နေသောကြောင့်
+  // pos null ဖြစ်နေချိန်တွင် .top ဖတ်မိ၍ မကျစေရန် optional chaining သုံးသည်
+  const menu = (
+    <div className="ss-menu" ref={menuRef} role="listbox" aria-label={t(placeholder)}
+      style={{ position: 'fixed', top: pos?.top, left: pos?.left, width: pos?.width }}>
+      <input autoFocus className="input ss-search" value={q} onChange={(e) => { setQ(e.target.value); setHi(0); }}
+        placeholder={t("ရိုက်၍ ရှာပါ…")} aria-label={t("ရိုက်၍ ရှာပါ…")} onKeyDown={onMenuKey} />
+      <div className="ss-list">
+        {items.map((it, i) => {
+          if (it.kind === 'empty') {
+            return (
+              <button key="__empty__" type="button" role="option" aria-selected={!value}
+                className={`ss-opt ${!value ? 'active' : ''} ${i === hiSafe ? 'hi' : ''}`}
+                onClick={() => selectAt(i)} onMouseEnter={() => setHi(i)}>{emptyLabel}</button>
+            );
+          }
+          if (it.kind === 'add') {
+            return (
+              <button key="__add__" type="button" className={`ss-opt ss-add ${i === hiSafe ? 'hi' : ''}`}
+                onClick={() => selectAt(i)} onMouseEnter={() => setHi(i)}>{addLabel}</button>
+            );
+          }
+          return (
+            <button key={it.o.value} type="button" role="option" aria-selected={String(it.o.value) === sv}
+              className={`ss-opt ${String(it.o.value) === sv ? 'active' : ''} ${i === hiSafe ? 'hi' : ''}`}
+              onClick={() => selectAt(i)} onMouseEnter={() => setHi(i)}>{it.o.label}</button>
+          );
+        })}
+        {filtered.length === 0 && !addLabel && <div className="ss-empty">{t('မတွေ့ပါ')}</div>}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="searchable-select" ref={ref} style={style}>
+      <div className={`ss-trigger ${open ? 'open' : ''} ${disabled ? 'disabled' : ''}`} role="button" tabIndex={disabled ? -1 : 0}
+        aria-haspopup="listbox" aria-expanded={open}
+        onClick={() => { if (!disabled) toggle(); }}
+        onKeyDown={onTriggerKey}>
+        <span className={`ss-value ${current || value ? '' : 'muted'}`}>{current ? t(current.label) : value || t(placeholder)}</span>
+        <IconChevronDown />
+      </div>
+      {open && pos && createPortal(menu, document.body)}
+    </div>
+  );
+}

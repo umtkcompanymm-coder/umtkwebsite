@@ -1,0 +1,60 @@
+// ❤️ စိတ်ကြိုက်စာရင်း (Favorites) စာမျက်နှာ — localStorage ထဲ သိမ်းထားသော စာရင်းများကို ပြသည်
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api } from '../../api.js';
+import PropCard from '../../components/PropCard.jsx';
+import { useFavorites } from '../../hooks/useFavorites.js';
+import { useLang } from '../../context/LangContext.jsx';
+import { SkGrid } from '../../components/Skeleton.jsx';
+
+export default function FavoritesPage() {
+  const { t } = useLang();
+  const { ids, clear } = useFavorites();
+  const [items, setItems] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (!ids.length) { setItems([]); return; }
+      try {
+        const res = await api.get(`/api/public/properties?page=1&limit=500`);
+        if (!cancelled) setItems((res.items || []).filter((p) => ids.includes(String(p.id))));
+      } catch { if (!cancelled) setItems([]); }
+    })();
+    return () => { cancelled = true; };
+  }, [ids]);
+
+  const list = items === null ? null : items;
+
+  return (
+    <div>
+      <section className="site-section">
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <h1 style={{ margin: 0 }}>❤️ {t('သိမ်းထားသော စာရင်းများ')}</h1>
+            <div className="sec-sub">{ids.length} {t('ခု')}</div>
+          </div>
+          {ids.length > 0 && (
+            <button type="button" className="btn btn-outline btn-sm" onClick={clear}>
+              🗑 {t('အားလုံး ရှင်းမည်')}
+            </button>
+          )}
+        </div>
+
+        {list === null ? (
+          <SkGrid count={6} />
+        ) : list.length ? (
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
+            {list.map((p) => <PropCard key={p.id} p={p} />)}
+          </div>
+        ) : (
+          <div className="empty">
+            <h2>{t('သိမ်းထားသော စာရင်း မရှိသေးပါ')}</h2>
+            <p>{t('အိမ်ခြံမြေကတ်များပေါ်က နှလုံးသားခလုတ်ကို နှိပ်၍ သိမ်းထားနိုင်ပါသည်')}</p>
+            <Link to="/properties" className="btn btn-primary">{t('စာရင်းများ ကြည့်ရန်')} →</Link>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

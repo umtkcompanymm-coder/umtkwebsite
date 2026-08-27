@@ -1,0 +1,132 @@
+import { useEffect, useState } from 'react';
+import { useParams, Link, useNavigate } from 'react-router-dom';
+import { api, fmtDateTime } from '../../api.js';
+import { useLang } from '../../context/LangContext.jsx';
+import { useToast } from '../../components/Toast.jsx';
+import { useConfirm } from '../../components/ConfirmDialog.jsx';
+import { PageSkeleton } from '../../components/Skeleton.jsx';
+import { IconMail, IconTrash, IconPhone, IconAt, IconDoc, IconUser, IconArrowLeft } from '../../components/Icons.jsx';
+
+// Website မှ လာသော မေးမြန်းချက် တစ်ခုချင်းစီ၏ အသေးစိတ် — NotificationsBell (🔔) မှ နှိပ်လျှင် /app/inquiries/:id သို့ ရောက်သည်
+export default function InquiryDetail() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { t } = useLang();
+  const { toast } = useToast();
+  const confirm = useConfirm();
+  const [data, setData] = useState(null);
+
+  const load = async () => {
+    try {
+      const res = await api.get(`/api/admin/inquiries/${id}`);
+      setData(res.inquiry);
+    } catch (e) {
+      // မတွေ့ပါက (ဥပမာ ဖျက်ထားပြီးသား) skeleton မှာ မရစ်ဘဲ စာရင်းသို့ ပြန်သွား
+      toast(e.message || t('မတွေ့ပါ'), 'error');
+      navigate('/app/inquiries', { replace: true });
+    }
+  };
+  useEffect(() => { load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const setStatus = async (s) => {
+    try {
+      await api.patch(`/api/admin/inquiries/${id}`, { status: s });
+      toast(t('ပြောင်းပြီးပါပြီ'));
+      load();
+      window.dispatchEvent(new Event('inquiries-changed'));
+    } catch (e) { toast(e.message, 'error'); }
+  };
+
+  const del = async () => {
+    if (!(await confirm({ title: t('မေးမြန်းချက် ဖျက်မည်'), message: t('ဤ မေးမြန်းချက်ကို ဖျက်မှာ သေချာပါသလား?'), danger: true, okText: t('ဖျက်မည်') }))) return;
+    try {
+      await api.del(`/api/admin/inquiries/${id}`);
+      toast(t('ဖျက်ပြီးပါပြီ'));
+      window.dispatchEvent(new Event('inquiries-changed'));
+      navigate('/app/inquiries');
+    } catch (e) { toast(e.message, 'error'); }
+  };
+
+  if (!data) return <PageSkeleton variant="detail" />;
+
+  const i = data;
+  const propLink = i.property_id ? `/app/properties/${i.property_id}` : null;
+
+  return (
+    <div>
+      <div className="row-between mb-4">
+        <Link to="/app/inquiries" className="btn btn-outline btn-sm"><IconArrowLeft /> {t('မေးမြန်းချက်များ စာရင်းသို့')}</Link>
+        <div className="row" style={{ gap: 8 }}>
+          <span className={`badge ${i.status === 'new' ? 'badge-new' : i.status === 'contacted' ? 'badge-contacted' : 'badge-closed'}`}>
+            {i.status === 'new' ? t('🆕 အသစ်') : i.status === 'contacted' ? t('📞 ဆက်သွယ်ပြီး') : t('✅ ပိတ်ပြီး')}
+          </span>
+          <button className="btn btn-danger-outline btn-sm" onClick={del}><IconTrash /> {t('ဖျက်ရန်')}</button>
+        </div>
+      </div>
+
+      <div className="detail-hero mb-4">
+        <div className="row-between" style={{ position: 'relative', zIndex: 1 }}>
+          <div>
+            <div className="row" style={{ gap: 8, marginBottom: 6 }}>
+              <span className="badge" style={{ background: 'rgba(255,255,255,0.18)', color: '#fff' }}><IconMail /> #{i.id}</span>
+              {propLink && <Link to={propLink} className="badge" style={{ background: 'rgba(255,255,255,0.18)', color: '#fff', textDecoration: 'underline' }}>{i.property_code || t('အိမ်ခြံမြေ')}</Link>}
+            </div>
+            <h2>{i.name || t('အမည်မသိ')}</h2>
+            <div className="sub">{fmtDateTime(i.created_at)}</div>
+          </div>
+          <div className="text-right" style={{ zIndex: 1 }}>
+            <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+              {i.phone && <a className="btn btn-outline btn-sm" href={`tel:${i.phone}`}><IconPhone /> {i.phone}</a>}
+              {i.email && <a className="btn btn-outline btn-sm" href={`mailto:${i.email}`}><IconAt /> {i.email}</a>}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-stack" style={{ gridTemplateColumns: '1.6fr 1fr', alignItems: 'start' }}>
+        <div className="card card-pad">
+          <div className="card-title"><IconDoc /> {t('မက်ဆေ့ချ်')}</div>
+          <p style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>{i.message || t('မက်ဆေ့ချ် မပါပါ')}</p>
+        </div>
+
+        <div className="col" style={{ gap: 16 }}>
+          <div className="card card-pad">
+            <div className="card-title">{t('ဆက်သွယ်ရန် အချက်အလက်')}</div>
+            <div className="col">
+              <div className="row-between"><span className="text-2"><IconUser /> {t('အမည်')}</span><span className="bold">{i.name || '—'}</span></div>
+              <div className="row-between"><span className="text-2"><IconPhone /> {t('ဖုန်း')}</span><span className="bold">{i.phone || '—'}</span></div>
+              <div className="row-between"><span className="text-2"><IconAt /> {t('အီးမေးလ်')}</span><span className="bold">{i.email || '—'}</span></div>
+              <div className="row-between"><span className="text-2">{t('ရောက်ရှိချိန်')}</span><span>{fmtDateTime(i.created_at)}</span></div>
+              {i.client_id && (
+                <div className="row-between"><span className="text-2">Client CRM</span>
+                  <Link className="bold" to={`/app/clients?q=${encodeURIComponent(i.client_name || '')}`} style={{ color: 'var(--brand-600)' }}>{i.client_name || t('ချိတ်ထားသည်')}</Link>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="card card-pad">
+            <div className="card-title">{t('အိမ်ခြံမြေ')}</div>
+            {propLink ? (
+              <Link to={propLink} className="row" style={{ gap: 8, alignItems: 'center', textDecoration: 'none', color: 'inherit' }}>
+                <span className="badge badge-available" style={{ background: 'var(--brand)', color: '#fff' }}>{i.property_code || '—'}</span>
+                <span className="bold text-sm" style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.property_title || t('အိမ်ခြံမြေ အသေးစိတ်')}</span>
+              </Link>
+            ) : (
+              <div className="text-sm muted">{t('(ယေဘုယျ မေးမြန်းချက် — အိမ်ခြံမြေနှင့် မချိတ်ဆက်ထားပါ)')}</div>
+            )}
+          </div>
+
+          <div className="card card-pad">
+            <div className="card-title">{t('အခြေအနေ ပြောင်းရန်')}</div>
+            <div className="status-pills">
+              {[{ v: 'new', l: t('အသစ်') }, { v: 'contacted', l: t('ဆက်သွယ်ပြီး') }, { v: 'closed', l: t('ပိတ်ပြီး') }].map(({ v, l }) => (
+                <button key={v} className={`status-pill ${i.status === v ? 'active ' + v : ''}`} onClick={() => setStatus(v)}>{l}</button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

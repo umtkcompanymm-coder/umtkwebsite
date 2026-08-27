@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>APP Blueprint — UMTK Real Estate Management System</title>
+<style>
+  :root {
+    --primary: #14532d;
+    --primary-dark: #0f3d22;
+    --green: #16a34a;
+    --amber: #b45309;
+    --blue: #1d4ed8;
+    --text: #1f2937;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --card: #ffffff;
+    --bg: #f6faf7;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Pyidaungsu', 'Segoe UI', 'Noto Sans Myanmar', sans-serif; background: var(--bg); color: var(--text); font-size: 13.5px; line-height: 1.65; }
+  .hero { background: linear-gradient(135deg, #14532d 0%, #166534 60%, #15803d 100%); color: #fff; padding: 40px 24px 30px; text-align: center; }
+  .hero .badge { display: inline-block; background: #fff; color: var(--primary-dark); border-radius: 999px; padding: 4px 16px; font-size: 12px; font-weight: 700; letter-spacing: .5px; margin-bottom: 12px; }
+  .hero h1 { font-size: 28px; margin: 8px 0 10px; }
+  .hero p { margin: 0 auto; max-width: 780px; opacity: .95; font-size: 13.5px; }
+  .hero .meta { margin-top: 14px; font-size: 12.5px; opacity: .85; }
+  .container { max-width: 1000px; margin: 0 auto; padding: 24px 16px 40px; }
+  section { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 22px 24px; margin-bottom: 18px; box-shadow: 0 2px 10px rgba(20,40,30,.05); }
+  section h2 { font-size: 18px; color: var(--primary-dark); border-bottom: 2px solid var(--border); padding-bottom: 8px; margin: 0 0 14px; display: flex; align-items: center; gap: 8px; }
+  h3 { font-size: 15px; color: var(--text); margin: 18px 0 8px; }
+  h4 { font-size: 13.5px; margin: 14px 0 6px; color: var(--primary-dark); }
+  table { width: 100%; border-collapse: collapse; font-size: 12.8px; }
+  th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid #eef2ef; vertical-align: top; }
+  th { background: #f0f5f1; color: var(--primary-dark); font-weight: 700; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  code { background: #eef2ef; border-radius: 5px; padding: 1px 6px; font-family: Consolas, monospace; font-size: 11.8px; color: #0f4c2e; }
+  pre { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 14px 16px; font-size: 12px; line-height: 1.55; overflow-x: auto; font-family: Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+  .pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+  .pill.pass { background: #e8f7ec; color: #15803d; border: 1px solid #bbe7c6; }
+  .pill.info { background: #e8f0fe; color: #1d4ed8; border: 1px solid #c4d8fb; }
+  .pill.warn { background: #fdf3e0; color: #b45309; border: 1px solid #f3d9a6; }
+  .note { background: #f0fbf4; border-left: 4px solid var(--green); border-radius: 0 10px 10px 0; padding: 11px 15px; margin: 12px 0; font-size: 13px; }
+  .note.amber { background: #fdf8ec; border-left-color: var(--amber); }
+  .note.blue { background: #eff4fe; border-left-color: var(--blue); }
+  ul, ol { margin: 6px 0 10px; padding-left: 22px; }
+  li { margin: 3px 0; }
+  .kv { display: grid; grid-template-columns: 170px 1fr; gap: 4px 14px; font-size: 12.8px; }
+  .kv b { color: var(--primary-dark); }
+  .footer { text-align: center; color: var(--muted); font-size: 12px; padding: 16px 16px 0; }
+  .print-btn { position: fixed; bottom: 22px; right: 22px; background: var(--primary); color: #fff; border: none; border-radius: 12px; padding: 12px 22px; font-family: inherit; font-size: 14px; cursor: pointer; box-shadow: 0 6px 18px rgba(22,101,52,.4); }
+  @media print { .print-btn { display: none; } body { background: #fff; } }
+  @media (max-width: 640px) { .hero h1 { font-size: 21px; } section { padding: 16px; } th, td { font-size: 11.8px; padding: 6px 5px; } .kv { grid-template-columns: 120px 1fr; } }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <span class="badge">📘 APP BLUEPRINT</span>
+  <h1>ပုံစံတူ APP ပြန်ဆောက်ရန် — အပြည့်အစုံ ဒီဇိုင်းစာတမ်း</h1>
+  <p>ဤစာတမ်းသည် လက်ရှိ UMTK Real Estate Management System ၏ ဖွဲ့စည်းပုံအားလုံး (Tech Stack · Database · API · Security · Features · Settings · Deployment) ကို စုစည်းထားပြီး — ပုံစံတူ APP အသစ်တစ်ခု ဆောက်ရန် AI/developer ကို ပေးရန် ရည်ရွယ်ပါသည်။</p>
+  <div class="meta">အချက်အလက်စုသည့်ရက် — ၂၀၂၆ ဩဂုတ် ၈ &nbsp;·&nbsp; Source — Production codebase (client + server) &nbsp;·&nbsp; စနစ်အမည် — UMTK Real Estate</div>
+</div>
+
+<div class="container">
+
+  <!-- 1 -->
+  <section>
+    <h2>🏠 ၁။ Project အကျဉ်းချုပ်</h2>
+    <p>အိမ်၊ ခြံ၊ မြေ အကျိုးဆောင် (real estate agency) လုပ်ငန်းတစ်ခုအတွက် <b>တစ်ခုတည်းသော Full-Stack Web App</b> — အတွင်းပိုင်း စီမံခန့်ခွဲမှု (Admin Webapp) နှင့် ဖောက်သည်ကြည့်ရသော Website (Customer View) နှစ်မျိုးလုံး ပါဝင်သည်။</p>
+    <table>
+      <tr><th>အချက်</th><th>အသေးစိတ်</th></tr>
+      <tr><td>ရည်ရွယ်ချက်</td><td>အိမ်ခြံမြေစာရင်း စီမံခြင်း · မြေပုံပေါ်တွင် ခြံကွက်ဆွဲပြီး ဧရိယာတွက်ခြင်း · ရောင်း/ငှားမှတ်တမ်း · Client CRM · ကြော်ငြာ/သတင်း ထုတ်ပြန်ခြင်း · ဒေသအလိုက် ဈေးကွက်ဇယားများ</td></tr>
+      <tr><td>အသုံးပြုသူများ</td><td>Admin (စီမံခန့်ခွဲသူ) · Manager/Staff (ခွင့်ပြုချက်အလိုက်) · Viewer · Website ဖောက်သည် (login မလို)</td></tr>
+      <tr><td>ဘာသာစကား</td><td>မြန်မာ (default) ↔ English (website တွင်သာ switch) — dictionary-based translation</td></tr>
+      <tr><td>အဓိက ထူးခြားချက်</td><td>Leaflet မြေပုံပေါ်တွင် polygon ဆွဲ၍ ဧက/စတုရန်းပေ/မီတာ အလိုအလျောက်တွက်ခြင်း · 2FA (Email OTP + Authenticator TOTP) · ဖုန်းနှင့် ကွန်ပျူတာ နှစ်မျိုးလုံး ကောင်းမွန်စွာ အလုပ်လုပ်ခြင်း (mobile-first) · PWA (ဖုန်းမှာ install လုပ်နိုင်)</td></tr>
+    </table>
+  </section>
+
+  <!-- 2 -->
+  <section>
+    <h2>🛠 ၂။ Tech Stack</h2>
+    <table>
+      <tr><th>အလွှာ</th><th>နည်းပညာ</th><th>အသုံးပြုပုံ</th></tr>
+      <tr><td>Frontend</td><td>React 18 · Vite 5 · React Router 6</td><td>SPA — Admin Webapp (/app) + Website (/)</td></tr>
+      <tr><td>မြေပုံ</td><td>Leaflet 1.9 · leaflet-draw 1.0 · Turf.js (@turf/area, point-on-feature)</td><td>Marker ပြခြင်း · polygon ဆွဲခြင်း · ဧရိယာတွက်ခြင်း · satellite view (Esri)</td></tr>
+      <tr><td>ဇယားများ</td><td>Recharts 2</td><td>Line / Bar / Pie / Area / Heatmap (custom)</td></tr>
+      <tr><td>Backend</td><td>Node.js · Express 4 · PostgreSQL (pg)</td><td>REST API — server က client/dist ကိုပါ ကျွေးနိုင် (single-server)</td></tr>
+      <tr><td>Auth</td><td>JWT (httpOnly cookie) · bcryptjs · node:crypto TOTP (RFC 6238)</td><td>Login session · CSRF double-submit · 2FA</td></tr>
+      <tr><td>Upload</td><td>multer · sharp (image) · magic-byte စစ်ဆေးမှု</td><td>ပုံ/ဗီဒီယို/စာရွက် upload — extension သာမက file content ပါ စစ်သည်</td></tr>
+      <tr><td>Excel</td><td>exceljs</td><td>Export / Import (template + mapping + preview)</td></tr>
+      <tr><td>PDF</td><td>Puppeteer (headless Chromium) + Pyidaungsu font</td><td>မြန်မာစာ complex script မှန်ရန် HTML→PDF (PDFKit က မြန်မာစာ မှားထွက်လို့ မသုံး)</td></tr>
+      <tr><td>Email</td><td>nodemailer (SMTP) + HTTP Mail API (Brevo/SendGrid/Resend)</td><td>OTP · password reset · inquiry အကြောင်းကြားစာ</td></tr>
+      <tr><td>Testing</td><td>node:test (server) · vitest + jsdom + testing-library (client)</td><td>API tests 75+ · client regression tests</td></tr>
+      <tr><td>Deploy</td><td>Render (Blueprint — render.yaml) · Nginx + PM2 (VPS option)</td><td>PostgreSQL + Web Service တစ်ချက်နှိပ်နဲ့</td></tr>
+    </table>
+  </section>
+
+  <!-- 3 -->
+  <section>
+    <h2>📁 ၃။ Folder ဖွဲ့စည်းပုံ</h2>
+    <pre>
+.
+├── client/                      # Frontend (React + Vite)
+│   ├── src/
+│   │   ├── pages/admin/         # Admin Webapp (21 ဖိုင်)
+│   │   ├── pages/public/        # Customer Website (7 ဖိုင်)
+│   │   ├── components/          # ပြန်သုံးနိုင်သော components (34 ဖိုင်)
+│   │   ├── context/             # AuthContext · SettingsContext · LangContext
+│   │   ├── styles/              # base.css · admin.css · site.css
+│   │   └── api.js               # fetch wrapper (CSRF + credentials)
+│   └── public/                  # icons · manifest · sw.js (PWA) · docs/
+└── server/                      # Backend (Node + Express)
+    ├── src/
+    │   ├── index.js             # Express ဝင်ပေါက် (security headers, static, routes)
+    │   ├── schema.sql           # PostgreSQL schema (ဇယား ၁၉ ခု)
+    │   ├── setup.js             # DB ဖန်တီး + schema + admin seed (idempotent)
+    │   ├── seed.js              # Sample data (optional)
+    │   ├── routes/              # API routes (16 ဖိုင်)
+    │   ├── lib/                 # pdf · excel · totp · mail · permissions · rateLimit ...
+    │   └── middleware/          # auth.js · csrf.js · upload.js
+    ├── test/                    # node:test API tests
+    ├── uploads/                 # Media files (photo/video/document) — gitignore
+    └── .env                     # Config — gitignore (secret)
+    </pre>
+  </section>
+
+  <!-- 4 -->
+  <section>
+    <h2>🗄 ၄။ Database — PostgreSQL (ဇယား ၁၉ ခု)</h2>
+    <p class="note">Schema သည် idempotent — setup ကို ထပ်ခါထပ်ခါ run လည်း ဘေးမရှိ (<code>CREATE TABLE IF NOT EXISTS</code> + <code>ALTER TABLE ... ADD COLUMN IF NOT EXISTS</code> — version upgrade အတွက် နောက်ထပ်ကော်လံများ ထပ်ပေါင်းထားသည်)။ Render ကဲ့သို့ ephemeral filesystem တွင် uploads ဖျက်ခံရနိုင်သောကြောင့် ပုံများကို DB base64 (<code>data</code>/<code>avatar_data</code>) ထဲတွင်ပါ မိတ္တူသိမ်းထားသည်။</p>
+    <table>
+      <tr><th>ဇယား</th><th>ရည်ရွယ်ချက်</th><th>အဓိက ကော်လံများ</th></tr>
+      <tr><td>settings</td><td>App/company ချိန်ညှိမှု (key-value)</td><td>key (PK) · value</td></tr>
+      <tr><td>user_groups</td><td>ခွင့်ပြုချက် အဖွဲ့များ</td><td>name · permissions TEXT[]</td></tr>
+      <tr><td>users</td><td>အကောင့်များ</td><td>username · password_hash · role (admin/manager/staff/viewer) · group_id · permissions[] · must_change_password · avatar(+data/mime) · totp_secret/totp_enabled/totp_backup_codes · otp_code(+expires) · reset_token(+expires)</td></tr>
+      <tr><td>activity_logs</td><td>User လုပ်ဆောင်ချက်မှတ်တမ်း</td><td>user_id · action · entity_type/id · details JSONB</td></tr>
+      <tr><td>properties</td><td>အိမ်ခြံမြေစာရင်းများ (အဓိက)</td><td>code (unique) · title · type (house/condo/land/farm/shop/office) · status (available/sold/rented/withdrawn) · purpose (sale/rent/both) · price/rent_price · area_value/unit + area_computed · description · region/township/ward_village/street · lat/lng · google_map_url · polygon (GeoJSON JSONB) · polygon_area_acres/sqft/sqm · bedrooms/bathrooms/floors/facing · land_type/doc_type/owner_status · dim_length/width/frontage_ft · price_per_sqft · tags[] · features JSONB · entry_date · fb/tiktok/youtube/instagram URLs · views · is_active · created_by/updated_by</td></tr>
+      <tr><td>property_media</td><td>ဓာတ်ပုံ/ဗီဒီယို/စာရွက်</td><td>property_id (cascade) · kind (photo/video/document) · filename · mime · size · is_cover · data (base64 backup)</td></tr>
+      <tr><td>property_history</td><td>Field တိုင်း၏ ပြောင်းလဲမှုမှတ်တမ်း</td><td>property_id · field · old/new_value JSONB · changed_by</td></tr>
+      <tr><td>clients</td><td>Client CRM</td><td>name · phone/email · type (buyer/seller/renter/landlord/both) · status (new/interested/negotiating/won/lost) · budget_min/max · preferred_townships/types[] · lead_source · assigned_to · tags[] · avatar(+data/mime)</td></tr>
+      <tr><td>client_notes</td><td>ဆက်သွယ်မှုမှတ်တမ်း</td><td>client_id (cascade) · kind (note/call/whatsapp/email) · note</td></tr>
+      <tr><td>client_media</td><td>ID card/စာချုပ်/ပုံများ</td><td>client_id (cascade) · kind · filename · mime</td></tr>
+      <tr><td>follow_ups</td><td>CRM အလုပ်တာဝန်များ</td><td>client_id · property_id · title · due_date · status (pending/done/overdue/cancelled) · assigned_to</td></tr>
+      <tr><td>transactions</td><td>ရောင်း/ငှား မှတ်တမ်း (property တစ်ခုကို အကြိမ်များစွာ)</td><td>property_id · client_id · kind (sale/rent) · price · commission + commission_pct · deal_date · status · agent_name/phone</td></tr>
+      <tr><td>transaction_media</td><td>စာချုပ်/ပုံများ</td><td>transaction_id (cascade) · kind · filename</td></tr>
+      <tr><td>inquiries</td><td>Website မေးမြန်းချက်များ</td><td>property_id · client_id (CRM ချိတ်) · name/phone/email/message · status (new/contacted/closed)</td></tr>
+      <tr><td>backups</td><td>Backup metadata</td><td>filename · size · note</td></tr>
+      <tr><td>locations</td><td>မြို့နယ်/ရပ်ကွက် စီမံစာရင်း</td><td>region · township · ward · UNIQUE(region, township, ward)</td></tr>
+      <tr><td>announcements</td><td>Website ကြော်ငြာ/သတင်း</td><td>title · message · link · image · video · placement (banner/news) · sort_order · active</td></tr>
+      <tr><td>agents</td><td>အကျိုးဆောင်များ</td><td>name · phone · note · avatar(+data/mime)</td></tr>
+      <tr><td>ads</td><td>Online ကြော်ငြာမှတ်တမ်း (ဈေးသမိုင်းပါ)</td><td>property_id · ad_id · ad_website · agent_name/phone · price · ad_date · status (active/superseded/removed)</td></tr>
+      <tr><td>sales_stats</td><td>ဒေသအလိုက် လ/နှစ် စာရင်း (line chart)</td><td>year · month (1-12) · region · township · count · amount · UNIQUE(year,month,region,township)</td></tr>
+    </table>
+  </section>
+
+  <!-- 5 -->
+  <section>
+    <h2>🔌 ၅။ API လမ်းကြောင်းများ (REST)</h2>
+    <p>Base: <code>/api</code> — ခွင့်ပြုချက်မရှိသူများအတွက် 401/403 · CSRF double-submit header လိုအပ် (POST/PUT/PATCH/DELETE) · Session ကို httpOnly cookie ဖြင့်။</p>
+    <h3>🔐 Auth — /api/auth</h3>
+    <table>
+      <tr><th>Method & Path</th><th>လုပ်ဆောင်ချက်</th></tr>
+      <tr><td>POST /login</td><td>Login (rate limit 30/15min + fail tracker) → JWT httpOnly cookie</td></tr>
+      <tr><td>POST /verify-otp</td><td>2FA — email OTP code စစ်ခြင်း</td></tr>
+      <tr><td>POST /forgot-password · /reset-password</td><td>စကားဝှက်မေ့ → email link → ပြန်သတ်မှတ်</td></tr>
+      <tr><td>POST /totp/setup · /confirm · /method · /disable</td><td>Authenticator App TOTP 2FA စီမံခြင်း</td></tr>
+      <tr><td>GET /me · PUT /profile · POST /avatar · DELETE /avatar · POST /change-password · POST /verify-password</td><td>အကောင့်စီမံခြင်း (ပရိုဖိုင်၊ ပုံ၊ စကားဝှက်၊ password-on-save အတွက် verify)</td></tr>
+      <tr><td>POST /logout · GET /csrf</td><td>ထွက်ခြင်း · CSRF token</td></tr>
+    </table>
+    <h3>🏠 Properties — /api/properties</h3>
+    <table>
+      <tr><th>Method & Path</th><th>လုပ်ဆောင်ချက်</th></tr>
+      <tr><td>GET / (filter+sort+page) · GET /:id</td><td>စာရင်း (filter: type/status/purpose/region/township/ward/price/area/agent) · အသေးစိတ်</td></tr>
+      <tr><td>POST / · PUT /:id · PATCH /:id/active · DELETE /:id</td><td>CRUD — ဖျက်ခွင့် admin သာ · history အားလုံးမှတ် · agent auto-create</td></tr>
+      <tr><td>GET /locations · /search-terms · POST /similar · GET /compare</td><td>dropdown စာရင်း · ရှာဖွေရန် · ဆင်တူရှာ · နှိုင်းယှဉ်</td></tr>
+      <tr><td>POST /import/preview · /import · GET /template · GET /export · GET /export/pdf</td><td>Excel import (mapping+preview+upsert) · template · Excel/PDF export</td></tr>
+    </table>
+    <h3>📝 Transactions · 👥 Clients · 🤝 Agents</h3>
+    <table>
+      <tr><th>Module</th><th>လုပ်ဆောင်ချက်များ</th></tr>
+      <tr><td>/api/transactions</td><td>CRUD + ရှာဖွေ/စစ်ထုတ် · media upload · agent dropdown (agents list မှ)</td></tr>
+      <tr><td>/api/clients</td><td>CRUD · /duplicates (ပွားနေသူစစ်) · /stats · /export · /assignees · notes · media · follow-ups (/due /all CRUD) · pipeline (status အလိုက်)</td></tr>
+      <tr><td>/api/agents</td><td>CRUD · /:id/detail (agent ၏ property/transaction/client/ads စုပြ) · avatar</td></tr>
+    </table>
+    <h3>📊 Reports · 💰 Sales Stats · 📰 Ads · 📢 Announcements</h3>
+    <table>
+      <tr><th>Module</th><th>လုပ်ဆောင်ချက်များ</th></tr>
+      <tr><td>/api/reports</td><td>/summary · /timeline · /breakdown (မြို့နယ်×နှစ် heatmap) · /geo + /geo/region-trend · /export (Excel/PDF) · /email</td></tr>
+      <tr><td>/api/sales-stats</td><td>CRUD + template + import (mapping) — နှစ်ဟောင်းစာရင်းအတွက်</td></tr>
+      <tr><td>/api/ads</td><td>CRUD · /market (ဈေးကွက်စောင့်ကြည့်မှတ်တမ်း · price-alert % နှင့် နှိုင်းယှဉ်) · /market/export + /pdf · /price-history/:propertyId</td></tr>
+      <tr><td>/api/announcements</td><td>CRUD + image/video upload (website banner/news အတွက်)</td></tr>
+    </table>
+    <h3>⚙️ Settings · 🗂 Admin · 🏞 Locations · 📦 Media · 💾 Backup · 🆘 Help</h3>
+    <table>
+      <tr><th>Module</th><th>လုပ်ဆောင်ချက်များ</th></tr>
+      <tr><td>/api/settings</td><td>GET (optionalAuth — admin ဝင်ထားလျှင် SMTP secret ပါ) · PUT (settings.manage) · /test-email · /logo</td></tr>
+      <tr><td>/api/admin</td><td>/groups CRUD · /users CRUD + /:id/reset-password · /activity · /property-history · /inquiries (list/detail/patch/delete)</td></tr>
+      <tr><td>/api/locations</td><td>GET · POST (bulk) · DELETE — မြို့နယ်/ရပ်ကွက်စာရင်း</td></tr>
+      <tr><td>/api/media</td><td>property/transaction media upload (array, 20 files) · delete · cover သတ်မှတ်</td></tr>
+      <tr><td>/api/backup</td><td>/create · GET list · /:id/download · /:id/restore · /restore (upload) · /reset · /reset-preview (zero-settings ပြန်ဖျက်)</td></tr>
+      <tr><td>/api/help</td><td>Help chapters · /manual (user-manual PDF — Puppeteer + Pyidaungsu)</td></tr>
+      <tr><td>/api/public (website)</td><td>/settings · /announcements · /properties (public, inactive ပျောက်) · /properties/:id · /stats · /regions · /region-trend (line chart) · POST /inquiries (rate limit 10/10min) → client CRM သို့ auto-create</td></tr>
+    </table>
+  </section>
+
+  <!-- 6 -->
+  <section>
+    <h2>🛡 ၆။ Auth & လုံခြုံရေး</h2>
+    <ul>
+      <li><b>Login flow:</b> password → (2FA ဖွင့်ထားလျှင်) email OTP code သို့မဟုတ် Authenticator TOTP → JWT ကို <b>httpOnly Secure Cookie</b> တွင် သိမ်း (localStorage မသုံး)။</li>
+      <li><b>CSRF:</b> double-submit — cookie + header token တိုက်စစ် (Bearer token bypass ရှိသည် — API client အတွက်)။</li>
+      <li><b>2FA:</b> Email OTP (nodemailer) · Authenticator TOTP (node:crypto — RFC 6238, ပြင်ပ package မလို) · backup codes (sha256 hashed) · method ရွေးနိုင်။</li>
+      <li><b>Rate limits:</b> login 30/15min · forgot-password 5/hr · inquiry 10/10min · OTP fail tracker။</li>
+      <li><b>Upload magic-byte:</b> ဖိုင်တိုင်း content ကို စစ်သည် (extension သာမက) — HTML-as-PNG/OLE2 .xls ငြင်း · real PNG/WebP/MP4 လက်ခံ · multer FileFilter (.html/.svg/.txt ငြင်း) + size limit → 400။</li>
+      <li><b>Security headers:</b> helmet — CSP · nosniff · frame-options · HSTS · cache-control။</li>
+      <li><b>JWT_SECRET fail-fast:</b> secret မပါလျှင် server စမတက်ပါ။</li>
+      <li><b>Password-on-save:</b> setting ဖွင့်ထားလျှင် ဒေတာပြောင်းလဲမှုတိုင်း စကားဝှက် ပြန်အတည်ပြုရသည် (verify-password route)။</li>
+      <li><b>Default password:</b> admin/admin123 — ပထမဆုံး login ပြီးနောက် <code>must_change_password</code> ဖြင့် ပြောင်းခိုင်းသည်။</li>
+      <li><b>Activity log:</b> user လုပ်ဆောင်ချက်အားလုံး + property field-change history မှတ်တမ်းဝင်သည်။</li>
+      <li><b>TRUST_PROXY:</b> nginx/Render နောက်ကွယ်တွင် rate limit IP မှန်ရန် ထည့်ရန်။</li>
+    </ul>
+  </section>
+
+  <!-- 7 -->
+  <section>
+    <h2>👤 ၇။ ခွင့်ပြုချက်စနစ် (Permissions)</h2>
+    <p>User Group (အဖွဲ့) ခွင့်ပြုချက် ∪ per-user ခွင့်ပြုချက် = ထိရောက်သော ခွင့်ပြုချက်စာရင်း။ Admin role က အမြဲ အကုန်ရသည်။ <b>ဖျက်ခြင်းဆိုင်ရာ (.delete) ခွင့်ပြုချက်အားလုံးကို Admin သီးသန့်သာ</b> — staff အကောင့်က ပေးထားသည်တိုင် server က ငြင်းသည်။</p>
+    <table>
+      <tr><th>အုပ်စု</th><th>ခွင့်ပြုချက်များ (key)</th></tr>
+      <tr><td>အထွေထွေ</td><td>dashboard</td></tr>
+      <tr><td>အိမ်ခြံမြေစာရင်း</td><td>properties.view · create · edit · delete (admin) · import · export · map.view</td></tr>
+      <tr><td>ရောင်း/ငှားမှတ်တမ်း</td><td>transactions.view · create · edit · delete (admin)</td></tr>
+      <tr><td>Client CRM</td><td>clients.view · create · edit · delete (admin) · export</td></tr>
+      <tr><td>အစီရင်ခံစာများ</td><td>reports.view · export</td></tr>
+      <tr><td>မှတ်တမ်းများ</td><td>activity.view · history.view</td></tr>
+      <tr><td>စနစ် (Administration)</td><td>users.manage · groups.manage · locations.manage · agents.manage · settings.manage · announcements.manage · inquiries.manage · backup.manage</td></tr>
+    </table>
+  </section>
+
+  <!-- 8 -->
+  <section>
+    <h2>🖥 ၈။ Admin Webapp — စာမျက်နှာများနှင့် လုပ်ဆောင်ချက်များ</h2>
+    <table>
+      <tr><th>စာမျက်နှာ</th><th>လုပ်ဆောင်ချက်များ</th></tr>
+      <tr><td>Dashboard (/app)</td><td>Stat cards (properties · sold/rented · transactions · commission · clients) — ကလစ် → သက်ဆိုင်ရာစာမျက်နှာ · Line/Pie/Bar ဇယားများ · Client CRM အကျဉ်း (pipeline counts) · နောက်ဆုံးရောင်းဝယ်မှု · Follow-up စာရင်း · ဒေသအလိုက် drill-down</td></tr>
+      <tr><td>အိမ်ခြံမြေစာရင်း (/app/properties)</td><td>Filter bar အပြည့် (type/status/purpose/land_type+ဂရံ/region/township/ward/price/area/agent) · search · Excel import (template+mapping+preview) · Excel/PDF export · Compare · row ဖွင့်/ပိတ် toggle · PropertyForm (multi-step — အချက်အလက် → မြေပုံ & နေရာ (polygon ဆွဲ) → media → ကြော်ငြာလင့်) · PropertyDetail (gallery · polygon popup · history · transaction list)</td></tr>
+      <tr><td>မြေပုံ (/app/map)</td><td>Marker အကုန် (sale/rent/both အရောင်ခွဲ + legend) · satellite toggle · URL params (filter+zoom/lat/lng) share · <b>ဧရိယာတွက်စက် mode</b> — polygon ဆွဲ → ပေ/ဧက/စတုရန်းပေ/စတုရန်းမီတာ ပြ</td></tr>
+      <tr><td>ရောင်း/ငှားမှတ်တမ်း (/app/transactions)</td><td>စာရင်း + search · အသစ်ထည့် (property dropdown · client · kind · price · commission ငွေ+% · agent dropdown) · media</td></tr>
+      <tr><td>အကျိုးဆောင်များ (/app/agents)</td><td>ကတ်စာရင်း (phone/ဒေသ/counts) · အသေးစိတ်စာမျက်နှာ (property/transaction/client/ads စုပြ) · စာရင်း/စီမံ ခွဲထား</td></tr>
+      <tr><td>Client CRM (/app/clients)</td><td>CRUD · filter (type/status/lead_source) · <b>Pipeline Kanban</b> (new→interested→negotiating→won/lost) · duplicates စစ် · Excel export · follow-ups (due/overdue) · notes + media</td></tr>
+      <tr><td>အစီရင်ခံစာ (/app/reports)</td><td>Stat cards · <b>မြို့နယ်×နှစ် heatmap</b> · Line (ဒေသရွေး · လ/နှစ် · အရေအတွက်/ငွေ) · ငွေစီးဆင်းမှု · လူကြိုက်များစာရင်း · မီဒီယာစာရင်း · PDF/Excel/Email ပို့</td></tr>
+      <tr><td>ဈေးကွက်စာရင်း (/app/sales-stats)</td><td>လက်စွဲထည့် · Sample Excel · Import (mapping) — line chart အရင်းအမြစ်</td></tr>
+      <tr><td>ကြော်ငြာမှတ်တမ်း (/app/market-watch)</td><td>Filter · ကြော်ငြာထည့် (မြေကွက်တူရှာ · ad website/id · agent · ဈေး) · price-alert % (သတ်မှတ်ထားသော % ကျော်လွန်ပြောင်းလဲပါက warning) · Excel/PDF</td></tr>
+      <tr><td>မှတ်တမ်းများ (/app/history)</td><td>Activity log (entity filter · pagination) · property history</td></tr>
+      <tr><td>Website မေးမြန်းချက်များ (/app/inquiries)</td><td>စာရင်း · status (new/contacted/closed) · အသေးစိတ် · client CRM သို့ ချိတ်</td></tr>
+      <tr><td>ဆက်တင် (/app/settings)</td><td>Tab ၆ ခု — 🏢 အမှတ်တံဆိပ် (logo/နာမည်/tagline/ဆိုရှယ်လင့်) · 🎨 Theme (primary/accent/marker အရောင် · font scale) · ⚙️ စနစ် (currency/unit · site width · glass effect · dark mode · code prefix · price alert %) · Marker အရောင် · Email (SMTP/Brevo) · Unit စာရင်းများ</td></tr>
+      <tr><td>Administration (/app/admin)</td><td>Tab — Users (CRUD · reset password · permissions) · Groups · Brand · Locations (မြို့နယ်/ရပ်ကွက် bulk) · <b>Ads (banner/news placement + sort + on/off)</b> · Inquiries</td></tr>
+      <tr><td>Backup &amp; Restore (/app/backup)</td><td>Backup ဖန်တီး (SQL dump) · စာရင်း · download · restore (per-row/upload) · auto-backup (hours + keep 30) · reset (zero-settings — in-app confirm)</td></tr>
+      <tr><td>လမ်းညွှန် (/app/help)</td><td>အပိုင်း ၁၅ ခု · search · PDF user manual · "?" ခလုတ် → သက်ဆိုင်ရာအပိုင်း</td></tr>
+      <tr><td>အကောင့် (/app/account)</td><td>Profile · avatar upload · password ပြောင်း · 2FA (email OTP / authenticator · backup codes)</td></tr>
+    </table>
+    <div class="note">UI ပုံစံ — topbar (hamburger · ခေါင်းလောင်း notification panel · help · Website ခလုတ်) · sidebar (ခွင့်ပြုချက်အလိုက် menu) · notifications panel (follow-up + website inquiries — auto-open ရှိနိုင်သဖြင့် map ဆွဲချိန် ပိတ်ရန် သတိထားရန်) · ConfirmDialog (browser alert/confirm ၀ — အကုန် in-app) · Toast · glass effect option။</div>
+  </section>
+
+  <!-- 9 -->
+  <section>
+    <h2>🌐 ၉။ Website (Customer View)</h2>
+    <table>
+      <tr><th>စာမျက်နှာ</th><th>လုပ်ဆောင်ချက်များ</th></tr>
+      <tr><td>Home (/)</td><td>Hero + search form (type/purpose/region/township/ward) + လူကြိုက်များသော pills · <b>Banner slider</b> (announcements banner placement — 5.5s auto) · နောက်ဆုံးစာရင်းများ · <b>ဒေသယှဉ်ပြ Line ဇယား</b> (region-trend · Count / Sale-Rent toggle) · သတင်းကဏ္ဍ (news placement) · စိတ်ကြိုက် placement အပိုင်းများ · feature cards · sell CTA</td></tr>
+      <tr><td>Properties (/properties)</td><td>Filter အကုန် + URL sync · Leaflet မြေပုံ (markers) · card grid · load more · detail link</td></tr>
+      <tr><td>Detail (/properties/:id)</td><td>ဈေး · views · ဖော်ပြချက် · specs (အိပ်ခန်း/ရေချိုး/အထပ်/မျက်နှာမူ) · မြေပုံ polygon (popup ဖြင့် ပေ/ဧက/စတုရန်းပေ/မီတာ) · ဓာတ်ပုံ gallery + lightbox · WhatsApp/Viber/Telegram ခလုတ် (pre-filled message) · <b>Quick Enquiry form</b> (→ inquiries → CRM) · ဆက်စပ်စာရင်းများ</td></tr>
+      <tr><td>Contact (/contact)</td><td>Form (→ inquiries) · ကုမ္ပဏီမိတ်ဆက် · ဆိုရှယ်လင့် · address/open hours</td></tr>
+      <tr><td>Placement (/ad/:key)</td><td>ကြော်ငြာ/သတင်း အပိုင်း စာမျက်နှာ</td></tr>
+    </table>
+    <h4>Website ထူးချက်များ</h4>
+    <ul>
+      <li><b>EN/MM:</b> dictionary-based (LangContext) — UI အကုန် ဘာသာပြန် · content data (မြို့နယ်အမည်/ကြော်ငြာစာသား/ခေါင်းစဉ်) မူရင်းအတိုင်း</li>
+      <li><b>Dark Mode:</b> settings မှ ဖွင့် → Admin + Website နှစ်ဖက်လုံး (CSS variable + .dark-mode class)</li>
+      <li><b>Glass effect:</b> optional (login card/topbar/header/modal/follow-up panel)</li>
+      <li><b>Site width:</b> 1200/1400/1600/auto</li>
+      <li><b>PWA:</b> manifest + service worker (offline shell) — ဖုန်းမှာ App လိုထည့်နိုင်</li>
+      <li><b>Mobile hamburger menu</b> — SVG icon swap ကြောင့် click target ပြုတ်ပြီး menu ချက်ချင်းပိတ်တတ်သည် → <code>e.stopPropagation()</code> + <code>composedPath()</code> ဖြင့် ကာကွယ်ရန် (အရေးကြီး!)</li>
+      <li><b>ThemeBar</b> — မျက်နှာပြင်ဘေးမှ ပုံစံချိန်ညှိ tool (dev/preview)</li>
+    </ul>
+  </section>
+
+  <!-- 10 -->
+  <section>
+    <h2>⚙️ ၁၀။ Settings စာရင်း (settings table keys)</h2>
+    <div class="kv">
+      <b>company_name · tagline · logo (+bg/shape/size/padding) · brand_align</b><span>ကုမ္ပဏီ အမှတ်တံဆိပ်</span>
+      <b>dropdown_options</b><span>JSON — dropdown စာရင်း ပြင်ဆင်နိုင်</span>
+      <b>primary_color · accent_color · marker_color_sale/rent/both</b><span>Theme + မြေပုံ marker အရောင်</span>
+      <b>font_scale · font_family</b><span>ဖောင့် (Pyidaungsu)</span>
+      <b>website_chart_year · price_alert_pct</b><span>website chart နှစ် · ဈေးကွက် alert % (default 10)</span>
+      <b>site_width · glass_effect · glass_blur · dark_mode</b><span>Website ပုံစံ</span>
+      <b>code_prefix · currency · money_unit</b><span>property code prefix (PR) · MMK/USD/THB · lakh/သန်း/ကုဋေ</span>
+      <b>phone ×3 · email · address · open_hours · about</b><span>ဆက်သွယ်ရန် အချက်အလက်</span>
+      <b>facebook · website · whatsapp · viber · telegram · tiktok · youtube · instagram · linkedin · x</b><span>ဆိုရှယ်မီဒီယာ လင့် (chat buttons ပါ)</span>
+      <b>google_maps_api_key · default_township</b><span>မြေပုံ/နေရာ</span>
+      <b>require_password_on_save · otp_enabled · site_url</b><span>လုံခြုံရေး</span>
+      <b>smtp_enabled/host/port/user/pass/from · notify_email</b><span>SMTP (secret — public GET တွင် မပြ)</span>
+      <b>mail_api · mail_api_key · mail_from_email · mail_from_name</b><span>HTTP Mail API (Brevo/SendGrid/Resend) — SMTP ပိတ်ထားသော hosting အတွက်</span>
+      <b>auto_backup_enabled · auto_backup_hours · auto_backup_keep</b><span>Auto backup (24h · keep 30)</span>
+    </div>
+  </section>
+
+  <!-- 11 -->
+  <section>
+    <h2>🗺 ၁၁။ မြေပုံစနစ် (Leaflet + Draw) — အရေးကြီးသော အသေးစိတ်များ</h2>
+    <ul>
+      <li><b>Polygon ဆွဲ:</b> leaflet-draw — vertex နှိပ်ထည့် · ပထမအမှတ်ကို ပြန်နှိပ်မှ ပုံပိတ် (CREATED event) · <code>@turf/area</code> ဖြင့် ဧရိယာ · ring perimeter ဖြင့် အနားသတ်အရှည် (ပေ) တွက်</li>
+      <li><b>Area readout:</b> ၄ မျိုး — <b>ပေ (Feet, perimeter)</b> · ဧက · စတုရန်းပေ · စတုရန်းမီတာ (Perches မပါတော့)</li>
+      <li><b>Center label:</b> polygon <b>ပိတ်ပြီးမှသာ</b> အလယ်ဗဟိုတွင် "ဧက / စတုရန်းပေ" label ပြသည် (ဆွဲနေစဉ် မပြ) — readOnly များတွင်သာ polygon click → popup (ပေ/ဧက/စတုရန်းပေ/မီတာ + zoom)</li>
+      <li><b>Mobile (touch) အရေးကြီး:</b>
+        <ul>
+          <li>ဖုန်းတွင် mousemove မရှိ → leaflet-draw tooltip က နောက်ဆုံး vertex ↔ လက်ချောင်းနေရာ အကွာအဝေး မပြ — native touch listeners ထပ်ချည်ပြီး <b>tap တိုင်း tooltip update</b> (ချပြီးသား မျဉ်းအပိုင်းကို "X ပေ" ပြ) + touchmove ဖြင့် live update</li>
+          <li>ဖုန်းတွင် tap ပြီးတိုင်း browser က <b>synthetic mouse events</b> (mousemove/mousedown/mouseup/click) ထပ်ပစ်သည် → tooltip "0 ပေ" ပြန်ဖြစ် + vertex အပိုဝင်နိုင်သည် → touch gesture ပြီးနောက် <b>400ms synthetic events ခုန်ကျော်</b> ရန်</li>
+          <li>Map ပေါ်တွင် ဆွဲနေစဉ် pan/drag = မြေပုံရွှေ့ (vertex မထည့်) · tap = vertex</li>
+        </ul>
+      </li>
+      <li><b>Marker:</b> sale (အစိမ်း) / rent (အပြာ) / both (ခရမ်း) · legend · satellite toggle · "current location" (မြေပုံရွှေ့ + blue dot)</li>
+      <li><b>တည်နေရာရွေး:</b> Google Maps URL · search (township) · locate button</li>
+      <li>Draw toolbar icons · marker icon · tiles — အကုန် <b>local/CDN မလို</b> (Esri satellite tiles မှလွဲ၍)</li>
+    </ul>
+  </section>
+
+  <!-- 12 -->
+  <section>
+    <h2>📈 ၁၂။ ဇယားများ (Graphs)</h2>
+    <table>
+      <tr><th>ဇယား</th><th>နေရာ</th><th>အသေးစိတ်</th></tr>
+      <tr><td>Line (region trend)</td><td>Dashboard · Reports · Website Home</td><td>ဒေသ/မြို့နယ် တစ်ခုစီ = မျဉ်းတစ်ကြောင်း · mode: count / purpose (sale-rent) · လ/နှစ် granularity · အရောင် palette (brand green · accent blue · amber)</td></tr>
+      <tr><td>Pie/Bar</td><td>Dashboard · Reports</td><td>type/status/purpose distribution · ငွေစီးဆင်းမှု</td></tr>
+      <tr><td>Heatmap</td><td>Reports</td><td>မြို့နယ် × နှစ် — cell အရောင်ဖြင့် ပမာဏ</td></tr>
+      <tr><td>Legend + tooltip</td><td>အကုန်</td><td>Recharts — colors ကွဲပြားမှု ရှိရန် · dark mode တွင် ဖတ်ရလွယ်ရန်</td></tr>
+    </table>
+  </section>
+
+  <!-- 13 -->
+  <section>
+    <h2>📣 ၁၃။ ကြော်ငြာ / သတင်းစနစ်</h2>
+    <ul>
+      <li><b>announcements</b> ဇယား — placement: <code>banner</code> (Home အပေါ်ဆုံး slider) · <code>news</code> (သတင်းကဏ္ဍ) · စိတ်ကြိုက် placement key (Admin ထပ်ထည့်နိုင်) · image/video ပါနိုင်</li>
+      <li>Admin → Administration → Ads tab: banner/news စီမံ · sort_order · active toggle</li>
+      <li>Fresh install အတွက် seed.js တွင် banner ၃ ခု + news ၄ ခု ထည့်ထား</li>
+      <li><b>ads</b> ဇယား — online ကြော်ငြာမှတ်တမ်း (ad website/id/agent/ဈေး/ရက် · status active/superseded/removed) — property တစ်ခုအတွက် ဈေးနှုန်းသမိုင်း + market-watch (price alert %) အတွက်</li>
+    </ul>
+  </section>
+
+  <!-- 14 -->
+  <section>
+    <h2>🖼 ၁၄။ Media & Upload</h2>
+    <ul>
+      <li>Route ၁၃+ ခု — properties/transaction/client/agent/logo/announcement/avatar — multer + <b>magic-byte verifyUploadContent</b></li>
+      <li><b>DB base64 backup:</b> Render ephemeral disk ဖျက်ခံရနိုင်သောကြောင့် ပုံကို disk + DB (base64) နှစ်နေရာ — /uploads/photo/:file က disk မရလျှင် DB မှ ပြန်ကျွေး</li>
+      <li><b>MAX_DB_IMAGE = 15MB</b> (avatar/property base64 backup cap — ဖုန်းပုံ >5MB များအတွက် 5MB→15MB တိုးထား) · property media cap ပိုမြင့်</li>
+      <li>MAX_UPLOAD_MB (env) = 200MB · sharp ဖြင့် image processing</li>
+      <li>MediaUploader component — photo/video/document · cover သတ်မှတ် · caption · drag-drop</li>
+    </ul>
+  </section>
+
+  <!-- 15 -->
+  <section>
+    <h2>📄 ၁၅။ PDF Export (မြန်မာစာ)</h2>
+    <ul>
+      <li>HTML → Puppeteer headless Chromium → PDF (HarfBuzz ဖြင့် မြန်မာစာ complex script မှန်) — Pyidaungsu 2.5.3 font ကို base64 ဖြင့် ထည့်</li>
+      <li>ထုတ်နိုင်သော PDF များ: Report · Property list · Market watch · Ads · User manual (help/manual) · (client မှ print)</li>
+      <li>Render env: <code>PUPPETEER_CACHE_DIR=/opt/render/project/src/.cache/puppeteer</code> — redeploy တိုင်း browser ပြန်ဒေါင်းမလိုအောင်</li>
+    </ul>
+  </section>
+
+  <!-- 16 -->
+  <section>
+    <h2>📱 ၁၆။ PWA</h2>
+    <p>manifest + service worker (<code>client/public/sw.js</code>) — app shell offline cache · install prompt · icon များ local။ Service worker က နောက်ဆုံး deploy မမြင်ရအောင် index.html ကို cache လုပ်နိုင်သည် — update ပြီးနောက် unregister/clear လိုအပ်နိုင်ကြောင်း သတိပြုရန်။</p>
+  </section>
+
+  <!-- 17 -->
+  <section>
+    <h2>☁️ ၁၇။ Deployment</h2>
+    <h3>Render Blueprint (render.yaml)</h3>
+    <ul>
+      <li>database: realestate-db (free, databaseName=realestate) · web service: node (free, singapore)</li>
+      <li>build: <code>npm install --prefix server && cd server && node node_modules/puppeteer/install.mjs && cd .. && npm install --prefix client && npm run build --prefix client</code></li>
+      <li>start: <code>npm start --prefix server</code> · healthCheck: /api/health</li>
+      <li>envVars: <b>DATABASE_URL</b> (fromDatabase externalConnectionString — internal hostname က cross-region ENOTFOUND ဖြစ်နိုင်) · DB_SSL=true · JWT_SECRET (generate) · SITE_URL · TRUST_PROXY=true · AUTO_SETUP=true · PUPPETEER_CACHE_DIR</li>
+      <li><b>AUTO_SETUP=true:</b> Render free tier က preDeployCommand မထောက်ပံ့ → server boot ချိန်တွင် schema+admin ကို idempotent ဖန်တီး</li>
+      <li>Custom domain: www → apex redirect ဖြင့် အလုပ်လုပ်သည်</li>
+    </ul>
+    <h3>Env Variables (server/.env)</h3>
+    <table>
+      <tr><th>Variable</th><th>ရှင်းလင်းချက်</th></tr>
+      <tr><td>DATABASE_URL · PORT (3001) · JWT_SECRET</td><td>မဖြစ်မနေ</td></tr>
+      <tr><td>MAX_UPLOAD_MB (200) · DB_SSL · AUTO_SETUP · SITE_URL · TRUST_PROXY · PUPPETEER_CACHE_DIR</td><td>production အတွက်</td></tr>
+    </table>
+    <h3>VPS (Nginx + PM2)</h3>
+    <p>postgres + nginx install → clone → server npm install/setup/seed → client build → PM2 → nginx reverse proxy (80 → 3001) + TRUST_PROXY=true။</p>
+  </section>
+
+  <!-- 18 -->
+  <section>
+    <h2>🧪 ၁၈။ Testing</h2>
+    <ul>
+      <li><b>Server (node:test):</b> <code>cd server && npm test</code> — separate <code>realestate_test</code> DB · 75 tests: Auth · Permission (admin-only delete) · Properties CRUD + agent auto-create · Magic-byte (HTML-as-PNG/OLE2 .xls reject) · CSRF double-submit · Multer FileFilter · Excel round-trip · Sales-stats import/mapping</li>
+      <li><b>Client (vitest + jsdom):</b> <code>cd client && npm test</code> — SiteLayout regression (mobile menu detached-target · composedPath) — jsdom တွင် localStorage မရှိ → setup polyfill လို · jsdom က browser ၏ mid-dispatch effect-flush timing ကို မမျိုးပွားနိုင် → mechanism ကို တိုက်ရိုက်စမ်းသော unit test ပုံစံ</li>
+      <li>ဤစမ်းသပ်မှုများ (Test-Report.html) — 75/75 server + client regression + manual screenshot QA</li>
+    </ul>
+  </section>
+
+  <!-- 19 -->
+  <section>
+    <h2>⚠️ ၁၉။ ဒီအတွေ့အကြုံမှ သင်ခန်းစာများ (bug-fix မှတ်တမ်း)</h2>
+    <table>
+      <tr><th>Bug</th><th>အကြောင်းရင်း</th><th>ဖြေရှင်းချက်</th></tr>
+      <tr><td>Mobile hamburger နှိပ်တာနဲ့ ပြန်ပိတ်</td><td>IconMenu→IconX swap က click target ကို DOM မှ ဖြုတ် → document close-listener ၏ contains() check ကျရှုံး (React 18 က discrete event နောက် passive effect ကို event ရောက်ခင် flush)</td><td>onClick တွင် stopPropagation + listener တွင် composedPath() (browser က dispatch ချိန်မှာ path ကို freeze ထား)</td></tr>
+      <tr><td>ဖုန်းမှာ polygon အကွာအဝေး "0 ပေ"</td><td>tap ပြီးတိုင်း browser ၏ synthetic mousemove က tooltip ကို ပြန်ရေး · vertex အပိုပါ ဝင်နိုင်</td><td>touch gesture ပြီးနောက် synthetic mouse events 400ms ခုန်ကျော် + tap တိုင်း tooltip update</td></tr>
+      <tr><td>Profile photo ပျောက် (Render restart)</td><td>ephemeral disk ဖျက်ခံရ · DB base64 backup မှာ 5MB cap — ဖုန်းပုံ >5MB ဆို backup မရှိ</td><td>MAX_DB_IMAGE 5→15MB · disk မရလျှင် DB မှ ပြန်ကျွေး</td></tr>
+      <tr><td>Dashboard စုစုပေါင်းငွေ "—"</td><td>pg က NUMERIC ကို string ပြန် → "a"+"b" = string concat → NaN → fmtMoney → "—"</td><td>Number() ဖြင့် coerce ပြီး ပေါင်း</td></tr>
+      <tr><td>Polygon အလယ် label ဆွဲနေစဉ် ပေါ်နေ</td><td>live label ကို drawing တိုင်း update</td><td>ပုံပိတ်ပြီးမှသာ label ပြရန် ပြောင်း</td></tr>
+      <tr><td>SW က နောက်ဆုံး bundle မပြ</td><td>service worker က index.html cache</td><td>deploy ပြီးနောက် unregister + clear + reload ×2</td></tr>
+      <tr><td>Server က နောက်ဆုံး index.html မကျွေး</td><td>renderIndexHtml က index.html ကို memory cache</td><td>per-request disk read (သို့) server restart</td></tr>
+    </table>
+  </section>
+
+  <!-- 20 -->
+  <section>
+    <h2>🤖 ၂၀။ AI ကို ပြောရန် — Prompt Template</h2>
+    <p>ပုံစံတူ APP အသစ်ဆောက်ရန် AI ကို ပေးလို့ရသော အတိုချုပ် prompt:</p>
+    <pre>
+အိမ်ခြံမြေ အကျိုးဆောင် လုပ်ငန်းအတွက် Full-Stack Web App တစ်ခု ဆောက်ပေးပါ —
+Admin Webapp (အတွင်းပိုင်း) နှင့် Customer Website နှစ်မျိုးလုံး ပါဝင်ရမည်။
+
+【Tech Stack】
+React 18 + Vite + React Router · Express 4 + PostgreSQL (pg) · JWT httpOnly cookie +
+CSRF double-submit · bcrypt · Leaflet + leaflet-draw + Turf.js · Recharts · exceljs ·
+Puppeteer (မြန်မာစာ PDF အတွက် Pyidaungsu font) · nodemailer + HTTP mail API · Render deploy
+
+【အဓိက လုပ်ဆောင်ချက်များ】
+1) အိမ်ခြံမြေစာရင်း CRUD — ဓာတ်ပုံ/ဗီဒီယို/စာရွက် media · type/status/purpose ·
+   region/township/ward · ဈေး · ဧရိယာ · မြေယာမှတ်တမ်းအသေးစိတ် (lot/parcel/doc_type) ·
+   Excel import/export · field-change history · agent auto-create
+2) မြေပုံ — Leaflet ပေါ်တွင် polygon ဆွဲ → ဧက/စတုရန်းပေ/စတုရန်းမီတာ/အနားသတ်(ပေ)
+   အလိုအလျောက်တွက် · polygon ပိတ်ပြီးမှသာ အလယ် label ပြ · marker အရောင် sale/rent/both ခွဲ
+3) ဖုန်း (mobile) အတွက် အထူးသတိ — tap ပြီးတိုင်း synthetic mouse events ကို
+   ခုန်ကျော်ပြီး vertex/tooltip မှန်အောင်ထား · tap တိုင်း နောက်ဆုံး ၂ point အကွာအဝေး ပြ
+4) Client CRM — pipeline (new→interested→negotiating→won/lost) · follow-up ·
+   duplicates စစ် · website inquiry → CRM သို့ auto-create
+5) ရောင်း/ငှားမှတ်တမ်း — property တစ်ခုကို အကြိမ်များစွာ · commission (ငွေ+%)
+6) ကြော်ငြာ/သတင်း — banner slider + news placement · online ကြော်ငြာမှတ်တမ်း (ads) +
+   ဈေးနှုန်းသမိုင်း + market-watch price alert
+7) ဒေသအလိုက် Line ဇယား — dashboard/reports/website · မြို့နယ်×နှစ် heatmap
+8) လုံခြုံရေး — 2FA (email OTP + Authenticator TOTP) · user/group ခွင့်ပြုချက်
+   (ဖျက်ခွင့် admin သာ) · upload magic-byte စစ် · rate limit · password-on-save ·
+   activity log · security headers (CSP)
+9) Settings — theme အရောင် · logo · ဆိုရှယ်လင့် · site width · dark mode · glass effect ·
+   currency/unit (lakh/သန်း/ကုဋေ) · SMTP/mail API · auto backup
+10) Website — EN/MM ဘာသာပြန် · dark mode · PWA · WhatsApp/Viber/Telegram chat buttons ·
+    hamburger menu (icon swap ကြောင့် ချက်ချင်းပိတ်တတ် — composedPath ဖြင့် ကာကွယ်)
+11) Media persistence — Render ephemeral disk ဖျက်ခံရနိုင်လို့ ပုံများကို DB base64 backup
+    ပါ သိမ်း (cap 15MB) · /uploads/:kind/:file က disk မရလျှင် DB မှ ပြန်ကျွေး
+12) PDF — Puppeteer + Pyidaungsu (မြန်မာစာ) · report/property/market/manual
+
+【Database】19 tables — settings, user_groups, users, activity_logs, properties,
+property_media, property_history, clients, client_notes, client_media, follow_ups,
+transactions, transaction_media, inquiries, backups, locations, announcements, agents,
+ads, sales_stats — အားလုံး idempotent schema (CREATE IF NOT EXISTS)
+
+【Deploy】Render Blueprint (render.yaml) — PostgreSQL + web service (free tier,
+AUTO_SETUP=true ဖြင့် boot ချိန် schema+admin seed) · custom domain www→apex
+
+အထက်ပါအတိုင်း အပြည့်အစုံ build ပြီး — Admin + Website နှစ်ဖက်လုံး စမ်းသပ် (test)
+ရေးပြီး Test Report ပါ ထုတ်ပေးပါ။
+    </pre>
+    <div class="note blue">💡 ပိုတိကျချင်လျှင် — အထက်ပါ prompt နှင့်အတူ ဤ App-Blueprint.pdf ကိုပါ AI ကို ပေးနိုင်ပါသည် (DB schema နှင့် API စာရင်းအပြည့်အစုံ ပါဝင်လို့)။</div>
+  </section>
+
+  <div class="footer">
+    📘 APP Blueprint — UMTK Real Estate Management System · ၂၀၂၆ ဩဂုတ် ၈ · source: production codebase
+  </div>
+
+</div>
+
+<button class="print-btn" id="print-btn" type="button">🖨️ PDF / Print ထုတ်ရန်</button>
+<script>
+  document.getElementById('print-btn').addEventListener('click', () => window.print());
+</script>
+</body>
+</html>

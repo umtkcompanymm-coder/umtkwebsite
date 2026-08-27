@@ -1,0 +1,46 @@
+import { useEffect, useState } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { api } from '../../api.js';
+import { useSettings } from '../../context/SettingsContext.jsx';
+import { mergeDropdowns, placementLabel } from '../../components/Labels.jsx';
+import AdCard from '../../components/AdCard.jsx';
+import { SkGrid } from '../../components/Skeleton.jsx';
+import { useLang } from '../../context/LangContext.jsx';
+
+export default function PlacementPage() {
+  const { placement } = useParams();
+  const navigate = useNavigate();
+  const { settings } = useSettings() || {};
+  const { t } = useLang();
+  const [items, setItems] = useState(null);
+
+  useEffect(() => {
+    api.get(`/api/public/announcements?placement=${encodeURIComponent(placement || '')}`)
+      .then((r) => setItems(r.items || []))
+      .catch(() => setItems([]));
+  }, [placement]);
+
+  const label = placementLabel(placement, mergeDropdowns(settings?.dropdown_options).placements);
+
+  return (
+    <div className="site-section">
+      <h2>📌 {label}</h2>
+      <div className="sec-sub">{t('ဤနေရာတွင် ဖော်ပြထားသော ကြော်ငြာ/အကြောင်းအရာများ')}</div>
+      {items === null ? (
+        <SkGrid count={4} />
+      ) : items.length ? (
+        <div className="news-grid">
+          {items.map((n) => <AdCard key={n.id} n={n} />)}
+        </div>
+      ) : (
+        <div className="empty">
+          <h3>{t('အကြောင်းအရာ မရှိသေးပါ')}</h3>
+          <p className="muted">{t('မကြာမီ ထပ်ထည့်ပါမည်')}</p>
+        </div>
+      )}
+      <div className="mt-4" style={{ textAlign: 'center' }}>
+        <button className="btn btn-outline" onClick={() => navigate('/')}>{t('ပင်မစာမျက်နှာ သို့ →')}</button>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,446 @@
+import { Router } from 'express';
+import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
+import fs from 'fs';
+import path from 'path';
+import { query, q1 } from '../db.js';
+import { requireAuth, signToken, getTokenFromReq, getSecret } from '../middleware/auth.js';
+import { setSessionCookie, clearSessionCookie, clearCsrfCookie } from '../lib/cookies.js';
+import { rotateCsrf } from '../middleware/csrf.js';
+import { getEffectivePermissions } from '../lib/permissions.js';
+import { logActivity } from '../lib/audit.js';
+import { isPrimaryAdmin, setZipPassword } from '../lib/zipPassword.js';
+import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
+import { upload, UPLOAD_DIR, imageToDbPayload, verifyUploadContent } from '../middleware/upload.js';
+import { rateLimit, trackFailures } from '../lib/rateLimit.js';
+import QRCode from 'qrcode';
+import {
+  genSecret, verifyTotp, otpauthUri, genHashedBackupCodes, consumeBackupCode,
+} from '../lib/totp.js';
+import { isTelegramEnabled, sendOtp as tgSendOtp } from '../lib/telegram.js';
+
+const router = Router();
+
+// ---------------- လုံခြုံရေး: brute-force ကာကွယ်မှု ----------------
+// IP တစ်ခုမှ username အမျိုးမျိုး စမ်းနေတာကို ကန့်သတ်
+const loginIpLimit = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, keyPrefix: 'login-ip', message: 'Login ကြိုးစားမှု များလွန်းသည် — ၁၅ မိနစ်အကြာတွင် ပြန်ကြိုးစားပါ' });
+// username+IP တွဲအတွက် စကားဝှက်မှား ကြိုးစားမှု ၅ ကြိမ် → ၁၅ မိနစ် lock
+const loginFailTracker = trackFailures({
+  windowMs: 15 * 60 * 1000,
+  maxFailures: 3,
+  lockMsForFailures: (failures) => {
+    // ဖုန်း lock screen ပုံစံ — ၃ ကြိမ်တိုင်း lock duration တိုးပြီး အများဆုံး ၁ ရက်
+    if (failures <= 3) return 60 * 1000;
+    if (failures === 4) return 5 * 60 * 1000;
+    if (failures === 5) return 15 * 60 * 1000;
+    if (failures === 6) return 60 * 60 * 1000;
+    return 24 * 60 * 60 * 1000;
+  },
+  keyFn: (req) => `login:${req.ip || req.socket?.remoteAddress || '?'}:${String(req.body?.username || '').trim().toLowerCase()}`,
+  message: 'စကားဝှက် မှားယွင်းမှု များလွန်းသည် — ခဏအကြာတွင် ပြန်ကြိုးစားပါ',
+});
+// OTP code မှားယွင်းမှု ၅ ကြိမ် → ၁၅ မိနစ် lock
+const otpFailTracker = trackFailures({
+  windowMs: 15 * 60 * 1000,
+  maxFailures: 5,
+  keyFn: (req) => `otp:${req.ip || req.socket?.remoteAddress || '?'}:${String(req.body?.username || '').trim().toLowerCase()}`,
+  message: 'Code မှားယွင်းမှု များလွန်းသည် — ၁၅ မိနစ်အကြာတွင် ပြန်ကြိုးစားပါ',
+});
+// forgot-password — email ကို spam မပို့ရအောင် IP အလိုက် ကန့်သတ်
+const forgotLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 5, keyPrefix: 'forgot', message: 'ပြန်လည်သတ်မှတ်ရန် တောင်းဆိုမှု များလွန်းသည် — ၁ နာရီအကြာတွင် ပြန်ကြိုးစားပါ' });
+
+// setting တန်ဖိုးဖတ် (key/value)
+async function getSetting(key) {
+  const r = await q1('SELECT value FROM settings WHERE key = $1', [key]);
+  return r?.value ?? '';
+}
+
+// 6 လုံး OTP code
+function genOtp() {
+  return String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+}
+
+router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
+  const { username, password } = req.body || {};
+  if (!username || !password) return res.status(400).json({ error: 'Username and password required' });
+  const user = await q1('SELECT * FROM users WHERE username = $1', [username]);
+  if (!user) { loginFailTracker.noteFailure(req); return res.status(401).json({ error: 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ' }); }
+  if (!user.active) { loginFailTracker.noteFailure(req); return res.status(403).json({ error: 'အကောင့် ပိတ်ထားပါသည်' }); }
+  const ok = await bcrypt.compare(password, user.password_hash);
+  if (!ok) { loginFailTracker.noteFailure(req); return res.status(401).json({ error: 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ' }); }
+  loginFailTracker.clearFailures(req);
+
+  // Login OTP/2FA — ဆက်တင်တွင် ဖွင့်ထားလျှင် code ထည့်ရန် (email OTP သို့မဟုတ် Authenticator App)
+  if ((await getSetting('otp_enabled')) === '1') {
+    // Authenticator (TOTP) ဖွင့်ထားသူ — email မလို၊ ဖုန်းထဲက App code ဖြင့် ဝင်သည်
+    if (user.otp_method === 'authenticator' && user.totp_enabled && user.totp_secret) {
+      return res.json({ otp_required: true, method: 'authenticator', username: user.username });
+    }
+    // Telegram OTP — Telegram Bot ဖြင့် code ပို့သည်
+    if (user.otp_method === 'telegram' && user.telegram_chat_id && (await isTelegramEnabled())) {
+      const code = genOtp();
+      await q1("UPDATE users SET otp_code = $1, otp_code_expires = now() + interval '5 minutes' WHERE id = $2", [code, user.id]);
+      const companyName = (await getSetting('company_name')) || '';
+      const sent = await tgSendOtp(user.telegram_chat_id, code, companyName);
+      if (!sent) return res.status(400).json({ error: 'Telegram ဖြင့် code ပို့၍မရပါ — Bot ကို စစ်ပါ' });
+      return res.json({ otp_required: true, method: 'telegram', username: user.username });
+    }
+    // ပုံမှန် Email OTP
+    if (!user.email) return res.status(400).json({ error: 'ဤအကောင့်တွင် email မရှိပါ — OTP မပို့နိုင်။ Admin ကို ဆက်သွယ်ပါ' });
+    const code = genOtp();
+    await q1("UPDATE users SET otp_code = $1, otp_code_expires = now() + interval '5 minutes' WHERE id = $2", [code, user.id]);
+    try {
+      const cfg = await getSmtpConfig();
+      if (!cfg) return res.status(400).json({ error: 'SMTP မဖွင့်ရသေးပါ — Admin ဆက်တင်တွင် အီးမေးလ်ဖွင့်ပါ' });
+      await sendMail(cfg, {
+        to: user.email,
+        subject: `🔐 သင့် Login Code — ${(await getSetting('company_name')) || 'အိမ်ခြံမြေစနစ်'}`,
+        html: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden"><div style="background:#1d4ed8;color:#fff;padding:14px 20px"><b>🔐 Login OTP အတည်ပြုချက်</b></div><div style="padding:20px"><p>မင်္ဂလာပါ <b>${escapeHtml(user.full_name || user.username)}</b>၊</p><p>သင့် login code မှာ:</p><p style="font-size:28px;letter-spacing:8px;font-weight:800;color:#1d4ed8">${code}</p><p style="color:#64748b;font-size:13px">Code သည် ၅ မိနစ်အတွင်း သက်တမ်းကုန်မည်။ သင်မဝင်ခဲ့ပါက ဤ email ကို လျစ်လျူရှုနိုင်ပါသည်။</p></div></div>`,
+      });
+    } catch (e) {
+      return res.status(400).json({ error: `OTP ပို့၍မရပါ: ${e.message}` });
+    }
+    return res.json({ otp_required: true, method: 'email', username: user.username });
+  }
+
+  await q1('UPDATE users SET last_login = now() WHERE id = $1', [user.id]);
+  await logActivity({ id: user.id, username: user.username }, 'login', 'user', user.id);
+  const permissions = await getEffectivePermissions(user.id);
+  const token = signToken(user);
+  const payload = jwt.decode(token);
+  await q1(
+    `INSERT INTO user_sessions (user_id, token_jti, user_agent, ip) VALUES ($1,$2,$3,$4)`,
+    [user.id, payload.jti, req.headers['user-agent'] || '', req.ip || req.socket?.remoteAddress || '']
+  );
+  // httpOnly session cookie — JWT ကို localStorage မှာ မသိမ်းတော့ဘဲ cookie ဖြင့် သယ်သည် (XSS ကာကွယ်)
+  // ⚠️ token ကို response body ထဲ မထည့်တော့ပါ — browser JS မှ JWT ကို မရနိုင်စေရန်
+  // (API script/client များသည် Set-Cookie header မှ ရယူနိုင်သည်)
+  setSessionCookie(res, req, token);
+  rotateCsrf(res, req); // login ပြီးတိုင်း CSRF token အသစ်လှည့်သည်
+  res.json({ user: { ...(await safeUser(user)), permissions } });
+});
+
+// OTP code အတည်ပြု → token ထုတ်ပေး (email OTP / Authenticator TOTP / backup code)
+router.post('/verify-otp', otpFailTracker, async (req, res) => {
+  const { username, code } = req.body || {};
+  if (!username || !code) return res.status(400).json({ error: 'Code ထည့်ပါ' });
+  const user = await q1('SELECT * FROM users WHERE username = $1', [username]);
+  if (!user) { otpFailTracker.noteFailure(req); return res.status(401).json({ error: 'Code မမှန်ပါ — ပြန်စမ်းပါ' }); }
+
+  let valid = false;
+  if (user.otp_method === 'authenticator' && user.totp_enabled && user.totp_secret) {
+    // 1) Authenticator App code (30s — ±1 step tolerance)
+    if (verifyTotp(user.totp_secret, code)) {
+      valid = true;
+      // 2) backup code — ဖုန်းမရှိလျှင်
+    } else {
+      const used = consumeBackupCode(user.totp_backup_codes, code);
+      if (used.ok) {
+        valid = true;
+        await q1('UPDATE users SET totp_backup_codes = $1 WHERE id = $2', [used.remaining, user.id]);
+        await logActivity({ id: user.id, username: user.username }, 'login_otp_backup', 'user', user.id);
+      }
+    }
+  } else if (user.otp_method === 'telegram' && user.telegram_chat_id) {
+    // Telegram OTP စစ်ဆေးမှု — email OTP ကဲ့သို့ပင်
+    if (user.otp_code && String(user.otp_code) === String(code).trim()
+      && user.otp_code_expires && new Date(user.otp_code_expires) >= new Date()) {
+      valid = true;
+    }
+  } else {
+    // email OTP စစ်ဆေးမှု
+    if (user.otp_code && String(user.otp_code) === String(code).trim()
+      && user.otp_code_expires && new Date(user.otp_code_expires) >= new Date()) {
+      valid = true;
+    }
+  }
+
+  if (!valid) { otpFailTracker.noteFailure(req); return res.status(401).json({ error: 'Code မမှန်ပါ — ပြန်စမ်းပါ' }); }
+  otpFailTracker.clearFailures(req);
+  await q1("UPDATE users SET otp_code = NULL, otp_code_expires = NULL, last_login = now() WHERE id = $1", [user.id]);
+  await logActivity({ id: user.id, username: user.username }, 'login_otp', 'user', user.id);
+  const permissions = await getEffectivePermissions(user.id);
+  // session row ထည့်သည် (My Devices တွင် ပေါ်ရန်) — token ၏ jti နှင့် ကိုက်ညီ
+  const token = signToken(user);
+  const payload = jwt.decode(token);
+  await q1(
+    `INSERT INTO user_sessions (user_id, token_jti, user_agent, ip) VALUES ($1,$2,$3,$4)`,
+    [user.id, payload.jti, req.headers['user-agent'] || '', req.ip || req.socket?.remoteAddress || '']
+  );
+  // httpOnly session cookie ထားပေးသည် (login ကဲ့သို့) — token ကို body ထဲ မထည့်တော့ပါ
+  setSessionCookie(res, req, token);
+  rotateCsrf(res, req);
+  res.json({ user: { ...(await safeUser(user)), permissions } });
+});
+
+// စကားဝှက်မေ့လျှင် — email သို့ reset link ပို့
+router.post('/forgot-password', forgotLimit, async (req, res) => {
+  const { email } = req.body || {};
+  if (!email) return res.status(400).json({ error: 'Email ထည့်ပါ' });
+  const user = await q1('SELECT * FROM users WHERE email = $1', [String(email).trim().toLowerCase()]);
+  // user မရှိလျှင်လဲ "ပို့ပြီးပါပြီ" ဟုသာ ပြန် (email ရှာဖွေစစ်မခံရအောင်)
+  if (user && user.email) {
+    const cfg = await getSmtpConfig();
+    if (!cfg) {
+      // SMTP မဖွင့်ရသေးလျှင် — user ရှိ/မရှိ မပေါက်စေရန် အတူတူ "ပို့ပြီးပါပြီ" သာ ပြန် (user enumeration ကာကွယ်)
+      return res.json({ ok: true, message: 'Email ရှိပါက reset link ပို့ပြီးပါပြီ — inbox ကို စစ်ပါ' });
+    }
+    const token = crypto.randomBytes(32).toString('hex');
+    const hash = crypto.createHash('sha256').update(token).digest('hex');
+    await q1("UPDATE users SET reset_token = $1, reset_token_expires = now() + interval '1 hour' WHERE id = $2", [hash, user.id]);
+    const base = (await getSetting('site_url')) || 'http://localhost:5173';
+    const link = `${base.replace(/\/$/, '')}/reset-password?token=${token}`;
+    try {
+      await sendMail(cfg, {
+        to: user.email,
+        subject: `🔑 စကားဝှက် ပြန်လည်သတ်မှတ်ရန် — ${(await getSetting('company_name')) || 'အိမ်ခြံမြေစနစ်'}`,
+        html: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden"><div style="background:#14532d;color:#fff;padding:14px 20px"><b>🔑 စကားဝှက် ပြန်လည်သတ်မှတ်ရန်</b></div><div style="padding:20px"><p>မင်္ဂလာပါ <b>${escapeHtml(user.full_name || user.username)}</b>၊</p><p>အောက်ပါ link ကို နှိပ်၍ စကားဝှက်အသစ် သတ်မှတ်ပါ (၁ နာရီ သက်တမ်း):</p><p><a href="${escapeHtml(link)}" style="background:#14532d;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">စကားဝှက် ပြန်လည်သတ်မှတ်မည်</a></p><p style="color:#64748b;font-size:13px">သင်မတောင်းခဲ့ပါက ဤ email ကို လျစ်လျူရှုပါ။</p></div></div>`,
+      });
+      await logActivity({ id: user.id, username: user.username }, 'forgot_password', 'user', user.id);
+    } catch (e) {
+      return res.status(400).json({ error: `Email ပို့၍မရပါ: ${e.message}` });
+    }
+  }
+  res.json({ ok: true, message: 'Email ရှိပါက reset link ပို့ပြီးပါပြီ — inbox ကို စစ်ပါ' });
+});
+
+// Reset link မှ စကားဝှက်အသစ် သတ်မှတ်
+router.post('/reset-password', async (req, res) => {
+  const { token, new_password } = req.body || {};
+  if (!token || !new_password || new_password.length < 8) {
+    return res.status(400).json({ error: 'Link မှန်ကန်မှု သို့မဟုတ် စကားဝှက် (အနည်းဆုံး 8 လုံး) စစ်ပါ' });
+  }
+  const hash = crypto.createHash('sha256').update(token).digest('hex');
+  const user = await q1('SELECT * FROM users WHERE reset_token = $1', [hash]);
+  if (!user || !user.reset_token_expires || new Date(user.reset_token_expires) < new Date()) {
+    return res.status(400).json({ error: 'Link သက်တမ်းကုန်သွားပါပြီ — ပြန်လည်တောင်းခံပါ' });
+  }
+  const newHash = await bcrypt.hash(new_password, 10);
+  await q1("UPDATE users SET password_hash = $1, reset_token = NULL, reset_token_expires = NULL, must_change_password = false WHERE id = $2", [newHash, user.id]);
+  await logActivity({ id: user.id, username: user.username }, 'reset_password_self', 'user', user.id);
+  // အဓိက admin ဖြစ်ပါက backup ZIP password ကိုလည်း အသစ်နှင့် ထပ်တူပြုသည်
+  if (await isPrimaryAdmin(user.id)) await setZipPassword(new_password);
+  res.json({ ok: true, message: 'စကားဝှက် ပြောင်းလဲပြီးပါပြီ — ဝင်နိုင်ပါပြီ' });
+});
+
+// ---------------- Authenticator App (TOTP) စီမံခန့်ခွဲမှု ----------------
+
+// 1) Setup — secret + QR + backup codes ထုတ် (ဤအချိန်တွင် totp_enabled=false — confirm ပြီးမှ ဖွင့်)
+router.post('/totp/setup', requireAuth, async (req, res) => {
+  const secret = genSecret(20);
+  const issuer = (await getSetting('company_name')) || 'RE-App';
+  const uri = otpauthUri({ issuer, accountName: req.user.username, secret });
+  let qr = '';
+  try { qr = await QRCode.toDataURL(uri, { width: 220, margin: 1 }); } catch (e) { /* QR မရလျှင် secret ဖြင့်ပဲ */ }
+  const { plain, hashed } = genHashedBackupCodes(10);
+  await q1("UPDATE users SET totp_secret = $1, totp_backup_codes = $2, totp_enabled = false, otp_method = 'email' WHERE id = $3", [secret, hashed, req.user.id]);
+  await logActivity(req.user, 'totp_setup', 'user', req.user.id);
+  res.json({ secret, qr, uri, backup_codes: plain });
+});
+
+// 2) Confirm — App မှ code စစ် → အောင်လျှင် totp_enabled=true + otp_method='authenticator'
+router.post('/totp/confirm', requireAuth, async (req, res) => {
+  const { code } = req.body || {};
+  const user = await q1('SELECT * FROM users WHERE id = $1', [req.user.id]);
+  if (!user || !user.totp_secret) return res.status(400).json({ error: 'ဦးစွာ Authenticator setup လုပ်ပါ' });
+  if (!verifyTotp(user.totp_secret, code)) return res.status(400).json({ error: 'Code မမှန်ပါ — ဖုန်းထဲက App ကို ကြည့်ပြီး ပြန်ရိုက်ပါ' });
+  await q1("UPDATE users SET totp_enabled = true, otp_method = 'authenticator', otp_code = NULL, otp_code_expires = NULL WHERE id = $1", [req.user.id]);
+  await logActivity(req.user, 'totp_confirm', 'user', req.user.id);
+  const row = await q1('SELECT * FROM users WHERE id = $1', [req.user.id]);
+  res.json({ user: await safeUser(row) });
+});
+
+// 3) Method ပြောင်း — 'email' | 'authenticator' (authenticator ဆိုရင် totp_enabled ရှိမှ)
+router.post('/totp/method', requireAuth, async (req, res) => {
+  const { method } = req.body || {};
+  if (method !== 'email' && method !== 'authenticator' && method !== 'telegram') return res.status(400).json({ error: 'နည်းလမ်း မမှန်ပါ' });
+  const user = await q1('SELECT * FROM users WHERE id = $1', [req.user.id]);
+  if (method === 'authenticator' && !(user.totp_enabled && user.totp_secret)) {
+    return res.status(400).json({ error: 'Authenticator ဦးစွာ setup + confirm လုပ်ပါ' });
+  }
+  if (method === 'telegram' && !(user.telegram_chat_id && (await isTelegramEnabled()))) {
+    return res.status(400).json({ error: 'Telegram ဦးစွာ link ချိတ်ပါ' });
+  }
+  await q1('UPDATE users SET otp_method = $1 WHERE id = $2', [method, req.user.id]);
+  await logActivity(req.user, 'totp_method', 'user', req.user.id, { method });
+  const row = await q1('SELECT * FROM users WHERE id = $1', [req.user.id]);
+  res.json({ user: await safeUser(row) });
+});
+
+// 4) Disable — secret + backup codes ဖျက်၊ email method ပြန်
+router.post('/totp/disable', requireAuth, async (req, res) => {
+  await q1("UPDATE users SET totp_secret = NULL, totp_backup_codes = '{}', totp_enabled = false, otp_method = 'email' WHERE id = $1", [req.user.id]);
+  await logActivity(req.user, 'totp_disable', 'user', req.user.id);
+  const row = await q1('SELECT * FROM users WHERE id = $1', [req.user.id]);
+  res.json({ user: await safeUser(row) });
+});
+
+// ---------------- Telegram OTP ----------------
+
+// Telegram Bot ဖြင့် link — /start link ဖွင့်ပြီး chat_id ရယူရန်
+router.get('/telegram/link', requireAuth, async (req, res) => {
+  if (!(await isTelegramEnabled())) return res.status(400).json({ error: 'Telegram Bot မဖွင့်ရသေးပါ' });
+  const botName = String((await getSetting('telegram_bot_name')) || 'YourBot').replace(/^@+/, '');
+  const link = `https://t.me/${botName}?start=link_${req.user.id}`;
+  res.json({ link, bot_name: botName });
+});
+
+// Telegram Bot webhook — /start link မှ chat_id သိမ်းရန်
+router.post('/telegram/webhook', async (req, res) => {
+  try {
+    const msg = req.body?.message || req.body?.my_chat_member;
+    if (!msg) return res.json({ ok: true });
+    const chatId = String(msg.chat?.id || '');
+    const text = msg.text || '';
+    // /start link_<userId> pattern — user တစ်ခုချင်းစီ ကိုယ်ပိုင် link
+    const m = /^\/start\s+link_(\d+)$/.exec(text);
+    if (m && chatId) {
+      const userId = parseInt(m[1], 10);
+      if (userId) {
+        await q1('UPDATE users SET telegram_chat_id = $1 WHERE id = $2', [chatId, userId]);
+        const user = await q1('SELECT * FROM users WHERE id = $1', [userId]);
+        if (user) {
+          const { sendMessage } = await import('../lib/telegram.js');
+          await sendMessage(chatId, `✅ <b>Telegram ချိတ်ဆက်ပြီးပါပြီ!</b>\n\n${user.full_name || user.username} အတွက် OTP code များကို ဤ Bot မှ ပို့ပေးမည်။`);
+          await logActivity({ id: user.id, username: user.username }, 'telegram_link', 'user', user.id);
+        }
+      }
+    }
+  } catch (e) {
+    console.error('[telegram-webhook] error:', e.message);
+  }
+  res.json({ ok: true });
+});
+
+// Telegram unlink
+router.post('/telegram/unlink', requireAuth, async (req, res) => {
+  await q1("UPDATE users SET telegram_chat_id = '' WHERE id = $1", [req.user.id]);
+  if (req.user.otp_method === 'telegram') {
+    await q1("UPDATE users SET otp_method = 'email' WHERE id = $1", [req.user.id]);
+  }
+  await logActivity(req.user, 'telegram_unlink', 'user', req.user.id);
+  const row = await q1('SELECT * FROM users WHERE id = $1', [req.user.id]);
+  res.json({ user: await safeUser(row) });
+});
+
+// လက်ရှိ user ၏ password မှန်မမှန် စစ် — ဒေတာပြောင်းလဲမှုများမတိုင်မီ ပြန်အတည်ပြုရန်
+// Logout — session cookie ကို server-side မှ ဖျက်သည်
+// (httpOnly cookie ကို browser JS ဖြင့် မဖျက်နိုင်သောကြောင့် server လိုအပ်သည်)
+router.post('/logout', requireAuth, async (req, res) => {
+  // လက်ရှိ session ကို ဖျက်သည် (token ၏ jti — requireAuth က req.user.jti ထည့်ပေးသည်)
+  try {
+    await q1('DELETE FROM user_sessions WHERE user_id = $1 AND token_jti = $2', [req.user.id, req.user.jti || '']);
+  } catch {}
+  clearSessionCookie(res, req);
+  clearCsrfCookie(res, req);
+  res.json({ ok: true });
+});
+
+// CSRF token cookie ထုတ်ယူရန် GET endpoint —
+// (csrfProtect middleware က cookie မရှိလျှင် ဤ response တွင်ပါ ထည့်ပေးသည်)
+router.get('/csrf', (req, res) => res.json({ ok: true }));
+
+router.post('/verify-password', requireAuth, async (req, res) => {
+  const { password } = req.body || {};
+  if (!password) return res.status(400).json({ error: 'စကားဝှက် ထည့်ပါ' });
+  const user = await q1('SELECT * FROM users WHERE id = $1', [req.user.id]);
+  if (!user) return res.status(404).json({ error: 'User not found' });
+  const ok = await bcrypt.compare(password, user.password_hash);
+  if (!ok) return res.status(401).json({ error: 'စကားဝှက် မမှန်ပါ' });
+  res.json({ ok: true });
+});
+
+// Session စစ်ဆေးချက် — anonymous (session မရှိ/သက်တမ်းကုန်/မမှန်) ကို 200 { user: null } ပြန်သည်
+// (ယခင်က 401 — browser console တွင် network error တက်ပြီး Lighthouse Best Practices ကျသည်။
+//  AuthProvider က res.user ကို ဖတ်ရုံသာ — null ဆိုလျှင် logged-out ဟု သိသည်၊ အပြုအမူ မပြောင်း။
+//  Admin ၏ session ကုန်မှုကို အခြား API 401 များမှ 'reauth' event ဖြင့် ဆက်ကိုင်သည်)
+router.get('/me', async (req, res) => {
+  const token = getTokenFromReq(req);
+  if (!token) return res.json({ user: null });
+  let payload;
+  try { payload = jwt.verify(token, getSecret()); } catch { return res.json({ user: null }); }
+  const user = await q1('SELECT * FROM users WHERE id = $1', [payload.id]);
+  if (!user || !user.active) return res.json({ user: null });
+  const permissions = await getEffectivePermissions(user.id);
+  res.json({ user: { ...(await safeUser(user)), permissions } });
+});
+
+// မိမိကိုယ်ပိုင် ပရိုဖိုင် ပြင်ဆင်ခြင်း (Account Settings)
+router.put('/profile', requireAuth, async (req, res) => {
+  const b = req.body || {};
+  const sets = [];
+  const params = [];
+  for (const f of ['full_name', 'email', 'phone']) {
+    if (b[f] !== undefined) { params.push(String(b[f]).trim()); sets.push(`${f} = $${params.length}`); }
+  }
+  if (!sets.length) return res.status(400).json({ error: 'ပြင်ဆင်ရန် အချက်အလက် မရှိပါ' });
+  params.push(req.user.id);
+  const row = await q1(`UPDATE users SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING *`, params);
+  await logActivity(req.user, 'update_profile', 'user', req.user.id, { fields: ['full_name', 'email', 'phone'].filter((f) => b[f] !== undefined) });
+  res.json({ user: await safeUser(row) });
+});
+
+// မိမိကိုယ်ပိုင် ပရိုဖိုင် ပုံ (avatar) တင်ခြင်း — ပုံဖိုင်သာ လက်ခံသည်
+router.post('/avatar', requireAuth, upload.single('file'), verifyUploadContent, async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'ပုံဖိုင် လိုအပ်ပါသည်' });
+  if (!String(req.file.mimetype || '').startsWith('image/')) {
+    return res.status(400).json({ error: 'ပုံဖိုင် (JPG/PNG) သာ တင်နိုင်ပါသည်' });
+  }
+  const avatar = `/uploads/photo/${req.file.filename}`;
+  // ပုံကို DB ထဲတွင်လည်း base64 သိမ်းသည် — Render ephemeral filesystem တွင် disk ပျောက်လျှင်လည်း ပြန်ကျွေးနိုင်ရန်
+  const { data, mime } = imageToDbPayload(req.file);
+  // အဟောင်း ပရိုဖိုင်ပုံ ဖိုင် ဖျက် (best-effort) — orphan မကျန်စေရန် (အသစ်ဖြင့် အစားထိုးသည့်အခါ)
+  const old = (await q1('SELECT avatar FROM users WHERE id = $1', [req.user.id]))?.avatar;
+  await q1('UPDATE users SET avatar = $1, avatar_data = $2, avatar_mime = $3 WHERE id = $4', [avatar, data, mime, req.user.id]);
+  if (old && old !== avatar) {
+    const m = /^\/uploads\/photo\/([^/]+)$/.exec(old);
+    if (m) { try { fs.unlinkSync(path.join(UPLOAD_DIR, 'photo', m[1])); } catch { /* ဖိုင် မရှိတော့လျှင် ဒုက္ခမရှိ */ } }
+  }
+  await logActivity(req.user, 'update_avatar', 'user', req.user.id);
+  const row = await q1('SELECT * FROM users WHERE id = $1', [req.user.id]);
+  res.json({ user: await safeUser(row) });
+});
+
+// မိမိကိုယ်ပိုင် ပရိုဖိုင် ပုံ (avatar) ဖျက်ခြင်း — users.avatar ကို ရှင်းပြီး ဖိုင်ကို ဖျက်သည် (best-effort)
+router.delete('/avatar', requireAuth, async (req, res) => {
+  const user = await q1('SELECT avatar FROM users WHERE id = $1', [req.user.id]);
+  if (!user) return res.status(404).json({ error: 'User not found' });
+  if (user.avatar) {
+    const m = /^\/uploads\/photo\/([^/]+)$/.exec(user.avatar);
+    if (m) {
+      try { fs.unlinkSync(path.join(UPLOAD_DIR, 'photo', m[1])); } catch { /* ဖိုင် မရှိတော့လျှင် ဒုက္ခမရှိ */ }
+    }
+  }
+  await q1(`UPDATE users SET avatar = NULL, avatar_data = '', avatar_mime = '' WHERE id = $1`, [req.user.id]);
+  await logActivity(req.user, 'remove_avatar', 'user', req.user.id);
+  const row = await q1('SELECT * FROM users WHERE id = $1', [req.user.id]);
+  res.json({ user: await safeUser(row) });
+});
+
+router.post('/change-password', requireAuth, async (req, res) => {
+  const { current_password, new_password } = req.body || {};
+  const user = await q1('SELECT * FROM users WHERE id = $1', [req.user.id]);
+  const ok = await bcrypt.compare(current_password || '', user.password_hash);
+  if (!ok) return res.status(400).json({ error: 'လက်ရှိ စကားဝှက် မမှန်ပါ' });
+  if (!new_password || new_password.length < 8) return res.status(400).json({ error: 'စကားဝှက်အသစ်သည် အနည်းဆုံး 8 လုံး ရှိရပါမည်' });
+  const hash = await bcrypt.hash(new_password, 10);
+  await q1('UPDATE users SET password_hash = $1, must_change_password = false WHERE id = $2', [hash, user.id]);
+  await logActivity(user, 'change_password', 'user', user.id);
+  // အဓိက admin ဖြစ်ပါက backup ZIP password ကိုလည်း အသစ်နှင့် ထပ်တူပြုသည်
+  if (await isPrimaryAdmin(user.id)) await setZipPassword(new_password);
+  res.json({ ok: true });
+});
+
+export async function safeUser(u) {
+  return {
+    id: u.id, username: u.username, full_name: u.full_name, email: u.email,
+    phone: u.phone, role: u.role, active: u.active, avatar: u.avatar || '', last_login: u.last_login, created_at: u.created_at,
+    otp_method: u.otp_method || 'email',
+    totp_enabled: !!u.totp_enabled,
+    telegram_linked: !!(u.telegram_chat_id && (await isTelegramEnabled())),
+    must_change_password: !!u.must_change_password,
+  };
+}
+
+export default router;

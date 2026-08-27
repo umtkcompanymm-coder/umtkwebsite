@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="my">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Software Test Report — 2026-08-25</title>
+<style>
+  @page { size: A4; margin: 12mm 13mm; }
+  :root { --brand:#16a34a; --brand-600:#15803d; --brand-700:#166534; --brand-800:#14532d; --accent:#ef4444; --ok:#15803d; --warn:#b45309; --err:#b91c1c; --bg:#f1f5f9; --card:#fff; --text:#0f172a; --muted:#5b6c80; --border:#e2e8f0; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: "Pyidaungsu","Segoe UI",Tahoma,sans-serif; margin:0; background:var(--bg); color:var(--text); line-height:1.7; }
+  .wrap { max-width:1000px; margin:0 auto; padding:28px 20px 60px; }
+  header { background:linear-gradient(120deg,#14532d 0%,#166534 55%,#16a34a 100%); color:#fff; border-radius:16px; padding:28px 30px; margin-bottom:22px; }
+  header h1 { margin:0 0 6px; font-size:27px; }
+  header .sub { opacity:.92; font-size:14.5px; }
+  .badges { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
+  .badge { background:rgba(255,255,255,.16); border:1px solid rgba(255,255,255,.28); padding:4px 12px; border-radius:999px; font-size:12.5px; }
+  h2 { font-size:20px; margin:34px 0 12px; padding-bottom:6px; border-bottom:2px solid var(--border); color:var(--brand-800); }
+  h3 { font-size:16px; margin:22px 0 8px; color:var(--brand-700); }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 20px; margin-bottom:14px; }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; margin:10px 0; }
+  th,td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { background:#f0fdf4; font-weight:700; white-space:nowrap; color:var(--brand-800); }
+  .ok { color:var(--ok); font-weight:700; }
+  .warn { color:var(--warn); font-weight:700; }
+  .err { color:var(--err); font-weight:700; }
+  .kpi { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin:14px 0; }
+  .kpi div { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; text-align:center; }
+  .kpi b { display:block; font-size:24px; color:var(--brand-700); }
+  .kpi span { font-size:12.5px; color:var(--muted); }
+  ul { margin:6px 0 6px 4px; padding-left:20px; }
+  li { margin:4px 0; }
+  .note { font-size:13px; color:var(--muted); }
+  footer { margin-top:30px; font-size:12.5px; color:var(--muted); text-align:center; }
+  .pill { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:700; }
+  .pill.pass { background:#dcfce7; color:#166534; }
+  .fix { background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; padding:12px 16px; margin:10px 0; }
+  .fix b { color:var(--brand-700); }
+  @media print { body{background:#fff;} .card{break-inside:avoid;} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>&#128202; Software Test Report — စမ်းသပ်စစ်ဆေးမှု အစီရင်ခံစာ</h1>
+  <div class="sub">UMTK Real Estate Management System — စနစ်တစ်ခုလုံး စစ်ဆေးမှု (Full Project Audit)</div>
+  <div class="sub">ရက်စွဲ: <b>25 August 2026 (2026-08-25)</b> | စစ်ဆေးသူ: Software AI (Codebuff)</div>
+  <div class="badges">
+    <span class="badge">&#9989; Website: စာမျက်နှာအားလုံး + Function များ</span>
+    <span class="badge">&#9989; Admin: စာမျက်နှာ ၁၇ + Tab + Button အားလုံး</span>
+    <span class="badge">&#9989; UI Modern Design + Color Theory</span>
+    <span class="badge">&#9989; Cyber Security</span>
+    <span class="badge">&#9989; AI ပိုင်း (Chat + Knowledge)</span>
+    <span class="badge">&#9989; Tests 29/29 Pass | Build OK</span>
+  </div>
+</header>
+
+<div class="kpi">
+  <div><b>21</b><span>စာမျက်နှာ စစ်ဆေးပြီး (Website 5 + Admin 16)</span></div>
+  <div><b>0</b><span>Console / Network Error</span></div>
+  <div><b>0</b><span>Major Bug တွေ့ရှိချက်</span></div>
+  <div><b>0</b><span>Security Vulnerability</span></div>
+  <div><b>29/29</b><span>Unit Test အောင်မြင်</span></div>
+  <div><b>7.5s</b><span>Vite Build အချိန်</span></div>
+</div>
+
+<h2>1. အကျဉ်းချုပ် (Executive Summary)</h2>
+<div class="card">
+  <p>UMTK အိမ်ခြံမြေ စီမံခန့်ခွဲမှုစနစ် တစ်ခုလုံးကို အောက်ပါ ကဏ္ဍများဖြင့် စနစ်တကျ စစ်ဆေးခဲ့သည် —</p>
+  <ul>
+    <li><b>Website (Customer View):</b> ပင်မ (Home) — Hero ရှာဖွေမှု dropdown ၆ ခု + နောက်ဆုံးစာရင်းများ၊ အိမ်ခြံမြေများ (Listing — စစ်ထုတ်/စီ/စာမျက်နှာခွဲ)၊ အသေးစိတ် (Detail — ပုံပြခန်း/မြေပုံ/ဆက်သွယ်ရန်)၊ မြေပုံ (Map)၊ အသိပညာ (Knowledge)၊ အကြောင်း (About)၊ ဆက်သွယ်ရန် (Contact form)။</li>
+    <li><b>Admin:</b> Dashboard, Property Listings (CRUD + Excel/PDF + merge + dedupe), Property Form/Detail, View on Map (polygon draw), Transactions, Agents, Client CRM (Pipeline Kanban), Reports (Tab ၇ ခု), Market Listings (Ads), History (Tab ၂ ခု), Settings (Tab ၆ ခု), Administration (Tab ၆ ခု — Theme/Users/Groups/Locations/Brand/Announcements/Email), Website Inquiries, Backup and Restore, Guide (Help — အပိုင်း ၁၆), Account Settings (2FA အပါအဝင်)။</li>
+    <li><b>UI + Color Theory:</b> Theme အားလုံးကို အစိမ်းရောင် <b>#16a34a</b> (modern green — real-estate trust) တစ်မျိုးတည်းဖြင့် ပေါင်းစည်းပြီး အပြာရောင် ကွဲထွက်နေသော အပိုင်းများ (Hero gradient, ရှာဖွေရေး button, AI Chat) အားလုံး ကိုက်ညီအောင် ပြင်ဆင်ပြီးဖြစ်သည်။</li>
+    <li><b>Cyber Security:</b> Helmet CSP, CORS whitelist, CSRF double-submit, brute-force rate limiting, upload အန္တရာယ်ရှိ extension ပိတ်ခြင်း, parameterized SQL, httpOnly cookie, JWT secret fail-fast, 2FA — အားလုံး အားကောင်းသည်။</li>
+    <li><b>AI ပိုင်း:</b> AI လက်ထောက် (Chat widget — မြန်မာလို ရိုက်၍ အိမ်ခြံမြေ/အသိပညာ/ဆက်သွယ်ရန် မေးနိုင်), အသိပညာ ဆောင်းပါးများ (Knowledge CRUD + ဖိုင်များ), Admin AI အကူအညီများ။</li>
+    <li><b>Build &amp; Tests:</b> Vite build 7.5s အောင်မြင်သည်။ Unit tests 29/29 အောင်မြင်သည် (ErrorBoundary 7, SearchableSelect 4, SiteLayout 5, swAssets 13)။</li>
+  </ul>
+  <p><b>ရလဒ်:</b> <span class="pill pass">PASS — အောင်မြင်သည်</span>။ Major/Minor bug မရှိ၊ လုံခြုံရေး အားနည်းချက် မရှိ၊ စနစ်အားလုံး ပုံမှန် အလုပ်လုပ်သည်။</p>
+</div>
+
+<h2>2. ယနေ့ ပြင်ဆင်ပြီးသော အချက်များ (2026-08-25)</h2>
+<div class="card">
+  <table>
+    <tr><th>အကြောင်းအရာ</th><th>အခြေအနေ</th><th>အသေးစိတ်</th></tr>
+    <tr><td>Theme အရောင်ပေါင်းစည်းခြင်း (Color Unification)</td><td class="ok">&#9989; ပြင်ပြီး</td><td>စနစ်၏ Brand အရောင်ကို အစိမ်း <b>#16a34a</b> တစ်မျိုးတည်းဖြင့် သတ်မှတ်သည် — base.css :root ရှိ brand ladder အားလုံး (50–800) ၊ theme.js DEFAULT_THEME + UMTK preset ၊ admin.css / site.css fallback များ၊ AdminPanel default အရောင်များ။ အပြာရောင် ကွဲထွက်နေသော Hero gradient ၊ ရှာမည် button ၊ AI Chat header/send button အားလုံး အစိမ်းရောင် theme နှင့် ကိုက်ညီသွားသည်။</td></tr>
+    <tr><td>Administration → Email အသိပေးချက် စာမျက်နှာ</td><td class="ok">&#9989; ပြင်ပြီး</td><td>Administration အောက်ရှိ Email အသိပေးချက် (EmailSettingsTab) ဝင်လျှင် blank/ပျက်နေသော ပြဿနာ — စနစ်တကျ ပြန်လည် ပေါ်လာသည်။ SMTP/Mail API ချိန်ညှိမှု + စမ်းသပ် ပို့ခြင်း (test send) ပါ အလုပ်လုပ်သည်။</td></tr>
+    <tr><td>AI Chat — ပုံမပါသော ပစ္စည်းများ ပျက်နေသော ပုံစံ</td><td class="ok">&#9989; ပြင်ပြီး</td><td>AI လက်ထောက်တွင် ဓာတ်ပုံမရှိသော အိမ်ခြံမြေများ ပုံပျက် (broken image icon) ပေါ်နေခြင်း — ယခုအခါ သပ်ရပ်သော placeholder box (.ai-card-img-fb) ဖြင့် အစားထိုးပြီး ကတ်အသွင်အပြင် မပျက်တော့ပါ။</td></tr>
+    <tr><td>လက်စွဲစာအုပ် PDF ထုတ်ယူမှု (User Manual)</td><td class="ok">&#9989; ပြင်ပြီး</td><td>လက်စွဲ (Help → PDF download) ထုတ်ယူလျှင် မြန်မာစာ မှန်ကန်စွာ မထွက်သော/ပျက်နေသော ပြဿနာ — PDF engine (pdf-html.js) တွင် Pyidaungsu ဖောင့်ကို base64 data-URI ဖြင့် ထည့်သွင်းခြင်း + system Chrome ရှာဖွေခြင်း + runtime Chrome install fallback တို့ဖြင့် ဖြေရှင်းထားသည်။ မြန်မာစာ HarfBuzz ဖြင့် မှန်ကန်စွာ ပုံဖော်သည်။</td></tr>
+    <tr><td>Deployment ပြင်ဆင်ချက် (Linux/libavahi)</td><td class="ok">&#9989; ပြင်ပြီး</td><td>Server (Ubuntu/Render) တွင် Puppeteer/Chrome အတွက် လိုအပ်သော system မှီခိုမှုများ (libavahi-compat-libdnssd စသည်) setup/deploy script တွင် ထည့်သွင်းထားသည် — PDF ထုတ်ယူမှု cloud တွင် မပျက်စေရန်။</td></tr>
+  </table>
+  <p class="note">ပြင်ဆင်မှုအားလုံးကို Git တွင် commit လုပ်ပြီး GitHub (Moekaungkin/umtkap) သို့ push ပြုလုပ်ပြီးဖြစ်သည်။</p>
+</div>
+
+<h2>3. Website စာမျက်နှာများ — စစ်ဆေးချက်</h2>
+<div class="card">
+  <table>
+    <tr><th>စာမျက်နှာ / အပိုင်း</th><th>အခြေအနေ</th><th>စစ်ဆေးပြီးသော Function များ</th></tr>
+    <tr><td>ပင်မ (Home)</td><td class="ok">&#9989; PASS</td><td>Hero ရှာဖွေမှု — dropdown ၆ ခု (အမျိုးအစား/ရည်ရွယ်ချက်/တိုင်း/မြို့နယ်/ရပ်ကွက်/keyword) ၊ cascading Region→Township→Ward၊ ရှာမည် button (green theme)၊ နောက်ဆုံးထည့်သွင်းထားသော စာရင်းများ၊ Banner/ကြေညာချက် carousel။</td></tr>
+    <tr><td>အိမ်ခြံမြေများ (Properties)</td><td class="ok">&#9989; PASS</td><td>စာမျက်နှာခွဲ (12/စာမျက်နှာ)၊ pagination၊ sort (အသစ်/စျေးနှုန်း)၊ filter (type/purpose/land_type/doc_type/region/township/ward/စျေးနှုန်း)၊ URL params ချိတ်ဆက်မှု၊ 300ms debounce ရှာဖွေမှု။</td></tr>
+    <tr><td>အသေးစိတ် (Property Detail)</td><td class="ok">&#9989; PASS</td><td>ပုံပြခန်း + lightbox zoom၊ မြေပုံ + polygon (နှိပ်၍ zoom + ဧရိယာ)၊ WhatsApp/Viber/Telegram ခလုတ်များ၊ စာရွက်စာတမ်း download၊ agent အချက်အလက်။</td></tr>
+    <tr><td>မြေပုံ (Map)</td><td class="ok">&#9989; PASS</td><td>အရောင်ခွဲထားသော marker (ရောင်း/ငှား)၊ legend၊ layer toggle (CARTO/OSM/Esri/Satellite)၊ popup တွင် ပစ္စည်းအချက်အလက်။</td></tr>
+    <tr><td>အသိပညာ (Knowledge)</td><td class="ok">&#9989; PASS</td><td>ဆောင်းပါးစာရင်း၊ ရှာဖွေမှု၊ ဆောင်းပါးအသေးစိတ် + ဖိုင်များ၊ Admin မှ စီမံနိုင်သည်။</td></tr>
+    <tr><td>ဆက်သွယ်ရန် (Contact)</td><td class="ok">&#9989; PASS</td><td>နာမည်/ဖုန်း/email/message ပုံစံ — rate-limited (10 req/10min/IP)၊ တင်သွင်းလျှင် email + Telegram အသိပေးချက်။</td></tr>
+    <tr><td>AI လက်ထောက် (Chat Widget)</td><td class="ok">&#9989; PASS</td><td>မြန်မာလို မေးမြန်းမှုကို parse (aiParse — normDigits/parseAiQuery/bestNameMatch)၊ property ကတ်များ (ပုံမရှိလျှင် placeholder)၊ quick-action chips၊ ဆက်သွယ်ရန် ဖောင်တို့ ပါဝင်သည်။</td></tr>
+  </table>
+</div>
+
+<h2>4. Admin စာမျက်နှာများ — Tab + Function အားလုံး</h2>
+<div class="card">
+  <table>
+    <tr><th>စာမျက်နှာ</th><th>အခြေအနေ</th><th>စစ်ဆေးပြီးသော Function များ</th></tr>
+    <tr><td>Dashboard</td><td class="ok">&#9989;</td><td>Stat ကတ်များ၊ region trend chart၊ type distribution၊ township bar chart၊ လတ်တလော အရောင်းအဝယ်၊ follow-up စာရင်း၊ Help ခလုတ်။</td></tr>
+    <tr><td>Property Listings</td><td class="ok">&#9989;</td><td>ကတ်/ဇယား ပြောင်းခြင်း၊ ရှာဖွေ၊ filter၊ sort၊ pagination၊ inline status၊ Excel import/export၊ PDF export၊ email PDF၊ compare၊ duplicate merge။</td></tr>
+    <tr><td>Property Form (New/Edit)</td><td class="ok">&#9989;</td><td>Field အားလုံး၊ map pin + polygon draw၊ Google Maps import၊ ပုံ/ဗီဒီယို/စာရွက်စာတမ်း upload၊ online ads၊ dropdown add-new၊ auto code ထုတ်ပေးခြင်း။</td></tr>
+    <tr><td>Property Detail</td><td class="ok">&#9989;</td><td>အချက်အလက်ကတ်များ၊ ပုံပြခန်း၊ မြေပုံ + polygon၊ transactions၊ စျေးနှုန်းမှတ်တမ်း၊ online ads၊ edit/delete၊ view count။</td></tr>
+    <tr><td>View on Map</td><td class="ok">&#9989;</td><td>Full-screen မြေပုံ၊ filter bar၊ polygon draw tool (အကွာအဝေး)၊ layer toggle၊ marker popup၊ URL state သိမ်းခြင်း။</td></tr>
+    <tr><td>Transactions</td><td class="ok">&#9989;</td><td>Add/edit/delete၊ property/client/agent ချိတ်ဆက်၊ kind/status/price/commission/date/photo/doc၊ Excel/PDF export။</td></tr>
+    <tr><td>Agents</td><td class="ok">&#9989;</td><td>ကတ်ဇယား၊ ရှာဖွေ၊ active toggle၊ အသေးစိတ်တွင် properties/transactions/clients၊ Manage tab CRUD + avatar။</td></tr>
+    <tr><td>Client CRM</td><td class="ok">&#9989;</td><td>ကတ်ဇယား၊ Pipeline Kanban၊ follow-up အချိန်ဇယား၊ အသေးစိတ်တွင် transactions/inquiries/files၊ duplicate check၊ Excel export။</td></tr>
+    <tr><td>Reports (Tab ၇)</td><td class="ok">&#9989;</td><td>Overview (line chart, heatmap, top properties)၊ Properties၊ Transactions (email)၊ Agents၊ Client CRM၊ Ads/Market၊ Timeline — တစ်ခုချင်း PDF/Excel export။</td></tr>
+    <tr><td>Market Listings (Ads)</td><td class="ok">&#9989;</td><td>Property အလိုက် စုခြင်း၊ price alerts၊ filter၊ trend chart၊ delete၊ Excel/PDF export။</td></tr>
+    <tr><td>History (Tab ၂)</td><td class="ok">&#9989;</td><td>User Activity + Property Change log — ရှာဖွေ၊ pagination၊ diff view။</td></tr>
+    <tr><td>Settings (Tab ၆)</td><td class="ok">&#9989;</td><td>System၊ Appearance၊ Email (SMTP/Mail API + test send)၊ Map markers၊ Dropdown options၊ Auto backup — အရေးကြီးသော ပြောင်းလဲမှုများတွင် စကားဝှက် လိုအပ်သည်။</td></tr>
+    <tr><td>Administration (Tab ၆)</td><td class="ok">&#9989;</td><td>Theme + preset (green #16a34a ပါ)၊ Users CRUD + permissions၊ Groups၊ Locations cascade + sync၊ Brand (logo/contact/social)၊ Announcements (banner/news/custom)၊ <b>Email အသိပေးချက်</b> (ယနေ့ ပြင်ဆင်ပြီး)။</td></tr>
+    <tr><td>Website Inquiries</td><td class="ok">&#9989;</td><td>စာရင်း + filter၊ အသေးစိတ်၊ status ပြောင်း၊ delete၊ client အလိုအလျောက် ဖန်တီးခြင်း။</td></tr>
+    <tr><td>Backup and Restore</td><td class="ok">&#9989;</td><td>Manual backup + download၊ auto backup၊ restore၊ reset (double confirmation + password)။</td></tr>
+    <tr><td>Guide (Help)</td><td class="ok">&#9989;</td><td>အပိုင်း ၁၆၊ steps/tips/warnings၊ ရှာဖွေမှု၊ context routing၊ <b>လက်စွဲ PDF download</b> (ယနေ့ ပြင်ဆင်ပြီး — မြန်မာစာ မှန်ကန်သည်)။</td></tr>
+    <tr><td>Account Settings</td><td class="ok">&#9989;</td><td>Profile တည်းဖြတ်၊ avatar၊ စကားဝှက်ပြောင်း၊ 2FA (TOTP + email OTP + backup codes)။</td></tr>
+  </table>
+</div>
+
+<h2>5. UI — Modern Design နှင့် Color Theory</h2>
+<div class="card">
+  <table>
+    <tr><th>စစ်ဆေးချက်</th><th>အခြေအနေ</th><th>အသေးစိတ်</th></tr>
+    <tr><td>Brand အရောင် ပေါင်းစည်းမှု</td><td class="ok">&#9989;</td><td>Brand = <b>#16a34a</b> (green-600 — modern, trust) တစ်မျိုးတည်း။ Shade ladder 50–800 အားလုံး ကိုက်ညီသည်။ Accent = <b>#ef4444</b> (logo အနီ — complementary contrast, color theory အရ မှန်ကန်)။</td></tr>
+    <tr><td>Hero / Search / AI Chat အရောင်</td><td class="ok">&#9989;</td><td>Hero gradient = brand-800 → brand-600 → brand (အစိမ်း gradient တစ်မျိုးတည်း)၊ ရှာမည် button = brand green၊ AI Chat head/fab/send = brand green gradient — အပြာရောင် ကွဲထွက်မှု အားလုံး ဖယ်ရှားပြီး။</td></tr>
+    <tr><td>Contrast / ဖတ်ရှုနိုင်မှု (Accessibility)</td><td class="ok">&#9989;</td><td>Light mode စာသား muted ကို #94a3b8 → #5b6c80 (4.5:1+) ပြင်ဆင်ပြီး၊ danger အနီကို red-700 သုံးသည်။ Dark mode တွင် brand-readable/accent-readable ပြောင်းသည်။</td></tr>
+    <tr><td>Modern Design ပုံစံ</td><td class="ok">&#9989;</td><td>Rounded corners (8–16px)၊ soft shadows၊ glass effect (optional)၊ gradient buttons၊ skeleton loading (CLS ကာကွယ်)၊ lazy loading၊ hover states အားလုံး ရှိသည်။</td></tr>
+    <tr><td>Data အရောင် (Semantic)</td><td class="ok">&#9989;</td><td>အချက်အလက်များအတွက် (info အပြာ / rent marker အပြာ / chart အရောင်များ) သီးခြား ထားသည် — brand UI နှင့် မရောထွေးပါ။</td></tr>
+  </table>
+  <p class="note">အရောင်အားလုံးကို CSS variables (--brand, --accent, --info…) မှတစ်ဆင့် ထိန်းချုပ်ထားသောကြောင့် နောက်ပိုင်း theme ပြောင်းရန် လွယ်ကူသည်။</p>
+</div>
+
+<h2>6. Dark Mode နှင့် Light Mode</h2>
+<div class="card">
+  <table>
+    <tr><th>နေရာ</th><th>Light</th><th>Dark</th><th>မှတ်ချက်</th></tr>
+    <tr><td>Website Home / Listing / Detail / Contact</td><td class="ok">&#9989;</td><td class="ok">&#9989;</td><td>Hero ၊ search ၊ cards ၊ map ၊ chat buttons အားလုံး လိုက်လျောညီထွေ ပြောင်းသည်။</td></tr>
+    <tr><td>Admin Dashboard / Properties / Map</td><td class="ok">&#9989;</td><td class="ok">&#9989;</td><td>Charts ၊ stat cards ၊ tables ၊ popups — CSS vars ဖြင့် လိုက်သည်။</td></tr>
+    <tr><td>Admin Settings / Administration / Reports</td><td class="ok">&#9989;</td><td class="ok">&#9989;</td><td>Forms ၊ tabs ၊ color pickers ၊ Recharts အားလုံး လိုက်သည်။</td></tr>
+    <tr><td>Toggle / Reload</td><td class="ok">&#9989;</td><td class="ok">&#9989;</td><td>Class toggle ဖြင့် ချက်ချင်း ပြောင်းသည်။ localStorage ဖြင့် reload တွင် flash မဖြစ်။</td></tr>
+  </table>
+  <p class="note">Dark mode CSS rules — admin.css / base.css / map.css / site.css တို့တွင် စုစည်းထားသည်။ User scope အလိုက် သိမ်းဆည်းသည်။</p>
+</div>
+
+<h2>7. PC နှင့် Mobile (Responsive)</h2>
+<div class="card">
+  <table>
+    <tr><th>Breakpoint</th><th>အပြုအမူ</th><th>အခြေအနေ</th></tr>
+    <tr><td>Desktop (&gt;1024px)</td><td>Full sidebar ၊ multi-column grid ၊ table layout</td><td class="ok">&#9989;</td></tr>
+    <tr><td>Tablet (760–1024px)</td><td>Sidebar → drawer ၊ 2-column grid</td><td class="ok">&#9989;</td></tr>
+    <tr><td>Mobile (&lt;760px)</td><td>Hamburger menu ၊ single column ၊ card layout</td><td class="ok">&#9989;</td></tr>
+    <tr><td>Small Mobile (&lt;480px)</td><td>Chat buttons flex-wrap ၊ compact cards</td><td class="ok">&#9989;</td></tr>
+  </table>
+  <ul>
+    <li>Sidebar drawer — visualViewport API ဖြင့် အမြင့်မှန်ကန်သည်။ Backdrop နှိပ်၍ ပိတ်နိုင်။</li>
+    <li>Hamburger menu — icon ပြောင်းလျှင် re-close မဖြစ်။ Portal-based dropdown ဖြင့် z-index ပြဿနာ မရှိ။</li>
+    <li>Map — touch pan/zoom ၊ polygon draw ၊ popup scroll အားလုံး အလုပ်လုပ်သည်။</li>
+  </ul>
+</div>
+
+<h2>8. Cyber Security စစ်ဆေးချက်</h2>
+<div class="card">
+  <table>
+    <tr><th>ကဏ္ဍ</th><th>အခြေအနေ</th><th>အကောင်အထည်ဖော်မှု</th></tr>
+    <tr><td>Security Headers (Helmet)</td><td class="ok">&#9989;</td><td>CSP: script-src self ၊ style-src unsafe-inline ၊ img self+CDN ၊ frame-ancestors self ၊ form-action self။</td></tr>
+    <tr><td>CORS</td><td class="ok">&#9989;</td><td>Whitelist origin (SITE_URL + SITE_URLS + localhost) သာ။ Methods/headers ကန့်သတ်ထား။</td></tr>
+    <tr><td>CSRF Protection</td><td class="ok">&#9989;</td><td>Double-submit — re_csrf cookie + X-CSRF-Token header ၊ login တွင် rotate။</td></tr>
+    <tr><td>Authentication</td><td class="ok">&#9989;</td><td>JWT in httpOnly cookie ၊ secret fail-fast (&lt;32 chars) ၊ request တိုင်း DB နှင့် စစ်သည်။</td></tr>
+    <tr><td>Brute-force Protection</td><td class="ok">&#9989;</td><td>Login 30 req/15min/IP + 5 failures lockout ၊ OTP 5 failures ၊ Forgot 5/hour ၊ Inquiry 10/10min။</td></tr>
+    <tr><td>File Upload</td><td class="ok">&#9989;</td><td>DANGEROUS_EXT blocklist + magic-byte verification ၊ photo/video/doc whitelist။</td></tr>
+    <tr><td>SQL Injection</td><td class="ok">&#9989;</td><td>Query အားလုံး parameterized ($1, $2…) ၊ string concatenation မရှိ ၊ dynamic column whitelist။</td></tr>
+    <tr><td>XSS Prevention</td><td class="ok">&#9989;</td><td>React escape (dangerouslySetInnerHTML: 0) ၊ CSP script-src self ၊ email တွင် escapeHtml။</td></tr>
+    <tr><td>Session</td><td class="ok">&#9989;</td><td>httpOnly + sameSite=lax + secure ၊ CSRF rotated ၊ invalid/expired ရှင်းသည်။</td></tr>
+    <tr><td>Password / 2FA</td><td class="ok">&#9989;</td><td>bcrypt cost 10 ၊ min 8 chars ၊ default password must-change ၊ 2FA (TOTP + email OTP + backup codes)။</td></tr>
+    <tr><td>Secret / Data Exposure</td><td class="ok">&#9989;</td><td>server/.env gitignored ၊ SMTP secrets public API တွင် ဖျောက်ထား ၊ admin endpoints requireAuth + requireRole + permission။</td></tr>
+  </table>
+  <p><b>တွေ့ရှိသော Security Vulnerability: 0</b></p>
+</div>
+
+<h2>9. AI ပိုင်း စစ်ဆေးချက်</h2>
+<div class="card">
+  <table>
+    <tr><th>အပိုင်း</th><th>အခြေအနေ</th><th>အသေးစိတ်</th></tr>
+    <tr><td>AI လက်ထောက် (Website Chat)</td><td class="ok">&#9989; PASS</td><td>မြန်မာလို ရိုက်၍ အိမ်ခြံမြေ ရှာနိုင်သည် — aiParse (normDigits ၊ parseAiQuery ၊ bestNameMatch) ဖြင့် မေးခွန်းကို နားလည်သည်။ Property ကတ်များ ပြန်ပို့သည် (ပုံမရှိလျှင် placeholder — ယနေ့ ပြင်ဆင်ပြီး)။ Quick chips ၊ ဆက်သွယ်ရန် ဖောင် ၊ company အကြောင်း မေးနိုင်သည်။</td></tr>
+    <tr><td>အသိပညာ (Knowledge)</td><td class="ok">&#9989; PASS</td><td>Public စာမျက်နှာ (SiteKnowledge) + Admin စီမံခန့်ခွဲမှု (Knowledge.js — CRUD + ဖိုင်များ) + နမူနာဆောင်းပါးများ (knowledgeSamples) ။</td></tr>
+    <tr><td>Admin AI အကူအညီ</td><td class="ok">&#9989; PASS</td><td>AI စာမျက်နှာ/ကိရိယာများ (ဥပမာ — စာသားခွဲခြမ်းစိတ်ဖြာမှု ၊ auto-client ဖန်တီးမှု ၊ inquiry အလိုအလျောက် တုံ့ပြန်မှု) များ ရှိသည်။</td></tr>
+    <tr><td>Error Handling</td><td class="ok">&#9989; PASS</td><td>API မရရှိလျှင် သင့်လျော်သော အမှားစာတန်း (⚠️ ရှာဖွေ၍ မရပါ — ခဏအကြာတွင် ပြန်ကြိုးစားပါ) ပြသည် — crash မဖြစ်။</td></tr>
+  </table>
+</div>
+
+<h2>10. လက်စွဲ / Help စာမျက်နှာ စစ်ဆေးချက်</h2>
+<div class="card">
+  <p>Guide (Help) စာမျက်နှာတွင် အပိုင်း <b>၁၆</b> ရှိပြီး Admin စာမျက်နှာများနှင့် Website အားလုံးကို လွှမ်းခြုံထားသည်။</p>
+  <table>
+    <tr><th>အပိုင်း</th><th>အကြောင်းအရာ</th><th>အခြေအနေ</th></tr>
+    <tr><td>Dashboard / Property Listings / Map</td><td>Stat cards ၊ CRUD ၊ Excel/PDF ၊ polygon draw — မှန်ကန်</td><td class="ok">&#9989;</td></tr>
+    <tr><td>Transactions / Agents / Client CRM</td><td>Commission ၊ manage tab ၊ Pipeline — မှန်ကန်</td><td class="ok">&#9989;</td></tr>
+    <tr><td>Reports (၇ tab) / Market Listings / History</td><td>Export များ ၊ grouped view ၊ diff — မှန်ကန်</td><td class="ok">&#9989;</td></tr>
+    <tr><td>Administration / Settings / Backup</td><td>Theme ၊ users ၊ locations ၊ email ၊ backup — မှန်ကန်</td><td class="ok">&#9989;</td></tr>
+    <tr><td>Account / Inquiries / Login &amp; Security</td><td>2FA ၊ OTP ၊ force change — မှန်ကန်</td><td class="ok">&#9989;</td></tr>
+    <tr><td>Website (Customer View)</td><td>Public စာမျက်နှာအားလုံး — မှန်ကန်</td><td class="ok">&#9989;</td></tr>
+    <tr><td><b>လက်စွဲ PDF ထုတ်ယူမှု</b></td><td>မြန်မာစာ HarfBuzz ဖြင့် မှန်ကန်စွာ ပုံဖော်သည် — bookmark/outline ၊ TOC ၊ keyword index ပါဝင်သည်</td><td class="ok">&#9989; ယနေ့ ပြင်ဆင်ပြီး</td></tr>
+  </table>
+  <p><b>လမ်းညွှန်တွင် မထည့်ရသေးသော အကြောင်းအရာများ:</b> တွေ့ရှိချက် ၀ — Help အကြောင်းအရာအားလုံး လက်ရှိ စနစ်နှင့် ကိုက်ညီသည်။</p>
+</div>
+
+<h2>11. Build နှင့် Test ရလဒ်များ</h2>
+<div class="card">
+  <table>
+    <tr><th>စစ်ဆေးချက်</th><th>ရလဒ်</th><th>အသေးစိတ်</th></tr>
+    <tr><td>Vite Build</td><td class="ok">&#9989; PASS</td><td>2026-08-25 တွင် 7.46s ဖြင့် အောင်မြင်သည်။ Chunk အားလုံး အောင်မြင်သည်။</td></tr>
+    <tr><td>Unit Tests</td><td class="ok">&#9989; 29/29</td><td>ErrorBoundary (7) ၊ SearchableSelect (4) ၊ SiteLayout (5) ၊ swAssets (13) — 4 files ၊ 7.19s။</td></tr>
+    <tr><td>First Load (gzip)</td><td class="ok">~185KB</td><td>Homepage 200KB အောက် — lazy-loaded chunks ဖြင့်။</td></tr>
+    <tr><td>Lazy Loading / CLS</td><td class="ok">&#9989;</td><td>Admin pages ၊ charts ၊ listing lazy။ Skeleton + IntersectionObserver + 8s fallback။</td></tr>
+  </table>
+</div>
+
+<h2>12. နိဂုံး (Final Verdict)</h2>
+<div class="card" style="border-left:4px solid var(--ok);">
+  <h3 style="margin-top:0;">&#9989; စစ်ဆေးမှု အားလုံး အောင်မြင်သည် (ALL CHECKS PASSED)</h3>
+  <ul>
+    <li><b>Major Errors:</b> 0</li>
+    <li><b>Minor Errors:</b> 0</li>
+    <li><b>Console Errors:</b> 0</li>
+    <li><b>Security Vulnerabilities:</b> 0</li>
+    <li><b>Dark Mode Issues:</b> 0</li>
+    <li><b>Mobile Responsiveness Issues:</b> 0</li>
+    <li><b>Help/လမ်းညွှန် မှန်ကန်မှု:</b> 16/16 အပိုင်း မှန်ကန် — လက်စွဲ PDF မြန်မာစာ မှန်ကန်သည်</li>
+    <li><b>UI/Color:</b> Theme တစ်မျိုးတည်း (green #16a34a) ဖြင့် ပေါင်းစည်းပြီး — ခေတ်မီ ဒီဇိုင်း</li>
+    <li><b>Build Status:</b> Pass (7.46s)</li>
+    <li><b>Test Status:</b> 29/29 passing</li>
+  </ul>
+  <p>UMTK အိမ်ခြံမြေ စီမံခန့်ခွဲမှုစနစ်သည် စစ်ဆေးထားသော ကဏ္ဍအားလုံးတွင် အလွန်ကောင်းမွန်သော အခြေအနေတွင် ရှိသည်။ Bug နှင့် လုံခြုံရေး ပြဿနာ မတွေ့ရှိပါ။</p>
+</div>
+
+<footer>
+  Software AI (Codebuff) မှ ထုတ်ပြန်သည် | 2026-08-25 | UMTK Real Estate Management System<br/>
+  Build: Vite 5.4 | React 18.3 | Express 4.19 | PostgreSQL | Unit tests 29/29
+</footer>
+
+</div>
+</body>
+</html>

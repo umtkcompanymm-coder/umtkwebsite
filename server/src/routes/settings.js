@@ -1,0 +1,335 @@
+import { Router } from 'express';
+import jwt from 'jsonwebtoken';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { query, q1 } from '../db.js';
+import { requireAuth, getTokenFromReq, getSecret } from '../middleware/auth.js';
+import { requirePerm } from '../lib/permissions.js';
+import { upload, UPLOAD_DIR, verifyUploadContent } from '../middleware/upload.js';
+import { logActivity } from '../lib/audit.js';
+import { resetTelegramTokenCache, setTelegramWebhook } from '../lib/telegram.js';
+import { smtpConfig, mailApiConfig, sendMail, SMTP_PRIVATE_KEYS } from '../lib/mail.js';
+import { rescheduleCloudAutoBackup } from './backup.js';
+import { resetMegaCache } from '../lib/cloudBackup.js';
+import { optimizeLogo } from '../lib/images.js';
+import { shortCache, invalidatePublic } from '../lib/publicCache.js';
+
+const router = Router();
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const BRAND_DIR = path.join(__dirname, '../../uploads/brand');
+fs.mkdirSync(BRAND_DIR, { recursive: true });
+
+const DEFAULTS = {
+  company_name: 'အိမ်ခြံမြေ စနစ်',
+  tagline: 'အိမ်၊ ခြံ၊ မြေ အကျိုးဆောင်',
+  logo: '',
+  logo_bg: '',  // empty = transparent (logo နောက်ခံအရောင်)
+  logo_shape: 'rounded',  // rounded / square / circle — logo ပုံသဏ္ဍာန်
+  logo_size: '40',  // logo အရွယ်အစား (px)
+  logo_padding: '4',  // logo အတွင်း padding (px)
+  brand_align: 'center',  // sidebar/login — logo+name+tagline alignment (left / center)
+  brand_hero: '0',  // Website Home hero — ကုမ္ပဏီ အမည် + logo + tagline ထင်ရှားစွာ ပြရန် (1 = ပြမည်)
+  dropdown_options: '',  // JSON — dropdown စာရင်းများ (Admin မှ ပြင်ဆင်နိုင်)
+  pdf_watermark_opacity: '0.14',  // PDF watermark အား (opacity 0.05–0.40) — ပိုထူလေ ဖျက်ရခက်လေ
+  pdf_watermark_font: '56',  // PDF watermark company-name font size (pt)
+  pdf_watermark_spacing: '140',  // PDF watermark diagonal ကြား အကွာအဝေး (pt — သေးလေ သိပ်လေ)
+  primary_color: '#0284c7',  // မူလအရောင် (sky cyan — company logo ၏ သမုဒ္ဒရာ/UMTK စာလုံးအရောင်) — client CSS base နှင့် DEFAULT_THEME တို့နှင့် တသမတ်တည်း
+  accent_color: '#ef4444',   // accent (red — logo swoosh)
+  marker_color_sale: '#16a34a',  // မြေပုံ marker — ရောင်းရန်
+  marker_color_rent: '#2563eb',  // မြေပုံ marker — ငှားရန်
+  marker_color_both: '#9333ea',  // မြေပုံ marker — နှစ်မျိုးလုံး
+  font_scale: '1',
+  font_family: 'pyidaungsu',
+  website_chart_year: '',
+  price_alert_pct: '10',  // ဈေးကွက် စောင့်ကြည့်မှတ်တမ်း — ယခင်ကြော်ငြာဈေးနှင့် နှိုင်းယှဉ်၍ ဤ % ထက် ကျော်လွန်ပြောင်းလဲပါက သတိပေးချက် (ဥပမာ 10 = ±10%)
+  site_width: '1200',  // Website အကြောင်းအရာ အကျယ် — 1200 / 1400 / 1600 / auto (min(94%, 1600px))
+  glass_effect: '0',  // Water Glass Effect (macOS/iOS ပုံစံ) — Login ကတ် / Admin topbar / Website header / Modal / Follow-up panel
+  glass_blur: '12',  // Glass blur အား (px)
+  dark_mode: '0',  // Dark Mode (အမှောင်ပုံစံ) — Admin ရော Website ရော ချက်ချင်း သက်ရောက်သည်
+  code_prefix: 'PR',
+  currency: 'MMK',
+  money_unit: 'lakh',  // ငွေပမာဏ ပြသယူနစ် — lakh (သိန်း) / million (သန်း) / crore (ကုဋေ)
+  // ငွေလဲနှုန်း (MMK per 1 unit) — Website ဈေးစစ်ထုတ်မှု (အကြောင်းကြားချက် max သိန်း) ကို
+  // USD/THB/CNY/SGD/EUR/JPY စာရင်းများနှင့် နှိုင်းယှဉ်ရန် (lib/exchangeRates.js DEFAULT_EXCHANGE_RATES နှင့် ကိုက်ညီ)
+  exchange_rates: '{"USD":2900,"THB":85,"CNY":400,"SGD":2200,"EUR":3200,"JPY":20}',
+  phone: '',
+  phone2: '',
+  phone3: '',
+  email: '',
+  address: '',
+  open_hours: '',
+  about: '',
+  about_trust: '',  // JSON — About စာမျက်နှာ "ဘာကြောင့် ရွေးချယ်သင့်သလဲ" အချက် ၄ ခု [{icon,title,text}] (Website About မှ ဖတ်သည်)
+  facebook: '',
+  website: '',
+  whatsapp: '',
+  viber: '',
+  telegram: '',
+  tiktok: '',
+  youtube: '',
+  instagram: '',
+  linkedin: '',
+  x: '',  // X (Twitter)
+  google_maps_api_key: '',
+  default_township: '',
+  require_password_on_save: '0',  // ဒေတာပြောင်းလဲမှုတိုင်း password ပြန်အတည်ပြုရန် (ဝန်ထမ်း tracking)
+  otp_enabled: '0',  // Login OTP/2FA — password ပြီးနောက် email code
+  site_url: 'http://localhost:5173',  // reset link စသည် website base URL (production တွင် ပြောင်းရန်)
+  smtp_enabled: '0',
+  smtp_host: 'smtp.gmail.com',
+  smtp_port: '587',
+  smtp_user: '',
+  smtp_pass: '',  // လျှို့ဝှက် — public GET တွင် မပြ (Admin သာမြင်)
+  smtp_from: '',
+  notify_email: '',  // မေးမြန်းချက်အသစ်ရောက်လျှင် ပို့မည့်လိပ်စာ
+  notify_telegram_chat: '',  // မေးမြန်းချက်အသစ်ရောက်လျှင် ပို့မည့် Telegram chat ID (ပိုင်ရှင် ဖုန်း)
+  // HTTP Mail API — Render ကဲ့သို့ SMTP ပိတ်ထားသော hosting အတွက် (brevo / sendgrid / resend)
+  // mail_api ရွေးထားလျှင် ဤ API က SMTP ထက် ဦးစားပေးသုံးသည်
+  mail_api: '',
+  mail_api_key: '',  // လျှို့ဝှက်
+  mail_from_email: '',  // API ဖြင့် ပို့မည့် လိပ်စာ (provider တွင် အတည်ပြုထားရန် လို) — ဗလာလျှင် smtp_user သုံး
+  mail_from_name: '',  // API ဖြင့် ပို့မည့် အမည် — ဗလာလျှင် smtp_from သုံး
+  // Cloud Backup (Telegram / MEGA) — backup ဖိုင်ကို cloud သို့ အလိုအလျောက် ပို့ (Google Cloud Console မလို)
+  tg_enabled: '0',  // Telegram ဖွင့်/ပိတ်
+  tg_token: '',  // BotFather မှ bot token — လျှို့ဝှက် (public GET တွင် မပြ)
+  tg_chat_id: '',  // Channel/chat ID (ဥပမာ -1001234567890)
+  mega_enabled: '0',  // MEGA ဖွင့်/ပိတ်
+  mega_email: '',  // MEGA account email
+  mega_password: '',  // MEGA account password — လျှို့ဝှက် (public GET တွင် မပြ)
+  mega_folder: 'umtk-backups',  // MEGA ထဲ backup folder နာမည်
+  cloud_status: '',  // JSON — နောက်ဆုံး cloud upload ရလဒ် ({ telegram: {ok,at,error}, mega: {...} })
+  cloud_auto_enabled: '0',  // Cloud Auto Backup — cloud ကိုပဲ အလိုအလျောက် (local မသိမ်း)
+  cloud_auto_hours: '24',  // Cloud Auto Backup ကြားကာလ (နာရီ) — 1 / 6 / 12 / 24 / 48 / 72 / 168
+};
+
+
+
+// Public settings (no auth needed) — SMTP လျှို့ဝှက်များကို ဝင်ထားသူ (admin) မှသာ ပြသည်
+function optionalAuth(req, res, next) {
+  // session cookie (httpOnly) သို့မဟုတ် Bearer token ဖြင့် ဝင်ထားသူကိုသာ SMTP secret ပြသည်
+  const token = getTokenFromReq(req);
+  if (token) {
+    try { req.user = jwt.verify(token, getSecret()); } catch {}
+  }
+  next();
+}
+
+// Public (anonymous) site အတွက် လိုအပ်သော settings fields — ကျန် admin-သာ fields (marker အရောင် / code_prefix /
+// backup / OTP / price-alert / google-maps key စသည်) ကို ဖယ်ကာ payload သေးစေရန် (admin ဝင်ထားသူအား
+// full response — settings ဖောင် အကုန်လိုသည် · ဤ list သည် client/src ရှိ အသုံးပြုမှုနှင့် ညှိထားသည်)
+const PUBLIC_SETTINGS = [
+  'company_name', 'tagline', 'logo', 'logo_bg', 'logo_shape', 'logo_size', 'logo_padding', 'brand_align', 'brand_hero',
+  'primary_color', 'accent_color', 'font_scale', 'font_family', 'glass_effect', 'glass_blur', 'dark_mode',
+  'money_unit', 'currency', 'site_width', 'dropdown_options',
+  'marker_color_sale', 'marker_color_rent', 'marker_color_both', // public map (SiteMap) — lib/mapMarkers မှ သုံး
+  'photo_watermark', // website ပုံပြချိန် client logo overlay ပြရန် (download မှာ server က ရိုက်သည်)
+  'phone', 'phone2', 'phone3', 'email', 'address', 'open_hours', 'about', 'about_trust',
+  'facebook', 'website', 'whatsapp', 'viber', 'telegram', 'tiktok', 'youtube', 'instagram', 'linkedin', 'x',
+];
+
+router.get('/', optionalAuth, shortCache(30 * 1000, 'settings'), async (req, res) => {
+  const rows = await query('SELECT key, value FROM settings');
+  const s = { ...DEFAULTS };
+  for (const r of rows.rows) s[r.key] = r.value;
+  // logo_data/logo_mime (base64 — 47KB+) ကို client သို့ မပို့ — client က မသုံး (logo URL သာ သုံး၊
+  // server က disk မရှိလျှင် DB base64 မှ ပြန်ဖတ်သည် readLogoFromDb)
+  // admin settings page loading မြန်စေရန် GET payload 49KB → 2KB
+  delete s.logo_data;
+  delete s.logo_mime;
+  // 🔐 zip_password (admin စကားဝှက်) ကို API မှ ဘယ်တော့မှ မပြန် (လုံခြုံရေး — plaintext admin password)
+  delete s.zip_password;
+  if (!req.user) {
+    for (const k of SMTP_PRIVATE_KEYS) s[k] = ''; // public — SMTP အကုန်ဖျောက်
+    for (const k of Object.keys(s)) {
+      if (!PUBLIC_SETTINGS.includes(k)) delete s[k]; // public — admin-သာ fields ဖယ် (payload သေးရန်)
+    }
+  }
+  // authenticated — SMTP secrets ပါသော full payload ကို browser cache (heuristic caching အပါအဝင်)
+  // တွင် မသိမ်းစေရန် — secret ပေါက်ခြင်း သို့မဟုတ် anonymous request သို့ ပြန်ကျွေးခြင်း ရှောင်။
+  // (anonymous cached response သည် shortCache မှ Vary: Cookie + public, max-age=30 ရပြီးသား)
+  if (req.user) res.set('Cache-Control', 'private, no-store');
+  res.json({ settings: s });
+});
+
+// Save settings (admin) — requireAuth ဦးစွာ (req.user မရှိလျှင် requirePerm က 401 ပြန်သည်)
+router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) => {
+  const body = req.body || {};
+  // 🔐 zip_password (admin စကားဝှက်) ကို ဤ endpoint မှ မသိမ်းနိုင် —
+  // backup/zip-password (admin စကားဝှက် မှန်ကြောင်း စစ်ပြီးမှသာ) / password ပြောင်းသည့် routes များမှသာ သိမ်းသည်
+  delete body.zip_password;
+  // smtp_pass ဗလာပို့လျှင် သိမ်းထားပြီးသားကို မပြောင်း (သိမ်းတိုင်း မဖျက်ရန်)
+  if (body.smtp_pass === undefined || body.smtp_pass === '' || body.smtp_pass === null) {
+    delete body.smtp_pass;
+  } else {
+    // App Password ထဲ space မရှိသင့် — "abcd efgh ijkl mnop" ပုံစံ space ပါကူးထည့်မိလျှင် ဖြုတ်ပြီး သိမ်းသည်
+    body.smtp_pass = String(body.smtp_pass).replace(/\s+/g, '');
+  }
+  // mail_api_key ဗလာပို့လျှင် သိမ်းထားပြီးသားကို မပြောင်း (သိမ်းတိုင်း မဖျက်ရန်)
+  if (body.mail_api_key === undefined || body.mail_api_key === '' || body.mail_api_key === null) {
+    delete body.mail_api_key;
+  } else {
+    body.mail_api_key = String(body.mail_api_key).replace(/\s+/g, '');
+  }
+  // Cloud Backup လျှို့ဝှက်များ — tg_token / mega_password ဗလာပို့လျှင် သိမ်းထားပြီးသားကို မပြောင်း (space ဖြုတ်ပြီး သိမ်း)
+  for (const k of ['tg_token', 'mega_password']) {
+    if (body[k] === undefined || body[k] === '' || body[k] === null) {
+      delete body[k];
+    } else {
+      body[k] = String(body[k]).replace(/\s+/g, '');
+    }
+  }
+  // code_prefix ပြောင်းလျှင် — ရှိပြီးသား အိမ်ခြံမြေကုဒ်များကိုပါ လိုက်ပြောင်းပေး
+  // (auto-format ကုဒ် "PREFIX-0001" ပုံစံများကို ပြောင်းသည် — Excel မှ စိတ်ကြိုက်ရိုက်ထည့်ထားသော ကုဒ်များကို မထိ)
+  // NOTE: သိမ်းခြင်း (အောက်က for loop) မတိုင်မီ old prefix ကို ဖတ်ရမည်
+  let codesUpdated = 0;
+  if (body.code_prefix !== undefined && body.code_prefix !== null) {
+    const oldRow = await q1(`SELECT value FROM settings WHERE key = 'code_prefix'`);
+    const oldPrefix = String(oldRow?.value || '').trim() || 'PR';
+    const newPrefix = String(body.code_prefix ?? '').trim() || 'PR';
+    if (newPrefix !== oldPrefix) {
+      // N+1 ရှောင် — property တစ်ခုချင်းစီ UPDATE (query ၁ ခုစီ) အစား single UPDATE တစ်ခုတည်း
+      // ကုဒ်ဗလာ သို့မဟုတ် ဟောင်းပုံစံ "OLD-1234" နှင့် ကိုက်သော စာရင်းများကိုသာ ပြောင်းသည်
+      // (Excel မှ စိတ်ကြိုက်ရိုက်ထည့်ထားသော ကုဒ်များကို မထိ) — formatPropertyCode နှင့် တူညီသော ဖော်မက်
+      const pattern = '^' + escapeRegExp(oldPrefix) + '-[0-9]+$';
+      const upd = await query(
+        `UPDATE properties SET code = $1 || '-' || LPAD(id::text, 4, '0')
+         WHERE code IS NULL OR code = '' OR code ~ $2`,
+        [newPrefix, pattern]
+      );
+      codesUpdated = upd.rowCount || 0;
+    }
+  }
+  // Telegram token ပြောင်းလျှင် — cache ရှင်း (သိမ်းပြီး ချက်ချင်း အသုံးပြုရန်)
+  // getMe ဖြင့် token နှင့်ကိုက်ညီသော bot @username ကို အလိုအလျောက် သိမ်းသည်။
+  let telegramWebhook = null;
+  if (body.tg_token !== undefined) {
+    // Token အသစ်ကို DB မသိမ်းမီ Telegram API စမ်းပြီးမှ webhook မှတ်ပုံတင်မည်။
+    // setTelegramWebhook သည် cache ထဲရှိ token ကို သုံးနိုင်သောကြောင့် token အသစ်ကို တိုက်ရိုက်ပေးသည်။
+    const incomingToken = String(body.tg_token || '').trim();
+    resetTelegramTokenCache();
+    // Bot webhook ကို ချက်ချင်း မှတ်ပုံတင်သည် — user က /start link နှိပ်လျှင် ဤ server သို့
+    // message ပြန်ရောက်ရန် (Telegram OTP ချိတ်ဆက်မှု အလုပ်လုပ်ရန် မဖြစ်မနေ လို)
+    // site_url ကို Admin ဆက်တင်တွင် သိမ်းထားသည် — မရှိလျှင် SITE_URL env သုံး
+    try {
+      const siteRow = await q1(`SELECT value FROM settings WHERE key = 'site_url'`);
+      const base = String(siteRow?.value || process.env.SITE_URL || '').trim().replace(/\/$/, '');
+      if (base && incomingToken) telegramWebhook = await setTelegramWebhook(base, incomingToken);
+    } catch { /* webhook မအောင်လျှင် boot ချိန်တွင်လည်း ပြန်ကြိုးစားမည် */ }
+    // Bot @username ကို getMe ဖြင့် အလိုအလျောက် ရယူပြီး telegram_bot_name ထဲ သိမ်းသည်
+    // — OTP /start link (https://t.me/<bot_name>?start=link_<id>) က token နှင့် ကိုက်ညီသော
+    //   bot ကို ညွှန်ရန် (ဆက်တင်ထဲ ကိုယ်တိုင်ရိုက်စရာမလို)
+    try {
+      const token = String(body.tg_token).trim();
+      if (token) {
+        const r = await fetch(`https://api.telegram.org/bot${token}/getMe`, { signal: AbortSignal.timeout(15000) });
+        const data = await r.json();
+        if (data.ok && data.result?.username) {
+          body.telegram_bot_name = `@${String(data.result.username).replace(/^@+/, '')}`;
+        } else if (data.ok) {
+          console.error('[telegram] getMe returned no username');
+        } else {
+          console.error('[telegram] getMe failed:', data.description);
+        }
+      }
+    } catch (e) {
+      console.error('[telegram] getMe (bot name auto-fill) error:', e.message);
+    }
+  }
+  // သိမ်းမြန်ရန် — key တစ်ခုချင်းစီ query ပြေးမည့်အစား တစ်ကြိမ်တည်း batch upsert (Render မှာ DB round-trip နှေးသောကြောင့် 47+ ကြိမ်ပြေးနေခြင်း)
+  const entries = Object.entries(body);
+  if (entries.length) {
+    const values = [];
+    const params = [];
+    entries.forEach(([key, value], i) => {
+      params.push(key, String(value ?? ''));
+      values.push(`($${i * 2 + 1}, $${i * 2 + 2})`);
+    });
+    await query(
+      `INSERT INTO settings (key, value) VALUES ${values.join(', ')}
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+      params
+    );
+  }
+  await logActivity(req.user, 'update_settings', 'settings', null, { keys: Object.keys(body), codesUpdated });
+  // Public settings cache ကို ချက်ချင်း ဖျက် — website ပေါ်တွင် နာမည်/logo/အရောင် အသစ် ချက်ချင်း သက်ရောက်ရန်
+  invalidatePublic('settings');
+  // Cloud Auto Backup ဆက်တင်ပြောင်းလျှင် — timer ကို ချက်ချင်း ပြန်စီစဉ်ပေး (restart စောင့်စရာမလို)
+  if (Object.keys(body).some((k) => ['cloud_auto_enabled', 'cloud_auto_hours'].includes(k))) {
+    // firstRun:false — ၅ မိနစ် first-run ကို ပြန်မစီစဉ်ဘဲ interval ကိုသာ ပြောင်း
+    try { await rescheduleCloudAutoBackup({ firstRun: false }); } catch (e) { console.error('[cloud-backup] reschedule failed:', e.message); }
+  }
+  // MEGA credentials ပြောင်းလျှင် — cache ရှင်းပြီး အသစ်ချိတ်ရန်
+  if (Object.keys(body).some((k) => ['mega_email', 'mega_password'].includes(k))) {
+    resetMegaCache();
+  }
+  res.json({ ok: true, codesUpdated, telegramWebhook });
+});
+
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Test email စမ်းပို့ — သိမ်းမထားဘဲ ဖောင်ထဲက တန်ဖိုးများနှင့် စမ်းနိုင်သည်
+// (Mail API ရွေးထားလျှင် API ဖြင့်၊ မရွေးလျှင် SMTP ဖြင့်)
+router.post('/test-email', requireAuth, requirePerm('settings.manage'), async (req, res) => {
+  const b = req.body || {};
+  const cfg = mailApiConfig(b) || smtpConfig(b);
+  const isApi = !!(cfg && cfg.kind === 'api');
+  if (!cfg) return res.status(400).json({ error: 'ပို့ပေးနည်း (Mail API သို့မဟုတ် SMTP) + user/API key ပြည့်စုံအောင် ဖြည့်ပါ' });
+  const to = (b.notify_email || '').trim() || (isApi ? cfg.fromEmail : cfg.auth.user);
+  try {
+    await sendMail(cfg, {
+      to,
+      subject: `✅ ${b.company_name || 'အိမ်ခြံမြေစနစ်'} — အီးမေးလ်စမ်းသပ်မှု အောင်မြင်ပါပြီ`,
+      html: `<div style="font-family:Arial,sans-serif;padding:24px"><h2 style="color:#166534">✅ အီးမေးလ်စနစ် အလုပ်လုပ်ပါပြီ</h2><p>ဤစာကို မြင်ရပါက ${isApi ? 'Mail API' : 'SMTP'} ဆက်တင်များ မှန်ကန်ပါပြီ — Customer မေးမြန်းချက်အသစ်ဝင်တိုင်း ဤနေရာသို့ အလိုအလျောက် email ရောက်မည်ဖြစ်သည်။</p><p style="color:#64748b">ပို့သည့်အချိန်: ${new Date().toLocaleString()}</p></div>`,
+    });
+    res.json({ ok: true, message: `✅ Test email ပို့ပြီးပါပြီ — ${to} သို့ ဝင်ကြည့်ပါ (${isApi ? 'Mail API' : 'SMTP'})` });
+  } catch (e) {
+    res.status(400).json({ error: `ပို့၍မရပါ: ${e.message}` });
+  }
+});
+
+// Logo upload — WebP အဖြစ် ချုံ့၍ သိမ်းသည် (အရွယ်ကြီးလျှင် resize) — Render တွင် upload/save ပိုမြန်စေရန်
+router.post('/logo', requireAuth, requirePerm('settings.manage'), upload.single('file'), verifyUploadContent, async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'No file' });
+  let buffer = null;
+  let ext = path.extname(req.file.originalname).toLowerCase() || '.png';
+  try {
+    buffer = await fs.promises.readFile(req.file.path);
+    const opt = await optimizeLogo(buffer);
+    if (opt) { buffer = opt.buffer; ext = opt.ext; }
+  } catch (e) {
+    try { fs.unlinkSync(req.file.path); } catch {}
+    return res.status(500).json({ error: 'Logo save failed: ' + e.message });
+  }
+  let url = null;
+  try {
+    fs.mkdirSync(BRAND_DIR, { recursive: true });
+    const filename = `${Date.now()}_${Math.round(Math.random() * 1e9)}${ext}`;
+    const dest = path.join(BRAND_DIR, filename);
+    await fs.promises.writeFile(dest, buffer);
+    try { fs.unlinkSync(req.file.path); } catch {} // multer temp ဖိုင် ဖျက်
+    url = `/uploads/brand/${filename}`;
+    // Render ကဲ့သို့ ephemeral filesystem ပေါ်တွင် restart/deploy တိုင်း uploads folder ရှင်းခံရသော်လည်း
+    // logo မပျက်စေရန် — ပုံဒေတာကို DB ထဲပါ base64 အဖြစ် သိမ်းသည် (ဖိုင်မရှိတော့လျှင် ဤနေရာမှ ပြန်ကျွေးမည်)
+    const b64 = buffer.toString('base64');
+    const mime = { '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml' }[ext] || 'application/octet-stream';
+    const old = (await q1(`SELECT value FROM settings WHERE key='logo'`))?.value; // DB မရေးမီ old တန်ဖိုး
+    // DB ကို အရင် ရေးသည် — အောင်မှသာ old logo ဖိုင် ဖျက်မည် (DB fail ဖြစ်လျှင် logo မပျက်)
+    await q1(`INSERT INTO settings (key, value) VALUES ('logo', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [url]);
+    await q1(`INSERT INTO settings (key, value) VALUES ('logo_data', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [b64]);
+    await q1(`INSERT INTO settings (key, value) VALUES ('logo_mime', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [mime]);
+    if (old && old !== url && old.startsWith('/uploads/brand/')) {
+      try { fs.unlinkSync(path.join(BRAND_DIR, path.basename(old))); } catch {}
+    }
+    res.json({ logo: url });
+  } catch (e) {
+    // မအောင်လျှင် အသစ်ရေးထားသော ဖိုင်ကို ရှင်း (temp ဖိုင်နှင့် မရောထွေးစေရန်)
+    if (url) { try { fs.unlinkSync(path.join(BRAND_DIR, path.basename(url))); } catch {} }
+    else { try { fs.unlinkSync(req.file.path); } catch {} }
+    res.status(500).json({ error: 'Logo save failed: ' + e.message });
+  }
+});
+
+export default router;

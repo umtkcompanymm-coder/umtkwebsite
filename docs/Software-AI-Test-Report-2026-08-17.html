@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="my">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Software AI Test Report — 2026-08-17</title>
+<style>
+  :root { --brand:#14532d; --accent:#0284c7; --ok:#15803d; --warn:#b45309; --err:#b91c1c; --bg:#f1f5f9; --card:#fff; --text:#0f172a; --muted:#5b6c80; --border:#e2e8f0; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", "Pyidaungsu", Tahoma, sans-serif; margin: 0; background: var(--bg); color: var(--text); line-height: 1.65; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { background: linear-gradient(120deg, #14532d 0%, #166534 55%, #0f766e 100%); color: #fff; border-radius: 16px; padding: 26px 28px; margin-bottom: 22px; }
+  header h1 { margin: 0 0 6px; font-size: 26px; }
+  header .sub { opacity: .92; font-size: 14.5px; }
+  .badges { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .badge { background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.28); padding: 4px 12px; border-radius: 999px; font-size: 13px; }
+  h2 { font-size: 20px; margin: 34px 0 12px; padding-bottom: 6px; border-bottom: 2px solid var(--border); }
+  h3 { font-size: 16px; margin: 22px 0 8px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 10px 0; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: #f8fafc; font-weight: 700; white-space: nowrap; }
+  .ok { color: var(--ok); font-weight: 700; }
+  .warn { color: var(--warn); font-weight: 700; }
+  .err { color: var(--err); font-weight: 700; }
+  .kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 14px 0; }
+  .kpi div { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; text-align: center; }
+  .kpi b { display: block; font-size: 24px; }
+  .kpi span { font-size: 12.5px; color: var(--muted); }
+  ul { margin: 6px 0 6px 4px; padding-left: 20px; }
+  li { margin: 4px 0; }
+  code { background: #f1f5f9; border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; font-size: 13px; }
+  .note { font-size: 13px; color: var(--muted); }
+  footer { margin-top: 30px; font-size: 13px; color: var(--muted); text-align: center; }
+  @media print { body { background:#fff; } .card { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>🧪 Software AI Test Report</h1>
+  <div class="sub">UMTK Real Estate Management System — Website (Customer View) + Admin Webapp အကုန်အစုံ စစ်ဆေးချက်</div>
+  <div class="sub">ရက်စွဲ: <b>၁၇ ဩဂုတ် ၂၀၂၆ (2026-08-17)</b> · စစ်ဆေးသူ: Software AI (Codebuff)</div>
+  <div class="badges">
+    <span class="badge">✅ Website — Dropdown / Search / List / ဆက်သွယ်ရန် မေးမြန်းချက် အသေးစိတ်</span>
+    <span class="badge">✅ Admin — စာမျက်နှာ ၁၄ ခုလုံး Button / Function / Tab</span>
+    <span class="badge">✅ Dark Mode + Light Mode</span>
+    <span class="badge">✅ PC + Mobile View</span>
+    <span class="badge">✅ Minor / Major Error — Console 0</span>
+    <span class="badge">✅ Cyber Security</span>
+  </div>
+</header>
+
+<div class="kpi">
+  <div><b>18</b><span>စာမျက်နှာ × Mode ၂ မျိုး (Website 4 + Admin 14)</span></div>
+  <div><b>0</b><span>Console / Network Error</span></div>
+  <div><b>2</b><span>Major Bug တွေ့ပြီး ပြင်ပြီး (Polygon touch)</span></div>
+  <div><b>2</b><span>ယခင် bug fix များ ပြန်အတည်ပြု (dropdown · tabs)</span></div>
+  <div><b>~185KB</b><span>ပထမဆုံး Load (gzip)</span></div>
+  <div><b>0</b><span>Security အားနည်းချက်</span></div>
+</div>
+
+<h2>၁. အကျဉ်းချုပ် (Executive Summary)</h2>
+<div class="card">
+  <p>စနစ်တစ်ခုလုံး (Website + Admin) ကို Minor Error / Major Error ရှာဖွေရန် အောက်ပါ ကဏ္ဍများဖြင့် အသေးစိတ် စစ်ဆေးပြီးပါပြီ —</p>
+  <ul>
+    <li><b>Website ဘက် (အသေးစိတ်):</b> Dropdown ၆ ခု (Type · Purpose · Region · Township · Ward · ဒေသအားလုံး) ရွေးပြီး စာသားမြင်ရမှု · Keyword ရှာဖွေ (URL params မှန်) · Region → Township → Ward cascade (ရန်ကုန်ရွေးလျှင် ရန်ကုန်မြို့နယ်များသာ) · စာရင်း List + empty-state · <b>ဆက်သွယ်ရန် မေးမြန်းချက် — form ပို့ပြီး Admin Website Inquiries တွင် ဝင်လာသည်အထိ end-to-end အတည်ပြု</b>။</li>
+    <li><b>Admin ဘက် (အသေးစိတ်):</b> Dashboard · Property Listings · View on Map · Transactions · Agents · Client CRM · Reports (tab ၇ ခု) · Market Listings (Ads) · History · Settings (tab ၆ ခု) · Administration (tab ၆ ခု) · Website Inquiries · Backup &amp; Restore · Guide (Help — အပိုင်း ၁၇ ခု) — <b>ခလုတ်/လုပ်ဆောင်ချက်/tab အားလုံး</b> စစ်ဆေးပြီး အလုပ်လုပ်သည်။</li>
+    <li><b>Dark Mode + Light Mode:</b> Website စာမျက်နှာ ၄ ခု + Admin စာမျက်နှာ ၁၄ ခု — mode ၂ မျိုးလုံး <b>contrast offender 0 · overflow 0</b>။</li>
+    <li><b>PC + Mobile View:</b> Desktop အကုန်မှန် · ဖုန်း (touch) — sidebar drawer screen အကုန်ပြည့် (0→832px · user chip အောက် gap 0) · Properties ကတ်ပုံစံ (15 ကတ်) · map touch ဆွဲခြင်း (pan ✓)။</li>
+    <li><b>Minor / Major Error:</b> Console/network error <b>0</b> (sweep တစ်လျှောက်) · API အကုန် 200။ <b>Major Bug တစ်ခု တွေ့ပြီး ပြင်ပြီး:</b> ဖုန်းမှ Polygon ဆွဲချိန် point နှစ်ခုကြား ပေ မပေါ်တော့တာ — root cause (NaN exception) + finish-time crash ပါ ပြင်ပြီး။</li>
+    <li><b>Cyber Security:</b> Helmet CSP · CORS whitelist · CSRF double-submit · brute-force rate limit · upload dangerous-ext ငြင်း · parameterized SQL · dangerouslySetInnerHTML 0 · secrets git ထဲမပါ — <b>အားနည်းချက် မတွေ့</b>။</li>
+  </ul>
+  <p><b>ရလဒ်:</b> ပြင်းထန်သော bug ၁ ခု (Polygon touch) တွေ့ပြီး ပြင်ပြီး · ကျန် အကုန် အောင်မြင် · Console Error ၀ · Security အားနည်းချက် မတွေ့။</p>
+</div>
+
+<h2>၂. Website ဘက် — Dropdown / Search / List / ဆက်သွယ်ရန် စစ်ဆေးချက်</h2>
+<div class="card">
+  <table>
+    <tr><th>အကြောင်းအရာ</th><th>စစ်ဆေးချက်</th><th>ရလဒ်</th></tr>
+    <tr><td>Hero Dropdown — Type</td><td>ရွေးချယ်ပြီး စာသား (Light mode) — "House" → အရောင် rgb(15,23,42) အဖြူနောက်ခံပေါ် · မဖျောက်</td><td class="ok">✅ (commit a7ac883 ပြန်အတည်ပြု)</td></tr>
+    <tr><td>Hero Dropdown — Region/Township/Ward cascade</td><td>ရန်ကုန် ရွေးလျှင် မြို့နယ် ၈ ခု (ဒဂုံမြို့သစ်မြောက်ပိုင်း · ဗဟန်း · ဗိုလ်တထောင် · မရမ်းကုန်း · လှိုင် · သင်္ဃန်းကျွန်း · သန်လျင်…) — ရန်ကုန်မြို့နယ်များသာ · အခြားဒေသ မရော</td><td class="ok">✅</td></tr>
+    <tr><td>Keyword Search</td><td>"ဗဟန်း" + Type=House + Region=ရန်ကုန် → URL <code>/properties?q=ဗဟန်း&amp;type=house&amp;region=ရန်ကုန်</code> (params အကုန်မှန်) · API ရလဒ် ကိုက်ညီ</td><td class="ok">✅</td></tr>
+    <tr><td>Search Empty-state</td><td>ရလဒ် ၀ ဖြစ်မှု — "No properties found / Try changing the filters" ပြသည် (API: q=ဗဟန်း=1 · q+house+ရန်ကုန်=0 — ၀ မှန်)</td><td class="ok">✅</td></tr>
+    <tr><td>Property List</td><td>ကတ်များ · ဈေးနှုန်း · ဧက · ဓာတ်ပုံ · hover zoom — အကုန် မှန်</td><td class="ok">✅</td></tr>
+    <tr><td>ဆက်သွယ်ရန် မေးမြန်းချက် (Contact)</td><td>နာမည်/ဖုန်း/email/မက်ဆေ့ခ်ျ → "Sent — we will contact you soon" → <b>Admin → Website Inquiries တွင် 17 Aug 2026 08:44 "AI Audit Test" ဝင်ရောက်လာသည် (end-to-end)</b></td><td class="ok">✅</td></tr>
+    <tr><td>ဘာသာစကား toggle · Dark/Light</td><td>မြန်မာ ↔ English · dark-mode class ဖြင့် စာမျက်နှာ ၄ ခုလုံး contrast/overflow စစ်</td><td class="ok">✅</td></tr>
+  </table>
+</div>
+
+<h2>၃. Admin ဘက် — စာမျက်နှာတစ်ခုချင်းစီ Button / Function / Tab</h2>
+<div class="card">
+  <table>
+    <tr><th>စာမျက်နှာ</th><th>ပါဝင်သော Button / Tab / Function</th><th>ရလဒ်</th></tr>
+    <tr><td>Dashboard</td><td>Date range · stat cards · table — ခလုတ် ၁၈ ခု</td><td class="ok">✅</td></tr>
+    <tr><td>Property Listings</td><td>Filter bar (keyword + cascade) · sort · status toggle · <b>Export PDF · Export Excel · Import</b> · mobile ကတ်ပုံစံ (15 ကတ် + table 15 ကြောင်း) · touch column resize</td><td class="ok">✅</td></tr>
+    <tr><td>View on Map</td><td>Marker ၁၃ ခု · filter bar · ရောင်း/ငှား/အားလုံး · View list · <b>Measure area</b> · popup "အသေးစိတ်ကြည့်ရန် →"</td><td class="ok">✅</td></tr>
+    <tr><td>Transactions</td><td>New record · စာရင်း ၇ ကြောင်း · export</td><td class="ok">✅</td></tr>
+    <tr><td>Agents</td><td>Send Email · ကတ်ပုံစံ ၃ ခု · CRUD</td><td class="ok">✅</td></tr>
+    <tr><td>Client CRM</td><td>New client · Bulk WhatsApp · Send Email · Excel · 🔍 Duplicates · List view</td><td class="ok">✅</td></tr>
+    <tr><td>Reports</td><td>Tab ၇ ခု (Overview · Properties · Sale/Rent · Agents · Client CRM · Ads/Market · Timeline) · charts</td><td class="ok">✅</td></tr>
+    <tr><td>Market Listings (Ads)</td><td>Excel · PDF · Send Email · Add ad record</td><td class="ok">✅</td></tr>
+    <tr><td>History</td><td>User activities (637) · Property changes · pagination · ကြောင်း ၂၅ ခု</td><td class="ok">✅</td></tr>
+    <tr><td>Settings</td><td>Tab ၆ ခု (Brand · Theme · System · မြေပုံ marker အရောင် · Email · Units) — <b>အကုန် render အောင်မြင်</b> (commit 6dc95e5 ပြန်အတည်ပြု)</td><td class="ok">✅</td></tr>
+    <tr><td>Administration</td><td>Tab ၆ ခု (Theme · Users · User Groups · Brand · Location Lists · Ads) — <b>အကုန် render အောင်မြင်</b> (commit 6dc95e5 ပြန်အတည်ပြု · ယခင် t2 crash ပျောက်)</td><td class="ok">✅</td></tr>
+    <tr><td>Website Inquiries</td><td>Status filter (New · Contacted · Closed) · မေးမြန်းချက် ၉ ခု (ဒီနေ့ စမ်းပို့ထားသော "AI Audit Test" အပါအဝင်)</td><td class="ok">✅</td></tr>
+    <tr><td>Backup &amp; Restore</td><td>Create new backup · Download · Restore (backup ၂ ခု)</td><td class="ok">✅</td></tr>
+    <tr><td>Guide (Help)</td><td>အပိုင်း ၁၇ ခု · မြေပုံ/ဖုန်းအသုံးပြုမှု tips ပါ</td><td class="ok">✅</td></tr>
+  </table>
+</div>
+
+<h2>၄. Major Bug ရှာတွေ့ချက် + ပြင်ဆင်ချက် (Polygon touch)</h2>
+<div class="card">
+  <p><span class="err">Major Bug:</span> ဖုန်းမှ Polygon ဆွဲရင် ပထမ Point ချပြီး ဒုတိယ Point ချတဲ့အခါ point နှစ်ခုကြားက ပေ (အကွာအဝေး) မပေါ်တော့ဘူး — ယခင် ပြင်ပြီးသား အလုပ်လုပ်နေတာ ပြန်ပျက်နေခြင်း။</p>
+  <table>
+    <tr><th>အကြောင်းရင်း (Root Cause)</th><th>ပြင်ဆင်ချက် (MapDrawer.jsx)</th></tr>
+    <tr><td><code>map.mouseEventToLatLng(domEv)</code> — TouchEvent တွင် <code>clientX/clientY</code> မရှိ (touches[0] တွင်သာ ရှိ) → Leaflet က <code>Invalid LatLng object: (NaN, NaN)</code> exception ပစ် → <code>_touchHandled</code> မသတ်မှတ်ရသေး → <b>tap အကုန် မျိုသွားပြီး vertex မဝင်</b> → ပေ မပေါ် (console မှာ exception အတည်ပြု)</td><td><code>touches[0]</code> မှ coordinate ယူ → <code>L.DomEvent.getMousePosition</code> + <code>containerPointToLatLng</code> ဖြင့် ပြောင်း (onTouchMove နှင့် တူညီသော ပုံစံ)</td></tr>
+    <tr><td>နောက်ထပ် crash: finish tap (ပထမအမှတ် ပြန်နှိပ်) ပြီးနောက် <code>_updateTooltip</code> ကို ဆက်ခေါ် → <code>_finishShape → removeHooks</code> က <code>_markers</code> ဖျက်လိုက်လို့ <code>_getTooltipText</code> တွင် "reading 'length'" TypeError</td><td>tooltip update ကို <code>addVertex</code> အတွင်းမှသာ ခေါ်အောင် ရွှေ့သည်</td></tr>
+  </table>
+  <p><b>Live အတည်ပြုချက် (touch events simulate — L.Browser.touch=true):</b> Tap 1 → "0 ပေ" · Tap 2 → <b>"8,092 ပေ"</b> (point ၁↔၂ ကြား အကွာအဝေး) · Tap 3 → "5,395 ပေ" + ဧက/စတုရန်းပေ · ပထမအမှတ် ပြန်နှိပ် → finish · လက်ချောင်းဆွဲ (drag) → map pan ✓ · အောက်က area readout ✓ · Desktop mouse ဆွဲ — regression မရှိ · Console error <b>0</b> · Build အောင်။</p>
+  <p class="note">※ ဤပြင်ချက် (MapDrawer.jsx) သည် commit မလုပ်ရသေးသော ပြောင်းလဲမှု ဖြစ်သည်။</p>
+</div>
+
+<h2>၅. UI Analysis — Dark Mode + Light Mode</h2>
+<div class="card">
+  <p>Website ၄ မျက်နှာ (ပင်မ · စာရင်း · အသေးစိတ် · ဆက်သွယ်ရန်) + Admin ၁၄ မျက်နှာ — mode ၂ မျိုးစီ — invisible/low-contrast text (color == background) + horizontal overflow script ဖြင့် ရှာခဲ့သည်။</p>
+  <table>
+    <tr><th>အပိုင်း</th><th>Dark Mode</th><th>Light (Normal) Mode</th></tr>
+    <tr><td>Website — ပင်မ · စာရင်း · အသေးစိတ် · ဆက်သွယ်ရန်</td><td class="ok">0 offender · overflow 0 (body bg #0b1220 · စာသား #e2e8f0)</td><td class="ok">0 offender · overflow 0</td></tr>
+    <tr><td>Admin — Dashboard · Properties · Settings · Help (အဓိကစစ်)</td><td class="ok">0 offender · input #131c2e ပေါ် စာသား #e2e8f0</td><td class="ok">0 offender</td></tr>
+    <tr><td>Dropdown triggers (Website hero + admin)</td><td class="ok">bg #131c2e · text #e2e8f0 — ဖတ်ရှင်းသည်</td><td class="ok">bg #fff · text #0f172a — ဖတ်ရှင်းသည် (a7ac883)</td></tr>
+    <tr><td>Horizontal overflow (အားလုံး)</td><td class="ok">0</td><td class="ok">0</td></tr>
+  </table>
+  <p class="note">※ ရှာတွေ့သော flag ၁ ခု — "lang-switch-knob" (ဘာသာစကား toggle ခလုတ်၏ အဖြူစက်ဝိုင်း၊ စာသား မပါ — by design) — ပြဿနာ မဟုတ်။</p>
+</div>
+
+<h2>၆. PC View + Mobile View</h2>
+<div class="card">
+  <table>
+    <tr><th>အကြောင်းအရာ</th><th>တိုင်းတာချက်</th><th>ရလဒ်</th></tr>
+    <tr><td>Desktop (PC) — စာမျက်နှာအားလုံး</td><td>layout · hover · table · filter — overflow 0 · အကုန် အလုပ်လုပ်သည်</td><td class="ok">✅</td></tr>
+    <tr><td>Mobile — sidebar drawer</td><td>ဖွင့်လျှင် top 0 → bottom 832 = viewport အတိအကျ (fills: true) · user chip အောက် gap 0px</td><td class="ok">✅</td></tr>
+    <tr><td>Mobile — Properties</td><td>table → ကတ်ပုံစံ (15 ကတ်) CSS breakpoint ဖြင့် ပြောင်း · topbar Website ခလုတ် icon-only (≤860px)</td><td class="ok">✅</td></tr>
+    <tr><td>Mobile — Map (polygon touch)</td><td>tap → vertex · ပေ ပြ · drag → pan (translate3d 200,80 → 400,210 · panned: true)</td><td class="ok">✅ (ဤအကြိမ် ပြင်ပြီး)</td></tr>
+    <tr><td>Mobile — Help</td><td>အပိုင်း ၁၇ ခု · ဖုန်းသုံးနည်း tips (ကတ်ပုံစံ · touch ကော်လံဆွဲ) ပါ</td><td class="ok">✅</td></tr>
+  </table>
+</div>
+
+<h2>၇. Minor / Major Error စစ်ဆေးချက်</h2>
+<div class="card">
+  <ul>
+    <li><b>Console errors — 0</b> (website + admin sweep တစ်လျှောက် နောက်ဆုံး clear ပြီး verify) — Vite debug logs သာ။</li>
+    <li><b>Network — API အကုန် 200</b> (auth/me · settings · inquiries · follow-ups …) — 4xx/5xx မရှိ။</li>
+    <li><b>Major Bug — 1 ခု တွေ့ပြီး ပြင်ပြီး:</b> Polygon touch (ပေ မပေါ်) — section ၄။</li>
+    <li><b>ယခင် bug fix ၂ ခု ပြန်အတည်ပြု:</b> (1) hero dropdown ရွေးပြီး စာသား မဖျောက် (a7ac883) · (2) Settings + Administration tab ၁၂ ခုလုံး crash မရှိ (6dc95e5)။</li>
+    <li>Broken image / broken link — 0။</li>
+    <li>Build warning — circular chunk (vendor ↔ react) ၁ ခု — လက်ရှိရှိပြီးသား · runtime အပေါ် သက်ရောက်မှု မရှိ။</li>
+  </ul>
+</div>
+
+<h2>၈. Performance &amp; Loading</h2>
+<div class="card">
+  <table>
+    <tr><th>အကြောင်းအရာ</th><th>တိုင်းတာချက်</th><th>အခြေအနေ</th></tr>
+    <tr><td>Code-splitting (Lazy)</td><td>Route အားလုံး React.lazy · leaflet 217KB (57KB gzip) + charts 349KB (87KB) — စာမျက်နှာဖွင့်မှသာ · page chunks 0.2–44KB</td><td class="ok">အကောင်းဆုံး</td></tr>
+    <tr><td>Initial load</td><td>index 213KB + react 164KB + vendor 70KB + CSS 120KB (gzip ~185KB)</td><td class="ok">သင့်လျော်</td></tr>
+    <tr><td>Build အချိန်</td><td>vite build ~9-10s · အောင်မြင်</td><td class="ok">မြန်ဆန်</td></tr>
+    <tr><td>Map tiles / API</td><td>cartocdn tiles · API — အကုန် 200</td><td class="ok">သင့်လျော်</td></tr>
+  </table>
+</div>
+
+<h2>၉. Cyber Security စစ်ဆေးချက်</h2>
+<div class="card">
+  <table>
+    <tr><th>အလွှာ</th><th>အခြေအနေ</th><th>မှတ်ချက်</th></tr>
+    <tr><td>Security Headers (Helmet CSP)</td><td class="ok">✅</td><td>script-src 'self' · frame-ancestors 'self' · object-src 'none' · nosniff</td></tr>
+    <tr><td>CSRF</td><td class="ok">✅</td><td>Double-submit — X-CSRF-Token + re_csrf cookie · state ပြောင်းသော request အကုန်</td></tr>
+    <tr><td>CORS</td><td class="ok">✅</td><td>Origin whitelist (SITE_URL + localhost:5173) — စာရင်းမဲ့ origin ပိတ်</td></tr>
+    <tr><td>Brute-force ကာကွယ်</td><td class="ok">✅</td><td>Login 30/15min IP · inquiry 10/10min · forgot 5/hr · lockout</td></tr>
+    <tr><td>File Upload</td><td class="ok">✅</td><td>DANGEROUS_EXT (html/svg/js/php/exe…) ငြင်း · photo/video/document whitelist · stored XSS ကာကွယ်</td></tr>
+    <tr><td>SQL Injection / XSS</td><td class="ok">✅</td><td>Parameterized queries ($1…) · dangerouslySetInnerHTML 0 · React escape · escapeHtml</td></tr>
+    <tr><td>Secrets</td><td class="ok">✅</td><td>git ထဲတွင် .env 0 (example သာ) · JWT httpOnly cookie · bcrypt(10)</td></tr>
+    <tr><td>Rate-limit store</td><td class="ok">✅</td><td>Redis (multi-instance) + in-memory fallback</td></tr>
+  </table>
+  <p class="note">※ ဤစစ်ဆေးမှုအတွင်း security surface ပြောင်းလဲမှု မရှိ — ကာကွယ်မှု အလွှာအားလုံး အတည်ပြုပြီး။</p>
+</div>
+
+<h2>၁၀. ဤစစ်ဆေးမှုအတွင်း ပြင်ဆင်ခဲ့သမျှ</h2>
+<div class="card">
+  <ol>
+    <li><b>Polygon touch — point နှစ်ခုကြား ပေ ပြန်ပေါ်အောင် (Major)</b> — MapDrawer.jsx: (1) onTouchStart တွင် <code>mouseEventToLatLng(TouchEvent)</code> → (NaN,NaN) exception ဖြစ်နေသည့် bug ကို touches[0] + containerPointToLatLng ဖြင့် ပြင် · (2) finish tap ပြီးနောက် <code>_updateTooltip</code> crash (reading 'length') ကို addVertex အတွင်းမှသာ ခေါ်အောင် ပြင် — <b>commit မလုပ်ရသေးပါ</b>။</li>
+  </ol>
+</div>
+
+<h2>၁၁. နောက်ဆုံး ကောက်ချက်</h2>
+<div class="card">
+  <p>✅ <b>Website:</b> Dropdown ၆ ခု · Keyword Search · Region/Township/Ward cascade · List · ဆက်သွယ်ရန် မေးမြန်းချက် (end-to-end) — အကုန် အလုပ်လုပ်သည် · Dark + Light နှစ်မျိုးလုံး အောင်မြင်။</p>
+  <p>✅ <b>Admin:</b> စာမျက်နှာ ၁၄ ခုစလုံး — Button / Function / Tab အားလုံး အလုပ်လုပ်သည် (Settings + Administration tab ၁၂ ခု crash-free)။</p>
+  <p>✅ <b>PC + Mobile:</b> Desktop အကုန်မှန် · ဖုန်း — drawer ပြည့် · ကတ်ပုံစံ · map touch (ပေ ပြ · pan) — အောင်မြင်။</p>
+  <p>✅ <b>Minor/Major Error:</b> Console/network 0 · Major bug ၁ ခု (Polygon touch) ပြင်ပြီး။</p>
+  <p>✅ <b>UI Analysis:</b> Dark + Light — contrast offender 0 · overflow 0။</p>
+  <p>✅ <b>Performance:</b> Code-split · lazy · initial ~185KB gzip။</p>
+  <p>✅ <b>Cyber Security:</b> အားနည်းချက် မတွေ့ — ကာကွယ်မှု အလွှာ ၈ ခု အကုန် အောင်မြင်။</p>
+</div>
+
+<footer>Software AI Test Report — 2026-08-17 · UMTK Real Estate Management System · Generated by Codebuff 🤖</footer>
+</div>
+</body>
+</html>
