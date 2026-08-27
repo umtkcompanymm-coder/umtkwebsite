@@ -93,6 +93,7 @@ export default function SiteLayout() {
             <NavLink to="/loan-calculator" className={({ isActive }) => (isActive ? 'active' : '')}>{t('ချေးငွေတွက်စက်')}</NavLink>
             <NavLink to="/about" className={({ isActive }) => (isActive ? 'active' : '')}>{t('အကြောင်း')}</NavLink>
             <NavLink to="/contact" className={({ isActive }) => (isActive ? 'active' : '')}>{t('ဆက်သွယ်ရန်')}</NavLink>
+            <NavLink to="/agents" className={({ isActive }) => (isActive ? 'active' : '')}>{t('အကျိုးဆောင်များ')}</NavLink>
           </div>
           <div className="site-actions">
             <NavLink to="/favorites" className={({ isActive }) => `nav-fav${isActive ? ' active' : ''}`} title={t('သိမ်းထားသော စာရင်းများ')}>
@@ -126,6 +127,7 @@ export default function SiteLayout() {
           <NavLink to="/loan-calculator" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('ချေးငွေတွက်စက်')}</NavLink>
           <NavLink to="/about" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('အကြောင်း')}</NavLink>
           <NavLink to="/contact" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('ဆက်သွယ်ရန်')}</NavLink>
+          <NavLink to="/agents" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('အကျိုးဆောင်များ')}</NavLink>
           <NavLink to="/favorites" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>❤️ {t('သိမ်းထားသော စာရင်းများ')}{favIds.length > 0 ? ` (${favIds.length})` : ''}</NavLink>
           <div className="mobile-login">
             <Link to="/login" onClick={() => setMenuOpen(false)}><IconSettings /> {t('Staff / Admin ဝင်ရန်')}</Link>
@@ -181,6 +183,7 @@ export default function SiteLayout() {
             <Link to="/loan-calculator">💰 {t('ချေးငွေတွက်စက်')}</Link>
             <Link to="/about">{t('အကြောင်း')}</Link>
             <Link to="/contact">{t('ဆက်သွယ်ရန်')}</Link>
+            <Link to="/agents">🏪 {t('အကျိုးဆောင်များ')}</Link>
             <Link to="/portal/login">🏪 Agent Portal</Link>
             <Link to="/login">⚙️ Admin</Link>
             {/* ဆိုရှယ်မီဒီယာ — Links ကော်လံအောက်တွင် (သီးခြားကော်လံ မဟုတ်) */}

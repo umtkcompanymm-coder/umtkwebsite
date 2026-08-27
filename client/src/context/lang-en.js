@@ -2054,6 +2054,7 @@ const EN = {
   'အကောင့် အခြေအနေ': 'Account Status',
   'စာရင်း အသုံးပြုမှု': 'Listing usage',
   'စာရင်း ၅ ခု အထိ တင်နိုင်သည်': 'up to 5 listings',
+  'စာရင်း အကန့်အသတ်မဲ့ တင်နိုင်သည်': 'post unlimited listings',
   'အကန့်အသတ်မဲ့ + ထိပ်တန်း ကြော်ငြာ နေရာ': 'unlimited listings + featured slots',
   'အဆင့်မြှင့်ရန် စနစ်စီမံခန့်ခွဲသူကို ဆက်သွယ်ပါ': 'Contact the system admin to upgrade',
   'ပရိုဖိုင် ပြင်ဆင်ပြီးပါပြီ': 'Profile updated',
@@ -2103,5 +2104,11 @@ const EN = {
   'လုံးဝ အခမဲ့ (Totally Free)': 'Totally free',
   'ဖောက်သည်က သင့်ကို တိုက်ရိုက် ဆက်သွယ်နိုင်ရန် — လစဉ်ကြေး plan လိုအပ်ပါသည် (Admin မှ သတ်မှတ်ပေးမည်)': 'To let customers contact you directly, a paid plan is required (assigned by the admin team)',
   'လစဉ်ကြေး': 'Monthly fee',
+  'အကျိုးဆောင်များ': 'Agents',
+  'ပြင်ပ Company/Agency/Agent များ — ⭐ Paid အကျိုးဆောင်ကို ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်သည်': 'External companies, agencies & agents — ⭐ paid agents can be contacted directly by customers',
+  'အကျိုးဆောင် မရှိသေးပါ': 'No agents yet',
+  'UMTK မှတဆင့်': 'Via UMTK',
+  'Agent တိုက်ရိုက်': 'Direct to agent',
+  'Company (UMTK) မှတဆင့်': 'Via company (UMTK)',
 };
 export default EN;

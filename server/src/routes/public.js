@@ -520,9 +520,12 @@ router.get('/properties/featured', async (req, res) => {
 
 // ---------------- PUBLIC AGENT PROFILES (Public Marketplace) ----------------
 // ပြင်ပ Agent/Company အကောင့်များ — လက်ရှိ တက်ကြွသော စာရင်းရှိသူများသာ စာရင်းတွင် ပေါ်သည်
-router.get('/agents', shortCache(60 * 1000, 'agents'), async (req, res) => {
+// ဤ list က monetization mode/agent plan ပေါ် မူတည်၍ ချက်ချင်း ပြောင်းရသောကြောင့် မကက်ရှ်ပါ
+// (60s cache ကြောင့် paid mode ပြောင်းပြီးမှ အဟောင်း phone ပေါက်နေမည်)
+router.get('/agents', async (req, res) => {
   const rows = await query(
     `SELECT u.id, u.full_name, u.agency_name, u.agent_verified, u.phone, u.avatar,
+            u.plan_tier, u.plan_until,
             (SELECT COUNT(*)::int FROM properties p WHERE p.owner_user_id = u.id AND p.is_active = true AND p.status = 'available') AS listing_count,
             (SELECT COALESCE(SUM(p.views),0)::int FROM properties p WHERE p.owner_user_id = u.id) AS total_views,
             u.created_at
@@ -532,6 +535,13 @@ router.get('/agents', shortCache(60 * 1000, 'agents'), async (req, res) => {
      ORDER BY listing_count DESC, u.id
      LIMIT 200`
   );
+  // Monetization — free agent ၏ ဖုန်းကို directory တွင် မပြ (paid မှသာ)
+  const cfg = await getMonetizationConfig();
+  for (const a of rows.rows) {
+    a.direct_contact = isEffectivelyPaid(a, cfg);
+    if (!a.direct_contact) a.phone = '';
+    delete a.plan_tier; delete a.plan_until;
+  }
   res.json({ items: rows.rows });
 });
 

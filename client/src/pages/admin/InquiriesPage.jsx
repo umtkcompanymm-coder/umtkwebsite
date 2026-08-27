@@ -64,7 +64,14 @@ export function InquiriesTab() {
                   <td style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(i.created_at)}</td>
                   <td className="bold"><Link to={`/app/inquiries/${i.id}`} style={{ color: 'inherit', textDecoration: 'none' }}>{i.name}</Link></td>
                   <td className="text-sm">{i.phone || ''}{i.phone && i.email ? ' · ' : ''}{i.email}</td>
-                  <td className="text-sm">{i.property_code ? `${i.property_code} ${i.property_title ? `· ${i.property_title}` : ''}` : t('(ယေဘုယျ)')}</td>
+                  <td className="text-sm">
+                    {i.property_code ? `${i.property_code} ${i.property_title ? `· ${i.property_title}` : ''}` : t('(ယေဘုယျ)')}
+                    <div className="text-xs" style={{ marginTop: 3 }}>
+                      {i.routed_to === 'agent'
+                        ? <span className="badge" style={{ background: '#dcfce7', color: '#166534' }}>⭐ {t('Agent တိုက်ရိုက်')}</span>
+                        : <span className="badge" style={{ background: '#dbeafe', color: '#1e40af' }}>🏢 {t('Company (UMTK) မှတဆင့်')}</span>}
+                    </div>
+                  </td>
                   <td className="text-sm" style={{ maxWidth: 260 }}>{i.message}</td>
                   <td>
                     <div className="status-pills">

@@ -1806,6 +1806,12 @@ describe('Monetization — inquiry routing & direct contact', () => {
     const prof = await request(port, `/api/public/agents/${aliceId}`);
     assert.equal(prof.body.agent.direct_contact, false, 'agent profile hides direct contact in paid mode');
     assert.equal(prof.body.agent.phone, '', 'agent profile phone hidden');
+
+    const dir = await request(port, '/api/public/agents');
+    const meInDir = dir.body.items.find((a) => a.id === aliceId);
+    assert.ok(meInDir, 'agent should appear in directory');
+    assert.equal(meInDir.phone, '', 'directory must hide free agent phone in paid mode');
+    assert.equal(meInDir.direct_contact, false, 'directory marks free agent as non-direct');
   });
 
   it('admin marks agent paid → direct contact restored + inbox works', async () => {
@@ -1824,6 +1830,11 @@ describe('Monetization — inquiry routing & direct contact', () => {
     const pub = await request(port, `/api/public/properties/${alicePropId}`);
     assert.equal(pub.body.property.direct_contact, true, 'paid agent → direct contact restored');
     assert.ok(pub.body.property.owner.phone, 'paid agent phone visible');
+
+    const dir = await request(port, '/api/public/agents');
+    const meInDir = dir.body.items.find((a) => a.id === aliceId);
+    assert.equal(meInDir.direct_contact, true, 'directory marks paid agent as direct');
+    assert.ok(meInDir.phone, 'directory shows paid agent phone');
 
     const r = await request(port, '/api/public/inquiries', {
       method: 'POST',

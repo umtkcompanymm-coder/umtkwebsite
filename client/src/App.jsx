@@ -64,6 +64,7 @@ const PortalListingForm = lazy(() => import('./pages/portal/PortalListingForm.js
 const PortalInquiries = lazy(() => import('./pages/portal/PortalInquiries.jsx'));
 const PortalSettings = lazy(() => import('./pages/portal/PortalSettings.jsx'));
 const AgentProfile = lazy(() => import('./pages/public/AgentProfile.jsx'));
+const AgentsDirectory = lazy(() => import('./pages/public/AgentsDirectory.jsx'));
 
 function PageLoader({ variant }) {
   return <PageSkeleton variant={variant} />;
@@ -154,6 +155,7 @@ export default function App() {
         <Route path="about" element={<Page><SiteAbout /></Page>} />
         <Route path="knowledge" element={<Page><SiteKnowledge /></Page>} />
         <Route path="loan-calculator" element={<Page><LoanCalculator /></Page>} />
+        <Route path="agents" element={<Page><AgentsDirectory /></Page>} />
         <Route path="agent/:id" element={<Page><AgentProfile /></Page>} />
         <Route path="ad/:placement" element={<Page><PlacementPage /></Page>} />
       </Route>

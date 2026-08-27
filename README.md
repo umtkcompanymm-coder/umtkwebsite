@@ -21,7 +21,10 @@
 | 🔐 **လုံခြုံရေး** | Login rate-limit · 2FA (Email OTP / Authenticator TOTP) · User Permission / Group · Password-on-save · Activity log · ပြောင်းလဲမှုမှတ်တမ်း (History) |
 | 🌐 **Website (Customer View)** | အိမ်ခြံမြေစာရင်း ရှာဖွေ/စစ်ထုတ် · မြေပုံ · ကြော်ငြာ/သတင်း · ဆက်သွယ်ရန် (WhatsApp/Viber/Telegram/Gmail) · EN/MM ဘာသာပြန် · Dark Mode · PWA (ဖုန်းမှာ App လိုထည့်လို့ရ) |
 | ⚙️ **Administration** | Company Logo/အမည် · Theme အရောင် · Font (Pyidaungsu) · Website အကျယ် · Unit စာရင်းများ · မြို့နယ်/ရပ်ကွက်စာရင်း · အကျိုးဆောင်များ · Backup & Restore |
-| 🧪 **Automated Test** | `server/test` — node:test API/security tests (လက်ရှိ 103 tests — Auth / Permission / Properties CRUD / Featured / Upload Security / CSRF / Excel / Backup / Cloud / Views / Knowledge) |
+| 🏪 **Public Marketplace (Agent Portal)** | ပြင်ပ Company/Agency/Agent များ email ဖြင့် အကောင့်ဖွင့်၍ စာရင်း လုံးဝ အခမဲ့/အကန့်အသတ်မဲ့ တင်နိုင် · ကိုယ်ပိုင် dashboard/listings/inquiries · Public agent profile + agent directory (`/agents`) · အခြားသူစာရင်း ဝင်မထိနိုင် (tenant isolation) |
+| 🚩 **Scam ကာကွယ်ရေး** | Website မှ 🚩 Report ခလုတ် (အကြောင်းရင်း ၅ မျိုး) · Admin `🚩 စာရင်း သတင်းပို့မှုများ` inbox — ဖြေရှင်း/စာရင်းဖျက် (takedown) · agent တစ်ဦးချင်း posting rate-limit · register rate-limit + duplicate စစ်ဆေး |
+| 💰 **Monetization (လစဉ်ကြေး)** | Admin → ဆက်တင် → Monetization — Totally Free / Free Trial (ရက်အထိ) / Paid mode စိတ်ကြိုက် ပြောင်းနိုင် (ငွေစမကောက်ချင်ချိန်မှ စ) · Paid agent ကို ဖောက်သည်က ဖုန်း/WhatsApp/email တိုက်ရိုက် ဆက်သွယ်နိုင် · Free agent ကို UMTK မှတဆင့်သာ (ဖုန်းဝှက် + မေးမြန်းချက် company သို့) · Admin Users → 💳 Plan ဖြင့် paid/သက်တမ်း သတ်မှတ် |
+| 🧪 **Automated Test** | `server/test` — node:test API/security tests (လက်ရှိ 123 tests — Auth / Permission / Properties CRUD / Featured / Upload Security / CSRF / Excel / Backup / Cloud / Views / Knowledge / Marketplace / Reports / Monetization) |
 
 ---
 
@@ -332,7 +335,13 @@ Deploy ဘက်တွင် ပြင်သင့်သည်:
 
 ### Admin Webapp
 
-Admin ဝင်ပြီးနောက် sidebar/tab များကို အောက်ပါအစီအစဉ်ဖြင့် စစ်ဆေးနိုင်သည် — Dashboard (chart/statistics), Properties (စာရင်းထည့်/ပြင်/ဖျက်, media, Excel/PDF, map), Clients (CRM/follow-up/media), Transactions (ရောင်း/ငှားမှတ်တမ်းနှင့် commission), Agents (agent/profile/listings), Inquiries (မေးမြန်းချက်နှင့် detail), Knowledge (article/category/media/EN-MM), Announcements (ကြော်ငြာ/media), Sales Stats/Market Watch (ဒေသနှင့်နှစ်အလိုက် data), Reports (report/PDF), AI (FAQ/price estimate), **Chatbot FAQs (မေးလေ့ရှိသောမေးခွန်း/အဖြေ CRUD, EN-MM, enable/disable နှင့် website chatbot အဖြေများ)**, Map (polygon/marker/layers), Settings (brand/contact/email/Telegram/units/regions), Backup & Restore (local/cloud backup), Administration (users/groups/permissions), Help/About.
+Admin ဝင်ပြီးနောက် sidebar/tab များကို အောက်ပါအစီအစဉ်ဖြင့် စစ်ဆေးနိုင်သည် — Dashboard (chart/statistics), Properties (စာရင်းထည့်/ပြင်/ဖျက်, media, Excel/PDF, map), Clients (CRM/follow-up/media), Transactions (ရောင်း/ငှားမှတ်တမ်းနှင့် commission), Agents (agent/profile/listings), Inquiries (မေးမြန်းချက်နှင့် detail — ⭐ Agent တိုက်ရိုက် / 🏢 Company မှတဆင့် badge), Knowledge (article/category/media/EN-MM), Announcements (ကြော်ငြာ/media), Sales Stats/Market Watch (ဒေသနှင့်နှစ်အလိုက် data), Reports (report/PDF), AI (FAQ/price estimate), **Chatbot FAQs (မေးလေ့ရှိသောမေးခွန်း/အဖြေ CRUD, EN-MM, enable/disable နှင့် website chatbot အဖြေများ)**, Map (polygon/marker/layers), Settings (brand/contact/email/Telegram/units/regions/**Monetization**), 🚩 **စာရင်း သတင်းပို့မှုများ** (public report → ဖြေရှင်း/စာရင်းဖျက်), Backup & Restore (local/cloud backup), Administration (users/groups/permissions — agent 💳 Plan), Help/About.
+
+### Public Marketplace / Monetization စမ်းသပ်နည်း
+
+- `/portal/login` → Register tab → အကောင့်အသစ်ဖွင့် (email/ဖုန်း) → စာရင်း တင်ပါ → `/agents` directory တွင် ပေါ်ပါမည်။
+- Admin → Administration → User များ → agent ရဲ့ 💳 Plan → Paid သတ်မှတ်ပါ → website property detail တွင် ဖုန်း/WhatsApp ပေါ်လာပါမည်။
+- Admin → ဆက်တင် → စနစ်ဆက်တင်များ → Monetization → Paid ပြောင်းပါ → Free agent စာရင်းမှ ဖုန်း ဝှက်ပြီး "UMTK မှတဆင့်" ပြပါမည် — မေးမြန်းချက်များလည်း company ဆီသို့သာ ရောက်ပါမည်။
 
 ### Mobile Map
 

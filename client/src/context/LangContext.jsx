@@ -239,6 +239,10 @@ const EN_SITE = {
   'ဤစာရင်းကို UMTK အဖွဲ့မှ တဆင့် ဆက်သွယ်ပေးပါမည် — အကျိုးဆောင်၏ တိုက်ရိုက် ဆက်သွယ်ရန် မရရှိနိုင်သေးပါ': 'You will be contacted through UMTK — direct contact for this agent is not available yet',
   'ဤစာရင်းကို UMTK အဖွဲ့မှ တဆင့် ဆက်သွယ်ပေးပါမည်': 'You will be contacted through the UMTK team',
   'ဆက်သွယ်ရန် — UMTK မှတဆင့်': 'Contact — via UMTK',
+  'အကျိုးဆောင်များ': 'Agents',
+  'ပြင်ပ Company/Agency/Agent များ — ⭐ Paid အကျိုးဆောင်ကို ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်သည်': 'External companies, agencies & agents — ⭐ paid agents can be contacted directly by customers',
+  'အကျိုးဆောင် မရှိသေးပါ': 'No agents yet',
+  'UMTK မှတဆင့်': 'Via UMTK',
 };
 
 export function LangProvider({ children }) {
