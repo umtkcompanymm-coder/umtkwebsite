@@ -17,14 +17,16 @@
 }
 .site-nav-inner {
   max-width: var(--site-width, 1200px); margin: 0 auto;
-  display: flex; align-items: center; gap: 14px;
-  padding: 13px 20px;
+  padding: 0 20px;
+  min-width: 0;
 }
-.site-logo { display: flex; align-items: center; gap: 10px; font-weight: 800; color: var(--text); font-size: calc(18px * var(--font-scale)); }
+.site-nav-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 9px 0; min-width: 0; }
+.site-nav-inner > .site-links { justify-content: center; padding: 4px 0; border-top: 1px solid var(--border); }
+.site-logo { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 0 1 auto; font-weight: 800; color: var(--text); font-size: calc(19px * var(--font-scale)); }
 /* Company name — ပိုထင်ရှားရန် အနည်းငယ် ပိုထူ (header ရဲ့ ဘေးစာသားများနှင့် ခွဲထွက်မြင်ရ) */
-.site-logo span { letter-spacing: 0.01em; }
+.site-logo span { letter-spacing: 0.01em; white-space: nowrap; font-weight: 900; }
 .site-logo img {
-  width: var(--logo-size, 40px); height: var(--logo-size, 40px);
+  width: var(--logo-size, 48px); height: var(--logo-size, 48px);
   border-radius: var(--logo-radius, 22%);
   padding: var(--logo-padding, 4px); box-sizing: border-box;
   object-fit: contain;
@@ -51,7 +53,7 @@
 .site-links a.active { color: var(--brand-600); background: var(--brand-50); font-weight: 700; }
 
 /* ── Right cluster: favorites + theme + login dropdown ── */
-.site-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.site-actions { display: flex; align-items: center; gap: 7px; margin-left: auto; flex: 0 0 auto; }
 .site-actions .nav-fav {
   position: relative; width: 38px; height: 38px;
   display: inline-flex; align-items: center; justify-content: center;
@@ -65,9 +67,10 @@
 .site-login { position: relative; }
 .site-login-btn {
   display: inline-flex; align-items: center; gap: 7px;
-  padding: 9px 16px; border: none; border-radius: 999px; cursor: pointer;
+  padding: 9px 13px; border: none; border-radius: 999px; cursor: pointer;
   background: linear-gradient(120deg, var(--brand), color-mix(in srgb, var(--brand) 58%, var(--accent)));
-  color: #fff; font-weight: 800; font-size: calc(13.5px * var(--font-scale));
+  color: #fff; font-weight: 800; font-size: calc(13px * var(--font-scale));
+  line-height: 1.2; white-space: nowrap;
   box-shadow: 0 8px 20px -10px color-mix(in srgb, var(--brand) 65%, transparent);
   transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
 }
@@ -102,13 +105,15 @@
 
 /* ---- အလယ်အလတ် အကျယ် (tablet / ကျဉ်းသော window) — nav ကို ကျစ်အောင် ချိန်၍ wrap မဖြစ်စေရန် ---- */
 @media (max-width: 1080px) {
-  .site-nav-inner { gap: 10px; padding: 10px 16px; }
-  .site-logo { font-size: calc(15px * var(--font-scale)); }
-  .site-logo img { width: 34px; height: 34px; }
-  .site-links { gap: 1px; }
-  .site-links a { padding: 6px 9px; font-size: calc(13px * var(--font-scale)); }
-  .site-actions { gap: 6px; }
-  .site-login-btn { padding: 8px 13px; }
+  .site-nav-inner { padding: 0 10px; }
+  .site-nav-top { gap: 7px; padding: 8px 0; }
+  .site-logo { font-size: calc(16px * var(--font-scale)); gap: 8px; }
+  .site-logo img { width: 38px; height: 38px; }
+  .site-links { gap: 0; flex: 1 1 auto; min-width: 0; justify-content: center; }
+  .site-links a { padding: 6px 5px; font-size: calc(13px * var(--font-scale)); }
+  .site-actions { gap: 4px; }
+  .site-actions .nav-fav { width: 32px; height: 32px; font-size: 14px; }
+  .site-login-btn { padding: 8px 10px; font-size: calc(13px * var(--font-scale)); }
 }
 
 /* ---- Hamburger button — desktop တွင် ဝှက် · mobile တွင် ပြ ---- */
@@ -138,12 +143,13 @@
   /* backdrop-filter ရှိနေစဉ် menu (animated child) က Android browser အချို့တွင် paint မဖြစ်ဘဲ
      button များ နောက်ကျ/မပေါ်တာ ဖြစ်တတ်သည် — mobile nav တွင် blur ဖယ်သည် (nav bg က 94% opaque မို့ အမြင်အား မထိခိုက်) */
   .site-nav { backdrop-filter: none; }
-  .site-nav-inner { gap: 12px; padding: 10px 14px; }
+  .site-nav-inner { padding: 0 14px; }
+  .site-nav-top { padding: 9px 0; }
   .site-logo { flex: 1; min-width: 0; font-size: calc(14px * var(--font-scale)); }
   .site-logo span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .site-logo img { width: 34px; height: 34px; flex-shrink: 0; }
+  .site-logo img { width: 38px; height: 38px; flex-shrink: 0; }
   /* desktop nav ကို ဝှက် — hamburger ဖြင့် ဖွင့်သည် */
-  .site-links { display: none; }
+  .site-nav-inner > .site-links { display: none; }
   .site-actions { display: none; }
   .site-menu-btn { display: inline-flex; width: 46px; height: 46px; }
   .site-mobile-menu {

@@ -66,10 +66,21 @@ export default function SiteLayout() {
     <div className="site-page" style={{ '--site-width': SITE_WIDTHS[s.site_width] || '1200px' }}>
       <nav className="site-nav">
         <div className="site-nav-inner">
-          <Link to="/" className="site-logo">
-            {s.logo ? <img src={s.logo} alt="" aria-hidden="true" /> : <img src="/icons/umtk-logo.png" alt="" aria-hidden="true" />}
-            <span>{s.company_name || 'အိမ်ခြံမြေစနစ်'}</span>
-          </Link>
+          <div className="site-nav-top">
+            <Link to="/" className="site-logo">
+              {s.logo ? <img src={s.logo} alt="" aria-hidden="true" /> : <img src="/icons/umtk-logo.png" alt="" aria-hidden="true" />}
+              <span>{s.company_name || 'အိမ်ခြံမြေစနစ်'}</span>
+            </Link>
+            <div className="site-actions">
+              <NavLink to="/favorites" className={({ isActive }) => `nav-fav${isActive ? ' active' : ''}`} title={t('သိမ်းထားသော စာရင်းများ')}>
+                ❤️{favIds.length > 0 ? <span className="fav-count">{favIds.length}</span> : null}
+              </NavLink>
+              <ThemeBar topbar />
+              <div className="site-login">
+                <Link to="/portal/login" className="site-login-btn"><IconUser /> {t('ဝင်ရန်')}</Link>
+              </div>
+            </div>
+          </div>
           <div className="site-links">
             <NavLink to="/" end className={({ isActive }) => (isActive ? 'active' : '')}>{t('ပင်မ')}</NavLink>
             <NavLink to="/properties" className={({ isActive }) => (isActive ? 'active' : '')}>{t('အိမ်ခြံမြေများ')}</NavLink>
@@ -78,17 +89,6 @@ export default function SiteLayout() {
             <NavLink to="/about" className={({ isActive }) => (isActive ? 'active' : '')}>{t('အကြောင်း')}</NavLink>
             <NavLink to="/contact" className={({ isActive }) => (isActive ? 'active' : '')}>{t('ဆက်သွယ်ရန်')}</NavLink>
             <NavLink to="/agents" className={({ isActive }) => (isActive ? 'active' : '')}>{t('အကျိုးဆောင်များ')}</NavLink>
-          </div>
-          <div className="site-actions">
-            <NavLink to="/favorites" className={({ isActive }) => `nav-fav${isActive ? ' active' : ''}`} title={t('သိမ်းထားသော စာရင်းများ')}>
-              ❤️{favIds.length > 0 ? <span className="fav-count">{favIds.length}</span> : null}
-            </NavLink>
-            <ThemeBar topbar />
-            <div className="site-login">
-              <Link to="/portal/login" className="site-login-btn">
-                <IconUser /> {t('ဝင်ရန်')}
-              </Link>
-            </div>
           </div>
           <button type="button" ref={menuBtnRef}
             className={`site-menu-btn ${menuOpen ? 'open' : ''}`}
