@@ -110,7 +110,7 @@ export default function Login() {
         <aside className="pl-brand">
           <div className="pl-brand-top">
             <div className="pl-logo">
-              {settings?.logo ? <img src={settings.logo} alt="logo" /> : <span>⚙️</span>}
+              {settings?.logo ? <img src={settings.logo} alt={`${h1} logo`} /> : <img src="/icons/umtk-logo.png" alt={`${h1} logo`} />}
             </div>
             <div className="pl-brand-name">{h1}</div>
           </div>
