@@ -40,7 +40,7 @@ export function isEffectivelyPaid(user, cfg) {
   }
   // paid mode
   if (!user) return false;
-  if (user.plan_tier !== 'paid') return false;
+  if (!['paid', 'totally_free'].includes(user.plan_tier)) return false;
   if (!user.plan_until) return true; // သက်တမ်း အကန့်အသတ်မဲ့
   return new Date(user.plan_until) > new Date();
 }

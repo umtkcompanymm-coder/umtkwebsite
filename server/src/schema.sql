@@ -53,7 +53,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT DEFAULT '';
 -- Public Marketplace — ပြင်ပ Company/Agency/Agent အကောင့်များ (role='agent')
 ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_name TEXT DEFAULT '';      -- ကုမ္ပဏီ/အေဂျင်စီ အမည်
 ALTER TABLE users ADD COLUMN IF NOT EXISTS agent_verified BOOLEAN NOT NULL DEFAULT false;  -- verified badge (admin မှ ပေး)
-ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_tier TEXT NOT NULL DEFAULT 'free';  -- 'free' | 'paid'
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_tier TEXT NOT NULL DEFAULT 'free';  -- 'free' | 'totally_free' | 'paid'
 ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_until TIMESTAMPTZ;          -- paid သက်တမ်း (NULL = အကန့်အသတ်မဲ့/current)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS listing_limit INTEGER NOT NULL DEFAULT 999999;  -- စာရင်းတင်ခြင်း အခမဲ့/အကန့်အသတ်မဲ့ (admin မှ ချိန်ညှိနိုင်)
 

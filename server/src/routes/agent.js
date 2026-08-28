@@ -117,9 +117,15 @@ router.get('/properties/:id', async (req, res) => {
 });
 
 router.post('/properties', async (req, res) => {
-  // စာရင်းတင်ခြင်း — လုံးဝ အခမဲ့ · အကန့်အသတ်မဲ့ (quota မရှိ)
+  const account = await q1('SELECT plan_tier, plan_until, listing_limit FROM users WHERE id = $1', [req.user.id]);
+  const paid = isPaid(account || {}) || account?.plan_tier === 'totally_free';
+  const total = await q1('SELECT COUNT(*)::int AS n FROM properties WHERE owner_user_id = $1', [req.user.id]);
+  // Free = စုစုပေါင်း limit မရှိ၊ တစ်နာရီ ၁၀ ခုသာ; Totally Free/Paid = post အကန့်အသတ်မရှိ
+  // စာရင်းတင်ခြင်း — Free အတွက် rate limit ကို အောက်တွင် စစ်သည်
   // Anti-spam: agent တစ်ဦး ၁ နာရီအတွင်း အများဆုံး ၁၀ ခုသာ (ပုံမှန် agent တွေကို မထိခိုက် — bot/flood သာ ပိတ်)
-  const rl = await rateStore.hit(`agent-post:${req.user.id}`, 60 * 60 * 1000, 10);
+  const rl = account?.plan_tier === 'free'
+    ? await rateStore.hit(`agent-post:${req.user.id}`, 60 * 60 * 1000, 10)
+    : { ok: true };
   if (!rl.ok) {
     const retryAfter = Math.max(1, Math.ceil(rl.retryAfterMs / 1000));
     res.set('Retry-After', String(retryAfter));

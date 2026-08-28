@@ -96,7 +96,7 @@ router.put('/users/:id', requirePerm('users.manage'), async (req, res) => {
   if (b.group_id !== undefined) { params.push(b.group_id ? parseInt(b.group_id, 10) : null); sets.push(`group_id = $${params.length}`); }
   if (Array.isArray(b.permissions)) { params.push(b.permissions); sets.push(`permissions = $${params.length}`); }
   // Monetization — agent အကောင့်၏ လစဉ်ကြေးအစီအစဉ် (plan_tier = free|paid · plan_until = သက်တမ်းဆုံးရက်)
-  if (b.plan_tier !== undefined) { params.push(['free', 'paid'].includes(b.plan_tier) ? b.plan_tier : 'free'); sets.push(`plan_tier = $${params.length}`); }
+  if (b.plan_tier !== undefined) { params.push(['free', 'totally_free', 'paid'].includes(b.plan_tier) ? b.plan_tier : 'free'); sets.push(`plan_tier = $${params.length}`); }
   if (b.plan_until !== undefined) {
     const d = b.plan_until ? new Date(b.plan_until) : null;
     params.push(d && !isNaN(d.getTime()) ? d.toISOString() : null);
@@ -105,7 +105,7 @@ router.put('/users/:id', requirePerm('users.manage'), async (req, res) => {
   if (b.agent_verified !== undefined) { params.push(!!b.agent_verified); sets.push(`agent_verified = $${params.length}`); }
   if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
   params.push(parseInt(req.params.id, 10));
-  const row = await q1(`UPDATE users SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING id, username, full_name, role, group_id, permissions, active`, params);
+  const row = await q1(`UPDATE users SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING id, username, full_name, email, phone, role, group_id, permissions, active, plan_tier, plan_until, agent_verified, listing_limit`, params);
   await logActivity(req.user, 'update_user', 'user', row.id, { username: row.username });
   res.json({ user: row });
 });

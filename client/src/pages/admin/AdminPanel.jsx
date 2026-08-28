@@ -31,7 +31,7 @@ const isFullSettings = (s) => !!s && typeof s === 'object' && ('smtp_enabled' in
 // (ကြော်ငြာများ + အသိပညာကို sidebar "Website" အဖွဲ့သို့ ရွှေ့ထားသည် — Announcements.jsx / Knowledge.jsx)
 const ADMIN_TABS = [
   { key: 'users', label: 'User များ', icon: <IconShield />, perm: 'users.manage' },
-  { key: 'accounts', label: 'Company/Agent အကောင့်များ', icon: <IconGlobe />, perm: 'users.manage' },
+  { key: 'accounts', label: 'Company/Agent Plans', icon: <IconGlobe />, perm: 'users.manage' },
   { key: 'groups', label: 'User အဖွဲ့များ', icon: <IconUsers />, perm: 'groups.manage' },
   { key: 'email', label: 'အီးမေးလ် အသိပေးချက်', icon: <IconMail />, perm: 'settings.manage' },
   { key: 'units', label: 'Unit စာရင်းများ', icon: '📋', perm: 'settings.manage' },
@@ -46,6 +46,7 @@ export default function AdminPanel() {
   const perms = user?.permissions || [];
   const tabs = ADMIN_TABS.filter((t) => !t.perm || can(perms, t.perm));
   const [tab, setTab] = useState(tabs[0]?.key || 'users');
+  const [accountMode, setAccountMode] = useState('list');
   return (
     <div>
       <div className="row-between mb-4">
@@ -60,7 +61,7 @@ export default function AdminPanel() {
         ))}
       </div>
       {tab === 'users' && <UsersTab />}
-      {tab === 'accounts' && <CompanyAccountsTab />}
+      {tab === 'accounts' && <CompanyAccountsTab mode={accountMode} onModeChange={setAccountMode} />}
       {tab === 'groups' && <GroupsTab />}
       {tab === 'email' && <EmailSettingsTab />}
       {tab === 'units' && <UnitSettingsTab />}
@@ -72,11 +73,13 @@ export default function AdminPanel() {
 }
 
 /* ---------------- Company / Agent account management ---------------- */
-function CompanyAccountsTab() {
+function CompanyAccountsTab({ mode, onModeChange }) {
   const { t } = useLang();
   const { toast } = useToast();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [limitUser, setLimitUser] = useState(null);
+  const [selected, setSelected] = useState(null);
   const load = useCallback(async () => {
     try {
       const res = await api.get('/api/admin/users');
@@ -90,9 +93,10 @@ function CompanyAccountsTab() {
     catch (e) { toast(e.message, 'error'); }
   };
   if (loading) return <PageSkeleton />;
+  if (mode === 'detail' && selected) return <AccountDetailModal user={selected} onClose={() => onModeChange('list')} onSaved={() => { onModeChange('list'); load(); }} inline />;
   return (
     <div className="card card-pad">
-      <div className="row-between" style={{ marginBottom: 14, gap: 10, flexWrap: 'wrap' }}>
+        <div className="row-between" style={{ marginBottom: 14, gap: 10, flexWrap: 'wrap' }}>
         <div>
           <div className="card-title" style={{ margin: 0 }}>🏢 {t('Company/Agent အကောင့်များ')} ({items.length})</div>
           <div className="muted text-sm">{t('အကောင့်ဖွင့်ထားသူများကို စီမံခြင်း၊ လစဉ်ကြေး Plan၊ သက်တမ်းနှင့် အသုံးပြုခွင့် သတ်မှတ်ခြင်း')}</div>
@@ -105,7 +109,7 @@ function CompanyAccountsTab() {
           <tbody>{items.map((u) => {
             const paid = u.plan_tier === 'paid' && (!u.plan_until || new Date(u.plan_until) > new Date());
             return <tr key={u.id}>
-              <td><div className="bold">{u.full_name || u.username}</div><div className="text-xs muted">@{u.username}</div></td>
+              <td><button type="button" className="account-name-cell btn btn-ghost" onClick={() => { setSelected(u); onModeChange('detail'); }}><span className="bold">{u.full_name || u.username}</span><span className="text-xs muted">@{u.username}</span><span className="account-manage-link">အသေးစိတ် စီမံရန် →</span></button></td>
               <td className="text-sm">{u.email || '—'}{u.phone ? ` · ${u.phone}` : ''}</td>
               <td><span className="badge" style={{ background: paid ? '#fef3c7' : 'var(--surface-2)', color: paid ? '#92400e' : 'var(--text-2)' }}>{paid ? '⭐ Paid' : 'Free'}</span><div className="text-xs muted">{u.plan_until ? String(u.plan_until).slice(0, 10) : t('သက်တမ်းမကုန်')}</div></td>
               <td><span className="bold">{u.listing_limit ?? '—'}</span> {t('ခု')}</td>
@@ -113,14 +117,64 @@ function CompanyAccountsTab() {
               <td><div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                 <button className="btn btn-sm btn-outline" onClick={() => update(u, { active: !u.active }, u.active ? t('အကောင့် ပိတ်ပြီးပါပြီ') : t('အကောင့် ဖွင့်ပြီးပါပြီ'))}>{u.active ? t('ပိတ်မည်') : t('ဖွင့်မည်')}</button>
                 <button className="btn btn-sm btn-outline" onClick={() => update(u, { plan_tier: paid ? 'free' : 'paid', plan_until: paid ? null : new Date(Date.now() + 30 * 86400000).toISOString() }, t('Plan သိမ်းပြီးပါပြီ'))}>{paid ? 'Free' : '⭐ Paid 30d'}</button>
-                <button className="btn btn-sm btn-outline" onClick={() => { const value = window.prompt(t('စာရင်း Limit အရေအတွက်'), String(u.listing_limit ?? 5)); if (value !== null && /^\\d+$/.test(value)) update(u, { listing_limit: Number(value) }, t('စာရင်း Limit သိမ်းပြီးပါပြီ')); }}>{t('Limit')}</button>
+                <button className="btn btn-sm btn-outline" onClick={() => setLimitUser(u)}>{t('Limit')}</button>
               </div></td>
             </tr>;
           })}</tbody>
         </table></div></div>
       )}
+      <LimitModal user={limitUser} onClose={() => setLimitUser(null)} onSaved={() => { setLimitUser(null); load(); }} />
     </div>
   );
+}
+
+function AccountDetailModal({ user, onClose, onSaved, inline = false }) {
+  const { t } = useLang();
+  const { toast } = useToast();
+  const [plan, setPlan] = useState('free');
+  const [until, setUntil] = useState('');
+  const [limit, setLimit] = useState('5');
+  const [ads, setAds] = useState(false);
+  const [direct, setDirect] = useState(false);
+  useEffect(() => { if (user) { setPlan(user.plan_tier || 'free'); setUntil(user.plan_until ? String(user.plan_until).slice(0, 10) : ''); setLimit(String(user.listing_limit ?? 5)); setAds(['totally_free', 'paid'].includes(user.plan_tier)); setDirect(['totally_free', 'paid'].includes(user.plan_tier)); } }, [user]);
+  if (!user) return null;
+  const save = async () => {
+    if (!/^\\d+$/.test(limit)) { toast(t('စာရင်း Limit ကို ဂဏန်းဖြင့် ထည့်ပါ'), 'warning'); return; }
+    try { await api.put(`/api/admin/users/${user.id}`, { plan_tier: plan, plan_until: until || null, listing_limit: Number(limit) }); toast(t('Subscription Plan သိမ်းပြီးပါပြီ')); onSaved(); }
+    catch (e) { toast(e.message, 'error'); }
+  };
+  if (inline) return <div className="card card-pad"><div className="row-between" style={{ gap: 12, marginBottom: 16 }}><div><h2 style={{ margin: 0 }}>🏢 {user.full_name || user.username}</h2><div className="muted text-sm">{t('Company/Agent အကောင့် အသေးစိတ် စီမံရန်')}</div></div><button className="btn btn-ghost" onClick={onClose}>← {t('စာရင်းသို့ ပြန်')}</button></div><div className="hint" style={{ marginBottom: 14 }}>{t('ဤ Company/Agent အကောင့်တစ်ခုလုံးကို ဒီနေရာမှ စီမံနိုင်ပါသည်')}</div><div className="grid grid-2"><div><div className="text-xs muted">{t('Username')}</div><div className="bold">@{user.username}</div></div><div><div className="text-xs muted">{t('Email')}</div><div className="bold">{user.email || '—'}</div></div><div className="field"><label>{t('Subscription Plan')}</label><select className="select" value={plan} onChange={(e) => setPlan(e.target.value)}><option value="free">Free — Unlimited total / 1 hour 10 posts</option><option value="totally_free">Totally Free — All features</option><option value="paid">Paid — All features</option></select></div><div className="field"><label>{t('Plan သက်တမ်းကုန်ဆုံးရက်')}</label><input className="input" type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></div><div className="field"><label>{t('Post တင်ခွင့် Limit')}</label><input className="input" type="number" min="0" value={limit} onChange={(e) => setLimit(e.target.value)} /></div><div><div className="text-xs muted">{t('လက်ရှိအခြေအနေ')}</div><div className="bold">{user.active ? t('ဖွင့်ထား') : t('ပိတ်ထား')}</div></div></div><div className="card" style={{ padding: 14, marginTop: 16 }}><div className="bold">Feature Controls</div><label className="row" style={{ gap: 8, marginTop: 10 }}><input type="checkbox" checked={ads} onChange={(e) => setAds(e.target.checked)} /> {t('ကြော်ငြာတင်ခွင့်')}</label><label className="row" style={{ gap: 8, marginTop: 8 }}><input type="checkbox" checked={direct} onChange={(e) => setDirect(e.target.checked)} /> {t('ဖောက်သည်နှင့် တိုက်ရိုက်ဆက်သွယ်ခွင့်')}</label></div>    <div className="hint" style={{ marginTop: 16 }}>{t('Payment မှတ်တမ်းနှင့် Plan သက်တမ်းကို ဤ Account နှင့်အတူ စီမံနိုင်ပါသည်')}</div><div className="row" style={{ justifyContent: 'flex-end', marginTop: 16 }}><button className="btn btn-primary" onClick={save}>{t('သိမ်းမည်')}</button></div></div>;
+  return <Modal open onClose={onClose} title={`🏢 ${user.full_name || user.username}`} size="lg"
+    footer={<div className="row"><button className="btn btn-ghost" onClick={onClose}>{t('ပိတ်မည်')}</button><button className="btn btn-primary" onClick={save}>{t('သိမ်းမည်')}</button></div>}>
+    <div className="hint" style={{ marginBottom: 14 }}>{t('ဤ Company/Agent အကောင့်တစ်ခုလုံးကို ဒီနေရာမှ စီမံနိုင်ပါသည်')}</div>
+    <div className="grid grid-2">
+      <div><div className="text-xs muted">{t('Username')}</div><div className="bold">@{user.username}</div></div>
+      <div><div className="text-xs muted">{t('Email')}</div><div className="bold">{user.email || '—'}</div></div>
+      <div><div className="text-xs muted">{t('အခြေအနေ')}</div><div className="bold">{user.active ? t('ဖွင့်ထား') : t('ပိတ်ထား')}</div></div>
+      <div><div className="text-xs muted">{t('Plan')}</div><div className="bold">{user.plan_tier === 'paid' ? '⭐ Paid' : 'Free'}</div></div>
+      <div><div className="text-xs muted">{t('သက်တမ်း')}</div><div className="bold">{user.plan_until ? String(user.plan_until).slice(0, 10) : t('သက်တမ်းမကုန်')}</div></div>
+    </div>
+    <div className="hint" style={{ marginTop: 12 }}>{t('Payment မှတ်တမ်းနှင့် အသေးစိတ် Plan များကို ဤ Account detail အောက်တွင် စီမံနိုင်ပါသည်')}</div>
+
+  </Modal>;
+}
+
+function LimitModal({ user, onClose, onSaved }) {
+  const { t } = useLang();
+  const { toast } = useToast();
+  const [value, setValue] = useState('5');
+  useEffect(() => { if (user) setValue(String(user.listing_limit ?? 5)); }, [user]);
+  if (!user) return null;
+  const save = async () => {
+    if (!/^\\d+$/.test(value)) { toast(t('ဂဏန်းဖြင့်သာ ထည့်ပါ'), 'warning'); return; }
+    try { await api.put(`/api/admin/users/${user.id}`, { listing_limit: Number(value) }); toast(t('စာရင်း Limit သိမ်းပြီးပါပြီ')); onSaved(); }
+    catch (e) { toast(e.message, 'error'); }
+  };
+  return <Modal open onClose={onClose} title={`📋 ${t('စာရင်း Limit')} — ${user.full_name || user.username}`} size="sm"
+    footer={<div className="row"><button className="btn btn-ghost" onClick={onClose}>{t('ပိတ်မည်')}</button><button className="btn btn-primary" onClick={save}>{t('သိမ်းမည်')}</button></div>}>
+    <div className="field"><label>{t('စာရင်း Limit အရေအတွက်')}</label><input className="input" type="number" min="0" step="1" value={value} onChange={(e) => setValue(e.target.value)} autoFocus /></div>
+    <div className="hint">{t('ဤ Company/Agent အကောင့် တင်နိုင်သော အိမ်ခြံမြေစာရင်း အများဆုံးအရေအတွက်')}</div>
+  </Modal>;
 }
 
 /* ---------------- Property Alerts (Website မှ စာရင်းသွင်းသူများ) ---------------- */
@@ -192,7 +246,8 @@ function UsersTab() {
   const load = useCallback(async () => {
     try {
       const u = await api.get('/api/admin/users');
-      setUsers(u.items);
+      // User tab သည် internal staff/user များသာ — Company/Agent များကို သီးခြား tab တွင် စီမံသည်
+      setUsers((u.items || []).filter((item) => item.role !== 'agent'));
     }
     catch (e) { toast(e.message, 'error'); }
     // အဖွဲ့စာရင်း — users.manage သာရှိပြီး groups.manage မရှိသူများအတွက် ချို့ယွင်းမှု မဖြစ်စေရန် သီးခြားခေါ်သည် (မရလျှင် ဗလာဖြင့်ထား)
