@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="my">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="အိမ်၊ ခြံ၊ မြေ အရောင်း/အငှား အကျိုးဆောင် — ယုံကြည်စိတ်ချရသော အိမ်ခြံမြေဝန်ဆောင်မှု" />
+    <meta name="theme-color" content="#14532d" />
+    <title>အိမ်ခြံမြေစီမံခန့်ခွဲမှုစနစ်</title>
+    <link rel="icon" type="image/png" href="/icons/umtk-logo.png" />
+    <link rel="icon" href="/favicon.ico" />
+    <!-- Font subsets — ပထမဆုံး paint မတိုင်မီ ရောက်ရန် preload (crossorigin မဖြစ်မနေ — font fetch သည် CORS mode)
+         latin (nav/ဈေးနှုန်းများ) + myanmar (LCP hero ခေါင်းစဉ်) — နှစ်ခုလုံး ကြိုရောက်လျှင် font swap ကြောင့် layout shift မဖြစ် -->
+    <!-- fetchpriority=high — font များသည် LCP (hero ခေါင်းစဉ်) အတွက် အရေးပါသည် — render-blocking JS နှင့် bandwidth
+         ယှဉ်ပြိုင်ရာတွင် နောက်မကျစေရန် ဦးစားပေးသည် (နောက်ကျလျှင် font swap ဖြင့် LCP နောက်ကျသည်) -->
+    <link rel="preload" href="/fonts/Pyidaungsu-latin.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high" />
+    <link rel="preload" href="/fonts/Pyidaungsu-myanmar.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high" />
+    <!-- Homepage ဒေတာ API များကို t=0 ကပင် ဒေါင်း (fetch preload) — React mount နောက် (2.3s) ရောက်မည့်အစား
+         FCP မတိုင်မီ ရောက်၍ properties/banner များ render ချိန် TBT window (FCP→TTI) ပြင်ပ ဖြစ်စေသည် -->
+    <link rel="preload" href="/api/public/properties?limit=9" as="fetch" crossorigin fetchpriority="low" />
+    <link rel="preload" href="/api/public/announcements" as="fetch" crossorigin fetchpriority="low" />
+    <link rel="preload" href="/api/public/regions" as="fetch" crossorigin fetchpriority="low" />
+    <!-- Hero (Burmese) စာသား font swap ကြောင့် layout shift မဖြစ်ရန် — preload ပြီးသား font ကို main.jsx တွင်
+         React mount မတိုင်မီ parse/apply လုပ်စေသည် (preload ဖြင့် network မစောင့်ရပါ — parse သာ စောင့်သည်) -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <!-- Open Graph (default — per-property overridden at runtime) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="/" />
+    <meta property="og:site_name" content="အိမ်ခြံမြေစနစ်" />
+    <meta property="og:title" content="အိမ်ခြံမြေစီမံခန့်ခွဲမှုစနစ်" />
+    <meta property="og:description" content="အိမ်၊ ခြံ၊ မြေ အရောင်း/အငှား အကျိုးဆောင် — ယုံကြည်စိတ်ချရသော အိမ်ခြံမြေဝန်ဆောင်မှု" />
+    <meta property="og:image" content="/icons/icon-512.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

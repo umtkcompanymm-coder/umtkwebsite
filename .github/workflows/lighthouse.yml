@@ -1,0 +1,98 @@
+name: Lighthouse CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lighthouse:
+    name: Lighthouse score audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: realestate
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      # ⚠️ CI-only credentials — never used in production (AUTO_SETUP seeds schema + a
+      #    fresh admin into this throwaway DB; JWT_SECRET is a random CI value ≥32 chars)
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/realestate
+      JWT_SECRET: ci-lighthouse-${{ github.run_id }}-${{ github.run_attempt }}-0123456789abcdef
+      AUTO_SETUP: 'true'
+      PORT: '3001'
+      SITE_URL: http://localhost:3001
+      PDF_WARM: '0'
+      LH_CI_URL: http://localhost:3001
+      LH_CI_PRESET: desktop
+      # test:a11y uses the preinstalled system Chrome (channel:'chrome') — no browser download
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            client/package-lock.json
+
+      - name: Install server deps
+        working-directory: server
+        run: npm ci
+
+      - name: Install client deps
+        working-directory: client
+        run: npm ci
+
+      - name: Build client (production)
+        working-directory: client
+        run: npm run build
+
+      - name: Start API server (AUTO_SETUP applies schema + defaults)
+        working-directory: server
+        run: |
+          nohup npm start > /tmp/api-server.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:3001/api/public/settings > /dev/null 2>&1; then
+              echo "✅ server up after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "❌ server did not start — log tail:"; tail -50 /tmp/api-server.log
+          exit 1
+
+      - name: Seed sample properties (for the detail page audit)
+        working-directory: server
+        run: npm run seed
+
+      - name: Run Lighthouse CI (lh:ci)
+        working-directory: server
+        run: npm run lh:ci
+
+      - name: Run axe-core a11y regression (Playwright)
+        working-directory: server
+        run: npx playwright test
+
+      - name: Upload Lighthouse reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse-ci-reports
+          path: lighthouse/ci/
+          if-no-files-found: warn

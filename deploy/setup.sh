@@ -1,0 +1,275 @@
+#!/usr/bin/env bash
+# ============================================================
+# UMTK Real Estate — z.com Cloud VPS တစ်ခါနှိပ်ရုံ install script
+#
+# Target: Ubuntu 20.04 / 22.04 LTS (z.com Cloud VPS — Cloud Panel မှ
+#         ဖန်တီးထားသော VM) · root / sudo ဖြင့် run ပါ
+#
+# Usage:
+#   sudo bash setup.sh                                   # အနည်းဆုံး
+#   sudo bash setup.sh --domain yourdomain.com           # domain ပါထည့် (SITE_URL + nginx)
+#   sudo bash setup.sh --domain yourdomain.com --with-ssl  # SSL (Let's Encrypt) ပါထည့်
+#
+# Options:
+#   --domain DOMAIN   Site domain (e.g. realestate.myanmar.com)
+#   --with-ssl        Let's Encrypt SSL တပ်ရန် (--domain လိုအပ် · DNS က VPS IP ကို ညွှန်ပြီးမှ)
+#   --db-pass PASS    PostgreSQL password (မထည့်လျှင် random ထုတ်ပေးသည်)
+#   --db-user USER    PostgreSQL role name (default: reapp)
+#   --db-name NAME    Database name (default: realestate)
+#   --app-dir DIR     App directory (default: /opt/realestate)
+#
+# ပြန်ပြန် run လည်း ရသည် (idempotent — .env ထဲက ရှိပြီးသား custom values မပျက်)
+# ============================================================
+set -euo pipefail
+
+# ---------- Config ----------
+DB_USER="reapp"
+DB_NAME="realestate_db"
+APP_DIR="/opt/realestate"
+DOMAIN=""
+WITH_SSL=0
+DB_PASS="UMTK@121317"   # သင့်ထည့်ထားသော password — --db-pass ဖြင့် ပြောင်းနိုင်
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --domain)   DOMAIN="$2"; shift 2 ;;
+    --with-ssl) WITH_SSL=1; shift ;;
+    --db-pass)  DB_PASS="$2"; shift 2 ;;
+    --db-user)  DB_USER="$2"; shift 2 ;;
+    --db-name)  DB_NAME="$2"; shift 2 ;;
+    --app-dir)  APP_DIR="$2"; shift 2 ;;
+    *) echo "Unknown option: $1"; exit 1 ;;
+  esac
+done
+
+# ---------- Preflight ----------
+if [[ $EUID -ne 0 ]]; then
+  echo "❌ Please run with sudo:  sudo bash setup.sh"
+  exit 1
+fi
+# URL-encode (password ထဲက @ : / # ? & စသည်တို့ကြောင့် connection string မပျက်စေရန်)
+urlencode() {
+  local s="$1"
+  s="${s//%/%25}"     # % ကို အရင်ဆုံး encode (နှစ်ခါ encode မဖြစ်စေရန်)
+  s="${s//@/%40}"
+  s="${s//:/%3A}"
+  s="${s//\//%2F}"   # pattern ထဲက / ကို \  ဖြင့် escape
+  s="${s//#/%23}"
+  s="${s//\?/%3F}"   # pattern ထဲက ? ကို \  ဖြင့် escape (မဟုတ်ရင် စာလုံးတိုင်းနှင့် match)
+  s="${s//&/%26}"
+  s="${s//+/%2B}"
+  s="${s//=/%3D}"
+  s="${s// /%20}"
+  printf '%s' "$s"
+}
+DB_PASS_ENC="$(urlencode "$DB_PASS")"
+echo "ℹ️  PostgreSQL password for user '$DB_USER': $DB_PASS"
+echo "   → DATABASE_URL ထဲတွင် URL-encoded ($DB_PASS_ENC) ဖြင့် သုံးသည် (@ ပါလို့)"
+if [[ $WITH_SSL -eq 1 && -z "$DOMAIN" ]]; then
+  read -rp "Domain name (for SSL): " DOMAIN
+fi
+
+log() { echo; echo "==> $*"; }
+
+# ---------- aaPanel (z.com Private Hosting) coexistence ----------
+# aaPanel သည် ၎င်း၏ ကိုယ်ပိုင် nginx/php-fpm ကို port 80/443 တွင် ဖွင့်ထားတတ်သည် —
+# ဤ script ၏ nginx နှင့် port မတိုက်စေရန် ဦးစွာ ရပ်ပေးသည်။
+# (aaPanel panel ကိုယ်တိုင် port 8888 တွင် ဆက်အလုပ်လုပ်နေမည် · ၎င်း၏ data/site များ မဖျက်ပါ)
+if [[ -d /www/server ]]; then
+  echo "ℹ️  aaPanel တွေ့ရသည် — ၎င်း၏ nginx/php-fpm ကို ရပ်ပါမည် (port 80/443 လွတ်စေရန်)"
+  /etc/init.d/nginx stop >/dev/null 2>&1 || systemctl stop nginx >/dev/null 2>&1 || true
+  pkill -f php-fpm >/dev/null 2>&1 || true
+  chkconfig --del nginx >/dev/null 2>&1 || update-rc.d nginx remove >/dev/null 2>&1 || true
+fi
+
+# ---------- 1. System packages ----------
+log "1/11 — System packages (PostgreSQL, Nginx, Chromium libs for PDF)"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+# Headless Chromium (PDF export) system deps — libavahi-common.so.3 ကဲ့သို့ လိုအပ်သော
+# shared libraries အကုန် (Ubuntu 20.04–24.04 · t64 variant အပါအဝင် · idempotent) —
+# setup ရော update ရော တစ်နေရာတည်းမှ စီမံရန် helper script သုံးသည်
+if ! apt-get install -y --no-install-recommends postgresql postgresql-contrib nginx curl ca-certificates gnupg build-essential openssl rsync; then
+  echo "⚠️  core packages install မအောင် — ဆက်လုပ်သည်"
+fi
+bash "$(dirname "$0")/install-chrome-deps.sh" || echo "⚠️  Chromium deps install မအောင် — PDF export ကျရှုံးနိုင်သည်"
+# CloudPanel (z.com Private Hosting တွင် တပ်ထားသော panel — https://<IP>:8443) သည်
+# system nginx ကိုပဲ သုံးသည် — ကျွန်တော်တို့ vhost နဲ့ အတူနေနိုင်လို့ ဘာမှ ရပ်စရာ မလို။
+
+# ---------- 2. Node.js 20 ----------
+log "2/11 — Node.js (20 LTS)"
+if ! command -v node >/dev/null 2>&1 || [[ "$(node -v | tr -d 'v' | cut -d. -f1)" -lt 18 ]]; then
+  curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+  apt-get install -y nodejs
+fi
+echo "Node: $(node -v) · npm: $(npm -v)"
+
+# ---------- 3. PostgreSQL role + database ----------
+log "3/11 — PostgreSQL start + role + database"
+systemctl enable --now postgresql || service postgresql start
+sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='${DB_USER}'" | grep -q 1 || \
+  sudo -u postgres psql -c "CREATE ROLE ${DB_USER} LOGIN PASSWORD '${DB_PASS}'"
+sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'" | grep -q 1 || \
+  sudo -u postgres createdb -O "${DB_USER}" "${DB_NAME}"
+echo "✅ DB role '$DB_USER' + database '$DB_NAME' ready"
+
+# ---------- 4. App code ----------
+log "4/11 — Get app code → ${APP_DIR}"
+if [[ ! -d "$APP_DIR/.git" ]]; then
+  mkdir -p "$(dirname "$APP_DIR")"
+  if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+    # private repo — GITHUB_TOKEN ထည့်ထားလျှင် ဒီအတိုင်း clone (token ကို run ချိန်တွင် export လုပ်ပါ)
+    git clone "https://x-access-token:${GITHUB_TOKEN}@github.com/heinzawkounibiz-bit/realestatenewapp.git" "$APP_DIR"
+  else
+    # private repo — username/token ကို prompt တွင် ရိုက်ထည့်ပါ (password နေရာတွင် GitHub Personal Access Token)
+    git clone https://github.com/heinzawkounibiz-bit/realestatenewapp.git "$APP_DIR"
+  fi
+else
+  git -C "$APP_DIR" pull --ff-only || echo "ℹ️  pull failed — continuing with existing code"
+fi
+
+# ---------- 5. server/.env ----------
+log "5/11 — server/.env (existing custom values မပျက်)"
+cd "$APP_DIR/server"
+[[ -f .env ]] || cp .env.example .env
+
+upsert_env() { # key value — sed | delimiter ဖြင့် (&/| ပါသော value မဖြစ်စေရန် သတိပြု)
+  local key="$1" val="$2"
+  if grep -q "^${key}=" .env; then
+    sed -i "s|^${key}=.*|${key}=${val}|" .env
+  else
+    echo "${key}=${val}" >> .env
+  fi
+}
+upsert_env DATABASE_URL "postgres://${DB_USER}:${DB_PASS_ENC}@localhost:5432/${DB_NAME}"
+upsert_env PORT "3001"
+upsert_env JWT_SECRET "$(openssl rand -hex 48)"
+upsert_env TRUST_PROXY "true"
+upsert_env MAX_UPLOAD_MB "200"
+if [[ -n "$DOMAIN" ]]; then
+  upsert_env SITE_URL "https://${DOMAIN}"
+  upsert_env SITE_URLS "https://www.${DOMAIN}"
+fi
+
+# ---------- 6. Server dependencies + Chromium (PDF) ----------
+log "6/11 — Server npm install + headless Chromium (PDF export အတွက်)"
+cd "$APP_DIR/server"
+npm install --no-audit --no-fund
+npx puppeteer browsers install chrome
+
+# ---------- 7. Database setup ----------
+log "7/11 — DB schema + admin user (idempotent)"
+cd "$APP_DIR/server"
+npm run setup
+
+# ---------- 8. Client build ----------
+log "8/11 — Client (React) build"
+cd "$APP_DIR/client"
+npm install --no-audit --no-fund
+npm run build
+
+# ---------- 9. Uploads dir ----------
+log "9/11 — server/uploads directory"
+mkdir -p "$APP_DIR/server/uploads"
+echo "✅ Uploads dir ready (media files များကို ဒီနေရာမှာ သိမ်းမည်)"
+
+# ---------- 10. PM2 ----------
+log "10/11 — PM2 process manager (restart/reboot ဖြစ်တိုင်း အလိုအလျောက် ပြန်ဖွင့်)"
+if ! command -v pm2 >/dev/null 2>&1; then
+  npm install -g pm2
+fi
+cd "$APP_DIR/server"
+pm2 start src/index.js --name re-app
+pm2 save
+pm2 startup systemd -u root --hp /root >/dev/null 2>&1 || true
+systemctl enable pm2-root >/dev/null 2>&1 || true
+
+# ---------- 11. Nginx + SSL ----------
+log "11/11 — Nginx reverse proxy (port 80/443 → 3001)"
+if [[ -n "$DOMAIN" ]]; then
+  # CloudPanel သည် ၎င်း၏ ကိုယ်ပိုင် clp-nginx service ကို သုံးသည် (config /etc/nginx အတူတူ —
+  # sites-enabled ကို ဖတ်သည်) · ရိုးရိုး server ဆိုလျှင် nginx service
+  NGINX_SVC="nginx"
+  if systemctl list-unit-files 2>/dev/null | grep -q '^clp-nginx'; then NGINX_SVC="clp-nginx"; fi
+
+  cat > /etc/nginx/sites-enabled/realestate <<EOF
+server {
+  listen 80;
+  listen [::]:80;   # IPv6 — curl/browser က ::1 သုံးလျှင် listen မရှိလျှင် catch-all 444 ဖမ်းခံရမည်
+  server_name ${DOMAIN} www.${DOMAIN};
+
+  client_max_body_size 200M;
+  gzip on;
+  gzip_types text/plain text/css application/json application/javascript image/svg+xml;
+
+  location / {
+    proxy_pass http://127.0.0.1:3001;
+    proxy_http_version 1.1;
+    proxy_set_header Host \$host;
+    proxy_set_header X-Real-IP \$remote_addr;
+    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto \$scheme;
+  }
+}
+EOF
+  echo "✅ Nginx vhost ရေးပြီး → /etc/nginx/sites-enabled/realestate (${DOMAIN})"
+  # test + reload — မအောင်လဲ app က PM2 (port 3001) တွင် အလုပ်လုပ်နေဦးမည် (သတိပေးချက်သာ)
+  if (command -v nginx >/dev/null 2>&1 && nginx -t >/dev/null 2>&1) || (command -v clp-nginx >/dev/null 2>&1 && clp-nginx -t >/dev/null 2>&1); then
+    echo "✅ nginx config valid — reloading ${NGINX_SVC}"
+    systemctl reload "$NGINX_SVC" 2>/dev/null || systemctl restart "$NGINX_SVC" 2>/dev/null || nginx -s reload >/dev/null 2>&1 || true
+  else
+    echo "⚠️  nginx test မအောင်ပါ — vhost ကို /etc/nginx/sites-enabled/realestate တွင် ရေးထားပြီးပြီ။"
+    echo "   server ပေါ်တွင် ကိုယ်တိုင် reload: sudo systemctl reload ${NGINX_SVC}"
+  fi
+else
+  echo "ℹ️  --domain မထည့်ထားလို့ Nginx site ကို မတပ်ပါ — deploy/nginx-realestate.conf ကို ကိုယ်တိုင်တပ်ပါ (guide ကြည့်ပါ)"
+fi
+
+if [[ $WITH_SSL -eq 1 && -n "$DOMAIN" ]]; then
+  apt-get install -y certbot python3-certbot-nginx
+  if certbot --nginx -d "$DOMAIN" -d "www.${DOMAIN}" --non-interactive --agree-tos -m "admin@${DOMAIN}" --redirect; then
+    echo "✅ Let's Encrypt SSL installed"
+    # CloudPanel server များတွင် certbot က default.conf ထဲ ကျွန်တော်တို့ domain အတွက်
+    # 'return 444' + ssl_reject_handshake block ထည့်တတ်သည် (site ပိတ်ပစ်သည်) —
+    # letsencrypt cert ပါသော block ကိုသာ ဖယ်၍ catch-all ကိုသာ ထားသည်
+    if command -v python3 >/dev/null 2>&1 && [[ -f /etc/nginx/sites-enabled/default.conf ]]; then
+      python3 - "${DOMAIN}" <<'PY'
+import re, sys
+domain = sys.argv[1]
+p = '/etc/nginx/sites-enabled/default.conf'
+s = open(p).read()
+blocks = re.findall(r'server\s*{[^}]*}', s, re.S)
+keep = [b for b in blocks if 'letsencrypt' not in b and 'managed by Certbot' not in b]
+if len(keep) != len(blocks):
+    open(p, 'w').write('\n'.join(keep) + '\n')
+    print('ℹ️  cleaned certbot 444 block from default.conf')
+PY
+      nginx -t >/dev/null 2>&1 && systemctl reload "$NGINX_SVC" 2>/dev/null || true
+    fi
+  else
+    echo "⚠️  SSL auto-install မအောင်ပါ — DNS မပျံ့သေးခြင်း သို့မဟုတ် CloudPanel nginx နှင့် ဆက်စပ်မှု ဖြစ်နိုင်သည်။"
+    echo "   DNS ပျံ့ပြီးမှ ဒီ command ဖြင့် ပြန်တပ်ပါ:"
+    echo "   sudo certbot --nginx -d ${DOMAIN} -d www.${DOMAIN} --redirect"
+    echo "   (CloudPanel UI → Site → SSL Settings မှလဲ တပ်နိုင်သည်)"
+  fi
+fi
+
+# ---------- Daily backup (pg_dump + uploads) ----------
+mkdir -p /opt/realestate-backups
+cat > /etc/cron.d/realestate-backup <<EOF
+# UMTK Real Estate — daily DB dump + uploads copy (keep 14 days)
+30 2 * * * root pg_dump "postgres://${DB_USER}:${DB_PASS_ENC}@localhost:5432/${DB_NAME}" -F c -f /opt/realestate-backups/db-\$(date +\%F).dump && find /opt/realestate-backups -name 'db-*.dump' -mtime +14 -delete && rsync -a --delete "${APP_DIR}/server/uploads/" /opt/realestate-backups/uploads/
+EOF
+echo "✅ Daily backup cron installed → /opt/realestate-backups"
+
+# ---------- Done ----------
+log "🎉 Setup complete!"
+echo "──────────────────────────────────────────────────"
+echo "App dir:    ${APP_DIR}"
+echo "Website:    http://localhost:3001"
+[[ -n "$DOMAIN" ]] && echo "Public:     http://${DOMAIN}  (SSL: $([[ $WITH_SSL -eq 1 ]] && echo yes || echo no))"
+echo "Admin login:  /app  →  admin / admin123   (ပထမဆုံး login ပြီး password ချက်ချင်းပြောင်းပါ)"
+echo "Logs:         pm2 logs re-app"
+echo "Restart:      pm2 restart re-app"
+echo "DB backup:    /opt/realestate-backups (နေ့စဉ် 02:30)"
+echo "──────────────────────────────────────────────────"

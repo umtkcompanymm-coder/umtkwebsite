@@ -1,0 +1,102 @@
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import { BrowserRouter } from 'react-router-dom';
+import App from './App.jsx';
+import { AuthProvider } from './context/AuthContext.jsx';
+import { SettingsProvider } from './context/SettingsContext.jsx';
+import { LangProvider } from './context/LangContext.jsx';
+import PasswordConfirm from './components/PasswordConfirm.jsx';
+import { ConfirmProvider } from './components/ConfirmDialog.jsx';
+// base + site — homepage အားလုံး (ကမ္ဘာလုံး) · admin.css ကို AdminLayout (lazy) မှ,
+// map.css ကို SiteMap/MapDrawer (lazy routes) မှ သီးခြား load — homepage တွင်
+// admin/map CSS (90KB+) မဆွဲတော့ဘဲ payload သေးစေရန်
+import './styles/base.css';
+import './styles/site.css';
+
+// Brand flash ကာကွယ်ရန် — server ထည့်ပေးသော <meta name="re-brand"> (production) သို့မဟုတ်
+// localStorage မှ ယခင် သိမ်းထားသော ကုမ္ပဏီနာမည်ကို React မတင်မီ ချက်ချင်း ထည့်သည်
+// (server-side injection မရှိသော dev/offline အခြေအနေများအတွက်ပါ ကာကွယ်မှု)
+(function bootBrand() {
+  try {
+    const injected = (() => {
+      try {
+        const m = document.querySelector('meta[name="re-brand"]');
+        return m ? JSON.parse(m.getAttribute('content') || 'null') : null;
+      } catch { return null; }
+    })();
+    const b = injected || JSON.parse(localStorage.getItem('re_brand_cache') || 'null');
+    if (b && b.name) {
+      document.title = b.name;
+      const og = document.querySelector('meta[property="og:title"]');
+      if (og) og.setAttribute('content', b.name);
+      const ogSite = document.querySelector('meta[property="og:site_name"]');
+      if (ogSite) ogSite.setAttribute('content', b.name);
+      if (b.tagline) {
+        const d = document.querySelector('meta[name="description"]');
+        if (d) d.setAttribute('content', b.tagline);
+        const od = document.querySelector('meta[property="og:description"]');
+        if (od) od.setAttribute('content', b.tagline);
+      }
+      if (b.theme) {
+        const tc = document.querySelector('meta[name="theme-color"]');
+        if (tc) tc.setAttribute('content', b.theme);
+      }
+      // တင်ထားသော logo — tab icon + social preview (og:image) တွင် ကုမ္ပဏီ logo ပေါ်ရန်
+      if (b.logo) {
+        const abs = b.logo.startsWith('http') ? b.logo : location.origin + b.logo;
+        const fav = document.querySelector('link[rel="icon"]');
+        if (fav) fav.setAttribute('href', abs);
+        const ogImg = document.querySelector('meta[property="og:image"]');
+        if (ogImg) ogImg.setAttribute('content', abs);
+      }
+    }
+  } catch { /* silent */ }
+})();
+
+// PWA — service worker ကို background တွင် register (install လုပ်လို့ရအောင်)
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    // updateViaCache:'none' — SW script ကို HTTP cache မှ မယူရဘဲ အမြဲ server မှ စစ်ရန် (deploy အသစ် ချက်ချင်း သက်ရောက်ရန်)
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => { /* dev/offline — silent */ });
+  });
+}
+
+// Hero (Burmese) စာသားကို ပထမဆုံး paint တည်းက Pyidaungsu ဖြင့် ပြရန် — font swap ကြောင့် layout shift (CLS) မဖြစ်စေရန်
+// font နှစ်မျိုးလုံးကို preload ထားပြီးဖြစ်၍ network မစောင့်ရပါ — parse/apply သာ စောင့်သည် (ဘေးကင်းရန် 2.5s timeout)
+(async () => {
+  if ('fonts' in document) {
+    try {
+      const safe = (p) => Promise.race([p, new Promise((r) => setTimeout(r, 2500))]);
+      await Promise.all([
+        safe(document.fonts.load('400 16px "Pyidaungsu"', 'ကြိုဆိုပါသည် ၁၂၃ အိမ်ခြံမြေ')),
+        safe(document.fonts.load('400 16px "Pyidaungsu"', 'UMTK abc 0123')),
+      ]);
+    } catch { /* silent */ }
+  }
+
+  const rootEl = document.getElementById('root');
+  const app = (
+    <React.StrictMode>
+      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <SettingsProvider>
+          <LangProvider>
+            <AuthProvider>
+              <ConfirmProvider>
+                <App />
+                <PasswordConfirm />
+              </ConfirmProvider>
+            </AuthProvider>
+          </LangProvider>
+        </SettingsProvider>
+      </BrowserRouter>
+    </React.StrictMode>
+  );
+  // Homepage — server က static nav+hero ကို #root ထဲ ထည့်ထားသည် (data-shell)
+  // hydrateRoot → React က ထို node များကို ADOPT လုပ်သည် (H1 node မပြောင်း → LCP ပထမဆုံး paint မှာတည်)
+  // အခြားစာမျက်နှာများ — createRoot (ပုံမှန် client render)
+  if (rootEl?.dataset?.shell === '1') {
+    ReactDOM.hydrateRoot(rootEl, app);
+  } else {
+    ReactDOM.createRoot(rootEl).render(app);
+  }
+})();

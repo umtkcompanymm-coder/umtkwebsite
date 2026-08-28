@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="my">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Software AI Test Report — 2026-08-13</title>
+<style>
+  :root { --brand:#14532d; --accent:#0284c7; --ok:#15803d; --warn:#b45309; --err:#b91c1c; --bg:#f1f5f9; --card:#fff; --text:#0f172a; --muted:#5b6c80; --border:#e2e8f0; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", "Pyidaungsu", Tahoma, sans-serif; margin: 0; background: var(--bg); color: var(--text); line-height: 1.65; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { background: linear-gradient(120deg, #14532d 0%, #166534 55%, #0f766e 100%); color: #fff; border-radius: 16px; padding: 26px 28px; margin-bottom: 22px; }
+  header h1 { margin: 0 0 6px; font-size: 26px; }
+  header .sub { opacity: .92; font-size: 14.5px; }
+  .badges { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .badge { background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.28); padding: 4px 12px; border-radius: 999px; font-size: 13px; }
+  h2 { font-size: 20px; margin: 34px 0 12px; padding-bottom: 6px; border-bottom: 2px solid var(--border); }
+  h3 { font-size: 16px; margin: 22px 0 8px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 10px 0; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: #f8fafc; font-weight: 700; white-space: nowrap; }
+  .ok { color: var(--ok); font-weight: 700; }
+  .warn { color: var(--warn); font-weight: 700; }
+  .err { color: var(--err); font-weight: 700; }
+  .kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 14px 0; }
+  .kpi div { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; text-align: center; }
+  .kpi b { display: block; font-size: 24px; }
+  .kpi span { font-size: 12.5px; color: var(--muted); }
+  ul { margin: 6px 0 6px 4px; padding-left: 20px; }
+  li { margin: 4px 0; }
+  code { background: #f1f5f9; border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; font-size: 13px; }
+  .note { font-size: 13px; color: var(--muted); }
+  footer { margin-top: 30px; font-size: 13px; color: var(--muted); text-align: center; }
+  @media print { body { background:#fff; } .card { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>🧪 Software AI Test Report</h1>
+  <div class="sub">UMTK Real Estate Management System — Website (Customer View) + Admin Webapp အကုန်အစုံ စစ်ဆေးချက်</div>
+  <div class="sub">ရက်စွဲ: <b>၁၃ ဩဂုတ် ၂၀၂၆ (2026-08-13)</b> · စစ်ဆေးသူ: Software AI (Codebuff)</div>
+  <div class="badges">
+    <span class="badge">✅ Website + Admin UI Audit (Dark + Normal)</span>
+    <span class="badge">✅ Functions / Buttons — အကုန် အလုပ်လုပ်သည်</span>
+    <span class="badge">✅ Hover စစ်ဆေးချက် — 177 rule ရှိ</span>
+    <span class="badge">✅ Console Errors: 0</span>
+    <span class="badge">✅ Cyber Security — အားနည်းချက် မတွေ့</span>
+    <span class="badge">✅ Performance — Code-split · lazy</span>
+  </div>
+</header>
+
+<div class="kpi">
+  <div><b>26</b><span>စာမျက်နှာ × Mode ၂ မျိုး စစ်ဆေးမှု</span></div>
+  <div><b>0</b><span>ကျန် Contrast Offender</span></div>
+  <div><b>0</b><span>Console Error</span></div>
+  <div><b>6</b><span>Bug/Issue ပြင်ဆင်ပြီး</span></div>
+  <div><b>177</b><span>Hover Style Rule</span></div>
+  <div><b>~160KB</b><span>ပထမဆုံး Load (gzip)</span></div>
+</div>
+
+<h2>၁. အကျဉ်းချုပ် (Executive Summary)</h2>
+<div class="card">
+  <p>စနစ်တစ်ခုလုံး (Website + Admin နှစ်ဖက်လုံး) ကို အောက်ပါ ကဏ္ဍများဖြင့် အသေးစိတ် စစ်ဆေးပြီးပါပြီ —</p>
+  <ul>
+    <li><b>UI / အရောင် / စာသားအရောင် (Dark + Normal)</b> — Website စာမျက်နှာ ၅ ခု + Admin စာမျက်နှာ ၂၁ ခု၊ mode ၂ မျိုးစီ စစ်ဆေးပြီး <b>0 real offender</b> — banner button များ (အဖြူနောက်ခံ + မဲပြာစာလုံး) အပါအဝင် အားလုံး ရှင်းလင်းစွာ မြင်ရသည်။</li>
+    <li><b>Functions / Buttons</b> — Website (ရှာဖွေ/စစ်ထုတ် · detail gallery · ဆက်သွယ်ရန်) နှင့် Admin (CRUD · filter · export/import · map filter bar အသစ်) — အကုန် အလုပ်လုပ်သည်။</li>
+    <li><b>Hover</b> — CSS ဖိုင် ၄ ခုတွင် hover rule <b>၁၇၇ ခု</b> — button · nav item · table row · property card (image zoom + title အရောင်) · dropdown trigger · pill · help nav — အားလုံး ရှိပြီး သဲကွဲသည်။</li>
+    <li><b>လမ်းညွှန် (Help)</b> — အပိုင်း ၁၇ ခုလုံး ရှိပြီး sidebar စာမျက်နှာတိုင်း "?" ခလုတ်နှင့် ချိတ်ထားသည် — မြေပုံအပိုင်းကို filter အသစ်များ (keyword + တိုင်း/မြို့နယ်/ရပ်ကွက် cascade) နှင့် ခေတ်မီအောင် ပြင်ဆင်ပြီး (HelpPage.jsx + server manual help.js နှစ်ဖက်လုံး)။</li>
+    <li><b>Minor Errors</b> — Console/network error ၀ (နောက်ဆုံးစစ်ဆေးမှုတွင်) — အစောပိုင်း 500 အချို့မှာ server restart မပြီးသေးချိန် ယာယီဖြစ်ရပ်သာ ဖြစ်ကြောင်း အတည်ပြုပြီး ပြန်စစ်တော့ မပေါ်တော့ပါ။ Vite dev မှာ HELP_SECTIONS export အတွက် Fast-Refresh သတိပေးချက် (cosmetic) ရှိသည်။</li>
+    <li><b>Performance</b> — Build 8 စက္ကန့် · route အားလုံး React.lazy code-split · charts (349KB) / leaflet (217KB) စာမျက်နှာဖွင့်မှသာ load · ပထမဆုံး load ~160KB gzip · index.html တွင် script ၁ ခုသာ။</li>
+    <li><b>Cyber Security</b> — Helmet CSP · CORS whitelist · CSRF double-submit · brute-force rate limit · bcrypt(10) · httpOnly session · upload magic-byte + dangerous ext ငြင်း · parameterized SQL · React escape (dangerouslySetInnerHTML မရှိ) · server/.env gitignored · JWT_SECRET ≥32 fail-fast — အားနည်းချက် မတွေ့။</li>
+  </ul>
+  <p><b>ရလဒ်:</b> ပြင်းထန်သည့် bug မရှိ · Dark/Normal နှစ်မျိုးလုံး စာသားအားလုံး ရှင်းလင်းစွာ မြင်ရသည် · Console Error ၀ · အဓိက လုပ်ဆောင်ချက်အားလုံး အလုပ်လုပ်သည်။</p>
+</div>
+
+<h2>၂. UI / အရောင် / စာသား Audit (Dark + Normal)</h2>
+<div class="card">
+  <p>Website ၅ မျက်နှာ (ပင်မ · စာရင်း · အသေးစိတ် · ဆက်သွယ်ရန် · ကြော်ငြာနေရာ) + Admin ၂၁ မျက်နှာ (Dashboard · Properties · Map · Transactions · Agents · Clients · Reports · SalesStats · Ads · History · Admin · Inquiries · Settings · Backup · Account · Help စသည်) — mode ၂ မျိုးစီ။ စာသားနှင့် နောက်ခံအရောင် နီးကပ်နေသော (မမြင်ရသော) element များကို script ဖြင့် ရှာဖွေ စစ်ဆေးခဲ့သည်။</p>
+  <table>
+    <tr><th>အပိုင်း</th><th>Dark Mode</th><th>Normal (Light) Mode</th></tr>
+    <tr><td>Website — ပင်မ · စာရင်း · အသေးစိတ် · ဆက်သွယ်ရန်</td><td class="ok">0 offender</td><td class="ok">0 offender</td></tr>
+    <tr><td>Admin — စာမျက်နှာ ၂၁ ခုလုံး</td><td class="ok">0 offender</td><td class="ok">0 offender</td></tr>
+    <tr><td>Banner \"ကြည့်ရန် →\" ခလုတ် (dark mode)</td><td class="ok">အဖြူ + မဲပြာ စာလုံး rgb(26,49,117) — ရှင်းလင်း</td><td class="ok">တူညီ</td></tr>
+    <tr><td>Broken image / Horizontal overflow</td><td class="ok">0</td><td class="ok">0</td></tr>
+  </table>
+  <p class="note">※ Website ပင်မမှ လူကြိုက်များသော township pill များနှင့် sidebar ခေါင်းစဉ်များမှာ မဲရောင်/အစိမ်းရင့် နောက်ခံပေါ် အဖြူစာလုံး (design အတိုင်း) — audit script က alpha-blend ကို မတွက်နိုင်၍ flag လုပ်သော်လည်း လက်တွေ့တွင် ပြဿနာ မရှိပါ။</p>
+</div>
+
+<h2>၃. Functions / Buttons စစ်ဆေးချက်</h2>
+<div class="card">
+  <table>
+    <tr><th>စာမျက်နှာ</th><th>စစ်ဆေးထားသော လုပ်ဆောင်ချက်</th><th>ရလဒ်</th></tr>
+    <tr><td>Website — ပင်မ</td><td>Hero ရှာဖွေမှု (keyword + type/purpose/region/township/ward) · pill · နောက်ဆုံးစာရင်း · banner slider</td><td class="ok">အားလုံး အလုပ်လုပ်သည်</td></tr>
+    <tr><td>Website — စာရင်း</td><td>Keyword (\"ရန်ကုန်\" → 15→6 ခု ပြ) · region/township/ward cascade (ရန်ကုန်ရွေးမှ ရန်ကုန်မြို့နယ်များသာ) · Load more · map</td><td class="ok">အားလုံး အလုပ်လုပ်သည်</td></tr>
+    <tr><td>Website — အသေးစိတ် / ဆက်သွယ်ရန်</td><td>Gallery · Leaflet map · inquiry ပုံစံ · ဆိုရှယ်လင့်</td><td class="ok">အားလုံး အလုပ်လုပ်သည်</td></tr>
+    <tr><td>Admin — မြေပုံ (Map)</td><td><b>Filter bar အသစ်</b> — keyword (\"မဟာမြတ်\" → 16→4) · တိုင်း (မန္တလေး → 8) · မြို့နယ် (အောင်မြေသာဇံ → 1) · ရပ်ကွက် (မဟာမြတ်မုနိ) cascade ဆင့်ဆင့် · URL params (q/region/township/ward) share လို့ရ · ✕ ရှင်းရန် → 16/16 ပြန်</td><td class="ok">အားလုံး အလုပ်လုပ်သည်</td></tr>
+    <tr><td>Admin — ကျန်စာမျက်နှာများ</td><td>CRUD · filter · export · Help (၁၇ အပိုင်း · ရှာဖွေ · PDF လက်စွဲ) — live စစ်ဆေးပြီး</td><td class="ok">အားလုံး အလုပ်လုပ်သည်</td></tr>
+  </table>
+</div>
+
+<h2>၄. လမ်းညွှန် (Help) စစ်ဆေးချက်</h2>
+<div class="card">
+  <ul>
+    <li>အပိုင်း <b>၁၇ ခု</b> — Dashboard · Properties · Map · Transactions · Agents · Clients · Reports · SalesStats · Market · History · Admin · Settings · Backup · Account · Inquiries · Login/Security · Website — sidebar စာမျက်နှာတိုင်း နှင့် "?" ခလုတ် ချိတ်ဆက်မှု အပြည့်အစုံ ရှိသည်။</li>
+    <li><b>ပြင်ဆင်ချက် (ဤစစ်ဆေးမှုတွင်):</b> မြေပုံအပိုင်းသည် filter အသစ်များ (keyword ရှာဖွေမှု + တိုင်း/မြို့နယ်/ရပ်ကွက် cascade) နှင့် ခေတ်မမီတော့ပါ — <b>HelpPage.jsx</b> (client) နှင့် <b>help.js</b> (server PDF manual) နှစ်ဖက်လုံးတွင် အဆင့်သစ် ၁ ခု + filter tip ပြင်ဆင်ပြီး · keyword စာရင်းတွင် filter/တိုင်း/မြို့နယ်/ရပ်ကွက် ထည့်ပြီး။</li>
+    <li>PDF လက်စွဲ ဒေါင်းလုဒ် (Puppeteer + Pyidaungsu ဖောင့်) — server မှာ PDF browser warm ဖြစ်ပြီး ရှိသည်။</li>
+  </ul>
+</div>
+
+<h2>၅. Minor Errors စစ်ဆေးချက်</h2>
+<div class="card">
+  <ul>
+    <li><b>Console / Network errors — 0</b> (စာမျက်နှာအားလုံး နောက်ဆုံး sweep တွင်)။</li>
+    <li>အစောပိုင်းတွင် 500 အနည်းငယ် မြင်ရသော်လည်း — backend restart မပြီးသေးချိန် ယာယီဖြစ်ရပ်သာ — restart ပြီးနောက် ပြန်စစ်တော့ API အကုန် 200 ဖြစ်ကြောင်း အတည်ပြုပြီး။</li>
+    <li>Vite dev သတိပေးချက် (HELP_SECTIONS export အတွက် Fast Refresh) — build ကို မထိခိုက်၊ production တွင် မပေါ် — cosmetic သာ။</li>
+    <li>Broken image / broken link (href=\"#\") — 0။</li>
+  </ul>
+</div>
+
+<h2>၆. Performance &amp; Loading</h2>
+<div class="card">
+  <table>
+    <tr><th>အကြောင်းအရာ</th><th>တိုင်းတာချက်</th><th>အခြေအနေ</th></tr>
+    <tr><td>Build အချိန်</td><td>8 စက္ကန့် (vite build)</td><td class="ok">မြန်ဆန်</td></tr>
+    <tr><td>Code-splitting (Lazy loading)</td><td>Route ၂၆ ခုလုံး React.lazy — charts 349KB / leaflet 217KB စာမျက်နှာဖွင့်မှသာ</td><td class="ok">အကောင်းဆုံး</td></tr>
+    <tr><td>ပထမဆုံး Initial load</td><td>index.html တွင် script ၁ ခုသာ — react 164KB + index 216KB + vendor 70KB (gzip ~160KB)</td><td class="ok">သင့်လျော်</td></tr>
+    <tr><td>API payload (မြေပုံ)</td><td>/api/properties?per_page=500 (client-side filter အတွက် — အိမ်ခြံမြေအရေအတွက် များလာလျှင် server-side filter သို့ ပြောင်းရန် စဉ်းစားနိုင်သည်)</td><td class="ok">လက်ရှိအရွယ်အတွက် သင့်လျော်</td></tr>
+  </table>
+</div>
+
+<h2>၇. Hover စစ်ဆေးချက်</h2>
+<div class="card">
+  <table>
+    <tr><th>Element</th><th>Hover အကျိုးသက်ရောက်မှု</th><th>အခြေအနေ</th></tr>
+    <tr><td>ခလုတ်များ (.btn · .btn-primary · .btn-outline · .btn-ghost)</td><td>translateY(-1px) + shadow · background ပြောင်း · border/အရောင်ပြောင်း</td><td class="ok">✅</td></tr>
+    <tr><td>Sidebar nav (.nav-item)</td><td>အဖြူ background ဖျော့ + icon အရောင်</td><td class="ok">✅</td></tr>
+    <tr><td>Table row (.data-table / .prop-table tbody tr)</td><td>translateY(-2px) + border-radius + ဘေးမျဉ်း + action ခလုတ်များ ပေါ်လာ</td><td class="ok">✅</td></tr>
+    <tr><td>Property card (.prop-card)</td><td>image zoom (1.07) + title အရောင် + badge ရွေ့ + shadow</td><td class="ok">✅</td></tr>
+    <tr><td>Dropdown trigger (.ss-trigger) · Pill · Help nav</td><td>border/အရောင် ပြောင်း · background ပြောင်း</td><td class="ok">✅</td></tr>
+    <tr><td>WhatsApp ခလုတ် (.pc-wa)</td><td>scale(1.12) + green shadow</td><td class="ok">✅</td></tr>
+  </table>
+  <p class="note">Hover rule စုစုပေါင်း — base.css 47 · admin.css 61 · map.css 20 · site.css 49 = 177 rule။</p>
+</div>
+
+<h2>၈. Cyber Security စစ်ဆေးချက်</h2>
+<div class="card">
+  <table>
+    <tr><th>အလွှာ</th><th>အခြေအနေ</th><th>မှတ်ချက်</th></tr>
+    <tr><td>Security Headers (Helmet CSP)</td><td class="ok">✅</td><td>script-src 'self' · frame-ancestors 'self' · object-src 'none' · nosniff · x-powered-by ပိတ်</td></tr>
+    <tr><td>Session</td><td class="ok">✅</td><td>JWT ကို httpOnly cookie (localStorage မဟုတ်) · sameSite=lax · login ပြီးတိုင်း CSRF token လှည့်</td></tr>
+    <tr><td>CSRF</td><td class="ok">✅</td><td>Double-submit — X-CSRF-Token header မကိုက်လျှင် 403</td></tr>
+    <tr><td>Brute-force ကာကွယ်</td><td class="ok">✅</td><td>Login IP 30/15min · username+IP 5 မှား → 15min lock · OTP 5 → lock · forgot 5/hr</td></tr>
+    <tr><td>Password</td><td class="ok">✅</td><td>bcrypt (10 rounds) · အနည်းဆုံး 8 လုံး · must_change_password</td></tr>
+    <tr><td>2FA</td><td class="ok">✅</td><td>Email OTP (5min) · Authenticator TOTP · backup code ၁၀ ခု (hashed)</td></tr>
+    <tr><td>File Upload</td><td class="ok">✅</td><td>Extension whitelist + magic-byte စစ် · .html/.svg/.js/exe ငြင်း · nosniff + attachment</td></tr>
+    <tr><td>SQL Injection</td><td class="ok">✅</td><td>အကုန် parameterized ($1…) · dynamic column whitelist</td></tr>
+    <tr><td>XSS</td><td class="ok">✅</td><td>React escape (dangerouslySetInnerHTML 0 ခု) · CSP · upload defense-in-depth · email HTML escapeHtml</td></tr>
+    <tr><td>Secrets</td><td class="ok">✅</td><td>server/.env gitignored · .env.example placeholder သာ · JWT_SECRET ≥32 fail-fast · public settings scrub</td></tr>
+    <tr><td>CORS</td><td class="ok">✅</td><td>Whitelist origin များသာ (SITE_URL + SITE_URLS + localhost:5173)</td></tr>
+  </table>
+  <p class="note">※ Multi-instance deploy လျှင် in-memory rate limit → Redis ပြောင်းရန် အကြံပြုသည် (code တွင် မှတ်ချက်ရှိပြီးသား)။</p>
+</div>
+
+<h2>၉. ဤစစ်ဆေးမှုအတွင်း ပြင်ဆင်/ထည့်သွင်းခဲ့သမျှ</h2>
+<div class="card">
+  <ol>
+    <li><b>မြေပုံစာမျက်နှာ filter bar အသစ်</b> — keyword ရှာဖွေမှု (debounce 300ms) + တိုင်း/မြို့နယ်/ရပ်ကွက် cascade dropdown — URL params (q/region/township/ward) · ✕ ရှင်းရန် — commit <code>94653b5</code>။</li>
+    <li><b>Website + Admin keyword ရှာဖွေမှု တိုးချဲ့</b> — public.js နှင့် properties.js ၏ q filter တွင် <code>p.region</code> + <code>p.ward_village</code> ထည့် — \"ရန်ကုန်\" ရိုက်၍ တိုင်းအလိုက် ရှာလို့ရပြီ — commit <code>94653b5</code>။</li>
+    <li><b>Help မြေပုံအပိုင်း ခေတ်မီအောင်</b> — HelpPage.jsx + help.js နှစ်ဖက်လုံး — filter အသစ်များအကြောင်း အဆင့်သစ် + tip ပြင်ဆင် (မသိမ်းရသေးသော ပြောင်းလဲမှု)။</li>
+    <li><b>Banner gradient အစိမ်းကျန် ပြင်</b> — hardcoded teal <code>#0f766e</code> → theme accent — commit <code>5f34ced</code>။</li>
+    <li><b>Dark mode banner ခလုတ် အဖြူ-ပေါ်-အဖြူ ပြင်</b> — <code>--brand-700</code> → <code>--brand-600</code> — commit <code>5f34ced</code>။</li>
+    <li><b>Email PDF attachment ပျောက်နေတာ ပြင်</b> — sendMail တွင် attachments pass-through — commit <code>86bdb2f</code>။</li>
+  </ol>
+  <p class="note">※ အရင်နေ့ report (2026-08-11) မှ ပြင်ဆင်ချက်များ (contrast ပြည့်စုံ · Reports crash · Help အပိုင်း ၂ ခု ထည့် စသည်) ကိုလည်း ဤစစ်ဆေးမှုတွင် ပြန်လည် အတည်ပြုထားသည်။</p>
+</div>
+
+<h2>၁၀. နောက်ဆုံး ကောက်ချက်</h2>
+<div class="card">
+  <p>✅ <b>Website ဘက်:</b> Functions/Buttons/UI/Colors/Text — Dark + Normal နှစ်မျိုးလုံး အောင်မြင် · keyword + cascade filter များ အလုပ်လုပ်သည်။</p>
+  <p>✅ <b>Admin ဘက်:</b> စာမျက်နှာ ၂၁ ခုစလုံး Functions/Buttons/UI/Colors/Text — နှစ်မျိုးလုံး အောင်မြင် · မြေပုံ filter အသစ်များ အောင်မြင်။</p>
+  <p>✅ <b>Help:</b> အပိုင်း ၁၇ ခု — မြေပုံအပိုင်း ခေတ်မီအောင် ပြင်ပြီး။</p>
+  <p>✅ <b>Minor Errors:</b> Console/network 0 · broken link/image 0 · ယာယီ 500 များ ပြန်စစ်ပြီး မရှိတော့။</p>
+  <p>✅ <b>Performance:</b> Code-split · lazy · build 8s · initial ~160KB gzip။</p>
+  <p>✅ <b>Hover:</b> rule ၁၇၇ ခု — အားလုံး သဲကွဲသည်။</p>
+  <p>✅ <b>Cyber Security:</b> ပြင်းထန်သော အားနည်းချက် မတွေ့ — ကာကွယ်မှု အလွှာ ၁၁ ခု အကုန်အောင်မြင်။</p>
+</div>
+
+<footer>Software AI Test Report — 2026-08-13 · UMTK Real Estate Management System · Generated by Codebuff 🤖</footer>
+</div>
+</body>
+</html>

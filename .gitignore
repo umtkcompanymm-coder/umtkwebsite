@@ -1,0 +1,56 @@
+# dependencies
+node_modules/
+
+# environment & secrets
+server/.env
+
+# runtime data
+server/uploads/
+server/src/uploads/
+server/.cache/
+server/backups/
+
+# build output
+client/dist/
+
+# logs & OS files
+*.log
+.DS_Store
+desktop.ini
+
+# Myanmar boundary bundles (server/data/boundaries/level{4,6,7}.json) — committed static
+# data so deploys carry them; regenerate with: npm run export:boundaries <4|6|7>.
+# Per-tile Overpass responses from export-boundaries.mjs --tiles stay ignored.
+server/data/boundaries/.tile-cache/
+
+# Freebuff tool session data (never commit)
+.freebuff/
+
+# scratch / one-off scripts
+server/_dbdiag.mjs
+server/_instr-gen.mjs
+client/public/_diagram-check.pdf
+
+# client env (dev-only, unused in build)
+client/.env
+
+# deploy bundles (created by update-zcom.bat / update.sh — never commit)
+*.bundle
+
+# CI-generated Lighthouse reports (lh:ci output — not tracked)
+lighthouse/ci/
+
+# Playwright artifacts (test:a11y failures)
+server/test-results/
+server/playwright-report/
+
+# Python
+__pycache__/
+*.pyc
+.aider*
+
+# Temp mobile screenshot previews (generated via puppeteer device emulation — not tracked)
+mobile-preview/
+
+# Watermark spacing preview generator output (server/scripts/wm-preview.mjs — not tracked)
+wm-preview/

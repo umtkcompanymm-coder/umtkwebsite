@@ -1,0 +1,745 @@
+import { useEffect, useState } from 'react';
+import { useParams, Link } from 'react-router-dom';
+import { api } from '../../api.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { useLang } from '../../context/LangContext.jsx';
+import { useToast } from '../../components/Toast.jsx';
+import { useConfirm } from '../../components/ConfirmDialog.jsx';
+import ChatButtons from '../../components/ChatButtons.jsx';
+import PropertySocialLinks from '../../components/PropertySocialLinks.jsx';
+import SocialContentModal from '../../components/SocialContentModal.jsx';
+import { PageSkeleton } from '../../components/Skeleton.jsx';
+import { useSettings } from '../../context/SettingsContext.jsx';
+import Modal from '../../components/Modal.jsx';
+import MediaUploader from '../../components/MediaUploader.jsx';
+import MapDrawer from '../../components/MapDrawer.jsx';
+import { TYPE_LABELS, STATUS_LABELS, UNIT_LABELS, areaText, priceText, fmtNum, CLIENT_TYPE_LABELS, docMeta, CURRENCIES } from '../../components/Labels.jsx';
+import { fmtDate, fmtDateTime, timeAgo, toYmd } from '../../api.js';
+import SearchableSelect from '../../components/SearchableSelect.jsx';
+import ImgFallback from '../../components/ImgFallback.jsx';
+import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
+import Lightbox from '../../components/Lightbox.jsx';
+import CoverPosModal from '../../components/CoverPosModal.jsx';
+import {
+  IconEdit, IconTrash, IconPlus, IconDoc, IconVideo, IconPhoto, IconLink,
+} from '../../components/Icons.jsx';
+import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
+
+const fileUrl = (m) => m?.url || (m?.kind && m?.filename ? `/uploads/${m.kind}/${m.filename}` : '');
+
+// 📊 Ad Performance — ဘယ်ကြော်ငြာက လူမေးလာစေလဲ (ဖုန်းနံပါတ် တိုက်ဆိုင်မှုဖြင့်)
+function AdPerformancePanel({ id }) {
+  const { t } = useLang();
+  const [st, setSt] = useState(null);
+  const load = () => api.get(`/api/ads/performance?property_id=${id}`).then(setSt).catch(() => {});
+  useEffect(() => { load(); }, [id]);
+  if (!st) return null;
+  const withAds = st.items.filter((a) => a.ad_website || a.agent_name || a.ad_id);
+  return (
+    <div className="card card-pad mb-4">
+      <div className="row-between" style={{ marginBottom: 8 }}>
+        <div className="card-title" style={{ margin: 0 }}>📊 {t('ကြော်ငြာ စွမ်းဆောင်ရည်')}
+          <span className="text-xs muted" style={{ fontWeight: 400, marginLeft: 8 }}>{t('မေးမြန်းမှု စုစုပေါင်း')}: {st.total_inquiries} · {t('ကြော်ငြာမှ ကိုက်ညီ')}: {st.matched_inquiries}</span>
+        </div>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={load}>🔄</button>
+      </div>
+      {!withAds.length ? (
+        <div className="text-sm muted">{t('ကြော်ငြာမှတ်တမ်း မရှိသေးပါ — ကြော်ငြာ ထည့်ပြီးပါက ဘယ်ကြော်ငြာက လူမေးလာစေလဲ ဤနေရာတွင် ပြပါမည်')}</div>
+      ) : (
+        <div className="col" style={{ gap: 6 }}>
+          {withAds.map((a) => (
+            <div key={a.id} className="row-between" style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '6px 10px', gap: 10, flexWrap: 'wrap' }}>
+              <div className="col" style={{ gap: 2 }}>
+                <span className="text-sm bold">{a.ad_website || a.agent_name || a.ad_id || '—'}{a.ad_id ? <span className="mono muted text-xs"> · {a.ad_id}</span> : null}</span>
+                <span className="text-xs muted">{a.agent_name || '—'}{a.ad_date ? ` · ${fmtDate(a.ad_date)}` : ''}</span>
+              </div>
+              <span className={`pill ${a.inquiries > 0 ? 'active' : ''}`} style={{ fontSize: 12 }}>
+                {t('မေးမြန်းမှု')}: {a.inquiries}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// 📈 Lead Attribution — ဤစာရင်းက ဘယ်လောက် ကြည့်ခံရလဲ · ဘယ်နှစ်ယောက် မေးမြန်းလဲ · ဖြစ်သွားလဲ
+function LeadAttributionPanel({ id }) {
+  const { t } = useLang();
+  const [st, setSt] = useState(null);
+  const load = () => api.get(`/api/properties/${id}/lead-stats`).then(setSt).catch(() => {});
+  useEffect(() => { setSt(null); load(); }, [id]);
+  if (!st) return null;
+  const cell = (label, val, sub) => (
+    <div className="spec-item">
+      <div className="k">{label}</div>
+      <div className="v">{val}<span className="text-xs muted"> {sub || ''}</span></div>
+    </div>
+  );
+  return (
+    <div className="card card-pad mb-4">
+      <div className="row-between" style={{ marginBottom: 10 }}>
+        <div className="card-title" style={{ margin: 0 }}>📈 {t('စွမ်းဆောင်ရည် (Lead Attribution)')}</div>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={load}>🔄</button>
+      </div>
+      <div className="spec-grid">
+        {cell(t('စုစုပေါင်း ကြည့်ရှုမှု'), st.views, `(${t('နောက်ဆုံး ၃၀ ရက်')}: ${st.views_last30})`)}
+        {cell(t('ထူးခြားသော ကြည့်ရှုသူ'), st.unique_visitors)}
+        {cell(t('မေးမြန်းမှု'), st.inquiries, `(${t('နောက်ဆုံး ၃၀ ရက်')}: ${st.inquiries_last30})`)}
+        {cell(t('ဖြစ်သွားသော အရောင်း'), st.transactions)}
+        {cell(t('ကြည့်→မေး အချိုး'), `${st.conversion_pct}%`)}
+      </div>
+      {st.recent_inquiries.length > 0 && (
+        <div className="mt-3">
+          <div className="text-sm bold mb-2">🕐 {t('နောက်ဆုံး မေးမြန်းချက်များ')}</div>
+          <div className="col" style={{ gap: 6 }}>
+            {st.recent_inquiries.map((q) => (
+              <div key={q.id} className="row-between" style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '6px 10px', gap: 10, flexWrap: 'wrap' }}>
+                <span className="text-sm"><b>{q.name}</b>{q.phone ? <span className="muted"> · {q.phone}</span> : null}{q.email ? <span className="muted"> · {q.email}</span> : null}</span>
+                <span className="text-xs muted">{fmtDateTime(q.created_at)} · {q.status}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+// ကီးဘုတ် (Enter/Space) ဖြင့်လည်း gallery item ကို ဖွင့်နိုင်ရန် — အတွင်းက ခလုတ်/link များကိုမူ မသက်ရောက်စေရ
+const openOnKey = (fn) => (e) => {
+  if (e.target !== e.currentTarget) return;
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); }
+};
+
+export default function PropertyDetail() {
+  const { id } = useParams();
+  const { t } = useLang();
+  const { toast } = useToast();
+  const confirm = useConfirm();
+  const [data, setData] = useState(null);
+  const [tab, setTab] = useState('overview');
+  const [showTx, setShowTx] = useState(false);
+  const [showFollow, setShowFollow] = useState(false);
+  const [clients, setClients] = useState([]);
+  const [lbIndex, setLbIndex] = useState(null);
+  const [viewHistory, setViewHistory] = useState([]);
+  const [showSocial, setShowSocial] = useState(false); // 📱 FB/TikTok/Video Script ထုတ်ပေးရန်
+  // မူလပုံ ပြသပုံ (focal point) ချိန်ညှိရန် — ရွေးထားသော ပုံ
+  const [coverPosFor, setCoverPosFor] = useState(null);
+  // Online ကြော်ငြာမှတ်တမ်း (Ads) — ထည့်/ပြင်/ဖျက်
+  const [showAdForm, setShowAdForm] = useState(false);
+  const [editingAdId, setEditingAdId] = useState(null);
+  const [adForm, setAdForm] = useState({ ad_id: '', ad_website: '', agent_name: '', agent_phone: '', price: '', currency: 'MMK', ad_date: '', note: '' });
+  const [adBusy, setAdBusy] = useState(false);
+  const { settings } = useSettings() || {};
+  const s = settings || {};
+  // ကော်လံအကျယ် ချိန်ညှိခြင်း — localStorage မှတ်မိသည်
+  const { colWidths, startResize } = useColumnResize('umtk:propdetail-txn');
+
+  const load = async () => {
+    try {
+      const res = await api.get(`/api/properties/${id}`);
+      setData(res);
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  };
+  useEffect(() => { load(); }, [id]);
+
+  const del = async () => {
+    if (!(await confirm({ title: t('အိမ်ခြံမြေ ဖျက်မည်'), message: t('ဤ အိမ်ခြံမြေကို ဖျက်မှာ သေချာပါသလား?\nမှတ်တမ်းအားလုံး ပါဖျက်မည်။'), danger: true, okText: t('ဖျက်မည်') }))) return;
+    try {
+      await api.del(`/api/properties/${id}`);
+      toast(t('ဖျက်ပြီးပါပြီ'));
+      window.location.href = '/app/properties';
+    } catch (e) { toast(e.message, 'error'); }
+  };
+
+  // အရောင်း ဖွင့်/ပိတ် — is_active ကို toggle (Website တွင် ပြမပြ)
+  const toggleActive = async () => {
+    const next = !p.is_active;
+    try {
+      const res = await api.patch(`/api/properties/${id}/active`, { is_active: next });
+      toast(res.property.is_active ? t('✅ အရောင်း ဖွင့်ပြီးပါပြီ — Website တွင် ပြမည်') : t('⛔ အရောင်း ပိတ်ပြီးပါပြီ — Website တွင် မပြတော့ပါ'));
+      load();
+    } catch (e) { toast(e.message, 'error'); }
+  };
+
+  const delMedia = async (m) => {
+    if (!(await confirm({ title: t('ဖိုင် ဖျက်မည်'), message: `"${m.original_name}" ${t('ကို ဖျက်မည်လား?')}`, danger: true, okText: t('ဖျက်မည်') }))) return;
+    try {
+      await api.del(`/api/media/property-media/${m.id}`);
+      toast(t('ဖျက်ပြီးပါပြီ'));
+      load();
+    } catch (e) { toast(e.message, 'error'); }
+  };
+
+  // ဤပုံကို "မူလပုံ" အဖြစ် သတ်မှတ် — စာရင်း/ကတ်/မြေပုံ popup များတွင် ဤပုံကို ပြမည်
+  const setCover = async (m) => {
+    try {
+      await api.patch(`/api/media/property-media/${m.id}/cover`);
+      toast(t('မူလပုံ သတ်မှတ်ပြီးပါပြီ'));
+      load();
+    } catch (e) { toast(e.message, 'error'); }
+  };
+
+  const loadClients = async () => {
+    const res = await api.get('/api/clients?per_page=200');
+    setClients(res.items);
+  };
+
+  const openTxModal = () => { loadClients(); setShowTx(true); };
+  const openFollowModal = () => { loadClients(); setShowFollow(true); };
+
+  // ---------- ကြော်ငြာမှတ်တမ်း (Ads) ----------
+  const openAdForm = () => {
+    const prop = data?.property;
+    setAdForm({ ad_id: '', ad_website: '', agent_name: prop?.agent_name || '', agent_phone: prop?.agent_phone || '', price: prop?.price ?? '', currency: prop?.currency || 'MMK', ad_date: new Date().toISOString().slice(0, 10), note: '' });
+    setEditingAdId(null);
+    setShowAdForm(true);
+  };
+  const startEditAd = (a) => {
+    setAdForm({ ad_id: a.ad_id || '', ad_website: a.ad_website || '', agent_name: a.agent_name || '', agent_phone: a.agent_phone || '', price: a.price ?? '', currency: a.currency || 'MMK', ad_date: toYmd(a.ad_date), note: a.note || '' });
+    setEditingAdId(a.id);
+    setShowAdForm(true);
+  };
+  const submitAd = async (e) => {
+    e.preventDefault();
+    setAdBusy(true);
+    try {
+      const body = { ...adForm, property_id: Number(id), price: adForm.price === '' ? null : adForm.price };
+      if (editingAdId) await api.put(`/api/ads/${editingAdId}`, body);
+      else await api.post('/api/ads', body);
+      toast(editingAdId ? t('ကြော်ငြာ ပြင်ပြီးပါပြီ') : t('ကြော်ငြာ ထည့်ပြီးပါပြီ'));
+      setShowAdForm(false);
+      setEditingAdId(null);
+      load();
+    } catch (err) { toast(err.message, 'error'); }
+    finally { setAdBusy(false); }
+  };
+  const delAd = async (a) => {
+    if (!(await confirm({ title: t('ကြော်ငြာ ဖျက်မည်'), message: `${t('ဤကြော်ငြာ မှတ်တမ်း')} (${a.agent_name || a.ad_id || `#${a.id}`}) ${t('ကို ဖျက်မည်လား?')}`, danger: true, okText: t('ဖျက်မည်') }))) return;
+    try {
+      await api.del(`/api/ads/${a.id}`);
+      toast(t('ဖျက်ပြီးပါပြီ'));
+      load();
+    } catch (err) { toast(err.message, 'error'); }
+  };
+
+  if (!data) return <PageSkeleton variant="detail" />;
+  const p = data.property;
+  const photos = data.media.filter((m) => m.kind === 'photo');
+  const videos = data.media.filter((m) => m.kind === 'video');
+  const docs = data.media.filter((m) => m.kind === 'document');
+  const mediaItems = [...photos, ...videos, ...docs];
+  // ဈေးနှုန်းသမိုင်း — ကြော်ငြာများ + အိမ်ခြံမြေ ဈေးနှုန်း ပြောင်းလဲမှု (property_history) ပေါင်းစပ်
+  const priceEntries = [
+    ...(data.ads || []).map((a) => ({ kind: 'ad', ...a })),
+    ...(data.history || []).filter((h) => h.field === 'price').map((h) => ({
+      kind: 'price_change', id: `h${h.id}`, old_price: h.old_value == null ? null : Number(h.old_value),
+      new_price: h.new_value == null ? null : Number(h.new_value), changed_at: h.changed_at, username: h.username || '',
+    })),
+  ].sort((a, b) => (new Date(b.ad_date || b.created_at || b.changed_at) - new Date(a.ad_date || a.created_at || a.changed_at)));
+
+  return (
+    <div>
+      <div className="row-between mb-4">
+        <Link to="/app/properties" className="btn btn-outline btn-sm">← {t('စာရင်းသို့')}</Link>
+        <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+          <ChatButtons s={s} p={p} compact />
+          <PropertySocialLinks p={p} />
+          <button className="btn btn-accent btn-sm" onClick={() => setShowSocial(true)} title={t('Facebook Post + TikTok Caption + Video Script ထုတ်ပေးရန်')}>✨ {t('FB/TikTok ပစ္စည်း')}</button>
+          <button className={`btn btn-outline ${p.is_active ? '' : 'danger-outline'}`} onClick={toggleActive} title={t('Website တွင် ပြမပြ ချိန်ရန်')}>
+            {p.is_active ? t('🔓 အရောင်းဖွင့်ထား') : t('🔒 အရောင်းပိတ်ထား')}
+          </button>
+          <Link to={`/app/properties/${id}/edit`} className="btn btn-outline"><IconEdit /> {t('ပြင်ရန်')}</Link>
+          <button className="btn btn-danger-outline" onClick={del}><IconTrash /> {t('ဖျက်ရန်')}</button>
+        </div>
+      </div>
+
+      <SocialContentModal open={showSocial} onClose={() => setShowSocial(false)} form={p} />
+
+      <div className="detail-hero mb-4">
+        <div className="row-between" style={{ position: 'relative', zIndex: 1 }}>
+          <div>
+            <div className="row" style={{ gap: 8, marginBottom: 6 }}>
+              <span className="badge badge-available" style={{ background: 'rgba(255,255,255,0.18)', color: '#fff' }}>{p.code}</span>
+              <span className={`badge badge-${p.status}`}>{STATUS_LABELS[p.status]}</span>
+              <span className="badge" style={{ background: 'rgba(255,255,255,0.18)', color: '#fff' }}>{TYPE_LABELS[p.type]}</span>
+              {!p.is_active && <span className="badge" style={{ background: 'rgba(220,38,38,0.75)', color: '#fff' }}>{t('🔒 အရောင်းပိတ်')}</span>}
+            </div>
+            <h2>{p.title}</h2>
+            <div className="sub">📍 {[p.region, p.township, p.ward_village, p.street].filter(Boolean).join('၊ ') || t('နေရာ မဖော်ပြရသေး')}</div>
+            {p.address && <div className="sub" style={{ fontSize: 12.5, opacity: 0.85, marginTop: 2 }}>📌 {p.address}</div>}
+          </div>
+          <div className="text-right">
+            <div style={{ fontSize: 24, fontWeight: 800 }}>{priceText(p)}</div>
+            <div className="text-sm" style={{ opacity: 0.85 }}>{areaText(p)}</div>
+          </div>
+        </div>
+      </div>
+
+      <div className="tabs">
+        <button className={`tab ${tab === 'overview' ? 'active' : ''}`} onClick={() => setTab('overview')}>{t('အကျဉ်းချုပ်')}</button>
+        <button className={`tab ${tab === 'media' ? 'active' : ''}`} onClick={() => setTab('media')}>{t('ဓာတ်ပုံ/ဗီဒီယို/စာရွက်စာတမ်း')} ({data.media.length})</button>
+        <button className={`tab ${tab === 'map' ? 'active' : ''}`} onClick={() => setTab('map')}>{t('မြေပုံ')}</button>
+        <button className={`tab ${tab === 'history' ? 'active' : ''}`} onClick={() => setTab('history')}>{t('ပြောင်းလဲမှုမှတ်တမ်း')} ({data.history.length})</button>
+        <button className={`tab ${tab === 'transactions' ? 'active' : ''}`} onClick={() => setTab('transactions')}>{t('ရောင်း/ငှားမှတ်တမ်း')} ({data.transactions.length})</button>
+        <button className={`tab ${tab === 'ads' ? 'active' : ''}`} onClick={() => setTab('ads')}>{t('📣 ကြော်ငြာ / ဈေးနှုန်းသမိုင်း')} ({data.ads.length})</button>
+        <button className={`tab ${tab === 'views' ? 'active' : ''}`} onClick={() => { setTab('views'); if (!viewHistory.length) api.get(`/api/properties/${id}/view-history`).then((r) => setViewHistory(r.items || [])).catch(() => {}); }}>{t('📊 ကြည့်ရှုမှု')}</button>
+      </div>
+
+      {tab === 'views' && (
+        <div>
+          <div className="card card-pad mb-4">
+            <div className="card-title">{t('📊 ကြည့်ရှုမှု — နေ့စဉ် ကြည့်ရှုမှု အကြိမ်ရေ')} <span className="text-xs muted">({t('နောက်ဆုံး ၃၀ ရက်')})</span></div>
+            {!viewHistory.length ? (
+              <div className="empty">{t('ကြည့်ရှုမှု မှတ်တမ်း မရှိသေးပါ')}</div>
+            ) : (
+              <div style={{ width: '100%', height: 260 }}>
+                <ResponsiveContainer>
+                  <AreaChart data={viewHistory} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="viewGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="var(--brand-600, #059669)" stopOpacity={0.35} />
+                        <stop offset="100%" stopColor="var(--brand-600, #059669)" stopOpacity={0.02} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border-2, #e2e8f0)" />
+                    <XAxis dataKey="date" tick={{ fontSize: 12 }} tickFormatter={(d) => d.slice(5)} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                    <Tooltip formatter={(v) => [`${v} ${t('ကြိမ်')}`, t('ကြည့်ရှုမှု')]} labelFormatter={(d) => fmtDate(d)} contentStyle={{ borderRadius: 8, border: '1px solid var(--border)', fontSize: 13 }} />
+                    <Area type="monotone" dataKey="views" stroke="var(--brand-600, #059669)" fill="url(#viewGrad)" strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+            <div className="text-sm muted" style={{ marginTop: 8 }}>{t('စုစုပေါင်း')} {viewHistory.reduce((a, x) => a + x.views, 0)} {t('ကြိမ်')}</div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'overview' && (
+        <div>
+          <div className="spec-grid mb-4">
+            <div className="spec-item"><div className="k">{t('ဈေး')}</div><div className="v">{fmtNum(p.price, p.currency)}</div></div>
+            <div className="spec-item"><div className="k">{t('ငှားဈေး/လ')}</div><div className="v">{fmtNum(p.rent_price, p.currency)}</div></div>
+            <div className="spec-item"><div className="k">{t('ဧရိယာ')}</div><div className="v">{areaText(p)}</div></div>
+            <div className="spec-item"><div className="k">{t('မြေပုံဧရိယာ')}</div><div className="v">{p.polygon_area_acres ? `${Number(p.polygon_area_acres).toLocaleString(undefined, { maximumFractionDigits: 3 })} ${t('ဧက')}` : '—'}</div></div>
+            <div className="spec-item"><div className="k">{t('အိပ်ခန်း')}</div><div className="v">{p.bedrooms || '—'}</div></div>
+            <div className="spec-item"><div className="k">{t('ရေချိုးခန်း')}</div><div className="v">{p.bathrooms || '—'}</div></div>
+            <div className="spec-item"><div className="k">{t('အထပ်')}</div><div className="v">{p.floors || '—'}</div></div>
+            <div className="spec-item"><div className="k">{t('မျက်နှာမူ')}</div><div className="v">{p.facing || '—'}</div></div>
+            <div className="spec-item"><div className="k">{t('ကြည့်ရှုမှု')}</div><div className="v">{p.views}</div></div>
+            <div className="spec-item"><div className="k">{t('ရောင်း/ငှားအကြိမ်')}</div><div className="v">{data.transactions.length} {t('ကြိမ်')}</div></div>
+          </div>
+
+          <LeadAttributionPanel id={id} />
+
+          {(p.building_name || p.ward_village || p.street || p.lot_no || p.parcel_no || p.land_type || p.doc_type || p.owner_status || p.dim_length || p.frontage_ft || p.price_per_sqft) && (
+            <div className="card card-pad mb-4">
+              <div className="card-title">{t('🏛️ မြေမှတ်တမ်း (ပိုင်ဆိုင်မှု အသေးစိတ်)')}</div>
+              <div className="spec-grid">
+                {p.building_name && <div className="spec-item"><div className="k">{t('အဆောက်အဦး/အိမ်/ကွင်းအမည်')}</div><div className="v">{p.building_name}</div></div>}
+                {p.ward_village && <div className="spec-item"><div className="k">{t('ရပ်ကွက်/ကျေးရွာ')}</div><div className="v">{p.ward_village}</div></div>}
+                {p.street && <div className="spec-item"><div className="k">{t('လမ်း')}</div><div className="v">{p.street}</div></div>}
+                {p.lot_no && <div className="spec-item"><div className="k">{t('အိမ်/ကွင်း/အကွက်အမှတ်')}</div><div className="v">{p.lot_no}</div></div>}
+                {p.parcel_no && <div className="spec-item"><div className="k">{t('ဦးပိုင်/မြေကွက်အမှတ်')}</div><div className="v">{p.parcel_no}</div></div>}
+                {p.land_type && <div className="spec-item"><div className="k">{t('မြေအမျိုးအစား')}</div><div className="v">{p.land_type}</div></div>}
+                {p.doc_type && <div className="spec-item"><div className="k">{t('စာရွက်စာတမ်း')}</div><div className="v">{p.doc_type}</div></div>}
+                {p.owner_status && <div className="spec-item"><div className="k">{t('ပိုင်ရှင် အသက်ရှိ/သေဆုံး')}</div><div className="v">{p.owner_status === 'alive' ? t('အသက်ရှင်') : t('သေဆုံး')}</div></div>}
+                {p.dim_length && p.dim_width && <div className="spec-item"><div className="k">{t('အလျားအနံ')}</div><div className="v">{Number(p.dim_length)} × {Number(p.dim_width)} {t('ပေ')}</div></div>}
+                {p.frontage_ft && <div className="spec-item"><div className="k">{t('မျက်နှာစာ')}</div><div className="v">{Number(p.frontage_ft).toLocaleString()} {t('ပေ')}</div></div>}
+                {p.price_per_sqft && <div className="spec-item"><div className="k">{t('1 စတုရန်းပေ ဈေး')}</div><div className="v">{fmtNum(p.price_per_sqft, p.currency)}</div></div>}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-stack" style={{ gridTemplateColumns: '1.6fr 1fr' }}>
+            <div className="card card-pad">
+              <div className="card-title">{t('ဖော်ပြချက်')}</div>
+              <p style={{ whiteSpace: 'pre-wrap' }}>{p.description || t('ဖော်ပြချက် မရှိသေးပါ')}</p>
+              {(p.tags || []).length > 0 && (
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  {(p.tags || []).map((t) => <span key={t} className="badge badge-pending" style={{ background: 'var(--bg)' }}>{t}</span>)}
+                </div>
+              )}
+              {p.features && Object.keys(p.features).length > 0 && (
+                <div className="type-pills mt-3">
+                  {Object.entries(p.features).filter(([, v]) => v).map(([k]) => <span key={k} className="pill active" style={{ cursor: 'default' }}>{k}</span>)}
+                </div>
+              )}
+            </div>
+            <div className="card card-pad">
+              <div className="card-title">{t('ပိုင်ရှင် အချက်အလက်')}</div>
+              <div className="col">
+                <div className="row-between"><span className="text-2">{t('အမည်')}</span><span className="bold">{p.owner_name || '—'}</span></div>
+                <div className="row-between"><span className="text-2">{t('ဖုန်း')}</span><span className="bold">{p.owner_phone || '—'}</span></div>
+                {(p.agent_name || p.agent_phone) && (
+                  <>
+                    <div style={{ height: 1, background: 'var(--border)', margin: '2px 0' }} />
+                    <div className="row-between"><span className="text-2">{t('အကျိုးဆောင်')}</span><span className="bold">{p.agent_name || '—'}</span></div>
+                    <div className="row-between"><span className="text-2">{t('အကျိုးဆောင် ဖုန်း')}</span><span className="bold">{p.agent_phone || '—'}</span></div>
+                  </>
+                )}
+                <div className="row-between"><span className="text-2">{t('ထည့်သွင်းသူ')}</span><span>{p.creator_name || '—'}</span></div>
+                <div className="row-between"><span className="text-2">{t('ဖန်တီးရက်')}</span><span>{fmtDate(p.created_at)}</span></div>
+                <div className="row-between"><span className="text-2">{t('Data သွင်းသည့်နေ့')}</span><span>{fmtDate(p.entry_date)}</span></div>
+                <div className="row-between"><span className="text-2">Last Update</span>
+                  <span className="bold" title={fmtDateTime(p.updated_at)} style={{ textAlign: 'right' }}>
+                    {timeAgo(p.updated_at)}
+                  </span>
+                </div>
+                <a className="btn btn-outline btn-sm" target="_blank" rel="noreferrer"
+                  href={p.google_map_url || (p.latitude && p.longitude ? `https://www.google.com/maps?q=${p.latitude},${p.longitude}` : 'https://www.google.com/maps')}>
+                  <IconLink /> {t('Google Maps တွင်ကြည့်ရန်')}
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'media' && (
+        <div>
+          <div className="card card-pad mb-4">
+            <div className="card-title">{t('မီဒီယာ အသစ် တင်ရန်')}</div>
+            <MediaUploader url={`/api/media/property/${id}`} onUploaded={load} />
+          </div>
+
+          {photos.length > 0 && (
+            <div className="mb-4">
+              <div className="card-title"><IconPhoto /> {t('ဓာတ်ပုံများ')} ({photos.length})</div>
+              <div className="hint mb-3">{t('💡 စာရင်း/ကတ်များတွင် ပြလိုသည့်ပုံကို ရွေးရန်')} "{t('မူလပုံ သတ်မှတ်ရန်')}" {t('ကိုနှိပ်ပါ — ပုံမသတ်မှတ်ပါက ပထမပုံကို ပြမည်')}</div>
+              <div className="gallery">
+                {photos.map((m, k) => (
+                  <div key={m.id} role="button" tabIndex={0} className={`gallery-item ${m.is_cover ? 'is-cover' : ''}`} onClick={() => setLbIndex(k)} onKeyDown={openOnKey(() => setLbIndex(k))} aria-label={m.caption || m.original_name || `${t('ဓာတ်ပုံ')} ${k + 1}`}>
+                    <ImgFallback src={fileUrl(m)} alt={m.caption || m.original_name} fallbackClass="gallery-item-fb" />
+                    <span className="g-zoom" title={t('ချဲ့ကြည့်ရန်')}>🔍</span>
+                    {m.is_cover && <span className="cover-badge">★ {t('မူလပုံ')}</span>}
+                    <div className="g-overlay">
+                      <span className="text-xs" style={{ color: '#fff' }}>{m.caption}</span>
+                      <div className="row" style={{ gap: 4, marginLeft: 'auto' }}>
+                        {m.is_cover && (
+                          <button className="del cover-pos-btn" title={t('မူလပုံ ပြသပုံ ချိန်ညှိရန်')}
+                            onClick={(e) => { e.stopPropagation(); setCoverPosFor(m); }}>🎯</button>
+                        )}
+                        {!m.is_cover && (
+                          <button className="del cover-btn" title={t('မူလပုံ သတ်မှတ်ရန်')}
+                            onClick={(e) => { e.stopPropagation(); setCover(m); }}>⭐</button>
+                        )}
+                        <button className="del" title={t('ဖျက်ရန်')} onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {videos.length > 0 && (
+            <div className="mb-4">
+              <div className="card-title"><IconVideo /> {t('ဗီဒီယိုများ')} ({videos.length})</div>
+              <div className="gallery">
+                {videos.map((m, k) => (
+                  <div key={m.id} role="button" tabIndex={0} className="gallery-item gallery-item-video" onClick={() => setLbIndex(photos.length + k)} onKeyDown={openOnKey(() => setLbIndex(photos.length + k))} aria-label={m.original_name || t('ဗီဒီယို')}>
+                    <video src={fileUrl(m)} muted preload="metadata" className="gallery-video-thumb" />
+                    <span className="g-video"><i>▶</i></span>
+                    <div className="g-overlay"><button className="del" onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button></div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {docs.length > 0 && (
+            <div>
+              <div className="card-title"><IconDoc /> {t('စာရွက်စာတမ်းများ')} ({docs.length})</div>
+              <div className="doc-list">                  {docs.map((m, k) => {
+                    const dm = docMeta(m.original_name);
+                    return (
+                      <div key={m.id} role="button" tabIndex={0} className="doc-item" onClick={() => setLbIndex(photos.length + videos.length + k)} onKeyDown={openOnKey(() => setLbIndex(photos.length + videos.length + k))} aria-label={m.original_name}>
+                        <span className="doc-ic" style={{ background: dm.color + '1a', color: dm.color }}>{dm.icon}</span>
+                      <div className="flex-1" style={{ minWidth: 0 }}>
+                        <div className="text-sm bold ellipsis">{m.original_name}</div>
+                        <div className="text-xs muted">{dm.ext.toUpperCase()} {t('ဖိုင်')}</div>
+                      </div>
+                      <span className="g-zoom small" title={t('ကြည့်ရန်')}>👁</span>
+                      <button className="doc-dl" title={t('ဒေါင်းလုဒ်')} onClick={(e) => { e.stopPropagation(); window.open(fileUrl(m), '_blank'); }}>⬇</button>
+                      <button className="icon-btn danger" title={t('ဖျက်ရန်')} onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'map' && (
+        <div style={{ position: 'relative' }}>
+          <MapDrawer polygon={p.polygon} latlng={p.latitude && p.longitude ? [Number(p.latitude), Number(p.longitude)] : null} readOnly height={520} showToolbar={false} searchable={false} priceText={priceText(p)} />
+          {!(p.polygon || (p.latitude && p.longitude)) && (
+            <div className="map-empty-hint">
+              <div className="bold">{t('🗺️ ဤအိမ်ခြံမြေအတွက် မြေပုံဒေတာ မထည့်ရသေးပါ')}</div>
+              <p className="text-sm muted" style={{ margin: '4px 0 10px' }}>{t('ပြင်ရန် မှ ခြံကွက်ဆွဲပါက ဧရိယာကို အလိုအလျောက် တွက်ပေးမည်')}</p>
+              <Link to={`/app/properties/${id}/edit`} className="btn btn-primary btn-sm"><IconEdit /> {t('ပြင်ရန်')}</Link>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'history' && (
+        <div className="card card-pad">
+          <div className="card-title">{t('အချက်အလက် ပြောင်းလဲမှုမှတ်တမ်း')}</div>
+          {!data.history.length && <div className="empty">{t('ပြောင်းလဲမှု မရှိသေးပါ')}</div>}
+          <div className="timeline">
+            {data.history.map((h) => (
+              <div key={h.id} className="tl-item">
+                <div className="row-between">
+                  <span className="tl-field">{FIELD_LABELS[h.field] || h.field}</span>
+                  <span className="tl-time">{fmtDateTime(h.changed_at)}</span>
+                </div>
+                <div className="tl-change">
+                  <span className="tl-old">{formatVal(h.field, h.old_value)}</span>
+                  <span>→</span>
+                  <span className="tl-new">{formatVal(h.field, h.new_value)}</span>
+                </div>
+                <div className="tl-user">{h.username}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {tab === 'transactions' && (
+        <div>
+          <div className="row-between mb-4">
+            <div className="muted text-sm">{t('ဤ အိမ်ခြံမြေကို ရောင်း/ငှားခဲ့သည့် မှတ်တမ်းအားလုံး — တစ်အိမ်တည်းကို အကြိမ်များစွာ ရောင်းဝယ်လျှင်လည်း အားလုံးထည့်နိုင်သည်')}</div>
+            <button className="btn btn-primary" onClick={openTxModal}><IconPlus /> {t('ရောင်း/ငှားမှု ထည့်ရန်')}</button>
+          </div>
+          <div className="table-wrap">
+            <div className="table-scroll">
+              <table className="data-table">
+                <ResizeCols n={8} colWidths={colWidths} />
+                <thead><tr>
+                  <th style={{ minWidth: colWidths[0] }}>#<ResizeHandle idx={0} onResize={startResize} /></th>
+                  <th style={{ minWidth: colWidths[1] }}>{t('အမျိုးအစား')}<ResizeHandle idx={1} onResize={startResize} /></th>
+                  <th style={{ minWidth: colWidths[2] }}>Client<ResizeHandle idx={2} onResize={startResize} /></th>
+                  <th style={{ minWidth: colWidths[3] }}>{t('ပမာဏ')}<ResizeHandle idx={3} onResize={startResize} /></th>
+                  <th style={{ minWidth: colWidths[4] }}>{t('ကော်မရှင်')}<ResizeHandle idx={4} onResize={startResize} /></th>
+                  <th style={{ minWidth: colWidths[5] }}>{t('နေ့စွဲ')}<ResizeHandle idx={5} onResize={startResize} /></th>
+                  <th style={{ minWidth: colWidths[6] }}>{t('အခြေအနေ')}<ResizeHandle idx={6} onResize={startResize} /></th>
+                  <th style={{ minWidth: colWidths[7] }}>{t('မှတ်စု')}<ResizeHandle idx={7} onResize={startResize} /></th>
+                </tr></thead>
+                <tbody>
+                  {data.transactions.map((t, i) => (
+                    <tr key={t.id}>
+                      <td className="muted">{i + 1}</td>
+                      <td><span className={`badge badge-${t.kind}`}>{t.kind === 'sale' ? t('ရောင်း') : t('ငှား')}</span></td>
+                      <td>{t.client_name || '—'}</td>
+                      <td className="bold">{fmtNum(t.price, t.currency)}</td>
+                      <td>{fmtNum(t.commission)}</td>
+                      <td>{fmtDate(t.deal_date)}</td>
+                      <td><span className={`badge badge-${t.status}`}>{STATUS_LABELS[t.status] || t.status}</span></td>
+                      <td className="text-sm muted" style={{ maxWidth: 200 }}>{t.notes}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {!data.transactions.length && <div className="empty">{t('ရောင်း/ငှားမှု မရှိသေးပါ')}</div>}
+          </div>
+        </div>
+      )}
+
+      {tab === 'ads' && (
+        <div>
+          <div className="row-between mb-4">
+            <div className="muted text-sm">{t('ဤအိမ်ခြံမြေအတွက် Online ကြော်ငြာများနှင့် ဈေးနှုန်းပြောင်းလဲမှုမှတ်တမ်း — ရက်စွဲအလိုက် ဈေးနှုန်းသမိုင်း ကြည့်ရှုနိုင်သည်')}</div>
+            <button className="btn btn-primary" onClick={openAdForm}><IconPlus /> {t('ကြော်ငြာ ထည့်ရန်')}</button>
+          </div>
+
+          {showAdForm && (
+            <form className="card card-pad mb-4" onSubmit={submitAd} style={{ borderColor: 'var(--brand, #059669)' }}>
+              <div className="card-title" style={{ marginBottom: 10 }}>{editingAdId ? t('✏️ ကြော်ငြာ ပြင်ရန်') : t('➕ ကြော်ငြာ မှတ်တမ်း အသစ်')}</div>
+              <div className="grid grid-3">
+                <div className="field"><label>{t('ကြော်ငြာ ID')}</label><input className="input mono" value={adForm.ad_id} onChange={(e) => setAdForm({ ...adForm, ad_id: e.target.value })} placeholder="iMyanmar-12345" /></div>
+                <div className="field"><label>Website</label><input className="input" value={adForm.ad_website} onChange={(e) => setAdForm({ ...adForm, ad_website: e.target.value })} placeholder="iMyanmarHouse.com" /></div>
+                <div className="field"><label>{t('ကြော်ငြာတင်သည့်ရက်')}</label><input className="input" type="date" value={adForm.ad_date} onChange={(e) => setAdForm({ ...adForm, ad_date: e.target.value })} /></div>
+                <div className="field"><label>{t('အကျိုးဆောင်')}</label><input className="input" value={adForm.agent_name} onChange={(e) => setAdForm({ ...adForm, agent_name: e.target.value })} /></div>
+                <div className="field"><label>{t('ဖုန်း')}</label><input className="input" value={adForm.agent_phone} onChange={(e) => setAdForm({ ...adForm, agent_phone: e.target.value })} /></div>
+                <div className="field"><label>{t('ကြော်ငြာဈေး')}</label><input className="input" type="number" value={adForm.price} onChange={(e) => setAdForm({ ...adForm, price: e.target.value })} /></div>
+                <div className="field"><label>{t('ငွေကြေး')}</label>
+                  <SearchableSelect options={CURRENCIES} value={adForm.currency} onChange={(v) => setAdForm({ ...adForm, currency: v })} placeholder={t('ငွေကြေး')} />
+                </div>
+                <div className="field" style={{ gridColumn: 'span 2' }}><label>{t('မှတ်စု')}</label><input className="input" value={adForm.note} onChange={(e) => setAdForm({ ...adForm, note: e.target.value })} placeholder={t('ကြော်ငြာ အကြောင်း မှတ်စု (မဖြစ်မနေ မလို)')} /></div>
+              </div>
+              <div className="row" style={{ gap: 8, marginTop: 4 }}>
+                <button type="submit" className="btn btn-primary" disabled={adBusy}>{adBusy ? t('သိမ်းနေသည်…') : t('💾 သိမ်းမည်')}</button>
+                <button type="button" className="btn btn-outline" onClick={() => { setShowAdForm(false); setEditingAdId(null); }}>{t('မလုပ်တော့ပါ')}</button>
+              </div>
+              <div className="hint" style={{ marginTop: 8 }}>{t('💡 ကြော်ငြာ ID/website/အကျိုးဆောင် တူသော ကြော်ငြာဟောင်း ရှိပါက အလိုအလျောက် အစားထိုးပြီး ဈေးနှုန်းသမိုင်းတွင် မှတ်တမ်းသစ် ပေါ်မည်')}</div>
+            </form>
+          )}
+
+          <AdPerformancePanel id={id} />
+
+          <div className="card card-pad">
+            <div className="card-title">{t('📈 ဈေးနှုန်းသမိုင်း (ရက်စွဲအလိုက်)')}</div>
+            {!priceEntries.length && <div className="empty">{t('ကြော်ငြာ/ဈေးနှုန်းမှတ်တမ်း မရှိသေးပါ')} — "{t('ကြော်ငြာ ထည့်ရန်')}" {t('မှ စတင်နိုင်သည်')}</div>}
+            <div className="timeline">
+              {priceEntries.map((en) => en.kind === 'ad' ? (
+                <div key={en.id} className={`tl-item ${en.status === 'superseded' ? 'tl-dim' : ''}`}>
+                  <div className="row-between">
+                    <span className="tl-field">{en.ad_date ? fmtDate(en.ad_date) : t('ရက်မသတ်မှတ်ရ')}</span>
+                    <span className="tl-time">{en.status === 'superseded' ? t('⏪ အစားထိုးပြီး') : t('📡 ကြော်ငြာ')}</span>
+                  </div>
+                  <div className="tl-change">
+                    <span className="tl-new bold">{en.price != null ? fmtNum(en.price, en.currency) : t('ဈေးမဖော်ပြ')}</span>
+                    {en.note && <span className="muted text-xs" style={{ marginLeft: 8 }}>{en.note}</span>}
+                  </div>
+                  <div className="row-between">
+                    <div className="tl-user">{en.agent_name || '—'} {en.ad_website ? `· ${en.ad_website}` : ''} {en.ad_id ? `· ${en.ad_id}` : ''}</div>
+                    <div className="row" style={{ gap: 6 }}>
+                      <button className="icon-btn" title={t('ပြင်ရန်')} onClick={() => startEditAd(en)}><IconEdit /></button>
+                      <button className="icon-btn danger" title={t('ဖျက်ရန်')} onClick={() => delAd(en)}><IconTrash /></button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div key={en.id} className="tl-item">
+                  <div className="row-between">
+                    <span className="tl-field">{t('🔄 ဈေးနှုန်း ပြောင်းလဲမှု')}</span>
+                    <span className="tl-time">{fmtDateTime(en.changed_at)}</span>
+                  </div>
+                  <div className="tl-change">
+                    <span className="tl-old">{en.old_price != null ? fmtNum(en.old_price, p.currency) : '(empty)'}</span>
+                    <span>→</span>
+                    <span className="tl-new">{en.new_price != null ? fmtNum(en.new_price, p.currency) : '(empty)'}</span>
+                  </div>
+                  <div className="tl-user">{en.username}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <AddTransactionModal open={showTx} onClose={() => setShowTx(false)} property={p} clients={clients} onSaved={() => { setShowTx(false); load(); }} />
+      <AddFollowUpModal open={showFollow} onClose={() => setShowFollow(false)} property={p} clients={clients} onSaved={() => { setShowFollow(false); load(); }} />
+
+      {/* Lightbox */}
+      {lbIndex !== null && mediaItems.length > 0 && (
+        <Lightbox items={mediaItems} index={lbIndex} onClose={() => setLbIndex(null)} />
+      )}
+
+      {/* မူလပုံ ပြသပုံ (focal point) ချိန်ညှိရန် */}
+      <CoverPosModal open={!!coverPosFor} media={coverPosFor} onClose={() => setCoverPosFor(null)} onSaved={load} />
+    </div>
+  );
+}
+
+// field name → human-readable label
+const FIELD_LABELS = {
+  is_active: 'Website ပေါ်ပြ', code: 'ကုဒ်', title: 'ခေါင်းစဉ်', type: 'အမျိုးအစား',
+  status: 'အခြေအနေ', purpose: 'ရည်ရွယ်ချက်', price: 'ဈေးနှုန်း', rent_price: 'ငှားဈေး',
+  currency: 'ငွေကြေး', township: 'မြို့နယ်', region: 'တိုင်း/ဒေသ',
+  ward_village: 'ရပ်ကွက်', address: 'လိပ်စာ', description: 'ဖော်ပြချက်',
+  bedrooms: 'အိပ်ခန်း', bathrooms: 'ရေချိုးခန်း', floors: 'အထပ်', facing: 'မျက်နှာမူ',
+  land_type: 'မြေအမျိုးအစား', doc_type: 'စာရွက်စာတမ်း', area_value: 'ဧရိယာ',
+  owner_name: 'ပိုင်ရှင်', agent_name: 'အကျိုးဆောင်', polygon_area_acres: 'မြေပုံဧရိယာ',
+};
+
+function formatVal(field, v) {
+  if (v === null || v === undefined || v === '') return '(empty)';
+  if (typeof v === 'boolean' || v === 'true' || v === 'false') {
+    const b = v === true || v === 'true';
+    return b ? '✅ ဖွင့်ထား' : '❌ ပိတ်ထား';
+  }
+  if (typeof v === 'object') {
+    if (field === 'polygon') return 'မြေပုံခြံကွက် ပြောင်းလဲခဲ့';
+    if (field === 'features' && !Array.isArray(v)) return Object.entries(v).filter(([, x]) => x).map(([k]) => k).join(', ') || '(none)';
+    if (field === 'tags' && Array.isArray(v)) return v.join(', ');
+    return JSON.stringify(v);
+  }
+  if (field === 'price' || field === 'rent_price') return Number(v).toLocaleString();
+  return String(v);
+}
+
+function AddTransactionModal({ open, onClose, property, clients, onSaved }) {
+  const { toast } = useToast();
+  const { t: tr } = useLang();
+  const [form, setForm] = useState({ kind: 'sale', client_id: '', price: property?.price ?? '', currency: 'MMK', commission: '', commission_pct: '', deal_date: new Date().toISOString().slice(0, 10), status: 'completed', notes: '' });
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (open && property) setForm((f) => ({ ...f, price: property.price ?? '', kind: property.purpose === 'rent' ? 'rent' : f.kind }));
+  }, [open, property]);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!form.client_id) { toast(tr('Client ရွေးပါ'), 'warning'); return; }
+    setBusy(true);
+    try {
+      await api.post('/api/transactions', { ...form, property_id: property.id });
+      toast(tr('ရောင်း/ငှားမှု မှတ်တမ်း ထည့်ပြီးပါပြီ'));
+      onSaved();
+    } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} title={`${property?.code} — ${tr('ရောင်း/ငှားမှု ထည့်ရန်')}`} footer={<div className="row"><button className="btn btn-ghost" onClick={onClose}>{tr('ပိတ်မည်')}</button><button className="btn btn-primary" onClick={submit} disabled={busy}>{tr('သိမ်းမည်')}</button></div>}>
+      <form onSubmit={submit}>
+        <div className="grid grid-2">
+          <div className="field"><label>{tr('အမျိုးအစား')}</label>
+            <SearchableSelect options={[{ value: 'sale', label: tr('ရောင်းချမှု') }, { value: 'rent', label: tr('ငှားရမ်းမှု') }]} value={form.kind} onChange={(v) => setForm({ ...form, kind: v })} placeholder={tr('အမျိုးအစား')} />
+          </div>
+          <div className="field"><label>Client *</label>
+            <SearchableSelect options={clients.map((c) => ({ value: String(c.id), label: `${c.name} (${CLIENT_TYPE_LABELS[c.type]})` }))} value={form.client_id} onChange={(v) => setForm({ ...form, client_id: v })} emptyLabel={tr('— ရွေးပါ —')} placeholder="Client" />
+          </div>
+          <div className="field"><label>{tr('ပမာဏ')}</label><input className="input" type="number" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} /></div>
+          <div className="field"><label>{tr('ငွေကြေး')}</label><SearchableSelect options={CURRENCIES} value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} placeholder={tr('ငွေကြေး')} /></div>
+          <div className="field"><label>{tr('ကော်မရှင်')}</label><input className="input" type="number" value={form.commission} onChange={(e) => setForm({ ...form, commission: e.target.value })} /></div>
+          <div className="field"><label>{tr('ကော်မရှင် %')}</label><input className="input" type="number" value={form.commission_pct} onChange={(e) => setForm({ ...form, commission_pct: e.target.value })} /></div>
+          <div className="field"><label>{tr('ရက်')}</label><input className="input" type="date" value={form.deal_date} onChange={(e) => setForm({ ...form, deal_date: e.target.value })} /></div>
+          <div className="field"><label>{tr('အခြေအနေ')}</label>
+            <SearchableSelect options={[{ value: 'pending', label: tr('လုပ်ဆောင်ဆဲ') }, { value: 'completed', label: tr('ပြီးစီး') }, { value: 'cancelled', label: tr('ပယ်ဖျက်') }]} value={form.status} onChange={(v) => setForm({ ...form, status: v })} placeholder={tr('အခြေအနေ')} />
+          </div>
+        </div>
+        <div className="field"><label>{tr('မှတ်စု')}</label><textarea className="textarea" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder={tr('ဥပမာ — ပထမအကြိမ် ရောင်းချမှု')} /></div>
+      </form>
+    </Modal>
+  );
+}
+
+function AddFollowUpModal({ open, onClose, property, clients, onSaved }) {
+  const { toast } = useToast();
+  const { t: tr } = useLang();
+  const { user } = useAuth();
+  const [form, setForm] = useState({ client_id: '', title: 'Follow up', due_date: new Date().toISOString().slice(0, 10), notes: '', assigned_to: user?.id ?? '' });
+  const [assignees, setAssignees] = useState([]);
+  useEffect(() => {
+    api.get('/api/clients/assignees').then((r) => setAssignees(r.items || [])).catch(() => {});
+  }, []);
+  const submit = async () => {
+    if (!form.client_id) { toast(tr('Client ရွေးပါ'), 'warning'); return; }
+    try {
+      await api.post('/api/clients/follow-ups', { ...form, property_id: property.id });
+      toast(tr('Follow-up ထည့်ပြီးပါပြီ'));
+      onSaved();
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  return (
+    <Modal open={open} onClose={onClose} title={tr('Follow-up အသစ်')} footer={<div className="row"><button className="btn btn-ghost" onClick={onClose}>{tr('ပိတ်မည်')}</button><button className="btn btn-primary" onClick={submit}>{tr('သိမ်းမည်')}</button></div>}>
+      <div className="field"><label>Client</label>
+        <SearchableSelect options={clients.map((c) => ({ value: String(c.id), label: c.name }))} value={form.client_id} onChange={(v) => setForm({ ...form, client_id: v })} emptyLabel={tr('— ရွေးပါ —')} placeholder="Client" />
+      </div>
+      <div className="field"><label>{tr('ခေါင်းစဉ်')}</label><input className="input" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></div>
+      <div className="field"><label>{tr('ရက်')}</label><input className="input" type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} /></div>
+      <div className="field"><label>{tr('တာဝန်ယူမည့်သူ')} <span className="text-xs muted">({tr('မရွေးပါက မိမိကိုယ်တိုင်')})</span></label>
+        <SearchableSelect options={assignees.map((u) => ({ value: String(u.id), label: u.full_name || u.username }))} value={form.assigned_to} onChange={(v) => setForm({ ...form, assigned_to: v })} emptyLabel={`(${tr('မရွေးပါ')})`} placeholder={tr('တာဝန်ယူမည့်သူ')} />
+      </div>
+      <div className="field"><label>{tr('မှတ်စု')}</label><textarea className="textarea" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></div>
+    </Modal>
+  );
+}

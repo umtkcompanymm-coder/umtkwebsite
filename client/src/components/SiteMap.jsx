@@ -1,0 +1,173 @@
+import { useEffect, useRef, useState } from 'react';
+import L from 'leaflet';
+// Map route မှသာ load — homepage တွင် map.css (28KB) မဆွဲစေရန်
+import '../styles/map.css';
+import MapLayerToggle from './MapLayerToggle.jsx';
+import LocateButton from './LocateButton.jsx';
+import MapSearchBox, { pointInGeoJSON, geoJSONBounds } from './MapSearchBox.jsx';
+import MapBoundaryToggle from './MapBoundaryToggle.jsx';
+import { createGuardedMap, createBaseLayers, swapBaseLayer } from '../lib/mapLayers.js';
+import { priceText } from './Labels.jsx';
+import { thumbUrl } from '../api.js';
+import { getPurposeColors, purposeMarkerIcon, MapLegend, addLocateDot } from '../lib/mapMarkers.jsx';
+import { useSettings } from '../context/SettingsContext.jsx';
+import { useLang } from '../context/LangContext.jsx';
+
+// Website (Customer View) အတွက် အိမ်ခြံမြေစာရင်း မြေပုံ — အရောင်ခွဲ marker + Legend + popup ပါ
+export default function SiteMap({ items, height = 420 }) {
+  const { t } = useLang();
+  const containerRef = useRef(null);
+  const mapRef = useRef(null);
+  const tileRef = useRef(null);
+  const satRef = useRef(null);
+  const markersRef = useRef(null);
+  const searchBoxRef = useRef(null);
+  const satelliteRef = useRef(false);
+  const fittedRef = useRef(false);
+  // နောက်ဆုံး ရွေးချယ်ထားသော နယ်မြေ — ရပ်ကွက်/မြို့နယ် အသစ် ရွေးတိုင်း နယ်နိမိတ်+marker အကုန်
+  // မြင်ရအောင် ပြန်ချဲ့ရန် (filter ပြောင်းတိုင်း မြေပုံ မရွှေ့စေရန် ယခင် နယ်မြေနှင့် သာ နှိုင်းယှဉ်သည်)
+  const lastWardRef = useRef(null);
+  const [satellite, setSatellite] = useState(false);
+  // မြေပုံ ဖန်တီးပြီးကြောင်း သိစေရန် — ဖန်တီးပြီးနောက် တစ်ခါ re-render လုပ်ပြီး MapBoundaryToggle ၏
+  // listener/legend level တို့ကို မြေပုံရှိမှ ချိတ်နိုင်သည် (ref ဖြည့်ခြင်းက re-render မဖြစ်စေသောကြောင့်)
+  const [, setMapReady] = useState(0);
+  // ရပ်ကွက်/နယ်မြေ ရွေးထားလျှင် ၎င်း GeoJSON — ထိုနယ်မြေအတွင်းရှိ marker များကိုသာ ပြရန်
+  // wardName — ရွေးထားသော နယ်မြေ၏ အဓိက နာမည် — နယ်နိမိတ်အတွင်း အတိအကျ မကျသော်လည်း
+  // မြို့နယ်/ရပ်ကွက် နာမည် ကိုက်ညီသော marker များကိုပါ ပြရန်
+  const [wardBoundary, setWardBoundary] = useState(null);
+  const [wardName, setWardName] = useState(null);
+  useEffect(() => { satelliteRef.current = satellite; }, [satellite]);
+  const { settings } = useSettings() || {};
+  const colors = getPurposeColors(settings);
+
+  // မြေပုံကို တစ်ခါသာ ဖန်တီးသည် — ရပ်ကွက်/နယ်မြေ ရွေးလျှင် မြေပုံတစ်ခုလုံး ပြန်မစတင်ဘဲ
+  // marker များနှင့် နယ်နိမိတ်မျဉ်း (MapSearchBox ဆွဲထားသော) သာ ပြောင်းမည်
+  // (ယခင်က ရွေးတိုင်း မြေပုံပြန်ဆောက်ရာ MapSearchBox ၏ နယ်နိမိတ်မျဉ်း ပျောက်တတ်သည်)
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+    const map = createGuardedMap(containerRef.current);
+    mapRef.current = map;
+    const base = createBaseLayers(map);
+    tileRef.current = base.osm;
+    satRef.current = base.sat;
+    markersRef.current = L.layerGroup().addTo(map);
+    if (satelliteRef.current) swapBaseLayer(map, base, true);
+    map.setView([16.8409, 96.1735], 9);
+    setMapReady((n) => n + 1); // မြေပုံ အသင့်ဖြစ်ပြီ — ကလေးများ re-render ဖြစ်အောင်
+    return () => { map.remove(); mapRef.current = null; markersRef.current = null; fittedRef.current = false; lastWardRef.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // item / filter / ရပ်ကွက်-နယ်မြေ ပြောင်းလျှင် marker များသာ ပြန်ဆွဲသည် (မြေပုံအနေအထား မပြောင်း)
+  useEffect(() => {
+    const map = mapRef.current;
+    const group = markersRef.current;
+    if (!map || !group) return;
+    group.clearLayers();
+
+    // ရပ်ကွက်/နယ်မြေ ရွေးထားလျှင် — ထိုနယ်မြေအတွင်းရှိ property များကိုသာ ပြသည်။
+    // နယ်နိမိတ်အတွင်း အတိအကျ မကျသော်လည်း မြို့နယ်/ရပ်ကွက် နာမည် ကိုက်ညီသော marker များလည်း ပါသည်
+    // (ဒေတာ၏ ကိုဩဒိနိတ်သည် ခန့်မှန်းထားသောကြောင့် နယ်နိမိတ်အပြင် ဘေးတွင် ကျတတ်သည် —
+    //  ရပ်ကွက် ရွေးလျှင် နာမည် မကိုက်ညီသဖြင့် geometric သာ သက်ရောက်သည်)
+    const withLoc = (items || []).filter((p) => {
+      if (!p.latitude || !p.longitude) return false;
+      if (!wardBoundary) return true;
+      if (pointInGeoJSON(Number(p.latitude), Number(p.longitude), wardBoundary)) return true;
+      return !!wardName && (p.township === wardName || p.ward_village === wardName);
+    });
+    const bounds = [];
+
+    for (const p of withLoc) {
+      const ll = [Number(p.latitude), Number(p.longitude)];
+      bounds.push(ll);
+      const purpose = p.purpose || 'sale';
+      const pColor = colors[purpose] || colors.sale;
+      const icon = purposeMarkerIcon(purpose, colors);
+      // keyboard:false — Leaflet က marker ကို role="button"+tabindex ပေးသည် · marker များသည် နီးကပ်၍ ထပ်နေသောကြောင့်
+      // unnamed-command + target-size (Lighthouse a11y) ဖြစ်သည် — မြေပုံသည် visual လမ်းညွှန်သာဖြစ်၍ တူညီသော ပစ္စည်းများကို
+      // ဘေးရှိ စာရင်း (link များ) မှ keyboard ဖြင့် ဝင်ရောက်နိုင်သည် (popup က pointer ဖြင့် ဆက်ဖွင့်ရသည်)
+      const marker = L.marker(ll, { icon, keyboard: false }).addTo(group);
+      // SVG placeholder (sample data အတွက် ဖန်တီးထားသော ပုံ) ကို popup တွင် မပြ —
+      // တကယ့် ဓာတ်ပုံ (jpg/png/webp) သာ ပြသည် · မရှိလျှင် neutral gradient placeholder
+      const realPhoto = (p.photos || []).find((u) => !/\.svg$/i.test(u));
+      // မူလပုံ ပြသပုံ (cover_pos) ကို လိုက် — admin မှာ "မူလပုံ ပြသပုံ ချိန်ညှိရန်" ချိန်ထားသည့် အတိုင်း popup မှာပါ ပြရန်
+      const photo = realPhoto
+        ? `<img src="${thumbUrl(realPhoto)}" alt="" loading="lazy" style="object-position:${p.cover_pos || '50% 50%'}"/>`
+        : `<div class="mm-ph-ph">🏠</div>`;
+      const badge = `<span class="mm-badge" style="background:${pColor}">${purpose === 'rent' ? t('ငှားရန်') : purpose === 'both' ? t('ရောင်း/ငှား') : t('ရောင်းရန်')}</span>`;
+      marker.bindPopup(
+        `<div class="map-marker-popup">
+          <div class="mm-photo">${photo}${badge}</div>
+          <div class="mm-body">
+            <div class="mm-title">${p.title || ''}</div>
+            <div class="mm-sub">${[p.region, p.township].filter(Boolean).join(t('၊ ')) || ''}</div>
+            <div class="mm-price">${priceText(p)}</div>
+          </div>
+          <a href="/properties/${p.id}" class="mm-link">${t('အသေးစိတ်ကြည့်ရန် →')}</a>
+        </div>`,
+        { className: 'map-marker-popup-wrap' }
+      );
+      // ဖုန်းမှာ tap တစ်ချက်တည်းက click နှစ်ချက် ပစ်တတ်သည် (Leaflet tap-sim + browser compat click ~300ms)
+      // — ဒုတိယ click က popup ကို ချက်ချင်း ပြန်ပိတ်တတ်သည်။ marker ပေါ်က click ကို
+      // propagation ရပ်ပြီး popup ကို အမြဲ ဖွင့်ရုံသာ လုပ်သည် (re-click လျှင် မပိတ် —
+      // × ခလုတ် သို့မဟုတ် မြေပုံအခြား နေရာ နှိပ်မှ ပိတ်သည်)။ popup ဖွင့်ချိန်ကို
+      // map._popupOpenedAt တွင် မှတ်သည် — ghost click က popup ကို ချက်ချင်း
+      // ပြန်မပိတ်စေရန် createGuardedMap ၏ click guard က ထိုအချိန်ကို သုံးသည်။
+      marker.off('click');
+      marker.on('click', (e) => {
+        if (e.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
+        map._popupOpenedAt = Date.now();
+        if (!marker.isPopupOpen()) marker.openPopup();
+      });
+    }
+
+    if (bounds.length && !fittedRef.current) {
+      // ပထမအကြိမ် — marker များ အကုန် မြင်ရအောင် ချဲ့သည် (နယ်မြေ ရွေးထားလျှင် ၎င်း နယ်နိမိတ်ပါ ထည့်)
+      const b = L.latLngBounds(bounds);
+      const gb = geoJSONBounds(wardBoundary);
+      if (gb) b.extend([[gb.minLat, gb.minLng], [gb.maxLat, gb.maxLng]]);
+      map.fitBounds(b, { padding: [40, 40] });
+      fittedRef.current = true;
+    } else if (wardBoundary && lastWardRef.current !== wardBoundary) {
+      // ရပ်ကွက်/မြို့နယ် အသစ် ရွေးချယ်ပြီး — နယ်နိမိတ်နှင့် အတွင်းရှိ marker များ အကုန် မြင်ရအောင် ချဲ့သည်
+      // (နာမည် ကိုက်ညီ၍ နယ်နိမိတ်အပြင် ဘေးတွင် ကျသော marker များပါ မြင်ရမည်)
+      const b = L.latLngBounds(bounds);
+      const gb = geoJSONBounds(wardBoundary);
+      if (gb) b.extend([[gb.minLat, gb.minLng], [gb.maxLat, gb.maxLng]]);
+      if (b.isValid()) map.fitBounds(b, { padding: [40, 40] });
+      lastWardRef.current = wardBoundary;
+    } else if (!bounds.length && !fittedRef.current) {
+      map.setView([16.8409, 96.1735], 9);
+    }
+  }, [items, settings, wardBoundary, wardName]);
+
+  const setLayer = (sat) => {
+    const map = mapRef.current;
+    if (!map) return;
+    swapBaseLayer(map, { osm: tileRef.current, sat: satRef.current }, sat);
+    setSatellite(sat);
+  };
+
+  return (      <div className={`map-box${satellite ? '' : ' map-street'}`} style={{ height, position: 'relative' }}>
+      <div ref={containerRef} style={{ height: '100%', width: '100%' }} />
+      <MapSearchBox ref={searchBoxRef} mapRef={mapRef} onPickBoundary={(gj, name) => { setWardBoundary(gj); setWardName(gj ? name : null); }} />
+      {/* ရပ်ကွက်/နယ်မြေ ရွေးထားသည် — ထိုနယ်မြေအတွင်း marker များကိုသာ ပြနေသည် (နှိပ်၍ ရှင်း) */}
+      {wardBoundary && (
+        <button type="button" className="map-ward-filter-chip" onClick={() => { setWardBoundary(null); searchBoxRef.current?.clear(); }}>
+          {t('ရပ်ကွက်အတွင်း marker များသာ')} · ✕
+        </button>
+      )}
+      <MapLayerToggle satellite={satellite} onChange={setLayer} />
+      <MapBoundaryToggle mapRef={mapRef} />
+      <LocateButton
+        onLocate={(lat, lng) => {
+          const map = mapRef.current;
+          if (!map) return;
+          map.setView([lat, lng], Math.max(map.getZoom(), 16));
+          addLocateDot(map, lat, lng); // နေရာရကြောင်း blue dot ခေတ္တခဏ ပြသည်
+        }}
+      />
+      <MapLegend colors={colors} />
+    </div>
+  );
+}

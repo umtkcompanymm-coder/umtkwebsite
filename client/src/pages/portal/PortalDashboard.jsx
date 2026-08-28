@@ -1,0 +1,96 @@
+import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import { api, fmtMoney, timeAgoShort, thumbUrl } from '../../api.js';
+import { useLang } from '../../context/LangContext.jsx';
+import { PageSkeleton } from '../../components/Skeleton.jsx';
+
+export default function PortalDashboard() {
+  const { t } = useLang();
+  const [me, setMe] = useState(null);
+  const [recent, setRecent] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [m, list] = await Promise.all([
+          api.get('/api/agent/me'),
+          api.get('/api/agent/properties?per_page=5'),
+        ]);
+        setMe(m);
+        setRecent(list.items || []);
+      } catch (e) { console.error(e); }
+      finally { setLoading(false); }
+    })();
+  }, []);
+
+  if (loading) return <PageSkeleton variant="dashboard" />;
+
+  const s = me?.stats || {};
+  const cards = [
+    { label: t('စုစုပေါင်း စာရင်း'), value: s.total ?? 0, icon: '🏠', to: '/portal/properties' },
+    { label: t('ဖွင့်ထားသော စာရင်း'), value: s.active ?? 0, icon: '✅', to: '/portal/properties' },
+    { label: t('ရောင်းပြီး/ငှားပြီး'), value: s.sold ?? 0, icon: '🔑', to: '/portal/properties' },
+    { label: t('စုစုပေါင်း ကြည့်ရှုမှု'), value: s.views ?? 0, icon: '👁️', to: '/portal/properties' },
+    { label: t('အသစ် မေးမြန်းချက်'), value: s.new_inquiries ?? 0, icon: '📩', to: '/portal/inquiries' },
+  ];
+
+  return (
+    <div>
+      <div className="row-between mb-4">
+        <h2>{t('📊 Dashboard')}</h2>
+        <Link to="/portal/properties/new" className="btn btn-primary">➕ {t('စာရင်းအသစ် တင်ရန်')}</Link>
+      </div>
+
+      <div className="grid grid-4 mb-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>
+        {cards.map((c) => (
+          <Link key={c.label} to={c.to} className="stat-card" style={{ textDecoration: 'none' }}>
+            <div className="stat-icon">{c.icon}</div>
+            <div className="stat-value">{c.value}</div>
+            <div className="stat-label">{c.label}</div>
+          </Link>
+        ))}
+      </div>
+
+      {me && (
+        <div className="chart-card mb-4" style={{ borderColor: 'var(--success, #16a34a)', background: 'var(--success-50, #f0fdf4)' }}>
+          <div className="row-between">
+            <div className="card-title">🎫 {t('စာရင်းတင်ခြင်း')}: {t('လုံးဝ အခမဲ့ — အကန့်အသတ်မဲ့')}</div>
+            <span className="muted text-sm">{t('စုစုပေါင်း စာရင်း')}: {s.total ?? 0}</span>
+          </div>
+        </div>
+      )}
+
+      <div className="chart-card mb-4">
+        <div className="row-between mb-2">
+          <div className="card-title">{t('နောက်ဆုံး စာရင်းများ')}</div>
+          <Link to="/portal/properties" className="btn-link">{t('အားလုံးကြည့်ရန် →')}</Link>
+        </div>
+        {recent.length === 0 ? (
+          <div className="empty p-4">
+            <p className="muted">{t('စာရင်း မရှိသေးပါ — ပထမဆုံး စာရင်းတင်ရန် ခလုတ်ကို နှိပ်ပါ')}</p>
+            <Link to="/portal/properties/new" className="btn btn-primary">➕ {t('စာရင်းအသစ် တင်ရန်')}</Link>
+          </div>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr><th>{t('ပုံ')}</th><th>{t('ခေါင်းစဉ်')}</th><th>{t('ဈေး')}</th><th>{t('နေရာ')}</th><th>{t('အခြေအနေ')}</th><th>{t('အချိန်')}</th></tr>
+            </thead>
+            <tbody>
+              {recent.map((p) => (
+                <tr key={p.id}>
+                  <td>{p.photos?.[0] ? <img src={thumbUrl(p.photos[0])} alt="" style={{ width: 48, height: 36, objectFit: 'cover', borderRadius: 6 }} /> : <span className="muted">—</span>}</td>
+                  <td><Link to={`/portal/properties/${p.id}/edit`}>{p.title}</Link><div className="muted" style={{ fontSize: 12 }}>{p.code}</div></td>
+                  <td>{fmtMoney(p.price, p.currency)}</td>
+                  <td>{[p.region, p.township].filter(Boolean).join('၊ ') || '—'}</td>
+                  <td><span className={`badge ${p.is_active ? 'badge-ok' : 'badge-muted'}`}>{p.is_active ? t('ဖွင့်ထား') : t('ပိတ်ထား')}</span></td>
+                  <td className="muted">{timeAgoShort(p.updated_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}

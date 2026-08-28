@@ -1,0 +1,193 @@
+// ============================================================
+//  Rate-limit store — Redis (multi-instance) + in-memory fallback
+// ------------------------------------------------------------
+//  Single-instance / local dev  → REDIS_URL မထားလျှင် in-memory (အရင်အတိုင်း)
+//  Multi-instance deploy (Render/VPS scaling) → REDIS_URL ထားလျှင် Redis
+//  သုံးသည် — instance တစ်ခုစီ၏ counter များ တစ်နေရာတည်းတွင် စုပြီး
+//  limit ကို cluster တစ်ခုလုံးတွင် တစ်ပြေးညီ ကျင့်သုံးနိုင်သည်။
+//
+//  Redis ချိတ်မရလျှင် fail-open (request ကို မပိတ်) — rate limit သည်
+//  ကာကွယ်ရေး သဘောသာ ဖြစ်၍ Redis ကျသွားချိန်တွင် app အသုံးပြုမှုကို
+//  မထိခိုက်စေရန် (error ကို log လုပ်သည်)။
+// ============================================================
+import Redis from 'ioredis';
+import dotenv from 'dotenv';
+
+// ESM import hoisting ကြောင့် index.js ၏ dotenv.config() မပြေးမီ module တန်ဖိုးများ
+// ဖတ်နိုင်သည် — .env မှ REDIS_URL ရရှိရန် ဤ module ကိုယ်တိုင် load လုပ်သည် (db.js နှင့် တူ)
+dotenv.config();
+
+const REDIS_URL = process.env.REDIS_URL || '';
+
+let client = null;
+let connectPromise = null;
+let backend = 'memory'; // 'memory' | 'redis'
+
+export function rateLimitBackend() {
+  return backend;
+}
+
+// Redis client ကို ပထမဆုံး အသုံးပြုချိန်တွင် ချိတ်သည် (lazy) — REDIS_URL မထားလျှင်
+// Redis လုံးဝ မချိတ်ဘဲ in-memory သာ သုံးသည်။
+async function ensureRedis() {
+  if (!REDIS_URL) return null;
+  if (client) return client;
+  if (!connectPromise) {
+    connectPromise = (async () => {
+      try {
+        const c = new Redis(REDIS_URL, {
+          lazyConnect: true,
+          // Redis ကျသွားလျှင် queue ထဲတွင် မည်မျှကြာ ထိုင်စောင့်နေမည့်အစား ချက်ချင်း error → fail-open
+          maxRetriesPerRequest: 1,
+          enableOfflineQueue: false,
+          retryStrategy: () => null, // auto-reconnect loop မလုပ်ဘဲ boot ချိန်တွင် တစ်ခါသာ စမ်းသည်
+        });
+        c.on('error', (e) => console.error('[rate-limit] redis error:', e.message));
+        await c.connect();
+        client = c;
+        backend = 'redis';
+        console.log('[rate-limit] Redis backend active — multi-instance ready');
+      } catch (e) {
+        client = null;
+        console.error('[rate-limit] Redis connect failed — using in-memory (single-instance):', e.message);
+      } finally {
+        connectPromise = null;
+      }
+    })();
+  }
+  await connectPromise;
+  return client;
+}
+
+// Redis op error ဖြစ်လျှင် တစ်ကြိမ်သာ log (spam မဖြစ်ရန်) — fail-open
+let lastErrLog = 0;
+function logOpError(e) {
+  const now = Date.now();
+  if (now - lastErrLog > 60_000) {
+    lastErrLog = now;
+    console.error('[rate-limit] redis op failed — fail-open:', e.message);
+  }
+}
+
+const rand = () => Math.random().toString(36).slice(2, 10);
+
+// sliding-window hit — atomic (Lua) — ZADD timestamp + prune + count
+const HIT_SCRIPT = `
+local key, now, window, max = KEYS[1], tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
+redis.call('ZREMRANGEBYSCORE', key, 0, now - window)
+if redis.call('ZCARD', key) >= max then
+  local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
+  local retry = window - (now - tonumber(oldest[2]))
+  if retry < 1 then retry = 1 end
+  return {0, retry}
+end
+redis.call('ZADD', key, now, now .. ':' .. ARGV[4])
+redis.call('PEXPIRE', key, window)
+return {1, 0}
+`;
+
+// failure + lock — atomic (Lua) — ကန့်သတ်ချက် ကျော်လျှင် lock key ထားပြီး fails ရှင်း
+const FAIL_SCRIPT = `
+local fkey, lkey, now, window, max, lockMs = KEYS[1], KEYS[2], tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3]), tonumber(ARGV[4])
+redis.call('ZREMRANGEBYSCORE', fkey, 0, now - window)
+redis.call('ZADD', fkey, now, now .. ':' .. ARGV[5])
+redis.call('PEXPIRE', fkey, window)
+if redis.call('ZCARD', fkey) >= max then
+  redis.call('SET', lkey, now + lockMs, 'PX', lockMs)
+  redis.call('DEL', fkey)
+  return 1
+end
+return 0
+`;
+
+// ---------------- In-memory backend (single-instance fallback) ----------------
+const memBuckets = new Map(); // key → [timestamps]
+const memFails = new Map();   // key → { fails: [timestamps], lockedUntil, lockMs }
+
+// window-based prune ကို op တစ်ခုချင်းစီအတွင်း (hit/noteFailure တွင် windowMs နှင့်အတူ) လုပ်သည် —
+// ဤ interval သည် အကုန်ရှင်းပြီး (empty) ဖြစ်သွားသော bucket/entry များကိုသာ ဖယ်ရှားသည်
+setInterval(() => {
+  for (const [k, times] of memBuckets) {
+    if (!times.length) memBuckets.delete(k);
+  }
+  for (const [k, e] of memFails) {
+    if (!e.fails.length && e.lockedUntil <= Date.now()) memFails.delete(k);
+  }
+}, 60 * 1000).unref?.();
+
+const memory = {
+  async hit(key, windowMs, max) {
+    const now = Date.now();
+    const times = (memBuckets.get(key) || []).filter((t) => now - t < windowMs);
+    if (times.length >= max) {
+      return { ok: false, retryAfterMs: Math.max(1, windowMs - (now - times[0])) };
+    }
+    times.push(now);
+    memBuckets.set(key, times);
+    return { ok: true };
+  },
+  async isLocked(key) {
+    const e = memFails.get(key);
+    if (!e) return { locked: false };
+    // cleanup ကို interval ကသာ လုပ်သည် — ဤနေရာတွင် entry မဖျက် (fail counter မပျောက်စေရန်)
+    const wait = e.lockedUntil - Date.now();
+    return wait > 0 ? { locked: true, waitMs: wait } : { locked: false };
+  },
+  async noteFailure(key, windowMs, maxFailures, lockMs = windowMs) {
+    const now = Date.now();
+    let e = memFails.get(key);
+    if (!e) { e = { fails: [], lockedUntil: 0 }; memFails.set(key, e); }
+    e.fails = e.fails.filter((t) => now - t < windowMs);
+    e.fails.push(now);
+    if (e.fails.length >= maxFailures) {
+      e.lockedUntil = now + lockMs;
+      e.fails = [];
+    }
+  },
+  async clear(key) {
+    memFails.delete(key);
+  },
+};
+
+// ---------------- Unified store API ----------------
+export const store = {
+  // sliding-window count — allowed ဆိုလျှင် timestamp မှတ်ပြီး {ok:true} ·
+  // မရလျှင် {ok:false, retryAfterMs}
+  async hit(key, windowMs, max) {
+    const r = await ensureRedis();
+    if (!r) return memory.hit(key, windowMs, max);
+    try {
+      const res = await r.eval(HIT_SCRIPT, 1, key, Date.now(), windowMs, max, rand());
+      return res[0] === 1 ? { ok: true } : { ok: false, retryAfterMs: Math.max(1, Math.ceil(res[1])) };
+    } catch (e) { logOpError(e); return { ok: true }; }
+  },
+
+  // lock ရှိမရှိ — {locked, waitMs}
+  async isLocked(key) {
+    const r = await ensureRedis();
+    if (!r) return memory.isLocked(key);
+    try {
+      const v = await r.get(`lock:${key}`);
+      if (!v) return { locked: false };
+      const wait = Number(v) - Date.now();
+      if (wait <= 0) return { locked: false };
+      return { locked: true, waitMs: wait };
+    } catch (e) { logOpError(e); return { locked: false }; }
+  },
+
+  // failure ၁ ကြိမ် မှတ် — ကန့်သတ်ချက် ကျော်လျှင် lock (အတွင်းတွင် ရှင်း)
+  async noteFailure(key, windowMs, maxFailures, lockMs = windowMs) {
+    const r = await ensureRedis();
+    if (!r) return memory.noteFailure(key, windowMs, maxFailures, lockMs);
+    try {
+      await r.eval(FAIL_SCRIPT, 2, `fail:${key}`, `lock:${key}`, Date.now(), windowMs, maxFailures, lockMs, rand());
+    } catch (e) { logOpError(e); }
+  },
+
+  // အောင်မြင်ပါက counter/lock ရှင်းပစ်
+  async clear(key) {
+    const r = await ensureRedis();
+    if (!r) return memory.clear(key);
+    try { await r.del(`fail:${key}`, `lock:${key}`); } catch (e) { logOpError(e); }
+  },
+};

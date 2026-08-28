@@ -1,0 +1,105 @@
+// ============================================================
+//  Website view counting — unique visitor စနစ်
+//   · Bot/search-engine/social-preview/ကိရိယာ User-Agent များကို မရေတွက်
+//   · IP တစ်ခု — property တစ်ခုအတွက် ၂၄ နာရီအတွင်း ၁ ကြိမ်သာ ရေတွက်
+//   · privacy — raw IP ကို မသိမ်း (sha256 hash သာ — property_view_log.ip_hash)
+// ============================================================
+import crypto from 'crypto';
+import { query, q1 } from '../db.js';
+
+// Bot / ကိရိယာ / social-preview / crawler User-Agent များ — ရေတွက်ခြင်း မပြုလုပ်ရန်
+const BOT_RE = /bot\b|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|telegram|viber|twitterbot|linkedinbot|slackbot|discordbot|skypeuripreview|embedly|iframely|fetch|curl|wget|python-requests|python-urllib|node-fetch|axios|postman|okhttp|httpclient|java\/|headless|phantom|puppeteer|selenium|playwright|monitor|uptime|pingdom|statuscake|gtmetrix|pagespeed|semrush|ahrefs|mj12bot|dotbot|bytebot|applebot|gptbot|googlebot|bingbot|yandex|baiduspider|duckduckbot|ia_archiver|archive\.org|exabot|scrapy|w3c|validator|nagios|zabbix/i;
+
+export function isBot(ua) {
+  if (!ua) return true; // User-Agent မရှိလျှင် — bot/ကိရိယာ ဟု သတ်မှတ်
+  if (ua.length > 300) return true; // ထူးဆန်းသော UA
+  return BOT_RE.test(ua);
+}
+
+function ipHash(ip) {
+  return crypto.createHash('sha256').update('umtk:view:v1:' + ip).digest('hex').slice(0, 32);
+}
+
+// Client IP — nginx နောက်မှ ဆိုလျှင် x-forwarded-for (ပထမဆုံးသာ — proxy chain မယုံ)
+function getVisitorIp(req) {
+  let ip = '';
+  try {
+    const fwd = String(req.headers['x-forwarded-for'] || '');
+    if (fwd) ip = fwd.split(',')[0].trim();
+    if (!ip) ip = String(req.socket?.remoteAddress || '');
+    // IPv6 loopback / mapped — ပုံမှန်ဖြစ်အောင် ပြန်
+    if (ip.startsWith('::ffff:')) ip = ip.slice(7);
+  } catch { /* ignore */ }
+  return ip;
+}
+
+/**
+ * Website property detail ကြည့်ရှုမှုကို ရေတွက်သည် (bot မဟုတ်သူ · IP ၂၄ နာရီ ၁ ကြိမ်သာ)။
+ * @param {number} propertyId
+ * @param {import('express').Request} req
+ * @returns {Promise<boolean>} — ရေတွက်လိုက်လျှင် true
+ */
+export async function countPropertyView(propertyId, req) {
+  if (isBot(String(req.headers['user-agent'] || '').slice(0, 300))) return false;
+  const ip = getVisitorIp(req);
+  if (!ip) return false;
+  const h = ipHash(ip);
+  try {
+    // ၂၄ နာရီအတွင်း ရေတွက်ပြီးသား IP → skip
+    const dup = await q1(
+      `SELECT 1 FROM property_view_log WHERE property_id = $1 AND ip_hash = $2
+       AND viewed_at > now() - interval '24 hours' LIMIT 1`, [propertyId, h]);
+    if (dup) return false;
+    // race-safe — (property, ip, နေ့) unique index + ON CONFLICT
+    const ins = await query(
+      `INSERT INTO property_view_log (property_id, ip_hash) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      [propertyId, h]);
+    if (!ins.rowCount) return false; // ဒီနေ့ ရေတွက်ပြီးသား (တစ်ပြိုင်နက် request နှစ်ခု)
+    await q1('UPDATE properties SET views = views + 1 WHERE id = $1', [propertyId]);
+    // အဟောင်း မှတ်တမ်းများ ရှင်း (30 ရက်) — ခေါ်တိုင်း မရှင်းဘဲ 5% သာ
+    if (Math.random() < 0.05) {
+      await query(`DELETE FROM property_view_log WHERE viewed_at < now() - interval '30 days'`).catch(() => {});
+    }
+    return true;
+  } catch (e) {
+    // error ဖြစ်လျှင် view မရေတွက်ပါ — page load ကို မထိခိုက်စေရန်
+    console.error('[views] countPropertyView failed:', e.message);
+    return false;
+  }
+}
+
+/**
+ * Website Knowledge article ဖတ်ရှုမှုကို ရေတွက်သည် (bot မဟုတ်သူ · IP ၂၄ နာရီ ၁ ကြိမ်သာ)။
+ * property_view_log ပုံစံ — သီးခြား table (knowledge_view_log) သုံးသည်။
+ * @param {number} knowledgeId
+ * @param {import('express').Request} req
+ * @returns {Promise<boolean>} — ရေတွက်လိုက်လျှင် true
+ */
+export async function countKnowledgeView(knowledgeId, req) {
+  if (isBot(String(req.headers['user-agent'] || '').slice(0, 300))) return false;
+  const ip = getVisitorIp(req);
+  if (!ip) return false;
+  const h = ipHash(ip);
+  try {
+    // ၂၄ နာရီအတွင်း ရေတွက်ပြီးသား IP → skip
+    const dup = await q1(
+      `SELECT 1 FROM knowledge_view_log WHERE knowledge_id = $1 AND ip_hash = $2
+       AND viewed_at > now() - interval '24 hours' LIMIT 1`, [knowledgeId, h]);
+    if (dup) return false;
+    // race-safe — (article, ip, နေ့) unique index + ON CONFLICT
+    const ins = await query(
+      `INSERT INTO knowledge_view_log (knowledge_id, ip_hash) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      [knowledgeId, h]);
+    if (!ins.rowCount) return false; // ဒီနေ့ ရေတွက်ပြီးသား (တစ်ပြိုင်နက် request နှစ်ခု)
+    await q1('UPDATE knowledge SET views = views + 1 WHERE id = $1', [knowledgeId]);
+    // အဟောင်း မှတ်တမ်းများ ရှင်း (30 ရက်) — ခေါ်တိုင်း မရှင်းဘဲ 5% သာ
+    if (Math.random() < 0.05) {
+      await query(`DELETE FROM knowledge_view_log WHERE viewed_at < now() - interval '30 days'`).catch(() => {});
+    }
+    return true;
+  } catch (e) {
+    // error ဖြစ်လျှင် view မရေတွက်ပါ — page load ကို မထိခိုက်စေရန်
+    console.error('[views] countKnowledgeView failed:', e.message);
+    return false;
+  }
+}

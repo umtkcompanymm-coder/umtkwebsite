@@ -1,0 +1,290 @@
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { api, thumbUrl } from '../api.js';
+import { useLang } from '../context/LangContext.jsx';
+import { priceText } from './Labels.jsx';
+import ImgFallback from './ImgFallback.jsx';
+
+const TYPE_L = { house: 'အိမ်', condo: 'တိုက်ခန်း/ကွန်ဒို', land: 'မြေကွက်', farm: 'ခြံ/လယ်မြေ', shop: 'ဆိုင်', office: 'ရုံး' };
+// "📞 ဆက်သွယ်ရန်" chip က အမြဲ ပထမဆုံး ပြသည် (Admin ဖျက်၍ မရ) — ကျန် chips များကို Admin (Chatbot FAQ page) မှ စီမံနိုင်သည်
+const CONTACT_CHIP = '📞 ဆက်သွယ်ရန်';
+// "ဖုန်း ချန်/ဆက်သွယ်ချင်" ရည်ရွယ်ချက် — ထိုအခါ ဖောက်သည်က နာမည်+ဖုန်း ထည့်ရန် ပုံစံ ပြပြီး Company ထံ ပို့မည်
+const CONTACT_RE = /ဖုန်း|ဆက်သွယ်|phone|contact|ဆက်သွယ်ချင်|ခိုင်း|လိုချင်|စိတ်ဝင်စား/i;
+
+function filtersText(f) {
+  const parts = [];
+  if (f.type) parts.push(TYPE_L[f.type] || f.type);
+  if (f.purpose === 'rent') parts.push('ငှားရန်');
+  else if (f.purpose === 'sale') parts.push('ရောင်းရန်');
+  if (f.township) parts.push(f.township);
+  if (f.region) parts.push(f.region);
+  if (f.bedrooms) parts.push(`အိပ်ခန်း ${f.bedrooms}`);
+  if (f.max_price) parts.push(`${(f.max_price / 100000).toLocaleString()} သိန်း အောက်`);
+  if (f.min_price) parts.push(`${(f.min_price / 100000).toLocaleString()} သိန်း အထက်`);
+  return parts.join(' · ') || 'အားလုံး';
+}
+
+export default function AIChatWidget() {
+  const { t } = useLang();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [input, setInput] = useState('');
+  const [cf, setCf] = useState(null); // ဆက်သွယ်ရန် ပုံစံ — { propId, title } သို့မဟုတ် null
+  const [cfBusy, setCfBusy] = useState(false);
+  const [cfName, setCfName] = useState('');
+  const [cfPhone, setCfPhone] = useState('');
+  const [cfMsg, setCfMsg] = useState('');
+  const [msgs, setMsgs] = useState([
+    { role: 'bot', text: `👋 ${t('မင်္ဂလာပါ! မြန်မာလို ရိုက်ပြီး အိမ်ခြံမြေ ရှာနိုင်ပါတယ်။')}\n📚 ${t('အသိပညာဆောင်းပါး')} · 📞 ${t('ဆက်သွယ်ရန်')} · 🏢 ${t('ကုမ္ပဏီအကြောင်း')} — ${t('ဘာမဆို မေးနိုင်ပါတယ်')}` },
+  ]);
+  const [faqChips, setFaqChips] = useState([]);
+  const [adminChips, setAdminChips] = useState([]);
+  const listRef = useRef(null);
+
+  // Admin က ထည့်ထားသော FAQ မေးခွန်းများ + suggestion chips များကို မေးခွန်း ခလုတ် (chip) အဖြစ် ပြရန်
+  useEffect(() => {
+    let alive = true;
+    api.get('/api/public/chatbot-faqs')
+      .then((r) => {
+        if (!alive) return;
+        setFaqChips((r.items || []).map((f) => f.question).filter(Boolean));
+        setAdminChips((r.chips || []).filter((c) => c !== CONTACT_CHIP));
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const inputRef = useRef(null);
+  const boxRef = useRef(null);
+
+  // ပြင်ပ (panel/ခလုတ် မဟုတ်သော) နေရာကို နှိပ်လျှင် panel ပိတ်ရန် — X ခလုတ်ပဲ မဟုတ်ဘဲ ဘယ်နေရာကိုမဆို နှိပ်ရင် ပိတ်သည်
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e) => {
+      if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+  }, [open]);
+
+  // Esc နှိပ်လျှင် ဆက်သွယ်ရန် ပုံစံ (contact form) ကို ပိတ်ရန် — panel ကိုယ်တိုင်လည်း Esc ဖြင့် ပိတ်နိုင်ရန် ပထမဦးစွာ form ကို ဦးစားပေး ပိတ်သည်
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        if (cf) setCf(null);
+        else setOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, cf]);
+
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+  }, [msgs, busy]);
+
+  const send = async (text) => {
+    const q = String(text || input).trim();
+    if (!q || busy) return;
+    setInput('');
+    setMsgs((m) => [...m, { role: 'user', text: q }]);
+    setBusy(true);
+    try {
+      const j = await api.post('/api/public/ai/search', { query: q });
+      if (!j || !Array.isArray(j.items)) throw new Error('bad response');
+      const c = j.content || {};
+      const ms = [];
+      // ① တိုက်ရိုက် အဖြေ (ဆက်သွယ်ရန်/ကုမ္ပဏီအကြောင်း/နှုတ်ဆက်)
+      if (c.answer) ms.push({ role: 'bot', text: c.answer });
+      // ①-ခ) ဆက်သွယ်လိုသော ရည်ရွယ်ချက် — ဖောင်ကို ချက်ချင်း မပြဘဲ "ထားခဲ့မည်" ခလုတ် နှိပ်မှသာ ပြမည်
+      if (CONTACT_RE.test(q)) {
+        const prop = j.items && j.items.length ? j.items[0] : null;
+        ms.push({
+          role: 'bot',
+          text: `📝 ${t('ကျွန်ုပ်တို့ ပြန်ဆက်သွယ်ရန် သင့် နာမည် + ဖုန်းနံပါတ် ထားခဲ့လိုပါသလား?')}`,
+          contactOffer: true,
+          propId: prop ? prop.id : null,
+          title: prop ? prop.title : (j.filters ? filtersText(j.filters) : ''),
+        });
+      }
+      // ② အသိပညာ ဆောင်းပါး
+      if (c.articles && c.articles.length) ms.push({ role: 'bot', text: `📚 ${t('အသိပညာ ဆောင်းပါး')} (${c.articles.length}) — ${t('ဤအကြောင်းအရာနှင့် ဆက်စပ်')}`, articles: c.articles });
+      // ③ ကြေညာချက်
+      if (c.announcements && c.announcements.length) ms.push({ role: 'bot', text: `📢 ${t('ကြေညာချက်')} (${c.announcements.length})`, announcements: c.announcements });
+      // ④ အိမ်ခြံမြေ
+      if (j.items.length) ms.push({ role: 'bot', text: `🔎 ${t('အိမ်ခြံမြေ ရှာဖွေမှု')}: ${filtersText(j.filters)} — ${j.count} ${t('ခု တွေ့ပါသည်')}`, items: j.items });
+      // ⑤ ဘာမှ မတွေ့
+      if (!ms.length) ms.push({ role: 'bot', text: `😅 ${t('ဘာမှ မတွေ့ပါ — စာကြောင်း တိုတို ပြန်မေးကြည့်ပါ')}\n${t('ဥပမာ')}: "${t('ဆက်သွယ်ရန်')}" · "မြေကွက် ရန်ကုန်" · "${t('အခွန်အကြောင်း')}"` });
+      setMsgs((m) => [...m, ...ms]);
+    } catch {
+      setMsgs((m) => [...m, { role: 'bot', text: `⚠️ ${t('ရှာဖွေ၍ မရပါ — ခဏအကြာတွင် ပြန်ကြိုးစားပါ')}` }]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitContact = async () => {
+    if (cfBusy) return;
+    if (!cfName.trim() || !cfPhone.trim()) {
+      setMsgs((m) => [...m, { role: 'bot', text: '⚠️ နာမည် နှင့် ဖုန်းနံပါတ် နှစ်ခုလုံး ထည့်ပေးပါ' }]);
+      return;
+    }
+    setCfBusy(true);
+    try {
+      await api.post('/api/public/inquiries', {
+        property_id: cf.propId,
+        name: cfName.trim(),
+        phone: cfPhone.trim(),
+        message: (cfMsg.trim() || `${cf.title ? '「' + cf.title + '」 စိတ်ဝင်စားပါသည်' : 'AI Chat မှ ဆက်သွယ်လိုပါသည်'}`),
+        source: 'ai_chat',
+      });
+      setMsgs((m) => [...m, { role: 'user', text: `👤 ${cfName.trim()} — 📞 ${cfPhone.trim()}` }]);
+      setMsgs((m) => [...m, { role: 'bot', text: `✅ ${cf.title ? `「${cf.title}」အတွက်` : 'သင့်'} အချက်အလက် ရောက်ရှိပါပြီ — ကျွန်ုပ်တို့ အဖွဲ့က မကြာမီ ဆက်သွယ်ပေးပါမည်။ ကျေးဇူးတင်ပါသည်! 🙏` }]);
+      setCf(null); setCfName(''); setCfPhone(''); setCfMsg('');
+    } catch {
+      setMsgs((m) => [...m, { role: 'bot', text: '⚠️ ပို့၍ မရပါ — ခဏအကြာတွင် ပြန်ကြိုးစားပါ သို့မဟုတ် ဖုန်းဖြင့် တိုက်ရိုက် ဆက်သွယ်ပါ' }]);
+    } finally {
+      setCfBusy(false);
+    }
+  };
+
+  const go = (id) => {
+    setOpen(false);
+    navigate(`/properties/${id}`);
+  };
+  const goArticle = (id) => {
+    setOpen(false);
+    navigate(`/knowledge#a${id}`);
+  };
+
+  return (
+    <>
+      {/* Floating chat button + panel — boxRef အတွင်းနှိပ်လျှင် မပိတ် · ပြင်ပကို နှိပ်လျှင် ပိတ် */}
+      <div ref={boxRef} className="ai-chat-root">
+      <button
+        type="button"
+        className={`ai-chat-fab ${open ? 'open' : ''}`}
+        aria-label="AI Chat Bot"
+        onClick={() => setOpen((o) => !o)}
+      >
+        {open ? <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2.4"><path d="M18 6L6 18M6 6l12 12" /></svg> : '🤖'}
+        {!open && <span className="ai-chat-fab-pulse" />}
+      </button>
+
+      {/* Chat panel */}
+      {open && (
+        <div className="ai-chat-panel" role="dialog" aria-label="AI Chat Bot">
+          <div className="ai-chat-head">
+            <span className="ai-chat-avatar">🤖</span>
+            <span className="ai-chat-title">AI Chat Bot</span>
+            <span className="ai-chat-live"><i className="ai-live-dot" />{t('အွန်လိုင်း')}</span>
+          </div>
+          <div className="ai-chat-list" ref={listRef}>
+            {msgs.map((m, i) => (
+              <div key={i} className={`ai-msg ${m.role}`}>
+                <div className="ai-msg-text">{m.text}</div>
+                {m.contactOffer && (
+                  <button
+                    type="button"
+                    className="ai-card ai-contact-offer"
+                    onClick={() => setCf({ propId: m.propId, title: m.title })}
+                  >
+                    <span className="ai-card-ico">📝</span>
+                    <div className="ai-card-body">
+                      <div className="ai-card-title">{t('ဆက်သွယ်ရန် အချက်အလက် ထားခဲ့မည်')}</div>
+                      <div className="ai-card-desc">{t('နာမည် + ဖုန်းနံပါတ် ထည့်၍ ပို့ပါ — ကျွန်ုပ်တို့ ပြန်ဆက်သွယ်ပါမည်')}</div>
+                    </div>
+                  </button>
+                )}
+                {m.articles && m.articles.length > 0 && (
+                  <div className="ai-msg-cards">
+                    {m.articles.map((a) => (
+                      <button key={a.id} type="button" className="ai-card" onClick={() => goArticle(a.id)}>
+                        <span className="ai-card-ico">📚</span>
+                        <div className="ai-card-body">
+                          <div className="ai-card-title">{a.title}</div>
+                          {a.category && <div className="ai-card-loc">🏷 {a.category}</div>}
+                          <div className="ai-card-desc">{a.excerpt}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {m.announcements && m.announcements.length > 0 && (
+                  <div className="ai-msg-cards">
+                    {m.announcements.map((a) => (
+                      <div key={a.id} className="ai-card" style={{ cursor: 'default' }}>
+                        <span className="ai-card-ico">📢</span>
+                        <div className="ai-card-body">
+                          <div className="ai-card-title">{a.title}</div>
+                          <div className="ai-card-desc">{a.message}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {m.items && m.items.length > 0 && (
+                  <div className="ai-msg-cards">
+                    {m.items.slice(0, 4).map((p) => (
+                      <button key={p.id} type="button" className="ai-card" onClick={() => go(p.id)}>
+                        <ImgFallback src={thumbUrl(p.photos?.[0] || null)} alt="" className="ai-card-img" fallbackClass="ai-card-img ai-card-img-fb" />
+                        <div className="ai-card-body">
+                          <div className="ai-card-title">{p.title}</div>
+                          <div className="ai-card-loc">📍 {[p.township, p.region].filter(Boolean).join(', ')}</div>
+                          <div className="ai-card-price">{priceText(p)}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+            {busy && <div className="ai-msg bot"><div className="ai-msg-text ai-typing"><span /> <span /> <span /></div></div>}
+          </div>
+          {cf && (
+            <div className="ai-chat-form">
+              <div className="ai-chat-form-head">
+                <div className="ai-chat-form-title">📞 {t('ဆက်သွယ်ရန် အချက်အလက် ထည့်ပါ')}{cf.title ? ` — ${cf.title}` : ''}</div>
+                <button type="button" className="ai-chat-form-close" aria-label={t('ပိတ်မည်')} onClick={() => setCf(null)} disabled={cfBusy}>✕</button>
+              </div>
+              <input className="input" value={cfName} onChange={(e) => setCfName(e.target.value)} placeholder={t('နာမည်')} disabled={cfBusy} />
+              <input className="input" value={cfPhone} onChange={(e) => setCfPhone(e.target.value)} placeholder={t('ဖုန်းနံပါတ်')} inputMode="tel" disabled={cfBusy} />
+              <input className="input" value={cfMsg} onChange={(e) => setCfMsg(e.target.value)} placeholder={t('မက်ဆေ့ချ် (မလိုလျှင် ချန်)')} disabled={cfBusy} />
+              <button type="button" className="ai-chat-send" style={{ width: '100%' }} onClick={submitContact} disabled={cfBusy || !cfName.trim() || !cfPhone.trim()}>
+                {cfBusy ? t('ပို့နေသည်…') : `📨 ${t('ပို့မည် — ကျွန်ုပ်တို့ ပြန်ဆက်သွယ်ပါမည်')}`}
+              </button>
+            </div>
+          )}
+          <div className="ai-chat-chips">
+            {[CONTACT_CHIP, ...adminChips, ...faqChips].map((c, i) => (
+              <button key={`${i}-${c}`} type="button" className="ai-chip" onClick={() => send(c)} disabled={busy}>{c}</button>
+            ))}
+          </div>
+          <div className="ai-chat-input-row">
+            <input
+              ref={inputRef}
+              className="input ai-chat-input"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') send(); }}
+              placeholder={t('မြန်မာလို ရိုက်ပါ…')}
+            />
+            <button type="button" className="ai-chat-send" onClick={() => send()} disabled={busy || !input.trim()}>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" /></svg>
+            </button>
+          </div>
+        </div>
+      )}
+      </div>
+    </>
+  );
+}

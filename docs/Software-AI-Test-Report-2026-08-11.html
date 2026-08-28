@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="my">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Software AI Test Report — 2026-08-11</title>
+<style>
+  :root { --brand:#14532d; --accent:#0284c7; --ok:#15803d; --warn:#b45309; --err:#b91c1c; --bg:#f1f5f9; --card:#fff; --text:#0f172a; --muted:#5b6c80; --border:#e2e8f0; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", "Pyidaungsu", Tahoma, sans-serif; margin: 0; background: var(--bg); color: var(--text); line-height: 1.65; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { background: linear-gradient(120deg, #14532d 0%, #166534 55%, #0f766e 100%); color: #fff; border-radius: 16px; padding: 26px 28px; margin-bottom: 22px; }
+  header h1 { margin: 0 0 6px; font-size: 26px; }
+  header .sub { opacity: .92; font-size: 14.5px; }
+  .badges { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .badge { background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.28); padding: 4px 12px; border-radius: 999px; font-size: 13px; }
+  h2 { font-size: 20px; margin: 34px 0 12px; padding-bottom: 6px; border-bottom: 2px solid var(--border); }
+  h3 { font-size: 16px; margin: 22px 0 8px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 10px 0; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: #f8fafc; font-weight: 700; white-space: nowrap; }
+  .ok { color: var(--ok); font-weight: 700; }
+  .warn { color: var(--warn); font-weight: 700; }
+  .err { color: var(--err); font-weight: 700; }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 700; }
+  .pill-ok { background: #f0fdf4; color: var(--ok); border: 1px solid #bbf7d0; }
+  .pill-warn { background: #fffbeb; color: var(--warn); border: 1px solid #fde68a; }
+  .kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 14px 0; }
+  .kpi div { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; text-align: center; }
+  .kpi b { display: block; font-size: 24px; }
+  .kpi span { font-size: 12.5px; color: var(--muted); }
+  ul { margin: 6px 0 6px 4px; padding-left: 20px; }
+  li { margin: 4px 0; }
+  code { background: #f1f5f9; border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; font-size: 13px; }
+  .note { font-size: 13px; color: var(--muted); }
+  footer { margin-top: 30px; font-size: 13px; color: var(--muted); text-align: center; }
+  @media print { body { background:#fff; } .card { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>🧪 Software AI Test Report</h1>
+  <div class="sub">UMTK Real Estate Management System — Website (Customer View) + Admin Webapp အကုန်အစုံ စစ်ဆေးချက်</div>
+  <div class="sub">ရက်စွဲ: <b>၁၁ ဩဂုတ် ၂၀၂၆ (2026-08-11)</b> · စစ်ဆေးသူ: Software AI (Codebuff)</div>
+  <div class="badges">
+    <span class="badge">✅ UI Audit: 52 မျက်နှာ × 2 Mode အောင်မြင်</span>
+    <span class="badge">✅ Automated Tests: 75/75</span>
+    <span class="badge">✅ Dark-Mode Audit: 18 မျက်နှာ Clean</span>
+    <span class="badge">✅ Console Errors: 0</span>
+    <span class="badge">🔄 Re-verified 2026-08-11 (commit e73ddf3 နောက်)</span>
+  </div>
+</header>
+
+<div class="kpi">
+  <div><b>52</b><span>စာမျက်နှာ × Mode စစ်ဆေးမှု</span></div>
+  <div><b>0</b><span>ကျန် Contrast Offender</span></div>
+  <div><b>0</b><span>Console Error</span></div>
+  <div><b>6</b><span>Bug/Issue ပြင်ဆင်ပြီး</span></div>
+  <div><b>75/75</b><span>API Test အောင်မြင်</span></div>
+  <div><b>~380KB</b><span>ပထမဆုံး Load (gzip)</span></div>
+</div>
+
+<h2>၁. အကျဉ်းချုပ် (Executive Summary)</h2>
+<div class="card">
+  <p>စနစ်တစ်ခုလုံး (Website + Admin နှစ်ဖက်လုံး) ကို အောက်ပါ ကဏ္ဍများဖြင့် အသေးစိတ် စစ်ဆေးပြီးပါပြီ —</p>
+  <ul>
+    <li><b>UI / စာသားအရောင် (Dark Mode + Normal Mode နှစ်မျိုးလုံး)</b> — စာမျက်နှာ ၂၆ ခုကို mode ၂ မျိုးစီ (စုစုပေါင်း ၅၂ ကြိမ်) WCAG contrast (4.5:1) စံဖြင့် တိုင်းတာပြီး ပြဿနာရှိသမျှ ပြင်ဆင်ပြီးပါပြီ။</li>
+    <li><b>Functions / Buttons</b> — စာမျက်နှာတိုင်း၏ ခလုတ်များ၊ စစ်ထုတ်မှုများ၊ ဇယားများ၊ ရှာဖွေမှု၊ export/import များ အလုပ်လုပ်ကြောင်း စစ်ဆေးပြီး ကျိုးနေသော စာမျက်နှာ (Reports) တစ်ခုကို ပြင်ဆင်ခဲ့သည်။</li>
+    <li><b>လမ်းညွှန် (Help)</b> — မပါသေးသော အပိုင်း ၂ ခု (Website မေးမြန်းချက်များ၊ အကောင့်ဝင်ခြင်း &amp; လုံခြုံရေး) ထည့်ပြီး ခေတ်နောက်ကျနေသော ဈေးကွက်စာရင်း ဖော်ပြချက်ကို ပြင်ဆင်ခဲ့သည်။</li>
+    <li><b>Performance / Loading</b> — Code-splitting (lazy loading) မှန်ကန်၊ API တုံ့ပြန်ချက် မြန်ဆန် (4–175ms)၊ ဖိုင်ကြီး (200MB ဗီဒီယို) ၁ ခု တွေ့ရှိ၍ အကြံပြုချက် ထည့်သွင်းထားသည်။</li>
+    <li><b>Cyber Security</b> — Header/CSP · CSRF · Brute-force ကာကွယ်မှု · Upload (magic-byte) · SQL Injection · XSS · Secret စီမံမှု အားလုံး စစ်ဆေးပြီး အားနည်းချက် မတွေ့ရ — သေးငယ်သည့် မကိုက်ညီမှု ၁ ခု (password အနည်းဆုံး 6 → 8) ပြင်ဆင်ခဲ့သည်။</li>
+  </ul>
+  <p><b>ရလဒ်:</b> ပြင်းထန်သည့် bug မရှိတော့ပါ · Dark Mode နှင့် Normal Mode နှစ်မျိုးလုံး စာသားအားလုံး ရှင်းလင်းစွာ မြင်ရသည် · Console Error ၀ · စမ်းသပ်မှု အကုန်အောင်။</p>
+</div>
+
+<h2>၂. UI / အရောင် / စာသား Audit (Dark + Normal)</h2>
+<div class="card">
+  <p>စာမျက်နှာ ၂၆ ခု × Mode ၂ ခု = ၅၂ ကြိမ် စစ်ဆေးခဲ့သည် (WCAG 4.5:1 အောက်ဆို offender အဖြစ် မှတ်သည်)။</p>
+  <table>
+    <tr><th>အပိုင်း</th><th>Dark Mode</th><th>Normal (Light) Mode</th></tr>
+    <tr><td>Website — ပင်မ · အိမ်ခြံမြေစာရင်း · အသေးစိတ် · ဆက်သွယ်ရန် · ကြော်ငြာနေရာ</td><td class="ok">0 offender</td><td class="ok">0 offender</td></tr>
+    <tr><td>Admin — Dashboard · အိမ်ခြံမြေ · မြေပုံ · မှတ်တမ်း · အကျိုးဆောင် · Client · အစီရင်ခံစာ · ဈေးကွက်စာရင်း · ကြော်ငြာမှတ်တမ်း · မှတ်တမ်းများ · Administration · ဆက်တင် · Backup · အကောင့် · Help · မေးမြန်းချက် စသည် (၂၁ မျက်နှာ)</td><td class="ok">0 offender</td><td class="ok">0 offender</td></tr>
+    <tr><td>Console / Network Error</td><td class="ok">0</td><td class="ok">0</td></tr>
+  </table>
+  <p class="note">※ Banner ပေါ်က အဖြူစာလုံး ၃ ခုကို audit က နောက်ခံ gradient ကို မမြင်နိုင်၍ "offender" ဟု မှတ်သားသည် — လက်တွေ့တွင် အစိမ်းရင့် gradient ပေါ်မှာ အဖြူစာလုံးဖြစ်၍ မှန်ကန်ပြီး ပြဿနာ မဟုတ်ပါ။</p>
+</div>
+
+<h3>ပြင်ဆင်ခဲ့သည့် အရောင်/စာသား ပြဿနာများ (Light Mode)</h3>
+<div class="card">
+  <table>
+    <tr><th>ပြဿနာ</th><th>အရင်</th><th>အခု</th><th>Contrast</th></tr>
+    <tr><td>Muted စာသား <code>--text-3</code> (အကုန်လုံးနီးပါး — ခေါင်းစဉ်ခွဲ၊ hint၊ ရက်စွဲ၊ ဇယားကွက်၊ timeline)</td><td>#94a3b8</td><td>#5b6c80</td><td class="ok">2.6:1 → 4.7:1 (152+ နေရာ)</td></tr>
+    <tr><td>အနီစာသား <code>--danger</code> (ဖျက်ရန် ခလုတ်၊ သတိပေးစာသား)</td><td>#dc2626</td><td>#b91c1c</td><td class="ok">4.4:1 → 6.0:1</td></tr>
+    <tr><td>Chart Legend စာသား (Recharts — series အရောင်တို့ဖြင့်)</td><td>#0ea5e9 · #d97706 …</td><td>--text-2 (mode ၂ မျိုးလုံး)</td><td class="ok">2.8/3.2:1 → 6.6:1</td></tr>
+    <tr><td>အစိမ်းစာသား (ဖွင့်/ပိတ် status · Client status · History အသစ်တန်ဖိုး)</td><td>--success #16a34a</td><td>--success-readable #15803d</td><td class="ok">3.3:1 → 5.0:1</td></tr>
+    <tr><td>အဝါစာသား (Backup Restore ခေါင်းစဉ် · AdminPanel သတိပေး)</td><td>--warning #d97706</td><td>--warning-readable #b45309</td><td class="ok">3.2:1 → 4.9:1</td></tr>
+    <tr><td>Reports ငွေပမာဏ တန်ဖိုးများ</td><td>--accent-600</td><td>--accent-readable</td><td class="ok">3.8:1 → 8+:1</td></tr>
+  </table>
+</div>
+
+<h2>၃. Functions / Buttons စစ်ဆေးချက်</h2>
+<div class="card">
+  <table>
+    <tr><th>စာမျက်နှာ</th><th>စစ်ဆေးထားသော လုပ်ဆောင်ချက်</th><th>ရလဒ်</th></tr>
+    <tr><td>Website — ပင်မ</td><td>ရှာဖွေမှုပုံစံ (6 filter) · လူကြိုက်များသော pill · နောက်ဆုံးစာရင်း · ဒေသ Line ဇယား (အရေအတွက်/ရောင်း-ငှား toggle) · Banner slider · သတင်း · အင်္ဂါရပ်ကတ်များ · CTA</td><td class="ok">အားလုံး အလုပ်လုပ်သည်</td></tr>
+    <tr><td>Website — စာရင်း</td><td>Filter/search · မြေပုံ/ဂြိုဟ်တု toggle · နေရာရှာခလုတ် · Load more (12/15) · ဘာသာစကား/Theme</td><td class="ok">အားလုံး အလုပ်လုပ်သည်</td></tr>
+    <tr><td>Admin — Dashboard</td><td>Stat cards · ဒေသ Line ဇယား (transactions ⇄ market toggle · <b>ရက်အပိုင်းအခြား မှ/ထိ + ရှင်းမည်</b> · ဈေးနှုန်း/ငွေပမာဏ/အရေအတွက်) · ငွေစီးဆင်းမှု · နောက်ဆုံးမှတ်တမ်း · Follow-up</td><td class="ok">အားလုံး အလုပ်လုပ်သည်</td></tr>
+    <tr><td>Admin — ဈေးကွက်စာရင်းများ (SalesStats)</td><td>အပေါ်ဆုံးတွင် <b>ဒေသ Line ဇယား</b> (regions dropdown · <b>ရက်အပိုင်းအခြား မှ/ထိ</b> · လ/နှစ် · ဈေးနှုန်း/ငွေပမာဏ) · Excel import (Sample/ယခင်ပုံစံ) · ဇယားထည့်/တည်းဖြတ်/ဖျက် · chart နှင့် table ချိတ်ဆက်</td><td class="ok">အားလုံး အလုပ်လုပ်သည်</td></tr>
+    <tr><td>Admin — Reports</td><td>Tab ၇ ခု · ရက်ရွေး · Line/heatmap/ဇယားများ · PDF/Excel/Email export</td><td class="ok">⚠️ အရင် crash → <b>ပြင်ပြီး</b> (အောက်တွင်)</td></tr>
+    <tr><td>Admin — ကျန်အားလုံး</td><td>CRUD · filter · export/import · reset scope ၉ ခု · 2FA · Backup/Restore · Help ရှာဖွေ</td><td class="ok">အားလုံး အလုပ်လုပ်သည်</td></tr>
+  </table>
+  <h3>တွေ့ရှိပြီး ပြင်ဆင်ခဲ့သော Bug — Reports စာမျက်နှာ crash</h3>
+  <p>Reports စာမျက်နှာသည် ဖွင့်တိုင်း <code>ReferenceError: Cannot access 'regionSource' before initialization</code> ဖြင့် ချက်ချင်း crash ဖြစ်နေသည် (ErrorBoundary က ကာကွယ်ထားသောကြောင့် စာမျက်နှာ လုံးဝ မပေါ်ဘဲ error fallback သာ ပြနေသည်)။ အကြောင်းရင်း — <code>regionMetric</code> က <code>regionSource</code> ကို ၎င်း၏ <code>const</code> ကြေညာချက် မရောက်မီ ဖတ်နေခြင်း (Temporal Dead Zone)။ <b>ပြင်ဆင်ချက်:</b> ကြေညာမှု အစဉ် ပြောင်း → စာမျက်နှာ အပြည့်အဝ အလုပ်လုပ်သည် (ဇယား ၁၉ ခု၊ tab အကုန်၊ API 200)။</p>
+</div>
+
+<h2>၄. လမ်းညွှန် (Help) စစ်ဆေးချက်</h2>
+<div class="card">
+  <ul>
+    <li><b>မပါသေးသော အပိုင်း ၂ ခု ထည့်ပြီး</b> — ① <b>Website မေးမြန်းချက်များ</b> (filter · အသေးစိတ် · status ပြောင်း · ဖျက် · ခေါင်းလောင်းအသိပေး) ② <b>အကောင့်ဝင်ခြင်း &amp; လုံခြုံရေး</b> (login · 2FA · password reset · must-change-password) — ယခု စုစုပေါင်း <b>၁၇ အပိုင်း</b>။</li>
+    <li><b>"?" ခလုတ် ချိတ်ဆက်မှု</b> — /app/inquiries ကို သီးခြား Help အပိုင်းသို့ ချိတ်ထားသည်။</li>
+    <li><b>ခေတ်နောက်ကျနေသော စာသား ပြင်ဆင်</b> — ဈေးကွက်စာရင်းများ စာမျက်နှာ၏ "Line ဇယားသည် အကွက်အရေအတွက်ကို ပြမည်" ဟူသော ဖော်ပြချက်သည် အမှန်တကယ် (market mode တွင် <b>ဈေးနှုန်း = ငွေပမာဏ ÷ အကွက်အရေအတွက်</b> ကို မူလအနေနှင့် ပြခြင်း) နှင့် မကိုက်ညီတော့ပါ — HelpPage.jsx + server-side manual (help.js) + SalesStats.jsx နေရာ ၃ ခုလုံး ပြင်ဆင်ပြီး။</li>
+    <li>ရှာဖွေမှု (IME-safe 500ms draft) · PDF လက်စွဲ ဒေါင်းလုဒ် · section scroll/highlight — အကုန် အလုပ်လုပ်သည်။</li>
+  </ul>
+</div>
+
+<h2>၅. Performance &amp; Loading</h2>
+<div class="card">
+  <table>
+    <tr><th>အကြောင်းအရာ</th><th>တိုင်းတာချက်</th><th>အခြေအနေ</th></tr>
+    <tr><td>Code-splitting (Lazy loading)</td><td>Leaflet (217KB) · Charts (349KB) — စာမျက်နှာဖွင့်မှသာ load</td><td class="ok">အကောင်းဆုံး</td></tr>
+    <tr><td>ပထမဆုံး Initial load</td><td>react 164KB + index JS 98KB + CSS 118KB (gzip ~170KB)</td><td class="ok">သင့်လျော်</td></tr>
+    <tr><td>API တုံ့ပြန်ချက်</td><td>/api/health 1.5–6ms · /api/public/properties 175ms (cold) · အခြား 4–7ms</td><td class="ok">မြန်ဆန်</td></tr>
+    <tr><td>Font (Pyidaungsu)</td><td>189KB (system font ဖြင့် မပြီးနိုင်သော မြန်မာစာရိုက်)</td><td class="ok">သင့်လျော်</td></tr>
+    <tr><td>ပုံများ</td><td>ImgFallback တွင် loading="lazy" · PWA service worker + asset cache + icon precache</td><td class="ok">အကောင်းဆုံး</td></tr>
+    <tr><td>Uploads ဖိုင်အရွယ်</td><td>uploads/ စုစုပေါင်း <b>193MB</b> — ၎င်းထဲမှ ဗီဒီယို ၁ ခု <b>200MB</b></td><td class="warn">အကြံပြုချက် လိုသည်</td></tr>
+  </table>
+  <h3>အကြံပြုချက်များ</h3>
+  <ul>
+    <li class="warn">uploads/video ထဲမှ 200MB ဗီဒီယိုကို ချုံ့/အရွယ်လျှော့ပါ — စာမျက်နှာ load ကို သိသိသာသာ နှေးစေနိုင်သည်။ ဗီဒီယိုအတွက် သီးခြား size cap (ဥပမာ 50MB) ထားရန် အကြံပြုသည်။</li>
+    <li>Multi-instance deploy လုပ်လျှင် in-memory rate limit ကို Redis အခြေပြု ပြောင်းရန် (code ထဲတွင်လည်း မှတ်ချက်ရှိပြီးသား)။</li>
+    <li>အချိန်ကြာသော PDF (Puppeteer) ပထမဆုံးအကြိမ် ၁ မိနစ်ခန့် — cache/warm ထားလျှင် ပိုကောင်း။</li>
+  </ul>
+</div>
+
+<h2>၆. Cyber Security စစ်ဆေးချက်</h2>
+<div class="card">
+  <table>
+    <tr><th>အလွှာ</th><th>အခြေအနေ</th><th>မှတ်ချက်</th></tr>
+    <tr><td>Security Headers (Helmet CSP)</td><td class="ok">✅</td><td>script-src 'self' · frame-ancestors 'self' (clickjacking) · object-src 'none' · X-Content-Type-Options: nosniff · x-powered-by ပိတ်</td></tr>
+    <tr><td>Session</td><td class="ok">✅</td><td>JWT ကို <b>httpOnly cookie</b> ဖြင့် (localStorage မဟုတ် — XSS မှ token မခိုးရ) · sameSite=lax · https တွင် Secure</td></tr>
+    <tr><td>CSRF</td><td class="ok">✅</td><td>Double-submit + login ပြီးတိုင်း token လှည့် (fixation ကာကွယ်) — စမ်းသပ်ပြီး (header မပါ → 403)</td></tr>
+    <tr><td>Brute-force ကာကွယ်</td><td class="ok">✅</td><td>Login IP 30/15min · username+IP 5 မှား → 15min lock · OTP 5 → lock · forgot 5/hr · inquiry 10/10min</td></tr>
+    <tr><td>Password</td><td class="ok">✅</td><td>bcrypt (10 rounds) · အနည်းဆုံး 8 လုံး (Admin reset 6→8 ပြင်ပြီး) · must_change_password အတင်းစစ်</td></tr>
+    <tr><td>User enumeration</td><td class="ok">✅</td><td>login + forgot-password နှစ်ခုလုံး generic message ("ပို့ပြီးပါပြီ")</td></tr>
+    <tr><td>Password reset</td><td class="ok">✅</td><td>Random 32-byte token → DB တွင် SHA-256 hash · ၁ နာရီ သက်တမ်း</td></tr>
+    <tr><td>2FA</td><td class="ok">✅</td><td>Email OTP (5min) · Authenticator TOTP (RFC 6238) · backup code ၁၀ ခု (hashed) · ±1 step tolerance</td></tr>
+    <tr><td>File Upload</td><td class="ok">✅</td><td>Extension whitelist · <b>magic-byte အကြောင်းအရာ စစ်</b> (JPEG/PNG/GIF/WebP/BMP/AVIF · MP4/WebM/MOV/AVI · PDF/ZIP) · .html/.svg/.js/exe… ငြင်း · nosniff + attachment disposition · size cap</td></tr>
+    <tr><td>SQL Injection</td><td class="ok">✅</td><td>အကုန် parameterized ($1…) — dynamic column များ whitelist မှသာ · LIMIT/OFFSET int ပြောင်း · အားနည်းချက် မတွေ့</td></tr>
+    <tr><td>XSS</td><td class="ok">✅</td><td>React escape + CSP + upload defense-in-depth (stored XSS) · Recharts inline #000 override</td></tr>
+    <tr><td>Secrets</td><td class="ok">✅</td><td>server/.env gitignored · .env.example placeholder သာ · JWT_SECRET ≥32 လုံး မရလျှင် server fail-fast · settings API က SMTP secret/key များကို anonymous အတွက် ဖျောက်သည်</td></tr>
+    <tr><td>Permissions</td><td class="ok">✅</td><td>Server-side enforce · delete များ admin သီးသန့် · deactivated user token ချက်ချင်း ပိတ် (DB re-check)</td></tr>
+  </table>
+  <p class="note">※ CORS ကို whitelist origin များသာ ခွင့်ပြုထားသည်။ ※ Multi-instance ဆိုလျှင် rate-limit ကို Redis ပြောင်းရန် အကြံပြုသည်။</p>
+</div>
+
+<h2>၇. Automated Tests &amp; Audits (ပြေးဆွဲခဲ့သော)</h2>
+<div class="card">
+  <table>
+    <tr><th>စမ်းသပ်မှု</th><th>ရလဒ်</th></tr>
+    <tr><td><code>npm test</code> (server/test — Auth · Permission · Properties CRUD · Magic-byte · CSRF · Multer · Excel/Sales-Stats)</td><td class="ok">75/75 အောင် · 0 ရှုံး</td></tr>
+    <tr><td><code>dark-audit.mjs</code> (18 မျက်နှာ dark mode + overlay probe ၄ ခု)</td><td class="ok">0 offender (clean)</td></tr>
+    <tr><td><code>chart-dark-mode-test.mjs</code></td><td class="ok">ALL PAGES PASS</td></tr>
+    <tr><td><code>full-ui-audit.mjs</code> (26 route × dark/light + console error)</td><td class="ok">0 real offender · 0 console error</td></tr>
+    <tr><td>Client build (<code>npm run build</code>)</td><td class="ok">အောင် (5.5s)</td></tr>
+  </table>
+</div>
+
+<h2>၈. ဤစစ်ဆေးမှုအတွင်း ပြင်ဆင်ခဲ့သမျှ စာရင်း</h2>
+<div class="card">
+  <ol>
+    <li><b>Reports စာမျက်နှာ crash ပြင်</b> — regionSource TDZ (order ပြောင်း) — Reports tab ၇ ခုလုံး ပြန်အလုပ်လုပ်။</li>
+    <li><b>Light mode muted စာသား</b> — --text-3 #94a3b8 → #5b6c80 (152+ နေရာ ပြန်)။</li>
+    <li><b>Light mode အနီ/အစိမ်း/အဝါ/အပြာ စာသား</b> — --danger, --success-readable, --warning-readable အသစ် + --accent-readable အသုံးပြုချက်များ (Properties status · Clients STATUS_COLORS · Backup Restore · History · AdminPanel · Reports ငွေပမာဏ)။</li>
+    <li><b>Chart legend စာသား</b> — mode ၂ မျိုးလုံး --text-2 (series အရောင် မှိန်မှု ပြင်)။</li>
+    <li><b>Password မကိုက်ညီမှု</b> — Admin user reset အနည်းဆုံး 6 → 8 လုံး (policy နှင့် ညီ)။</li>
+    <li><b>Help ဖြည့်စွက်/ပြင်</b> — မေးမြန်းချက် + အကောင့်ဝင်/လုံခြုံရေး အပိုင်း ၂ ခု ထည့် · "?" ခလုတ်ချိတ် · ဈေးကွက်စာရင်း ဖော်ပြချက် ခေတ်မီအောင် (HelpPage + help.js + SalesStats)။</li>
+    <li><b>ဈေးကွက်စာရင်းများ (SalesStats) စာမျက်နှာတွင် ဒေသ Line ဇယား အသစ်</b> — /api/sales-stats/regions endpoint + ဒေသ dropdown · ရက်အပိုင်းအခြား (မှ/ထိ + ရှင်းမည်) · လ/နှစ် toggle · ဈေးနှုန်း (တစ်ကွက်ဈေး — မူလ)/ငွေပမာဏ — Dashboard နှင့် ပုံစံတူ။</li>
+    <li><b>Dashboard ဒေသ Line ဇယားတွင် ရက်အပိုင်းအခြား (မှ/ထိ) filter</b> — ရက်နှစ်ခုကြား နှိုင်းယှဉ်နိုင် · ရှင်းမည် ခလုတ် — Help (HelpPage + help.js) တွင်လည်း ရှင်းလင်းချက် ထည့်ပြီး။</li>
+  </ol>
+  <p class="note">※ ယခင်နေ့များက ပြင်ပြီးသား (ဤ report တွင် ထည့်သွင်း စစ်ဆေးထားသည်): dark-mode contrast အပြည့်အစုံ · chart အရောင်များ · Admin nav လင့် · Zero-Settings reset scope ၅ ခု ခွဲ · auto-backup keep ၃၁→၃၀ · Market Watch ဈေးနှုန်း metric · ၆ လ window ပြဿနာ။</p>
+  <h3>🔄 2026-08-11 ပြန်လည် စစ်ဆေးချက် (Second Pass)</h3>
+  <p>အထက်ပါ ပြင်ဆင်ချက်အားလုံးကို commit e73ddf3 ဖြင့် သိမ်းပြီးနောက် နောက်တစ်ကြိမ် အပြည့်အစုံ ပြန်စစ်ဆေးခဲ့သည် —</p>
+  <ul>
+    <li>Automated audits (dark-audit 18 မျက်နှာ · full-ui-audit 26 route × 2 mode · chart-dark-mode-test) — <b>အကုန် ပြန်အောင်</b> · 0 real offender · 0 console error။</li>
+    <li>Website ဘက် — Home (search/filters · banner slider · region chart · news · CTA) · Listing (12 cards · map/satellite/locate) · Detail (gallery 10 ပုံ · Leaflet map · <b>inquiry form end-to-end စမ်း → "ပေးပို့ပြီးပါပြီ" toast</b> · Quick Enquiry) · Contact · Placement — အကုန် အလုပ်လုပ်သည်။</li>
+    <li>Admin ဘက် — Dashboard (stat cards · region chart + date range · cash-flow · recent deals · follow-up) · Reports (tab ၇ ခု · tables · charts) · SalesStats (ဒေသ chart + date range + Excel) · Backup (master checkbox ဒေတာအားလုံး · scope ၉ ခု) · Help (၁၇ အပိုင်း · ရှာဖွေ) · Inquiries (7 ခု) — အကုန် အလုပ်လုပ်သည်။</li>
+    <li>Performance — code-split (charts 349KB · leaflet 217KB lazy) · API 4–150ms · lazy images · PWA ✓ · uploads 193MB (200MB ဗီဒီယို ၁ ခု ဆက်ရှိ — အကြံပြုချက် ထည့်ထား)။</li>
+    <li>Security — CSP/HSTS/nosniff headers ✓ · CSRF double-submit ✓ · rate limit (5 မှား → 15min lock) ✓ · bcrypt 10 ✓ · upload magic-byte + dangerous ext ငြင်း ✓ · SQLi scan clean ✓ · server/.env gitignored ✓ · public settings scrub ✓။</li>
+    <li>စမ်းသပ်မှု အတွင်း ဖန်တီးခဲ့သော test inquiry ၁ ခုကို စစ်ဆေးပြီး ဖျက်ပြီးပါပြီ (data မညစ်ရအောင်)။</li>
+  </ul>
+</div>
+
+<h2>၉. နောက်ဆုံး ကောက်ချက်</h2>
+<div class="card">
+  <p>✅ <b>Website ဘက်:</b> Functions/Buttons/UI/Colors/Text — Dark + Normal နှစ်မျိုးလုံး အောင်မြင်။</p>
+  <p>✅ <b>Admin ဘက်:</b> စာမျက်နှာ ၂၁ ခုစလုံး Functions/Buttons/UI/Colors/Text — နှစ်မျိုးလုံး အောင်မြင် (Reports bug အပါအဝင် ပြင်ပြီး)။</p>
+  <p>✅ <b>လမ်းညွှန်:</b> အပိုင်း ၁၇ ခု — မပါသည့်အချက်များ ဖြည့်ပြီး၊ ခေတ်မမီသော စာသား ပြင်ပြီး။</p>
+  <p>✅ <b>Performance:</b> Code-split · API မြန် · PWA cache — ဗီဒီယိုကြီး ၁ ခုကို ချုံ့ရန် အကြံပြုထား။</p>
+  <p>✅ <b>Cyber Security:</b> ပြင်းထန်သော အားနည်းချက် မတွေ့ — ကာကွယ်မှု အလွှာ ၁၃ ခု အကုန်အောင်မြင်။</p>
+  <p>✅ <b>Automated:</b> 75/75 · audits အကုန် clean · build အောင် · console error ၀။</p>
+</div>
+
+<footer>Software AI Test Report — 2026-08-11 · UMTK Real Estate Management System · Generated by Codebuff 🤖</footer>
+</div>
+</body>
+</html>

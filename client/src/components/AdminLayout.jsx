@@ -1,0 +1,277 @@
+import { useState, useEffect } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+// Admin app စတင်မှသာ load — main bundle တွင် admin.css မပါတော့ (homepage payload သေးရန်)
+import '../styles/admin.css';
+import { useAuth } from '../context/AuthContext.jsx';
+import { useSettings } from '../context/SettingsContext.jsx';
+import ThemeBar from './ThemeBar.jsx';
+import ForcePasswordChange from './ForcePasswordChange.jsx';
+import { can } from '../lib/permissions.js';
+import { useLang } from '../context/LangContext.jsx';
+import { ToastProvider } from './Toast.jsx';
+import NotificationsBell from './NotificationsBell.jsx';import UserAvatar from './UserAvatar.jsx';
+import {
+  IconDashboard, IconHome, IconMap, IconChart, IconUsers, IconHistory, IconShield,
+  IconBackup, IconMenu, IconLogout, IconSettings, IconDoc, IconHelp, IconGlobe, IconMail, IconAgent, IconTag, IconTrend, IconPie, IconTrendUp, IconBulb, IconWanted, IconFlag,
+} from './Icons.jsx';
+import { api } from '../api.js';
+
+const NAV = [
+  { label: 'ပင်မ', items: [
+    { to: '/app', end: true, icon: <IconDashboard />, label: 'Dashboard', perm: 'dashboard' },
+  ]},
+  // နေ့စဉ် လုပ်ငန်း (Client & စာရင်း) — မကြာခဏ သုံးသူ အပေါ်ဆုံးတွင် တိုက်ရိုက် မြင်ရန်
+  { label: 'လုပ်ငန်း (CRM)', items: [
+    { to: '/app/properties', icon: <IconHome />, label: 'အိမ်ခြံမြေစာရင်း', perm: 'properties.view' },
+    { to: '/app/clients', icon: <IconUsers />, label: 'Client CRM', perm: 'clients.view', badge: 'followups' },
+    { to: '/app/transactions', icon: <IconChart />, label: 'ရောင်း/ငှား မှတ်တမ်း', perm: 'transactions.view' },
+    { to: '/app/map', icon: <IconMap />, label: 'မြေပုံကြည့်ရန်', perm: 'map.view' },
+  ]},
+  // ရလဒ်ခွဲခြမ်းစိတ်ဖြာမှု + စာရင်းအင်း
+  { label: 'ခွဲခြမ်းစိတ်ဖြာမှုနှင့် စာရင်းများ', items: [
+    { to: '/app/agents', icon: <IconAgent />, label: 'အကျိုးဆောင်များ', perm: 'agents.manage' },
+    { to: '/app/reports', icon: <IconPie />, label: 'အစီရင်ခံစာ', perm: 'reports.view' },
+    { to: '/app/sales-stats', icon: <IconTrendUp />, label: 'ဈေးကွက် စာရင်းများ', perm: 'reports.manage' },
+    { to: '/app/ads', icon: <IconGlobe />, label: 'ကြော်ငြာ မှတ်တမ်း', perm: 'properties.view' },
+    { to: '/app/history', icon: <IconHistory />, label: 'မှတ်တမ်းများ', perm: ['history.view', 'activity.view'] },
+  ]},
+  // Website (Customer View) အတွက် အကြောင်းအရာ စီမံခန်ခွဲမှု — Administration အောက်က ဖယ်ပြီး တိုက်ရိုက် မြင်ရစေရန်
+  { label: 'Website', items: [
+    { to: '/app/announcements', icon: <IconTag />, label: 'ကြော်ငြာများ', perm: 'announcements.manage' },
+    { to: '/app/knowledge', icon: <IconDoc />, label: 'အသိပညာ', perm: 'knowledge.manage' },
+    { to: '/app/about-page', icon: <IconGlobe />, label: 'About စာမျက်နှာ', perm: 'settings.manage' },
+  ]},
+  { label: 'စနစ် ပြင်ဆင်ချက်', items: [
+    { to: '/app/settings', icon: <IconSettings />, label: 'ဆက်တင်', perm: 'settings.manage' },
+    { to: '/app/admin', icon: <IconShield />, label: 'Administration', perm: ['users.manage', 'groups.manage', 'locations.manage', 'agents.manage', 'settings.manage', 'announcements.manage', 'inquiries.manage'] },
+    { to: '/app/inquiries', icon: <IconMail />, label: 'Website မေးမြန်းချက်များ', perm: 'inquiries.manage', badge: 'inquiries' },
+    { to: '/app/property-reports', icon: <IconFlag />, label: '🚩 စာရင်း သတင်းပို့မှုများ', perm: 'properties.edit' },
+    { to: '/app/wanted', icon: <IconWanted />, label: 'ဝယ်လိုသူ စာရင်းများ', perm: 'wanted.manage', badge: 'wanted' },
+    { to: '/app/backup', icon: <IconBackup />, label: 'Backup & Restore', perm: 'backup.manage' },
+    // AI လက်ထောက် — စနစ် group အောက်ဆုံး (စနစ်အဆင့် လက်ထောက် သဘော)
+    { to: '/app/ai', icon: <IconTrend />, label: 'AI လက်ထောက်', perm: 'reports.view' },
+    { to: '/app/chatbot', icon: <IconBulb />, label: 'Chatbot FAQ', perm: 'chatbot.manage' },
+  ]},
+];
+
+// လက်ရှိ လမ်းကြောင်း → Help အပိုင်း key (ထိပ်ဆုံး "?" ခလုတ်အတွက်)
+function helpKeyForPath(pathname) {
+  const p = pathname.replace(/^\/app/, '').replace(/\/$/, '');
+  if (p === '' || p === '/dashboard') return 'dashboard';
+  if (p.startsWith('/properties')) return 'properties';
+  if (p.startsWith('/map')) return 'map';
+  if (p.startsWith('/transactions')) return 'transactions';
+  if (p.startsWith('/agents')) return 'agents';
+  if (p.startsWith('/clients')) return 'clients';
+  if (p.startsWith('/reports')) return 'reports';
+  if (p.startsWith('/sales-stats')) return 'sales-stats';
+  if (p.startsWith('/ai')) return 'ai';
+  if (p.startsWith('/ads')) return 'market';
+  if (p.startsWith('/announcements')) return 'announcements';
+  if (p.startsWith('/knowledge')) return 'knowledge';
+  if (p.startsWith('/history')) return 'history';
+  if (p.startsWith('/settings')) return 'settings';
+  if (p.startsWith('/admin')) return 'admin';
+  if (p.startsWith('/inquiries')) return 'inquiries';
+  if (p.startsWith('/wanted')) return 'wanted';
+  if (p.startsWith('/backup')) return 'backup';
+  if (p.startsWith('/account')) return 'account';
+  if (p.startsWith('/help')) return null; // Help စာမျက်နှာပေါ်တွင် "?" ခလုတ် မလို
+  return 'dashboard';
+}
+
+// ဖုန်း browser ၏ URL bar ပေါ်/ပိတ် ကြောင့် မျက်နှာပြင် မြင်ရသည့် အမြင့် (visible viewport height) ပြောင်းလဲချိန်တိုင်း
+// sidebar drawer ကို real-time လိုက်ပြီး အတိအကျ ပြည့်စေရန် —
+// 100dvh သည် အချို့ browser များတွင် update နှောင့်နှေးပြီး မြန်မြန်ဆွဲလျှင် အောက်ခြေ ခေတ္တ လွတ်တတ်သည်
+function useVisibleViewportHeight(maxWidth = 1024) {
+  const [h, setH] = useState(null);
+  useEffect(() => {
+    const mq = window.matchMedia(`(max-width: ${maxWidth}px)`);
+    const measure = () => {
+      const vv = window.visualViewport;
+      const px = (vv && vv.height) || window.innerHeight;
+      setH(px ? Math.round(px) : null);
+    };
+    const apply = () => { if (mq.matches) measure(); else setH(null); };
+    apply();
+    if (mq.addEventListener) mq.addEventListener('change', apply);
+    else mq.addListener(apply);
+    window.addEventListener('resize', apply);
+    window.addEventListener('orientationchange', apply);
+    const vv = window.visualViewport;
+    if (vv) { vv.addEventListener('resize', apply); vv.addEventListener('scroll', apply); }
+    return () => {
+      if (mq.removeEventListener) mq.removeEventListener('change', apply);
+      else mq.removeListener(apply);
+      window.removeEventListener('resize', apply);
+      window.removeEventListener('orientationchange', apply);
+      if (vv) { vv.removeEventListener('resize', apply); vv.removeEventListener('scroll', apply); }
+    };
+  }, [maxWidth]);
+  return h;
+}
+
+// Sidebar nav-item ဘေး live count badge (iOS-style) — action လိုမှသာ (count>0) ပေါ်
+// - inquiries  : status='new' မေးမြန်းချက် အရေအတွက် (NotificationsBell နှင့် တူညီသော endpoint)
+// - followups  : due follow-up အရေအတွက်
+// Property စုစုပေါင်း ကဲ့သို့ passive count မပါ — sidebar သန့်စေရန်
+function useNavCounts(perms) {
+  const [counts, setCounts] = useState({ inquiries: 0, followups: 0, wanted: 0 });
+  useEffect(() => {
+    let alive = true;
+    const load = () => {
+      const ready = {};
+      let any = false;
+      const tasks = [];
+      if (can(perms, 'inquiries.manage')) {
+        any = true;
+        tasks.push(api.get('/api/admin/inquiries/new-count').then((r) => { ready.inquiries = r.count || 0; }).catch(() => { ready.inquiries = 0; }));
+      }
+      if (can(perms, 'wanted.manage')) {
+        any = true;
+        tasks.push(api.get('/api/admin/wanted/new-count').then((r) => { ready.wanted = r.count || 0; }).catch(() => { ready.wanted = 0; }));
+      }
+      if (can(perms, 'clients.view')) {
+        any = true;
+        tasks.push(api.get('/api/clients/follow-ups/due?limit=50').then((r) => { ready.followups = (r.items || []).length; }).catch(() => { ready.followups = 0; }));
+      }
+      if (!any) return;
+      Promise.all(tasks).then(() => { if (alive) setCounts({ inquiries: 0, followups: 0, wanted: 0, ...ready }); });
+    };
+    load();
+    const t = setInterval(load, 30000); // ၃၀ စက္ကန့်တိုင်း refresh
+    return () => { alive = false; clearInterval(t); };
+  }, [perms]); // eslint-disable-line react-hooks/exhaustive-deps
+  return counts;
+}
+
+export default function AdminLayout() {
+  const { user, logout } = useAuth();
+  const { settings, setPersonalScope } = useSettings();
+  const { t, lang, setLang } = useLang();
+
+  // Admin user တစ်ဦးစီ၏ ကိုယ်ပိုင် dark/glass ရွေးချယ်မှု သီးခြားသိမ်းရန်
+  // (mount တိုင်း လည်း သတ်မှတ် — website မှ ပြန်ဝင်လျှင် guest scope မှ user scope သို့ ပြန်ပြောင်းရန်)
+  useEffect(() => { setPersonalScope(user ? String(user.id) : 'guest'); }, [user?.id]);
+  useEffect(() => { setPersonalScope(user ? String(user.id) : 'guest'); }, []);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [open, setOpen] = useState(false);
+  const drawerH = useVisibleViewportHeight();
+
+  const helpKey = helpKeyForPath(location.pathname);
+  const openHelp = () => { const k = helpKeyForPath(location.pathname); if (k) navigate(`/app/help?page=${k}`); };
+
+  const perms = user?.permissions || [];
+  const navCounts = useNavCounts(perms);
+
+  // 🔐 စကားဝှက် မပြောင်းရသေးသော အကောင့် — App အားလုံးကို ပိတ်ပြီး ပြောင်းရန် တောင်းဆိုသည်
+  // ⚠️ ဤ conditional return သည် hooks အားလုံးပြီးမှသာ ဖြစ်ရမည် (useNavCounts ကို အပေါ်တွင် ခေါ်ထား) —
+  //     မဟုတ်လျှင် password ပြောင်းပြီးနောက် "Rendered more hooks" error ဖြစ်သည်
+  if (user?.must_change_password) {
+    return (
+      <ToastProvider>
+        <ForcePasswordChange />
+      </ToastProvider>
+    );
+  }
+  const visibleNav = NAV.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => can(perms, item.perm)),
+  })).filter((group) => group.items.length > 0);
+
+  return (
+    <ToastProvider>
+      <div className="admin-shell">
+        <div className={`sidebar-backdrop ${open ? 'show' : ''}`} onClick={() => setOpen(false)} />
+        <aside className={`sidebar ${open ? 'open' : ''}`} style={drawerH ? { height: drawerH } : undefined}>
+          <div className={`sidebar-brand${settings?.brand_align === 'center' ? ' brand-center' : ''}`}>
+            <div className="sidebar-logo">
+              {settings?.logo ? <img src={settings.logo} alt="logo" /> : <img src="/icons/umtk-logo.png" alt={settings?.company_name || 'UMTK Real Estate'} />}
+            </div>
+            <div>
+              <div className="name">{settings?.company_name || 'အိမ်ခြံမြေစနစ်'}</div>
+              <div className="sub">{settings?.tagline || 'အကျိုးဆောင်'}</div>
+            </div>
+          </div>
+
+          <nav className="sidebar-nav">
+            {visibleNav.map((group) => (
+              <div key={group.label}>
+                <div className="nav-label">{t(group.label)}</div>
+                {group.items.map((item) => {
+                  const c = item.badge ? navCounts[item.badge] : 0;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.end}
+                      className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                      onClick={() => setOpen(false)}
+                    >
+                      {item.icon}
+                      <span>{t(item.label)}</span>
+                      {c > 0 && <span className={`nav-badge${item.badge === 'followups' ? ' nav-badge-accent' : ''}`}>{c > 99 ? '99+' : c}</span>}
+                    </NavLink>
+                  );
+                })}
+              </div>
+            ))}
+            <div className="nav-label">{t('အကူအညီ')}</div>
+            <NavLink to="/app/help" className="nav-item" onClick={() => setOpen(false)}>
+              <IconHelp /> <span>{t('လမ်းညွှန် (Help)')}</span>
+            </NavLink>
+            <NavLink to="/" className="nav-item" onClick={() => setOpen(false)}>
+              <IconDoc /> <span>{t('Customer View')}</span>
+            </NavLink>
+          </nav>
+
+          <div className="sidebar-foot">
+            <div className="user-chip" style={{ cursor: 'pointer' }} title="Account Settings" onClick={() => { setOpen(false); navigate('/app/account'); }}>
+              <UserAvatar src={user?.avatar} name={user?.full_name || user?.username} size={36} />
+              <div className="col" style={{ gap: 0, minWidth: 0 }}>
+                <span style={{ fontWeight: 600, fontSize: 14 }}>{user?.full_name || user?.username}</span>
+                <span className="text-xs" style={{ opacity: 0.7 }}>{user?.role}</span>
+              </div>
+              <button className="btn btn-sm btn-ghost" style={{ color: '#fff', marginLeft: 'auto' }} onClick={(e) => { e.stopPropagation(); logout(); }} title="Logout">
+                <IconLogout />
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        <div className="admin-main">
+          <header className="admin-topbar">
+            <button className="icon-btn burger" aria-label={t('မီနူး')} title={t('မီနူး')} onClick={() => setOpen(true)}>
+              <IconMenu />
+            </button>
+            <div className="page-title">
+              <span className="topbar-logo">
+                {settings?.logo ? <img src={settings.logo} alt="logo" /> : <img src="/icons/umtk-logo.png" alt={settings?.company_name || 'UMTK Real Estate'} />}
+              </span>
+              <span className="topbar-title-text">{settings?.company_name || 'Dashboard'}</span>
+            </div>
+            <div className="spacer" />
+            <div className="lang-toggle" role="group" aria-label={t('ဘာသာစကား')}>
+              <button type="button" className={lang === 'my' ? 'on' : ''} aria-pressed={lang === 'my'} onClick={() => setLang('my')}>မြန်မာ</button>
+              <button type="button" className={lang === 'en' ? 'on' : ''} aria-pressed={lang === 'en'} onClick={() => setLang('en')}>English</button>
+            </div>
+            <NotificationsBell />
+            <ThemeBar topbar />
+            {helpKey && (
+              <button className="icon-btn help-btn" title={t('ဤစာမျက်နှာအတွက် လမ်းညွှန်')} onClick={openHelp}>
+                <IconHelp />
+              </button>
+            )}
+            <button className="btn btn-sm btn-outline" title={t('Website')} onClick={() => navigate('/')}>
+              <IconSettings /> <span className="topbar-btn-label">{t('Website')}</span>
+            </button>
+          </header>
+          <main className="admin-content">
+            <Outlet />
+          </main>
+        </div>
+      </div>
+    </ToastProvider>
+  );
+}

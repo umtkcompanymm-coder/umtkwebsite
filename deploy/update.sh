@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# ============================================================
+# UMTK Real Estate — server-side update (z.com Cloud VPS)
+#
+# 1) Local (Windows) — bundle ဆောက်ပြီး server သို့ ပို့ပါ:
+#      git bundle create app-update.bundle main
+#      scp app-update.bundle root@118.27.151.191:/root/
+# 2) Server (root) တွင်:
+#      bash /root/update.sh
+#    (bundle နေရာ မတူလျှင်:  bash /root/update.sh /root/some-other.bundle)
+#
+# ဒေတာ (DB + server/uploads) ကို မထိပါ — code သာပြောင်းသည်။
+# ============================================================
+set -euo pipefail
+
+BUNDLE="${1:-/root/app-update.bundle}"
+APP_DIR="/opt/realestate"
+
+if [[ $EUID -ne 0 ]]; then echo "❌ run as root:  sudo bash /root/update.sh"; exit 1; fi
+if [[ ! -f "$BUNDLE" ]]; then
+  echo "❌ bundle not found: $BUNDLE"
+  echo "   → local: git bundle create app-update.bundle main && scp app-update.bundle root@<IP>:/root/"
+  exit 1
+fi
+if [[ ! -d "$APP_DIR/.git" ]]; then echo "❌ $APP_DIR is not a git repo — install first via setup.sh"; exit 1; fi
+
+cd "$APP_DIR"
+# bundle (main) ရဲ့ commit hash ကို ကြိုတင် မှတ်သည် — merge ပြီးနောက် server HEAD နှင့် ကိုက်ညီကြောင်း စစ်ရန်
+# (သတိ: ဟောင်းသော git များတွင် `list-heads <bundle> main` (refname filter) မရ — အကုန်ထုတ်ပြီး awk ဖြင့် main ကို ရွေးသည်)
+BUNDLE_COMMIT=$(git bundle list-heads "$BUNDLE" | awk '$2 == "refs/heads/main" {print $1}')
+if [[ -z "$BUNDLE_COMMIT" ]]; then
+  echo "❌ bundle ထဲတွင် main branch မတွေ့ပါ — bundle မှားနေသည်"
+  exit 1
+fi
+echo "   bundle main → $BUNDLE_COMMIT"
+
+echo "==> 1/5 pull updates from bundle"
+# Server က deploy target သာဖြစ်သည် — ပေါ်မှာ ကိုယ်တိုင်ပြင်ထားသော local changes (ဥပမာ npm install က
+# ထုတ်ပေးသော package-lock.json အပြောင်းအလဲ) ရှိနေလျှင် merge က abort ဖြစ်တတ်သည် —
+# bundle (main) ကို source of truth အဖြစ် အမြဲ ဆွဲရန် working tree ကို အရင် သန့်စင်သည်
+if ! git diff --quiet && git diff --stat | head -1; then
+  echo "   → working tree မှာ local changes ရှိနေသည် — ရှင်းပြီး merge ဆက်လုပ်သည် (bundle က source of truth)"
+  git checkout -- .
+fi
+# untracked ဖိုင် (ဥပမာ client build ကြွင်းကျန်မှု) ကလည်း pull ကို အနှောင့်အယှက် ပေးနိုင်သည် — ဖျက်သည်
+if [[ -n "$(git status --porcelain --untracked-files=all)" ]]; then
+  echo "   → untracked files ရှိသည် — ရှင်းပြီး ဆက်လုပ်သည်"
+  git clean -fd
+fi
+git fetch "$BUNDLE" main
+git merge --ff-only FETCH_HEAD
+
+# merge ပြီးနောက် — server HEAD သည် bundle ထဲက commit နှင့် အတိအကျ တူရမည် (deploy မှား ကာကွယ်)
+if [[ "$(git rev-parse HEAD)" != "$BUNDLE_COMMIT" ]]; then
+  echo "❌ server HEAD ($(git rev-parse HEAD)) ≠ bundle main ($BUNDLE_COMMIT) — update ရပ်သည်"
+  exit 1
+fi
+echo "   ✓ server HEAD = $BUNDLE_COMMIT (bundle နှင့် ကိုက်ညီ)"
+
+echo "==> 2/5 server dependencies"
+cd server
+npm install --no-audit --no-fund 2>&1 | tail -3
+# headless Chromium (PDF) system deps — deploy ကြောင့် Chrome အသစ်ကျလာလျှင်
+# libavahi-common.so.3 ကဲ့သို့ library မရှိ၍ PDF export ပျက်ခြင်း မဖြစ်စေရန် (idempotent)
+bash "$APP_DIR/deploy/install-chrome-deps.sh" || echo "⚠️  Chrome deps install မအောင် — PDF export ကျရှုံးနိုင်သည်"
+
+echo "==> 3/5 database schema (idempotent — admin/settings မထိပါ)"
+npm run setup 2>&1 | tail -2
+
+echo "==> 4/5 client build"
+cd ../client
+npm install --no-audit --no-fund 2>&1 | tail -2
+npm run build 2>&1 | tail -3
+
+echo "==> 5/5 restart app"
+pm2 restart re-app
+pm2 save
+
+echo
+echo "✅ Update complete — https://umtkrealestate.com"
+echo "   Server code : $(git -C "$APP_DIR" rev-parse --short HEAD) ($(git -C "$APP_DIR" log -1 --format='%s' | cut -c1-60))"
+echo "   Logs:  pm2 logs re-app"
