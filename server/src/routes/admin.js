@@ -61,7 +61,7 @@ router.get('/users', requirePerm('users.manage'), async (req, res) => {
   const rows = await query(
     `SELECT u.id, u.username, u.full_name, u.email, u.phone, u.role, u.group_id,
             u.permissions, u.active, u.last_login, u.created_at, g.name AS group_name,
-            u.plan_tier, u.plan_until, u.agent_verified
+            u.plan_tier, u.plan_until, u.agent_verified, u.listing_limit
      FROM users u LEFT JOIN user_groups g ON g.id = u.group_id
      ORDER BY u.id`);
   res.json({ items: rows.rows });
@@ -90,7 +90,7 @@ router.put('/users/:id', requirePerm('users.manage'), async (req, res) => {
   const b = req.body || {};
   const sets = [];
   const params = [];
-  for (const f of ['full_name', 'email', 'phone', 'role', 'active']) {
+  for (const f of ['full_name', 'email', 'phone', 'role', 'active', 'listing_limit']) {
     if (b[f] !== undefined) { params.push(b[f]); sets.push(`${f} = $${params.length}`); }
   }
   if (b.group_id !== undefined) { params.push(b.group_id ? parseInt(b.group_id, 10) : null); sets.push(`group_id = $${params.length}`); }

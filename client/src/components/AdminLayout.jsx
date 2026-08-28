@@ -12,7 +12,7 @@ import { ToastProvider } from './Toast.jsx';
 import NotificationsBell from './NotificationsBell.jsx';import UserAvatar from './UserAvatar.jsx';
 import {
   IconDashboard, IconHome, IconMap, IconChart, IconUsers, IconHistory, IconShield,
-  IconBackup, IconMenu, IconLogout, IconSettings, IconDoc, IconHelp, IconGlobe, IconMail, IconAgent, IconTag, IconTrend, IconPie, IconTrendUp, IconBulb, IconWanted, IconFlag,
+  IconBackup, IconMenu, IconLogout, IconSettings, IconDoc, IconHelp, IconGlobe, IconMail, IconAgent, IconTag, IconTrend, IconPie, IconTrendUp, IconBulb, IconWanted, IconAlert,
 } from './Icons.jsx';
 import { api } from '../api.js';
 
@@ -45,7 +45,7 @@ const NAV = [
     { to: '/app/settings', icon: <IconSettings />, label: 'ဆက်တင်', perm: 'settings.manage' },
     { to: '/app/admin', icon: <IconShield />, label: 'Administration', perm: ['users.manage', 'groups.manage', 'locations.manage', 'agents.manage', 'settings.manage', 'announcements.manage', 'inquiries.manage'] },
     { to: '/app/inquiries', icon: <IconMail />, label: 'Website မေးမြန်းချက်များ', perm: 'inquiries.manage', badge: 'inquiries' },
-    { to: '/app/property-reports', icon: <IconFlag />, label: '🚩 စာရင်း သတင်းပို့မှုများ', perm: 'properties.edit' },
+    { to: '/app/property-reports', icon: <IconAlert />, label: 'စာရင်း သတင်းပို့မှုများ', perm: 'properties.edit' },
     { to: '/app/wanted', icon: <IconWanted />, label: 'ဝယ်လိုသူ စာရင်းများ', perm: 'wanted.manage', badge: 'wanted' },
     { to: '/app/backup', icon: <IconBackup />, label: 'Backup & Restore', perm: 'backup.manage' },
     // AI လက်ထောက် — စနစ် group အောက်ဆုံး (စနစ်အဆင့် လက်ထောက် သဘော)

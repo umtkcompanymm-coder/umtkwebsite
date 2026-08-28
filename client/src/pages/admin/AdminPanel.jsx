@@ -31,6 +31,7 @@ const isFullSettings = (s) => !!s && typeof s === 'object' && ('smtp_enabled' in
 // (ကြော်ငြာများ + အသိပညာကို sidebar "Website" အဖွဲ့သို့ ရွှေ့ထားသည် — Announcements.jsx / Knowledge.jsx)
 const ADMIN_TABS = [
   { key: 'users', label: 'User များ', icon: <IconShield />, perm: 'users.manage' },
+  { key: 'accounts', label: 'Company/Agent အကောင့်များ', icon: <IconGlobe />, perm: 'users.manage' },
   { key: 'groups', label: 'User အဖွဲ့များ', icon: <IconUsers />, perm: 'groups.manage' },
   { key: 'email', label: 'အီးမေးလ် အသိပေးချက်', icon: <IconMail />, perm: 'settings.manage' },
   { key: 'units', label: 'Unit စာရင်းများ', icon: '📋', perm: 'settings.manage' },
@@ -59,12 +60,65 @@ export default function AdminPanel() {
         ))}
       </div>
       {tab === 'users' && <UsersTab />}
+      {tab === 'accounts' && <CompanyAccountsTab />}
       {tab === 'groups' && <GroupsTab />}
       {tab === 'email' && <EmailSettingsTab />}
       {tab === 'units' && <UnitSettingsTab />}
       {tab === 'locations' && <LocationsTab />}
       {tab === 'testimonials' && <TestimonialsTab />}
       {tab === 'alerts' && <AlertsTab />}
+    </div>
+  );
+}
+
+/* ---------------- Company / Agent account management ---------------- */
+function CompanyAccountsTab() {
+  const { t } = useLang();
+  const { toast } = useToast();
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const load = useCallback(async () => {
+    try {
+      const res = await api.get('/api/admin/users');
+      setItems((res.items || []).filter((u) => u.role === 'agent'));
+    } catch (e) { toast(e.message, 'error'); }
+    finally { setLoading(false); }
+  }, [toast]);
+  useEffect(() => { load(); }, [load]);
+  const update = async (u, body, message) => {
+    try { await api.put(`/api/admin/users/${u.id}`, body); toast(message); load(); }
+    catch (e) { toast(e.message, 'error'); }
+  };
+  if (loading) return <PageSkeleton />;
+  return (
+    <div className="card card-pad">
+      <div className="row-between" style={{ marginBottom: 14, gap: 10, flexWrap: 'wrap' }}>
+        <div>
+          <div className="card-title" style={{ margin: 0 }}>🏢 {t('Company/Agent အကောင့်များ')} ({items.length})</div>
+          <div className="muted text-sm">{t('အကောင့်ဖွင့်ထားသူများကို စီမံခြင်း၊ လစဉ်ကြေး Plan၊ သက်တမ်းနှင့် အသုံးပြုခွင့် သတ်မှတ်ခြင်း')}</div>
+        </div>
+        <button className="btn btn-outline btn-sm" onClick={load}>🔄 {t('ပြန်စစ်မည်')}</button>
+      </div>
+      {!items.length ? <div className="empty">{t('Company/Agent အကောင့် မရှိသေးပါ')}</div> : (
+        <div className="table-wrap"><div className="table-scroll"><table className="data-table">
+          <thead><tr><th>{t('အကောင့်')}</th><th>{t('အီးမေးလ် / ဖုန်း')}</th><th>{t('Plan')}</th><th>{t('စာရင်း Limit')}</th><th>{t('အခြေအနေ')}</th><th>{t('လုပ်ဆောင်ချက်')}</th></tr></thead>
+          <tbody>{items.map((u) => {
+            const paid = u.plan_tier === 'paid' && (!u.plan_until || new Date(u.plan_until) > new Date());
+            return <tr key={u.id}>
+              <td><div className="bold">{u.full_name || u.username}</div><div className="text-xs muted">@{u.username}</div></td>
+              <td className="text-sm">{u.email || '—'}{u.phone ? ` · ${u.phone}` : ''}</td>
+              <td><span className="badge" style={{ background: paid ? '#fef3c7' : 'var(--surface-2)', color: paid ? '#92400e' : 'var(--text-2)' }}>{paid ? '⭐ Paid' : 'Free'}</span><div className="text-xs muted">{u.plan_until ? String(u.plan_until).slice(0, 10) : t('သက်တမ်းမကုန်')}</div></td>
+              <td><span className="bold">{u.listing_limit ?? '—'}</span> {t('ခု')}</td>
+              <td><span className={`badge ${u.active ? 'badge-available' : 'badge-cancelled'}`}>{u.active ? t('ဖွင့်ထား') : t('ပိတ်ထား')}</span></td>
+              <td><div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <button className="btn btn-sm btn-outline" onClick={() => update(u, { active: !u.active }, u.active ? t('အကောင့် ပိတ်ပြီးပါပြီ') : t('အကောင့် ဖွင့်ပြီးပါပြီ'))}>{u.active ? t('ပိတ်မည်') : t('ဖွင့်မည်')}</button>
+                <button className="btn btn-sm btn-outline" onClick={() => update(u, { plan_tier: paid ? 'free' : 'paid', plan_until: paid ? null : new Date(Date.now() + 30 * 86400000).toISOString() }, t('Plan သိမ်းပြီးပါပြီ'))}>{paid ? 'Free' : '⭐ Paid 30d'}</button>
+                <button className="btn btn-sm btn-outline" onClick={() => { const value = window.prompt(t('စာရင်း Limit အရေအတွက်'), String(u.listing_limit ?? 5)); if (value !== null && /^\\d+$/.test(value)) update(u, { listing_limit: Number(value) }, t('စာရင်း Limit သိမ်းပြီးပါပြီ')); }}>{t('Limit')}</button>
+              </div></td>
+            </tr>;
+          })}</tbody>
+        </table></div></div>
+      )}
     </div>
   );
 }

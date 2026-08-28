@@ -44,11 +44,14 @@ const FEATURES = [
 ];
 
 export default function AgentLogin() {
-  const { user, loading, login } = useAuth();
+  const { user, loading, login, completeOtp } = useAuth();
   const { settings } = useSettings();
   const { t } = useLang();
   const navigate = useNavigate();
   const [tab, setTab] = useState('login');
+  const [otpMode, setOtpMode] = useState(false);
+  const [otpUser, setOtpUser] = useState('');
+  const [otpCode, setOtpCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [showPw, setShowPw] = useState(false);
@@ -63,6 +66,7 @@ export default function AgentLogin() {
     setError(''); setBusy(true);
     try {
       const res = await login(form.email.trim(), form.password);
+      if (res?.otp_required) { setOtpUser(res.username || form.email.trim()); setOtpMode(true); setOtpCode(''); return; }
       navigate(res?.role === 'agent' ? '/portal' : '/app');
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
@@ -76,8 +80,9 @@ export default function AgentLogin() {
         full_name: reg.full_name.trim(), email: reg.email.trim(), phone: reg.phone.trim(),
         agency_name: reg.agency_name.trim(), password: reg.password,
       });
-      await login(reg.email.trim(), reg.password).catch(() => {});
-      navigate('/portal');
+      setTab('login');
+      setForm({ email: reg.email.trim(), password: reg.password });
+      setError('အကောင့်ဖွင့်ပြီးပါပြီ။ Email OTP ရောက်လာလျှင် Login ဝင်ပြီး Code ထည့်ပါ။');
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   };
@@ -141,7 +146,17 @@ export default function AgentLogin() {
           {error && <div className="pl-error">⚠️ {error}</div>}
 
           <form onSubmit={tab === 'login' ? submitLogin : submitRegister} noValidate>
-            {tab === 'login' ? (
+            {tab === 'login' && otpMode ? (
+              <>
+                <div className="field">
+                  <label htmlFor="pl-otp">Email OTP Code</label>
+                  <input id="pl-otp" className="input mono" inputMode="numeric" maxLength={6} autoFocus value={otpCode} onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" />
+                </div>
+                <button className="pl-btn" disabled={busy || otpCode.length !== 6} type="button" onClick={async () => { setBusy(true); setError(''); try { const res = await completeOtp(otpUser || form.email.trim(), otpCode); navigate('/portal'); } catch (err) { setError(err.message); } finally { setBusy(false); } }}>
+                  {t('OTP အတည်ပြုမည်')} {I.arrow}
+                </button>
+              </>
+            ) : tab === 'login' ? (
               <>
                 <div className="field">
                   <label htmlFor="pl-email">{t('Email (သို့မဟုတ်) Username')}</label>

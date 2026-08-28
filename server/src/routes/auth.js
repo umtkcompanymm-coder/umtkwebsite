@@ -72,8 +72,8 @@ router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
   if (!ok) { loginFailTracker.noteFailure(req); return res.status(401).json({ error: 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ' }); }
   loginFailTracker.clearFailures(req);
 
-  // Login OTP/2FA — ဆက်တင်တွင် ဖွင့်ထားလျှင် code ထည့်ရန် (email OTP သို့မဟုတ် Authenticator App)
-  if ((await getSetting('otp_enabled')) === '1') {
+  // Company/Agent accounts always require Email OTP; staff/admin follow the configured 2FA setting.
+  if (user.role === 'agent' || (await getSetting('otp_enabled')) === '1') {
     // Authenticator (TOTP) ဖွင့်ထားသူ — email မလို၊ ဖုန်းထဲက App code ဖြင့် ဝင်သည်
     if (user.otp_method === 'authenticator' && user.totp_enabled && user.totp_secret) {
       return res.json({ otp_required: true, method: 'authenticator', username: user.username });
@@ -484,3 +484,4 @@ export async function safeUser(u) {
 }
 
 export default router;
+
