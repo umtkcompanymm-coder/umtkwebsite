@@ -13,6 +13,7 @@ import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import ImgFallback from '../../components/ImgFallback.jsx';
 import Lightbox from '../../components/Lightbox.jsx';
+import Modal from '../../components/Modal.jsx';
 import ShareMenu from '../../components/ShareMenu.jsx';
 import { useFavorites } from '../../hooks/useFavorites.js';
 
@@ -94,6 +95,10 @@ export default function SitePropertyDetail() {
   // အပေါ်မှ စပြ (logo ပေါ်သည်) — landscape ပုံကျ cover_pos အတိုင်း
   const [heroPortrait, setHeroPortrait] = useState(false);
   const [compare, setCompare] = useState(null); // ဈေးနှိုင်းယှဉ် (အမျိုးအစားတူ + အကျယ်အလိုက်)
+  // 🚩 Report — scam/မှားယွင်းမှု သတင်းပို့ (anti-scam) — admin ReportsPage (/app/property-reports) သို့ ဝင်သည်
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportForm, setReportForm] = useState({ reason: '', details: '', name: '', phone: '' });
+  const [reportBusy, setReportBusy] = useState(false);
 
   useEffect(() => {
     api.get(`/api/public/properties/${id}`).then(setData).catch(() => setData(null));
@@ -167,6 +172,25 @@ export default function SitePropertyDetail() {
 
   if (!data) return <PageSkeleton variant="detail" />;
   const p = data.property;
+  // 🚩 Report အကြောင်းရင်း ရွေးစရာများ (reason တန်ဖိုး = ရွေးလိုက်သည့် ဘာသာစကား အတိုင်း သိမ်းသည်)
+  const REPORT_REASONS = [
+    t('အတုအယောင် / မရှိသော စာရင်း'),
+    t('ဈေးနှုန်း လှည့်ဖြားမှု'),
+    t('Spam / ကြော်ငြာ လွန်း'),
+    t('သတင်း မမှန်ကန်သော အချက်အလက်'),
+    t('အခြား'),
+  ];
+  const submitReport = async (e) => {
+    e.preventDefault();
+    if (!reportForm.reason) { toast(t('အကြောင်းရင်း ရွေးပါ'), 'warning'); return; }
+    setReportBusy(true);
+    try {
+      await api.post(`/api/public/properties/${p.id}/report`, reportForm);
+      toast(t('သတင်းပို့ပြီးပါပြီ — စီမံခန့်ခွဲသူအဖွဲ့က စစ်ဆေးပါမည်'), 'success');
+      setReportOpen(false);
+      setReportForm({ reason: '', details: '', name: '', phone: '' });
+    } catch (err) { toast(err.message, 'error'); } finally { setReportBusy(false); }
+  };
   // ဈေးနှိုင်းယှဉ် badge — အမျိုးအစားတူ + အကျယ်အလိုက် (per-sqft) ယှဉ်
   const lakh = (n) => Math.round(Number(n) / 100000).toLocaleString();
   // 🎯 Tiered comparison badge — basis အလိုက် ကွာခြားမှု ပြသည်
@@ -404,6 +428,11 @@ export default function SitePropertyDetail() {
             <div className="col text-sm" style={{ marginTop: 14 }}>
               <SocialLinks s={s} withPhoneEmail />
             </div>
+            <div className="text-center" style={{ marginTop: 14 }}>
+              <button type="button" className="btn-link muted" style={{ fontSize: 12.5 }} onClick={() => setReportOpen(true)}>
+                🚩 {t('ဤစာရင်းကို သတင်းပို့ရန်')}
+              </button>
+            </div>
           </div>
         </div>
         </div>
@@ -421,6 +450,35 @@ export default function SitePropertyDetail() {
       {lbIndex !== null && mediaItems.length > 0 && (
         <Lightbox items={mediaItems} index={lbIndex} onClose={() => setLbIndex(null)} />
       )}
+
+      <Modal open={reportOpen} onClose={() => setReportOpen(false)} title={t('စာရင်း သတင်းပို့ခြင်း')}>
+        <form onSubmit={submitReport}>
+          <div className="field">
+            <label htmlFor="rep-reason">{t('အကြောင်းရင်း *')}</label>
+            <select id="rep-reason" className="select" value={reportForm.reason} onChange={(e) => setReportForm({ ...reportForm, reason: e.target.value })}>
+              <option value="">{t('— ရွေးပါ —')}</option>
+              {REPORT_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="rep-details">{t('အသေးစိတ် (ရွေးချယ်နိုင်)')}</label>
+            <textarea id="rep-details" className="textarea" rows={3} value={reportForm.details} onChange={(e) => setReportForm({ ...reportForm, details: e.target.value })} placeholder="…" />
+          </div>
+          <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div className="field">
+              <label htmlFor="rep-name">{t('အမည်')}</label>
+              <input id="rep-name" className="input" value={reportForm.name} onChange={(e) => setReportForm({ ...reportForm, name: e.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor="rep-phone">{t('ဖုန်းနံပါတ်')}</label>
+              <input id="rep-phone" className="input" value={reportForm.phone} onChange={(e) => setReportForm({ ...reportForm, phone: e.target.value })} />
+            </div>
+          </div>
+          <button className="btn btn-primary btn-block" disabled={reportBusy} type="submit">
+            {reportBusy ? t('ပေးပို့နေသည်…') : t('သတင်းပို့မည်')}
+          </button>
+        </form>
+      </Modal>
     </div>
   );
 }
