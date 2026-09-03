@@ -409,6 +409,11 @@
   font-size: calc(16px * var(--font-scale));
   filter: saturate(1.1);
 }
+.ft-ico svg {
+  width: calc(15px * var(--font-scale));
+  height: calc(15px * var(--font-scale));
+  display: block;
+}
 .foot-brand {
   display: flex;
   align-items: center;

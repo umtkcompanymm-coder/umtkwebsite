@@ -115,8 +115,12 @@ the DB schema and API behavior unless the change explicitly requires it.*
       sizeable) instead of 📍🧭📐🛏🛁📄🕒 emoji. ✅ second wave: property-detail
       quick-fact cards (bed/bath/floors/facing/dims/frontage/land-type/doc/sqft-price/
       features) now render the same stroke icons (extended with `IconBuilding`,
-      `IconWidth`, `IconSparkle`). Remaining waves: hero trust rows, footer chrome
-      (needs the SSR mirror).
+      `IconWidth`, `IconSparkle`). ✅ third wave: footer trust strip (✅📍🤝⏱️ →
+      IconShield/IconPin/IconMoney/IconClock) — updated in BOTH `SiteLayout.jsx` and the
+      `home-shell-parts.js` SSR mirror (constants + `.ft-ico svg` sizing), verified clean
+      hydration on the prerendered home page. Remaining: inline contact rows
+      (📞✉️🕐📍 in SocialLinks + SSR `contactRows`), link glyphs (🏪/⚙️/🌐), chat FAB 🤖
+      (all SSR-mirrored).
 - B3. Optional later: TanStack Query on the hottest data pages (home/listing) only if
       stale/flash issues are observed.
 

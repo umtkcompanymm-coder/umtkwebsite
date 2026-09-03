@@ -6,7 +6,7 @@ import { useLang } from '../../context/LangContext.jsx';
 import SocialLinks from '../../components/SocialLinks.jsx';
 import ThemeBar from '../../components/ThemeBar.jsx';
 import AIChatWidget from '../../components/AIChatWidget.jsx';
-import { IconUser, IconMenu, IconX } from '../../components/Icons.jsx';
+import { IconUser, IconMenu, IconX, IconShield, IconPin, IconMoney, IconClock } from '../../components/Icons.jsx';
 import { useFavorites } from '../../hooks/useFavorites.js';
 
 // Website အကြောင်းအရာ အကျယ် — Administration → ဆက်တင်မှ ရွေးနိုင်သည် (site_width)
@@ -125,10 +125,10 @@ export default function SiteLayout() {
       <footer className="site-foot">
         {/* ယုံကြည်စိတ်ချရမှု အချက် ၄ ခု — ကြည့်လိုက်တာနဲ့ Company ကို ယုံကြည်စိတ်ချစေရန် */}
         <div className="foot-trust">
-          <span className="ft-item"><span className="ft-ico">✅</span>{t('လိုင်စင်ရ အိမ်ခြံမြေ ဝန်ဆောင်မှု')}</span>
-          <span className="ft-item"><span className="ft-ico">📍</span>{t('မြေပုံပေါ်တွင် နေရာအတိအကျ')}</span>
-          <span className="ft-item"><span className="ft-ico">🤝</span>{t('ပွင့်လင်းသော ဈေးနှုန်း')}</span>
-          <span className="ft-item"><span className="ft-ico">⏱️</span>{t('မြန်ဆန်သော တုံ့ပြန်မှု')}</span>
+          <span className="ft-item"><span className="ft-ico"><IconShield aria-hidden="true" /></span>{t('လိုင်စင်ရ အိမ်ခြံမြေ ဝန်ဆောင်မှု')}</span>
+          <span className="ft-item"><span className="ft-ico"><IconPin aria-hidden="true" /></span>{t('မြေပုံပေါ်တွင် နေရာအတိအကျ')}</span>
+          <span className="ft-item"><span className="ft-ico"><IconMoney aria-hidden="true" /></span>{t('ပွင့်လင်းသော ဈေးနှုန်း')}</span>
+          <span className="ft-item"><span className="ft-ico"><IconClock aria-hidden="true" /></span>{t('မြန်ဆန်သော တုံ့ပြန်မှု')}</span>
         </div>
         <div className="site-foot-inner">
           <div>

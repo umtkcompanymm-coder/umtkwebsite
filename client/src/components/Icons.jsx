@@ -13,7 +13,7 @@ export const IconAgent = () => <I><rect x="2" y="7" width="20" height="13" rx="2
 export const IconUser = (p) => <I {...p}><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" /><circle cx="12" cy="7" r="4" /></I>;
 export const IconClock = (p) => <I {...p}><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></I>;
 export const IconHistory = () => <I><path d="M3 12a9 9 0 101.6-5.1L3 9" /><path d="M3 3v6h6" /><path d="M12 8v4l3 2" /></I>;
-export const IconShield = () => <I><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="M9 12l2 2 4-4" /></I>;
+export const IconShield = (p) => <I {...p}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="M9 12l2 2 4-4" /></I>;
 export const IconBackup = () => <I><path d="M21 12a9 9 0 11-2.6-6.4" /><path d="M21 3v6h-6" /></I>;
 export const IconSearch = () => <I><circle cx="11" cy="11" r="8" /><path d="M21 21l-4.3-4.3" /></I>;
 export const IconPlus = () => <I><path d="M12 5v14M5 12h14" /></I>;
@@ -23,7 +23,7 @@ export const IconDownload = () => <I><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2
 export const IconUpload = () => <I><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" /></I>;
 export const IconCompare = () => <I><path d="M16 3h5v5M8 21H3v-5M21 3l-7 7M3 21l7-7" /></I>;
 export const IconTag = () => <I><path d="M20.6 13.4L12 22 2 12V2h10l8.6 8.6a2 2 0 010 2.8z" /><circle cx="7" cy="7" r="1.5" /></I>;
-export const IconMoney = () => <I><rect x="2" y="6" width="20" height="12" rx="2" /><circle cx="12" cy="12" r="3" /><path d="M6 12h.01M18 12h.01" /></I>;
+export const IconMoney = (p) => <I {...p}><rect x="2" y="6" width="20" height="12" rx="2" /><circle cx="12" cy="12" r="3" /><path d="M6 12h.01M18 12h.01" /></I>;
 export const IconPin = (p) => <I {...p}><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z" /><circle cx="12" cy="10" r="3" /></I>;
 export const IconMenu = () => <I><path d="M3 6h18M3 12h18M3 18h18" /></I>;
 export const IconFilter = () => <I><path d="M22 3H2l8 9.5V19l4 2v-8.5z" /></I>;
