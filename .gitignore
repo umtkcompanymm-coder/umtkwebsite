@@ -30,6 +30,7 @@ server/data/boundaries/.tile-cache/
 server/_dbdiag.mjs
 server/_instr-gen.mjs
 client/public/_diagram-check.pdf
+server/freebuff-dev.cjs
 
 # client env (dev-only, unused in build)
 client/.env
