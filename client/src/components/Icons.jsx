@@ -32,8 +32,8 @@ export const IconLink = () => <I><path d="M10 13a5 5 0 007.5.5l3-3a5 5 0 00-7-7l
 export const IconDoc = (p) => <I {...p}><path d="M2 4h20a1 1 0 011 1v14a1 1 0 01-1 1H2" /><path d="M2 18h6.5a2.5 2.5 0 002.5 2.5c1 0 1.8-.7 2-1.7V8H2z" /><path d="M6 13h10M6 11h10" /></I>;
 export const IconPhoto = () => <I><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></I>;
 export const IconVideo = () => <I><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M10 9l5 3-5 3z" /></I>;
-export const IconPhone = () => <I><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3.1 19.5 19.5 0 01-6-6A19.8 19.8 0 012.1 4.2 2 2 0 014.1 2h3a2 2 0 012 1.7c.1 1 .4 2 .7 2.9a2 2 0 01-.5 2.1L8 10a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.5c.9.3 1.9.6 2.9.7a2 2 0 011.7 2z" /></I>;
-export const IconMail = () => <I><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M22 6l-10 7L2 6" /></I>;
+export const IconPhone = (p) => <I {...p}><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3.1 19.5 19.5 0 01-6-6A19.8 19.8 0 012.1 4.2 2 2 0 014.1 2h3a2 2 0 012 1.7c.1 1 .4 2 .7 2.9a2 2 0 01-.5 2.1L8 10a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.5c.9.3 1.9.6 2.9.7a2 2 0 011.7 2z" /></I>;
+export const IconMail = (p) => <I {...p}><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M22 6l-10 7L2 6" /></I>;
 export const IconCheck = () => <I><path d="M20 6L9 17l-5-5" /></I>;
 export const IconX = () => <I><path d="M18 6L6 18M6 6l12 12" /></I>;
 export const IconExpand = () => <I><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></I>;

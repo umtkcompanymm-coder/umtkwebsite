@@ -1177,9 +1177,9 @@
 .social-icon-btn img { width: 24px; height: 24px; object-fit: contain; border-radius: 5px; display: block; }
 .social-icon-btn svg { width: 24px; height: 24px; display: block; border-radius: 6px; }
 .social-icon-btn span { font-size: 18px; line-height: 1; }
-/* social-link (list view) — SVG icon (Instagram/LinkedIn/X) ကို PNG ကဲ့သို့ အရွယ်တူ ပြရန် */
-.social-link .social-link-ico.svg { display: inline-flex; align-items: center; justify-content: center; }
-.social-link .social-link-ico.svg svg { width: 18px; height: 18px; border-radius: 4px; display: block; }
+/* social-link (list view) — SVG icon (contact + Instagram/LinkedIn/X) ကို PNG ကဲ့သို့ အရွယ်တူ ပြရန် */
+.social-link-ico.svg { display: inline-flex; align-items: center; justify-content: center; }
+.social-link-ico.svg svg { width: 18px; height: 18px; border-radius: 4px; display: block; }
 
 /* ဆိုရှယ် လင့် (contactOnly / withPhoneEmail မုဒ်) */
 .social-link {

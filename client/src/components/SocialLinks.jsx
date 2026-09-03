@@ -2,6 +2,7 @@
 // Modes: contactOnly → just phone/email/address/hours · socialOnly → just social channels · default → everything
 import { intlPhone } from './ChatButtons.jsx';
 import { InstagramIcon, LinkedInIcon, XIcon } from './SocialIcons.jsx';
+import { IconPhone, IconMail, IconClock, IconPin } from './Icons.jsx';
 
 // တကယ့် ဆိုရှယ်မီဒီယာ logo ပုံများ (client/public/icons/)
 const SOCIAL_IMG = {
@@ -30,12 +31,12 @@ export default function SocialLinks({ s = {}, withPhoneEmail = true, withAddress
     // ဖုန်းနံပါတ် အများအပြား — ထည့်ထားသော နံပါတ်များသာ ပြမည် (နံပါတ်တပ်မထားပါ)
     const phones = [s.phone, s.phone2, s.phone3].filter((p) => p && String(p).trim());
     phones.forEach((p) => {
-      items.push({ icon: '📞', label: String(p).trim(), href: `tel:${String(p).trim()}` });
+      items.push({ svg: <IconPhone aria-hidden="true" />, label: String(p).trim(), href: `tel:${String(p).trim()}` });
     });
-    if (s.email) items.push({ icon: '✉️', label: s.email, href: `mailto:${s.email}` });
-    if (s.open_hours) items.push({ icon: '🕐', label: s.open_hours, href: null });
+    if (s.email) items.push({ svg: <IconMail aria-hidden="true" />, label: s.email, href: `mailto:${s.email}` });
+    if (s.open_hours) items.push({ svg: <IconClock aria-hidden="true" />, label: s.open_hours, href: null });
   }
-  if (withAddress && s.address) items.push({ icon: '📍', label: s.address, href: null });
+  if (withAddress && s.address) items.push({ svg: <IconPin aria-hidden="true" />, label: s.address, href: null });
   if (showSocial && s.whatsapp) items.push({ img: SOCIAL_IMG.whatsapp, label: 'WhatsApp', href: `https://wa.me/${intlPhone(s.whatsapp)}`, external: true, cls: 'whatsapp' });
   if (showSocial && s.viber) items.push({ img: SOCIAL_IMG.viber, label: 'Viber', href: `viber://chat?number=${encodeURIComponent('+' + intlPhone(s.viber))}`, external: true, cls: 'viber' });
   if (showSocial && s.telegram) items.push({ img: SOCIAL_IMG.telegram, label: 'Telegram', href: `https://t.me/${String(s.telegram).replace(/^@/, '')}`, external: true, cls: 'telegram' });
@@ -68,7 +69,10 @@ export default function SocialLinks({ s = {}, withPhoneEmail = true, withAddress
         it.href ? (
           <LinkRow key={i} it={it} />
         ) : (
-          <span key={i} style={{ fontSize: 13.5, display: 'block', padding: '3px 0' }}>{it.icon} {it.label}</span>
+          <span key={i} style={{ fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 8, padding: '3px 0' }}>
+            {it.svg ? <span className="social-link-ico svg">{it.svg}</span> : it.icon}
+            <span>{it.label}</span>
+          </span>
         )
       )}
     </>
