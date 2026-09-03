@@ -16,7 +16,7 @@ import Lightbox from '../../components/Lightbox.jsx';
 import Modal from '../../components/Modal.jsx';
 import ShareMenu from '../../components/ShareMenu.jsx';
 import { useFavorites } from '../../hooks/useFavorites.js';
-import { inquirySchema, parseOr400 } from '../../../../shared/schemas.js';
+import { inquirySchema, reportSchema, parseOr400 } from '../../../../shared/schemas.js';
 
 const fileUrl = (m) => m?.url || (m?.kind && m?.filename ? `/uploads/${m.kind}/${m.filename}` : '');
 
@@ -183,7 +183,8 @@ export default function SitePropertyDetail() {
   ];
   const submitReport = async (e) => {
     e.preventDefault();
-    if (!reportForm.reason) { toast(t('အကြောင်းရင်း ရွေးပါ'), 'warning'); return; }
+    const check = parseOr400(reportSchema, reportForm);
+    if (check.error) { toast(t(check.error), 'warning'); return; }
     setReportBusy(true);
     try {
       await api.post(`/api/public/properties/${p.id}/report`, reportForm);

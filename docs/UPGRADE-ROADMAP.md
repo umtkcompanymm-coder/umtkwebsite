@@ -105,8 +105,10 @@ the DB schema and API behavior unless the change explicitly requires it.*
       wave: canonical schemas in repo-root `shared/schemas.js` (imported by server + client
       via Vite `fs.allow`); enforced on `/inquiries`, `/wanted`, `/alerts`, `/testimonials`
       with the same Burmese messages, and pre-validated in the contact, property-detail,
-      listing-alert and about-testimonial forms. Remaining: `/report` + any future forms
-      should reuse the module as they are touched.
+      listing-alert and about-testimonial forms. `/report` also switched (reason/details,
+      same messages; missing required fields never leak zod's English errors — locked by
+      tests). **Track B1 complete** — future forms should reuse the module as they are
+      touched.
 - B2. Icon audit — replace the worst OS-mismatched emoji with SVGs (Lucide) as touched.
 - B3. Optional later: TanStack Query on the hottest data pages (home/listing) only if
       stale/flash issues are observed.

@@ -6,6 +6,7 @@ import {
   wantedSchema,
   alertSchema,
   testimonialSchema,
+  reportSchema,
   parseOr400,
 } from '../../../shared/schemas.js';
 
@@ -31,5 +32,16 @@ describe('shared schemas (client bundle)', () => {
   it('testimonial rating clamps to the 1-5 integer domain', () => {
     expect(parseOr400(testimonialSchema, { name: 'A', content: 'Good', rating: 9 }).error).toBeTruthy();
     expect(parseOr400(testimonialSchema, { name: 'A', content: 'Good' }).value.rating).toBe(5);
+  });
+  it('missing required fields return the Burmese message, never zod English', () => {
+    expect(parseOr400(inquirySchema, {}).error).toBe('အမည် ထည့်ရပါမည်');
+    expect(parseOr400(wantedSchema, {}).error).toBe('အမည် ထည့်ရပါမည်');
+    expect(parseOr400(reportSchema, {}).error).toBe('အကြောင်းရင်း ရွေးပါ');
+    expect(parseOr400(testimonialSchema, {}).error).toBe('အမည် ထည့်ပါ');
+    expect(parseOr400(alertSchema, {}).error).toBe('အီးမေးလ် သို့မဟုတ် ဖုန်းနံပါတ် ထည့်ရပါမည်');
+  });
+  it('report schema accepts and normalizes report payloads', () => {
+    const { value } = parseOr400(reportSchema, { reason: ' scam ', details: '  d ', name: '', phone: '123' });
+    expect(value).toEqual({ reason: 'scam', details: 'd', name: '', phone: '123' });
   });
 });

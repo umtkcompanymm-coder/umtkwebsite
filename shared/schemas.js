@@ -9,6 +9,13 @@
 // ============================================================
 import { z } from 'zod';
 
+// Required text — missing/''/null ဖြစ်ရင်တောင် min(1) message (Burmese) ပြန်ရန်
+const reqStr = (max, msg) =>
+  z.preprocess(
+    (v) => (v == null ? '' : v),
+    z.string({ error: msg }).trim().min(1, msg).max(max, msg)
+  );
+
 // ''/null/undefined → undefined (optional text fields)
 const maybeStr = (max, msg) =>
   z
@@ -32,11 +39,7 @@ export const inquirySchema = z
       (v) => (v === '' || v === null || v === undefined ? null : Number(v)),
       z.number({ error: 'အိမ်ခြံမြေ ရွေးချယ်မှု မမှန်ပါ' }).int().positive().nullish()
     ),
-    name: z
-      .string({ error: 'အမည် ထည့်ရပါမည်' })
-      .trim()
-      .min(1, 'အမည် ထည့်ရပါမည်')
-      .max(120, 'အမည် ရှည်လွန်းပါသည်'),
+    name: reqStr(120, 'အမည် ထည့်ရပါမည်'),
     phone: maybeStr(40, 'ဖုန်းနံပါတ် ရှည်လွန်းပါသည်'),
     email: maybeStr(160, 'အီးမေးလ် ရှည်လွန်းပါသည်').pipe(
       z
@@ -55,11 +58,7 @@ export const inquirySchema = z
 // ---- Wanted (ဝယ်လိုသူ စာရင်း) ------------------------------------
 export const wantedSchema = z
   .object({
-    name: z
-      .string({ error: 'အမည် ထည့်ရပါမည်' })
-      .trim()
-      .min(1, 'အမည် ထည့်ရပါမည်')
-      .max(120, 'အမည် ရှည်လွန်းပါသည်'),
+    name: reqStr(120, 'အမည် ထည့်ရပါမည်'),
     phone: maybeStr(40, 'ဖုန်းနံပါတ် ရှည်လွန်းပါသည်'),
     email: maybeStr(160, 'အီးမေးလ် ရှည်လွန်းပါသည်').pipe(
       z
@@ -112,23 +111,23 @@ export const alertSchema = z
 
 // ---- Testimonial (ချီးကျူးစာ) ------------------------------------
 export const testimonialSchema = z.object({
-  name: z
-    .string({ error: 'အမည် ထည့်ပါ' })
-    .trim()
-    .min(1, 'အမည် ထည့်ပါ')
-    .max(120, 'အမည် ရှည်လွန်းပါသည်'),
+  name: reqStr(120, 'အမည် ထည့်ပါ'),
   role: maybeStr(120, 'ရာထူး/နေရာ ရှည်လွန်းပါသည်'),
-  content: z
-    .string({ error: 'ချီးကျူးစာ ထည့်ပါ' })
-    .trim()
-    .min(1, 'ချီးကျူးစာ ထည့်ပါ')
-    .max(2000, 'ချီးကျူးစာ ရှည်လွန်းပါသည်'),
+  content: reqStr(2000, 'ချီးကျူးစာ ထည့်ပါ'),
   rating: z.coerce
     .number({ error: 'အဆင့် သတ်မှတ်ချက် မမှန်ပါ' })
     .int()
     .min(1)
     .max(5)
     .default(5),
+});
+
+// ---- Listing report (🚩 scam/spam သတင်းပို့) ------------------------
+export const reportSchema = z.object({
+  reason: reqStr(100, 'အကြောင်းရင်း ရွေးပါ'),
+  details: maybeStr(2000, 'အသေးစိတ် ရှည်လွန်းပါသည်'),
+  name: maybeStr(100, 'အမည် ရှည်လွန်းပါသည်'),
+  phone: maybeStr(50, 'ဖုန်းနံပါတ် ရှည်လွန်းပါသည်'),
 });
 
 // ---- helpers ------------------------------------------------------

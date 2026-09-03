@@ -16,6 +16,7 @@ import {
   wantedSchema,
   alertSchema,
   testimonialSchema,
+  reportSchema,
   parseOr400,
 } from '../../../shared/schemas.js';
 import sharp from 'sharp';
@@ -719,14 +720,13 @@ router.post('/properties/:id/report', reportLimit, async (req, res) => {
   if (!id || id < 1) return res.status(404).json({ error: 'Property not found' });
   const prop = await q1('SELECT id FROM properties WHERE id = $1 AND is_active = true', [id]);
   if (!prop) return res.status(404).json({ error: 'Property not found' });
-  const b = req.body || {};
-  const reason = String(b.reason || '').trim();
-  if (!reason) return res.status(400).json({ error: 'အကြောင်းရင်း ရွေးပါ' });
+  const parsed = parseOr400(reportSchema, req.body);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const b = parsed.value;
   await q1(
     `INSERT INTO property_reports (property_id, reason, details, reporter_name, reporter_phone)
      VALUES ($1,$2,$3,$4,$5)`,
-    [id, reason.slice(0, 100), String(b.details || '').trim().slice(0, 2000),
-     String(b.name || '').trim().slice(0, 100), String(b.phone || '').trim().slice(0, 50)]
+    [id, b.reason, b.details, b.name, b.phone]
   );
   res.status(201).json({ ok: true, message: 'သတင်းပို့ပြီးပါပြီ — စီမံခန့်ခွဲသူအဖွဲ့က စစ်ဆေးပါမည်' });
 });
