@@ -122,10 +122,14 @@ the DB schema and API behavior unless the change explicitly requires it.*
       (📞✉️🕐📍 → IconPhone/IconMail/IconClock/IconPin in SocialLinks.jsx + SSR
       `contactRows`); added a permanent `ssrParity.test.js` locking
       `renderToStaticMarkup(SocialLinks)` === the server mirror so footer hydration
-      can't silently drift. Remaining glyphs (nav ❤️, footer 🏪/⚙️/🌐, chat FAB 🤖)
-      are OS-consistent emoji inside SSR text nodes — kept deliberately to avoid
-      hydration-churn risk on the LCP-critical prerender; revisit only if a glyph
-      renders badly on a target OS.
+      can't silently drift. ✅ fifth wave: last chrome glyphs — nav ❤️ favorites,
+      mobile menu ❤️/🌐, footer 🏪/⚙️/🌐, chat FAB 🤖 — all swapped to
+      IconHeart/IconAgent/IconSettings/IconGlobe/IconBot in SiteLayout.jsx +
+      AIChatWidget.jsx and mirrored byte-for-byte in home-shell-parts.js (new
+      exported fragment constants NAV_FAV/MOBILE_FAV/MOBILE_LANG_LABEL/
+      PORTAL_LINK/ADMIN_LINK/LANG_H2/CHAT_FAB, reused inside nav()/footer()/shell,
+      and locked by ssrParity.test.js via renderToString). B2 complete: no
+      OS-dependent emoji left in the public chrome.
 - B3. Optional later: TanStack Query on the hottest data pages (home/listing) only if
       stale/flash issues are observed.
 

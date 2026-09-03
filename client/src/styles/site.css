@@ -147,6 +147,7 @@
     border-bottom: 1px solid var(--border);
     transition: background 0.14s, color 0.14s;
   }
+  .site-mobile-menu a svg { width: 16px; height: 16px; flex: none; }
   .site-mobile-menu a:last-child { border-bottom: none; }
   .site-mobile-menu a:hover { background: var(--brand-50); color: var(--brand-600); text-decoration: none; }
   .site-mobile-menu a.active { color: var(--brand-600); background: var(--brand-50); font-weight: 700; }
@@ -168,6 +169,7 @@
     font-weight: 600;
     color: var(--text-2);
   }
+  .site-mobile-menu .mobile-lang-label svg { width: 15px; height: 15px; flex: none; }
   .site-mobile-menu .mobile-lang-toggle {
     display: inline-flex;
     padding: 3px;
@@ -591,6 +593,7 @@
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 }
 .site-foot h2 { color: #fff; margin-bottom: 10px; font-size: calc(15px * var(--font-scale)); }
+.site-foot h2 svg, .site-foot a svg { width: 15px; height: 15px; vertical-align: -2px; margin-right: 4px; }
 .site-foot a { color: rgba(255,255,255,0.7); display: block; padding: 3px 0; font-size: calc(13.5px * var(--font-scale)); }
 .site-foot a:hover { color: #fff; }
 .site-foot .copy { border-top: 1px solid rgba(255,255,255,0.12); text-align: center; padding: 14px; font-size: calc(12px * var(--font-scale)); color: rgba(255,255,255,0.5); /* 5.2:1 on #0f172a — Lighthouse contrast ≥4.5 */ }
@@ -1468,6 +1471,7 @@
 .dark-mode .share-pop-copy.copied { color: #34d399; border-color: #34d399; background: rgba(16, 185, 129, .12); }
 /* Favorites nav link + count badge */
 .nav-fav { position: relative; font-size: 18px; line-height: 1; padding: 4px 6px; }
+.nav-fav svg { width: 18px; height: 18px; color: #e11d48; display: block; }
 .fav-count {
   position: absolute; top: -4px; right: -6px; min-width: 17px; height: 17px; padding: 0 4px;
   border-radius: 9px; background: #e11d48; color: #fff; font-size: 11px; font-weight: 700;
@@ -1730,6 +1734,7 @@
   box-shadow: 0 6px 18px rgba(0,0,0,.28);
   transition: transform .22s cubic-bezier(.2,.9,.3,1.2), background .2s ease, box-shadow .2s ease;
 }
+.ai-chat-fab svg { width: 26px; height: 26px; }
 .ai-chat-fab.open {
   background: #334155; transform: rotate(90deg);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand, #16a34a) 30%, transparent), 0 6px 18px rgba(0,0,0,.3);
