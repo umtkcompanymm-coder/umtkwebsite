@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { query } from './db.js';
 import { prerenderHomeShell } from './home-shell-parts.js';
+import { ensureSetup } from './lib/ensureSetup.js';
 import { precompressClientAssets, brotliStatic, sendHtmlBrotli } from './brotli-static.js';
 import { requireStrongSecret } from './middleware/auth.js';
 import { csrfProtect } from './middleware/csrf.js';
@@ -475,6 +476,18 @@ const PORT = parseInt(process.env.PORT || '3001', 10);
 
 
 async function start() {
+  // AUTO_SETUP=true (Render / GitHub Actions Lighthouse စသည့် fresh DB) — boot ချိန်တွင်
+  // schema + admin + defaults ကို idempotent လုပ်ပေးသည် (CI: lighthouse.yml က empty postgres ပေးသည်)
+  if (process.env.AUTO_SETUP === 'true') {
+    try {
+      console.log('[auto-setup] AUTO_SETUP=true — ensuring schema + defaults…');
+      await ensureSetup();
+      console.log('[auto-setup] done');
+    } catch (e) {
+      console.error('[auto-setup] FAILED:', e.message);
+      process.exit(1); // fail fast — deploy/CI log တွင် အကြောင်းရင်း မြင်ရမည်
+    }
+  }
   // Brand (ကုမ္ပဏီ) cache ကို boot ချိန်တွင် ကြိုဖြည့်သည် — ပထမဆုံး request မှာပင် စောင့်စရာမလိုဘဲ ချက်ချင်း ဖြေနိုင်
   getBrand().catch(() => {});
   // Telegram Bot webhook — boot ချိန်တွင်လည်း မှတ်ပုံတင်သည် (token သိမ်းပြီးသားဆိုလျှင်)
