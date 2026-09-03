@@ -9,6 +9,9 @@ import { SkGrid } from '../../components/Skeleton.jsx';
 import { LAND_TYPE_OPTIONS, DOC_TYPE_OPTIONS } from '../../components/Labels.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 
+// ဈေးနှုန်း filter — သိန်းဖြင့် ရိုက်သွင်းသည် (ကတ်ပြမှု နှင့် တူညီ) · server သို့ ကျပ် (×100000) အဖြစ် ပို့ရန်
+const lakhToKyat = (v) => (v === '' || v === null || v === undefined ? '' : String(Math.round(Number(v) * 100000)));
+
 // 🔔 စာရင်းအသစ် အကြောင်းကြားချက် (Property Alert) — ကိုက်ညီသော စာရင်းအသစ် ပေါ်တိုင်း email ပို့
 function AlertBox({ townships, regions, type, purpose, township, region }) {
   const { t } = useLang();
@@ -113,8 +116,8 @@ export default function Listing() {
       if (township) p.set('township', township);
       if (region) p.set('region', region);
       if (ward) p.set('ward', ward);
-      if (min_price) p.set('min_price', min_price);
-      if (max_price) p.set('max_price', max_price);
+      if (min_price) p.set('min_price', lakhToKyat(min_price));
+      if (max_price) p.set('max_price', lakhToKyat(max_price));
       if (sort === 'price_low') { p.set('sort', 'price'); p.set('dir', 'asc'); }
       if (sort === 'price_high') { p.set('sort', 'price'); p.set('dir', 'desc'); }
       try {
@@ -143,8 +146,8 @@ export default function Listing() {
       if (township) p.set('township', township);
       if (region) p.set('region', region);
       if (ward) p.set('ward', ward);
-      if (min_price) p.set('min_price', min_price);
-      if (max_price) p.set('max_price', max_price);
+      if (min_price) p.set('min_price', lakhToKyat(min_price));
+      if (max_price) p.set('max_price', lakhToKyat(max_price));
       try {
         const res = await api.get(`/api/public/properties?${p}`);
         if (!cancelled) setAllMap(res.items || []);
@@ -168,8 +171,8 @@ export default function Listing() {
     if (township) p.set('township', township);
     if (region) p.set('region', region);
     if (ward) p.set('ward', ward);
-    if (min_price) p.set('min_price', min_price);
-    if (max_price) p.set('max_price', max_price);
+    if (min_price) p.set('min_price', lakhToKyat(min_price));
+    if (max_price) p.set('max_price', lakhToKyat(max_price));
     if (sort === 'price_low') { p.set('sort', 'price'); p.set('dir', 'asc'); }
     if (sort === 'price_high') { p.set('sort', 'price'); p.set('dir', 'desc'); }
     const res = await api.get(`/api/public/properties?${p}`);
@@ -221,8 +224,8 @@ export default function Listing() {
           }} emptyLabel={t('မြို့နယ်အားလုံး')} placeholder={t('မြို့နယ်')} />
           <SearchableSelect style={{ flex: '1 1 140px' }} options={wardOptions.map((x) => ({ value: x, label: x }))} value={ward} onChange={(v) => setParam('ward', v)} emptyLabel={t('ရပ်ကွက်အားလုံး')} placeholder={t('ရပ်ကွက်/ကျေးရွာ')} />
           <SearchableSelect style={{ flex: '1 1 140px' }} options={[{ value: 'newest', label: t('အသစ်ဆုံး') }, { value: 'price_low', label: t('ဈေးနည်းဆုံး') }, { value: 'price_high', label: t('ဈေးအများဆုံး (sort)') }]} value={sort} onChange={(v) => setParam('sort', v)} placeholder={t('စီရန်')} />
-          <input className="input" style={{ flex: '1 1 120px' }} type="number" placeholder={t('ဈေးအနည်းဆုံး')} aria-label={t('ဈေးအနည်းဆုံး')} value={min_price} onChange={(e) => setParam('min_price', e.target.value)} />
-          <input className="input" style={{ flex: '1 1 120px' }} type="number" placeholder={t('ဈေးအများဆုံး (max)')} aria-label={t('ဈေးအများဆုံး')} value={max_price} onChange={(e) => setParam('max_price', e.target.value)} />
+          <input className="input" style={{ flex: '1 1 120px' }} type="number" min="0" placeholder={t('ဈေးအနည်းဆုံး (သိန်း)')} aria-label={t('ဈေးအနည်းဆုံး (သိန်း)')} value={min_price} onChange={(e) => setParam('min_price', e.target.value)} />
+          <input className="input" style={{ flex: '1 1 120px' }} type="number" min="0" placeholder={t('ဈေးအများဆုံး (သိန်း)')} aria-label={t('ဈေးအများဆုံး (သိန်း)')} value={max_price} onChange={(e) => setParam('max_price', e.target.value)} />
         </div>
 
         {loading ? <SkGrid count={6} /> : items.length ? (

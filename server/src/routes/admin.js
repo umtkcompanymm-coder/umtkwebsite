@@ -60,8 +60,7 @@ router.delete('/groups/:id', requirePerm('groups.manage'), async (req, res) => {
 router.get('/users', requirePerm('users.manage'), async (req, res) => {
   const rows = await query(
     `SELECT u.id, u.username, u.full_name, u.email, u.phone, u.role, u.group_id,
-            u.permissions, u.active, u.last_login, u.created_at, g.name AS group_name,
-            u.plan_tier, u.plan_until, u.agent_verified
+            u.permissions, u.active, u.last_login, u.created_at, g.name AS group_name
      FROM users u LEFT JOIN user_groups g ON g.id = u.group_id
      ORDER BY u.id`);
   res.json({ items: rows.rows });
@@ -95,14 +94,6 @@ router.put('/users/:id', requirePerm('users.manage'), async (req, res) => {
   }
   if (b.group_id !== undefined) { params.push(b.group_id ? parseInt(b.group_id, 10) : null); sets.push(`group_id = $${params.length}`); }
   if (Array.isArray(b.permissions)) { params.push(b.permissions); sets.push(`permissions = $${params.length}`); }
-  // Monetization — agent အကောင့်၏ လစဉ်ကြေးအစီအစဉ် (plan_tier = free|paid · plan_until = သက်တမ်းဆုံးရက်)
-  if (b.plan_tier !== undefined) { params.push(['free', 'paid'].includes(b.plan_tier) ? b.plan_tier : 'free'); sets.push(`plan_tier = $${params.length}`); }
-  if (b.plan_until !== undefined) {
-    const d = b.plan_until ? new Date(b.plan_until) : null;
-    params.push(d && !isNaN(d.getTime()) ? d.toISOString() : null);
-    sets.push(`plan_until = $${params.length}`);
-  }
-  if (b.agent_verified !== undefined) { params.push(!!b.agent_verified); sets.push(`agent_verified = $${params.length}`); }
   if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
   params.push(parseInt(req.params.id, 10));
   const row = await q1(`UPDATE users SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING id, username, full_name, role, group_id, permissions, active`, params);
@@ -217,6 +208,19 @@ router.delete('/inquiries/:id', requirePerm('inquiries.manage'), async (req, res
   res.json({ ok: true });
 });
 
+// ---------------- PROPERTY ALERTS (Website မှ စာရင်းသွင်းသူများ) ----------------
+router.get('/alerts', requirePerm('settings.manage'), async (req, res) => {
+  const rows = await query(
+    `SELECT id, email, phone, township, region, purpose, type, max_price, active, created_at, last_notified_at
+     FROM property_alerts ORDER BY id DESC LIMIT 500`);
+  res.json({ items: rows.rows });
+});
+
+router.delete('/alerts/:id', requirePerm('settings.manage'), async (req, res) => {
+  await q1('DELETE FROM property_alerts WHERE id = $1', [parseInt(req.params.id, 10)]);
+  res.json({ ok: true });
+});
+
 // ---------------- WANTED LISTINGS (Website မှ ဝယ်လိုသူ စာရင်းများ) ----------------
 // agents များ ကြည့်၍ status ပြောင်း · ကိုက်ညီသော စာရင်း (matched_property_id) ချိတ် · ဆက်သွယ်နိုင်
 router.get('/wanted/new-count', requirePerm('wanted.manage'), async (req, res) => {
@@ -277,19 +281,6 @@ router.patch('/wanted/:id', requirePerm('wanted.manage'), async (req, res) => {
 
 router.delete('/wanted/:id', requirePerm('wanted.manage'), async (req, res) => {
   await q1('DELETE FROM wanted_listings WHERE id = $1', [parseInt(req.params.id, 10)]);
-  res.json({ ok: true });
-});
-
-// ---------------- PROPERTY ALERTS (Website မှ စာရင်းသွင်းသူများ) ----------------
-router.get('/alerts', requirePerm('settings.manage'), async (req, res) => {
-  const rows = await query(
-    `SELECT id, email, phone, township, region, purpose, type, max_price, active, created_at, last_notified_at
-     FROM property_alerts ORDER BY id DESC LIMIT 500`);
-  res.json({ items: rows.rows });
-});
-
-router.delete('/alerts/:id', requirePerm('settings.manage'), async (req, res) => {
-  await q1('DELETE FROM property_alerts WHERE id = $1', [parseInt(req.params.id, 10)]);
   res.json({ ok: true });
 });
 

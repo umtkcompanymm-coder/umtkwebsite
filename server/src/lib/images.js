@@ -45,7 +45,7 @@ export async function makePhotoThumb(input, filename) {
 }
 
 // Logo upload optimization — resize if larger, always convert to WebP.
-// WebP ဖြင့် သိမ်းသော် ဖိုင်အရွယ်အစား များစွာ လျော့ကျပြီး Render ပေါ်တွင်
+// WebP ဖြင့် သိမ်းသော် ဖိုင်အရွယ်အစား များစွာ လျော့ကျပြီး
 // upload/save/ပုံပြသမှု အားလုံး မြန်ဆန်သည်။
 export const LOGO_MAX_DIM = 512; // logo များအတွက် 512px ထက် မလိုအပ်
 export const LOGO_WEBP_QUALITY = 85;
@@ -80,7 +80,7 @@ export async function optimizeLogo(buffer) {
  * @param {string|null} logoUrl — settings 'logo' တန်ဖိုး (/uploads/brand/xxx.webp)
  * @returns {Promise<string|Buffer|null>} — PDFKit image() အတွက် သုံးနိုင်သော ပုံစံ
  */
-// Render ကဲ့သို့ ephemeral filesystem တွင် disk မှာ ဖိုင်မရှိတော့ပါက — DB ထဲက base64 (logo_data) မှ ပြန်ဆောက်သည်
+// disk မှာ ဖိုင်မရှိတော့ပါက — DB ထဲက base64 (logo_data) မှ ပြန်ဆောက်သည်
 async function readLogoFromDb(filename) {
   try {
     const rows = (await query(`SELECT key, value FROM settings WHERE key = ANY($1::text[])`, [['logo', 'logo_data']])).rows;
@@ -107,7 +107,7 @@ async function readLogoFromDb(filename) {
 
 /**
  * Brand logo ၏ image buffer ကို ပြန်ပေးသည် — DB base64 (logo_data) မှ အရင်၊
- * disk (uploads/brand/…) မှ နောက်မှ (Render ephemeral disk ပျောက်လျှင်လည်း ရ)။
+ * disk (uploads/brand/…) မှ နောက်မှ။
  * @returns {Promise<Buffer|null>}
  */
 export async function getLogoBuffer() {
@@ -147,16 +147,31 @@ export async function getLogoBuffer() {
   }
 }
 
-// Watermark ပုံစံ — photo အကျယ်၏ 16% အရွယ် logo · ထောင့်မှ 2.5% padding · opacity 0.9
+// Watermark ပုံစံ — photo အကျယ်၏ 16% အရွယ် logo · ထောင့်မှ 2.5% padding · opacity 1 (default)
+// opacity ကို Admin slider (photo_watermark_opacity) ဖြင့် ချိန်နိုင်သည် — download route က
+// buildPhotoWatermarkComposite(…, { opacity }) ဖြင့် ပို့သည် · backfill/applyPhotoWatermark (opts မပါ)
+// ဆိုလျှင် ဤ default (1 = နဂို အပြည့်အဆီး) အတိုင်း ဖြစ်နေသည်။
+// ⚠️ sharp ၏ composite() opacity option က ဤ build တွင် အလုပ်မလုပ်ပါ (opaque overlay တွင် no-op) —
+// ထို့ကြောင့် opacity ကို overlay ၏ alpha ထဲ ကိုယ်တိုင် ရိုက်၍ ပေါင်းသည် (buildPhotoWatermarkComposite အောက်တွင်)
 const WM_WIDTH_RATIO = 0.16;
 const WM_PADDING_RATIO = 0.025;
-const WM_OPACITY = 0.9;
+const WM_OPACITY = 1;
 
 // အောက်ခြေ ဆက်သွယ်ရန် strip — ကုမ္ပဏီအမည် + ဖုန်း + email (iMyanmarHouse ပုံစံ)
 const STRIP_H_RATIO = 0.09;    // photo အကျယ်၏ % (အကျယ်နှင့် အချိုးကျ)
 const STRIP_MIN_H = 52;
 const STRIP_MAX_H = 92;
 const STRIP_ACCENT = '#10b0f0'; // ထိပ်မျဉ်း — company logo အပြာ (logo မှာ dominant အရောင်) နှင့် လိုက်သည်
+
+// ⚙️ Strip ကို Admin "PDF Watermark" slider များနှင့် တွဲချိန်သည် — photo download မှာ
+//    စာလုံးအရွယ်နှင့် နောက်ခံထူမှုကို settings အသစ်မထည့်ဘဲ pdf watermark slider များက ထိန်းသည်:
+//    · pdf_watermark_font (36–90pt, default 56) → strip စာလုံးအရွယ် အချိုးကျ (56 = 1.0× လက်ရှိပုံစံ)
+//    · pdf_watermark_opacity (5–30%, default 14) → strip နောက်ခံ band alpha (14% = 0.72 လက်ရှိပုံစံ)
+const STRIP_FONT_BASE = 56;     // font slider ရင်းမြစ် — ဤအချိန်တွင် 1.0×
+const STRIP_ALPHA_BASE = 0.72;  // band alpha @ default opacity (14%)
+const STRIP_ALPHA_STEP = 0.014; // opacity % တစ်ခုစီအတွက် alpha ပြောင်းလဲမှု
+const STRIP_ALPHA_MIN = 0.55;   // ဖျော့ဆုံး — စာသား မဖတ်ရအောင် မဖျော့
+const STRIP_ALPHA_MAX = 0.88;   // နက်ဆုံး — ပုံလုံးမည်းမသွားရန်
 
 export async function getContactInfo() {
   try {
@@ -176,47 +191,150 @@ export async function getContactInfo() {
   }
 }
 
-// အောက်ခြေ strip SVG — dark band + အဖြူစာသား + ထိပ်မှာ brand အစိမ်းမျဉ်း
-// ကျဉ်းသော (portrait) ပုံ — ဖုန်း/email/website တို့ကို ၂ ကြောင်း ခွဲပြ (ဖတ်ရလွယ်ရန်)
-export function buildContactStripSvg(W, info) {
-  const esc = (s) => String(s).replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
-  const FONT = 'DejaVu Sans, Noto Sans Myanmar, Padauk, Arial, sans-serif';
-  const company = info.company || '';
-  const phones = info.phones.length ? info.phones.join(' / ') : '';
-  const rest = [info.email, info.website ? info.website.replace(/^www\./i, '') : ''].filter(Boolean).join('  |  ');
-  const addr = String(info.address || '').trim();
-  // ကြောင်းအစီအစဉ် — ဖုန်း | email | website ပြီးလျှင် လိပ်စာ သီးသန့် နောက်ဆုံးကြောင်း
-  let contactLines = [[phones, rest].filter(Boolean).join('  |  '), addr].filter(Boolean);
-  let stripH = Math.max(STRIP_MIN_H, Math.min(STRIP_MAX_H, Math.round(W * STRIP_H_RATIO)));
-  let fs1 = Math.round(stripH * 0.34);
-  let fs2 = Math.round(stripH * 0.25);
-  // တစ်ကြောင်းထဲ မဝင်နိုင်သော ကျဉ်းသော ပုံ — ဖုန်း / email|website / လိပ်စာ ခွဲပြ
-  const comb = contactLines.join(' ');
-  if (comb && comb.length * 0.62 * fs2 > W * 0.94) {
-    contactLines = [phones, rest, addr].filter(Boolean);
-    if (contactLines.length > 1) {
-      stripH = Math.round(stripH * 1.3);
-      fs1 = Math.round(stripH * 0.34);
-      fs2 = Math.round(stripH * 0.25);
+// Pyidaungsu (မြန်မာ) font — SVG strip တွင် မြန်မာစာ ပုံမှန် မြင်ရန်။
+// System မှာ Myanmar font မရှိသည့် hosting (Render/cloud စသည်) တွင်လည်း အလုပ်လုပ်ရန်
+// font ကို SVG ထဲ @font-face (base64 data URI) အဖြစ် ထည့်သည် (pdf-html.js နှင့် တူညီသော font)
+const STRIP_FONT_PATH = path.resolve(__dirname, '../../assets/fonts/Pyidaungsu-2.5.3_Regular.ttf');
+let stripFontDataUri = null;
+function stripFontUri() {
+  if (stripFontDataUri === null) {
+    try {
+      stripFontDataUri = `data:font/ttf;base64,${fs.readFileSync(STRIP_FONT_PATH).toString('base64')}`;
+    } catch {
+      stripFontDataUri = '';
     }
   }
-  // အရှည်ဆုံး ကြောင်းကို ပုံအကျယ် အတွင်း ဝင်အောင် ဖောင့် အလိုအလျောက် ချိန်
-  const longest = contactLines.reduce((m, l) => (l.length > m.length ? l : m), '');
-  if (longest) fs2 = Math.max(12, Math.min(fs2, Math.floor((W * 0.94) / (longest.length * 0.62))));
-  const n = contactLines.length;
-  const ys = n >= 3
-    ? [Math.round(stripH * 0.2), Math.round(stripH * 0.4), Math.round(stripH * 0.6), Math.round(stripH * 0.8)].slice(0, n + 1)
-    : n === 2
-      ? [Math.round(stripH * 0.28), Math.round(stripH * 0.54), Math.round(stripH * 0.8)]
-      : [Math.round(stripH * 0.42), Math.round(stripH * 0.74)];
-  const texts = [company, ...contactLines];
-  const svg = `<svg width="${W}" height="${stripH}" xmlns="http://www.w3.org/2000/svg">
-  <rect width="100%" height="100%" fill="rgba(2,12,8,0.66)"/>
+  return stripFontDataUri;
+}
+
+// Character အလိုက် အကြမ်းဖျင်း width factor — SVG မှာ text measure မရသောကြောင့်
+// line wrap ဆုံးဖြတ်ရန် ဤ estimate ဖြင့် တွက်သည် (latin ~0.58em · မြန်မာ ~0.95em)
+function charWFactor(ch) {
+  const c = ch.codePointAt(0);
+  if (c === 0x20) return 0.33;
+  if (c >= 0x1000 && c <= 0x109F) return 0.95;            // Myanmar
+  if (c >= 0xA9E0 && c <= 0xA9FF) return 0.9;             // Myanmar Extended-B
+  if (c >= 0xAA60 && c <= 0xAA7F) return 0.9;             // Myanmar Extended-A
+  if (c >= 0x4E00 && c <= 0x9FFF) return 1.0;             // CJK
+  if (c >= 0x3000 && c <= 0x30FF) return 0.95;            // JP/KR punct & kana
+  if (c >= 0x0E00 && c <= 0x0E7F) return 0.85;            // Thai
+  return 0.58;
+}
+function textW(s, fs) {
+  let w = 0;
+  for (const ch of String(s)) w += charWFactor(ch);
+  return w * fs;
+}
+
+// ကြောင်းတစ်ကြောင်းကို ပုံအကျယ် (maxW) အတွင်း ဝင်အောင် wrap — space / '/' / '|' / '&' တို့တွင်
+// ချိုးနိုင်ပြီး ရှည်လွန်းသော စာလုံးဆွဲ (URL စသည်) ကို စာလုံးအဆင့် ခွဲသည် — ဘေးထွက် ဖြတ်ခံရခြင်း မရှိအောင်
+function wrapText(s, fs, maxW) {
+  const lines = [];
+  const raw = String(s).trim();
+  if (!raw) return lines;
+  const tokens = raw.split(/(\s+|(?<=[\/|&])(?=[^\/|&\s])|(?<=[^\/|&\s])(?=[\/|&]))/).filter(Boolean);
+  let cur = '';
+  const flush = (hard) => {
+    if (cur.trim()) lines.push(cur.trim());
+    cur = '';
+    if (hard) lines.push(''); // မလို — noop
+  };
+  for (const tk of tokens) {
+    if (/^\s+$/.test(tk)) { // space — wrap point သာ
+      if (cur) { if (textW(cur + ' ', fs) <= maxW) cur += ' '; else { lines.push(cur.trim()); cur = ''; } }
+      continue;
+    }
+    // long token (URL/နံပါတ်) — စာလုံးအဆင့် ခွဲ
+    if (textW(tk, fs) > maxW) {
+      flush();
+      let piece = '';
+      for (const ch of tk) {
+        if (textW(piece + ch, fs) <= maxW) piece += ch;
+        else { if (piece.trim()) lines.push(piece.trim()); piece = ch; }
+      }
+      if (piece.trim()) cur = piece.trim();
+      continue;
+    }
+    const cand = cur ? cur + tk : tk;
+    if (textW(cand, fs) <= maxW) cur = cand;
+    else { if (cur.trim()) lines.push(cur.trim()); cur = tk; }
+  }
+  if (cur.trim()) lines.push(cur.trim());
+  return lines;
+}
+
+// အောက်ခြေ strip SVG — dark band + အဖြူစာသား + ထိပ်မှာ brand accent မျဉ်း။
+// မြန်မာစာ ပုံမှန် မြင်ရန် Pyidaungsu ကို @font-face ထည့်ပြီး — ကြောင်းတိုင်းကို wrap ၍
+// strip အမြင့်ကို စာသားနှင့် အလိုက်သင့် ချဲ့သည် (စာပြတ်/အောက်ကျော် မရှိစေရန်)
+export function buildContactStripSvg(W, info, opts = {}) {
+  const esc = (s) => String(s).replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
+  const fontUri = stripFontUri();
+  const fontFace = fontUri
+    ? `<style>@font-face{font-family:'PyidaungsuStrip';src:url('${fontUri}') format('truetype');font-weight:normal;font-style:normal;}</style>`
+    : '';
+  const FONT = fontUri ? 'PyidaungsuStrip, "Noto Sans Myanmar", "Padauk", sans-serif' : '"Noto Sans Myanmar", "Padauk", "Segoe UI", Arial, sans-serif';
+  const maxH = Number(opts.height) > 0 ? Number(opts.height) : 4000;
+  // Admin PDF watermark slider များနှင့် တွဲ — opts.font (pt) · opts.opacity (0–1)
+  // (မထည့်လျှင် / slider default များတွင် မူလပုံစံ အတိအကျ)
+  const fontPt = Number(opts.font) > 0 ? Number(opts.font) : STRIP_FONT_BASE;
+  const opacityPct = Number(opts.opacity) >= 0 ? Number(opts.opacity) * 100 : 14;
+  const fontFactor = Math.min(2, Math.max(0.5, fontPt / STRIP_FONT_BASE));
+  const bandAlpha = Math.min(STRIP_ALPHA_MAX, Math.max(STRIP_ALPHA_MIN,
+    STRIP_ALPHA_BASE + (opacityPct - 14) * STRIP_ALPHA_STEP));
+  const padX = Math.max(12, Math.round(W * 0.035));
+  const maxW = W - padX * 2;
+
+  const company = (info.company || '').trim();
+  const phones = info.phones.length ? info.phones.join(' / ') : '';
+  const rest = [info.email, info.website ? String(info.website).replace(/^www\./i, '') : ''].filter(Boolean).join('  |  ');
+  const addr = String(info.address || '').trim();
+  const srcLines = [phones, rest, addr].filter(Boolean);
+
+  // Base အမြင့်/စာလုံးအရွယ် — ပုံအကျယ်နှင့် အချိုးကျ · font slider မြင့်လေ စာလုံးကြီးလေ
+  let stripH = Math.max(STRIP_MIN_H, Math.min(STRIP_MAX_H, Math.round(W * STRIP_H_RATIO)));
+  let fs1 = Math.max(11, Math.min(36, Math.round(Math.min(24, Math.max(14, Math.round(stripH * 0.3))) * fontFactor)));
+  let fs2 = Math.max(10, Math.min(27, Math.round(Math.min(18, Math.max(11, Math.round(stripH * 0.22))) * fontFactor)));
+  const padV = Math.max(8, Math.round(stripH * 0.14));
+
+  // rows တည်ဆောက် + လိုအပ်သော အမြင့် တွက်
+  const buildRows = (f1, f2) => {
+    const rows = [];
+    if (company) for (const ln of wrapText(company, f1, maxW)) rows.push({ t: ln, fs: f1, bold: true });
+    for (const line of srcLines) for (const ln of wrapText(line, f2, maxW)) rows.push({ t: ln, fs: f2 });
+    return rows;
+  };
+  const contentH = (rows) => rows.reduce((acc, r) => acc + Math.round(r.fs * 1.42), 0) + (rows.length ? (rows.length - 1) * 3 : 0);
+  const totalH = (rows) => padV * 2 + contentH(rows);
+
+  let rows = buildRows(fs1, fs2);
+  const softCap = Math.max(STRIP_MIN_H, Math.min(240, Math.round(maxH * 0.55)));
+  let need = totalH(rows);
+  if (need > softCap && rows.length > 1) {
+    // မဆန့်လျှင် ဖောင့် ချုံ့ပြီး နောက်ဆုံးကြောင်း (လိပ်စာ) မှ ဖြတ်ချေ — စာသား ဘယ်တော့မှ strip ပြင်ပ မကျော်
+    const scale = Math.min(1, softCap / need);
+    fs1 = Math.max(11, Math.round(fs1 * scale));
+    fs2 = Math.max(9.5, Math.round(fs2 * scale));
+    rows = buildRows(fs1, fs2);
+    need = totalH(rows);
+    while (need > softCap && rows.length > 1) {
+      rows.pop();
+      need = totalH(rows);
+    }
+  }
+  stripH = Math.max(STRIP_MIN_H, need);
+
+  // y — strip အတွင်း အကွက် သေချာကျန်ရန် (baseline center) — text သည် svg အတွင်း သာ ရှိ
+  const lineH = (fs) => Math.round(fs * 1.42);
+  const texts = [];
+  let cursor = Math.round((stripH - contentH(rows)) / 2) + Math.round(rows[0]?.fs * 0.82 || 0);
+  for (const r of rows) {
+    texts.push(`<text x="50%" y="${cursor}" text-anchor="middle" font-family='${FONT}' font-size="${r.fs}" font-weight="${r.bold ? 'bold' : 'normal'}" fill="${r.bold ? '#ffffff' : '#d1d5db'}">${esc(r.t)}</text>`);
+    cursor += lineH(r.fs) + 3;
+  }
+  const svg = `<svg width="${W}" height="${stripH}" xmlns="http://www.w3.org/2000/svg">${fontFace}
+  <rect width="100%" height="100%" fill="rgba(2,12,8,${bandAlpha.toFixed(3)})"/>
   <rect width="100%" height="3" fill="${STRIP_ACCENT}"/>
-  <text x="50%" y="${ys[0]}" text-anchor="middle" font-family="${FONT}" font-size="${fs1}" font-weight="bold" fill="#ffffff">${esc(texts[0])}</text>
-  ${texts[1] ? `<text x="50%" y="${ys[1]}" text-anchor="middle" font-family="${FONT}" font-size="${fs2}" fill="#d1d5db">${esc(texts[1])}</text>` : ''}
-  ${texts[2] ? `<text x="50%" y="${ys[2]}" text-anchor="middle" font-family="${FONT}" font-size="${fs2}" fill="#d1d5db">${esc(texts[2])}</text>` : ''}
-  ${texts[3] ? `<text x="50%" y="${ys[3]}" text-anchor="middle" font-family="${FONT}" font-size="${fs2}" fill="#d1d5db">${esc(texts[3])}</text>` : ''}
+  ${texts.join('\n  ')}
 </svg>`;
   return { svg, stripH };
 }
@@ -227,12 +345,16 @@ export function buildContactStripSvg(W, info) {
  * မူရင်းပုံ သန့်သန့် သိမ်းသည်) — ဤ helper ကို download ချိန်တွင် ဖိုင်ထဲ ရိုက်သွင်းရန် သုံးသည်။
  * @param {object} meta — sharp(filePath).metadata() ရလဒ် { width, height }
  * @param {Buffer} logoBuf — brand logo buffer
+ * @param {object} [opts] — { opacity: 0–1 } — Admin photo watermark slider (မပါလျှင် 1 = မူလ)
  * @returns {Promise<Array|null>} — sharp .composite() အတွက် array (logo မရလျှင် null)
  */
-export async function buildPhotoWatermarkComposite(meta, logoBuf) {
+export async function buildPhotoWatermarkComposite(meta, logoBuf, opts = {}) {
   try {
     if (!meta?.width || !meta?.height || !logoBuf || !logoBuf.length) return null;
     const W = meta.width;
+    // ထောင့် logo ၏ ထူမှု — Admin slider (photo_watermark_opacity 0–1) · မပေးလျှင်/မှားနေလျှင် မူလ 0.9
+    const o = Number(opts.opacity);
+    const opacity = Number.isFinite(o) && o >= 0 && o <= 1 ? o : WM_OPACITY;
     const logoW = Math.max(64, Math.round(W * WM_WIDTH_RATIO));
     const pad = Math.max(10, Math.round(W * WM_PADDING_RATIO));
     let resized = await sharp(logoBuf)
@@ -249,12 +371,52 @@ export async function buildPhotoWatermarkComposite(meta, logoBuf) {
       const m2 = await sharp(resized2).metadata();
       resized = resized2; rw = m2.width || maxW; rh = m2.height || Math.round(maxW / 2);
     }
+    // opacity ကို overlay alpha ထဲ တိုက်ရိုက် မြှောက်သည် (sharp composite opacity ကို မှီခိုလျှင်
+    // no-op ဖြစ်၍ slider က မသက်ရောက်ပါ — alpha ဖြင့် ရိုက်ထည့်မှသာ 'over' blend တွင် ထူ/ဖျော့ ပေါ်သည်)
+    if (opacity < 0.999) {
+      const raw = await sharp(resized).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      const px = raw.data;
+      for (let i = 3; i < px.length; i += 4) px[i] = Math.round(px[i] * opacity);
+      resized = await sharp(px, { raw: { width: raw.info.width, height: raw.info.height, channels: 4 } }).png().toBuffer();
+    }
     // top-right — ထောင့်မှ pad အကွာ
-    return [{ input: resized, left: Math.max(0, W - rw - pad), top: pad, opacity: WM_OPACITY }];
+    return [{ input: resized, left: Math.max(0, W - rw - pad), top: pad }];
   } catch (e) {
     console.error('[watermark-composite] failed:', e.message);
     return null;
   }
+}
+
+/**
+ * Photo download အတွက် composites အားလုံး (ထောင့် logo + အောက်ခြေ strip) ကို ဆောက်သည် —
+ * download route (/api/public/download-photo) ရော Settings ရဲ့ နမူနာ ကြိုကြည့်ရှုမှု
+ * (/api/public/photo-watermark-preview) ရော ဤ function တစ်ခုတည်းကို သုံး၍ ရလဒ် အတူတူ
+ * ဖြစ်အောင် အာမခံသည် (Admin slider ပြောင်းတာနဲ့ preview က download အစစ်အတိုင်း ပြ)
+ * @param {object} meta — sharp metadata { width, height }
+ * @param {object} info — getContactInfo() ရလဒ် (strip စာသား)
+ * @param {object} opts — { wmOn, wmOpacity (0–1), stripFont (pt), stripOpacity (0–1) }
+ * @returns {Promise<Array>} — sharp .composite() အတွက် array (ထည့်စရာ မရှိလျှင် [])
+ */
+export async function buildPhotoDownloadComposites(meta, info, opts = {}) {
+  const composites = [];
+  const wmOn = opts.wmOn !== false;
+  const hasContact = !!(info?.company || (info?.phones && info.phones.length) || info?.email || info?.website);
+  if (wmOn) {
+    const wmOp = Number(opts.wmOpacity);
+    const opacity = Number.isFinite(wmOp) && wmOp >= 0 && wmOp <= 1 ? wmOp : 1;
+    const logoBuf = await getLogoBuffer();
+    const wm = await buildPhotoWatermarkComposite(meta, logoBuf, { opacity });
+    if (wm && wm.length) composites.push(...wm);
+  }
+  if (hasContact) {
+    const font = Number(opts.stripFont) > 0 ? Number(opts.stripFont) : 56;
+    const so = Number(opts.stripOpacity);
+    const sOpacity = Number.isFinite(so) && so >= 0 ? Math.min(1, Math.max(0, so)) : 0.14;
+    const { svg, stripH } = buildContactStripSvg(meta.width, info, { height: meta.height, font, opacity: sOpacity });
+    const strip = await sharp(Buffer.from(svg)).png().toBuffer();
+    composites.push({ input: strip, left: 0, top: Math.max(0, meta.height - stripH) });
+  }
+  return composites;
 }
 
 /**

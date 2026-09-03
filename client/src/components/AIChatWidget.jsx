@@ -21,6 +21,7 @@ function filtersText(f) {
   if (f.bedrooms) parts.push(`အိပ်ခန်း ${f.bedrooms}`);
   if (f.max_price) parts.push(`${(f.max_price / 100000).toLocaleString()} သိန်း အောက်`);
   if (f.min_price) parts.push(`${(f.min_price / 100000).toLocaleString()} သိန်း အထက်`);
+  if (f.tags && f.tags.length) parts.push(...f.tags);
   return parts.join(' · ') || 'အားလုံး';
 }
 
@@ -40,6 +41,7 @@ export default function AIChatWidget() {
   ]);
   const [faqChips, setFaqChips] = useState([]);
   const [adminChips, setAdminChips] = useState([]);
+  const [tagChips, setTagChips] = useState([]);
   const listRef = useRef(null);
 
   // Admin က ထည့်ထားသော FAQ မေးခွန်းများ + suggestion chips များကို မေးခွန်း ခလုတ် (chip) အဖြစ် ပြရန်
@@ -51,6 +53,10 @@ export default function AIChatWidget() {
         setFaqChips((r.items || []).map((f) => f.question).filter(Boolean));
         setAdminChips((r.chips || []).filter((c) => c !== CONTACT_CHIP));
       })
+      .catch(() => {});
+    // Property tags — AI Chat Bot မှ နှိပ်၍ tag-based search ပြုလုပ်နိုင်ရန်
+    api.get('/api/public/tags')
+      .then((r) => { if (alive) setTagChips((r.items || []).slice(0, 8)); })
       .catch(() => {});
     return () => { alive = false; };
   }, []);
@@ -120,13 +126,24 @@ export default function AIChatWidget() {
       if (c.articles && c.articles.length) ms.push({ role: 'bot', text: `📚 ${t('အသိပညာ ဆောင်းပါး')} (${c.articles.length}) — ${t('ဤအကြောင်းအရာနှင့် ဆက်စပ်')}`, articles: c.articles });
       // ③ ကြေညာချက်
       if (c.announcements && c.announcements.length) ms.push({ role: 'bot', text: `📢 ${t('ကြေညာချက်')} (${c.announcements.length})`, announcements: c.announcements });
-      // ④ အိမ်ခြံမြေ
-      if (j.items.length) ms.push({ role: 'bot', text: `🔎 ${t('အိမ်ခြံမြေ ရှာဖွေမှု')}: ${filtersText(j.filters)} — ${j.count} ${t('ခု တွေ့ပါသည်')}`, items: j.items });
-      // ⑤ ဘာမှ မတွေ့
-      if (!ms.length) ms.push({ role: 'bot', text: `😅 ${t('ဘာမှ မတွေ့ပါ — စာကြောင်း တိုတို ပြန်မေးကြည့်ပါ')}\n${t('ဥပမာ')}: "${t('ဆက်သွယ်ရန်')}" · "မြေကွက် ရန်ကုန်" · "${t('အခွန်အကြောင်း')}"` });
+      // ④ အိမ်ခြံမြေ — summary ပြပြီး 'ကြည့်မည်' ခလုတ်ဖြင့်သာ items ပြမည်
+      if (j.items.length) ms.push({ role: 'bot', text: `🔎 ${t('အိမ်ခြံမြေ ရှာဖွေမှု')}: ${filtersText(j.filters)} — ${j.count} ${t('ခု တွေ့ပါသည်')}`, hiddenItems: j.items, expanded: false });
+      // ⑤ ဘာမှ မတွေ့ — suggestions ပါရင် ပေါင်းပြ
+      if (!ms.length) {
+        if (c.suggestions && c.suggestions.length) {
+          ms.push({ role: 'bot', text: c.answer || '🤖 ဒီမေးခွန်းကို ဖြေဖို့ မသိသေးပါ။', suggestions: c.suggestions });
+        } else {
+          ms.push({ role: 'bot', text: `🤖 ${t('ဒီမေးခွန်းကို ဖြေဖို့ မသိသေးပါ။')}\n\n${t('အောက်ပါ အကြောင်းအရာတွေကို မေးနိုင်ပါတယ်')} —` });
+        }
+      } else {
+        // answer ရှိပြီး suggestions ပါရင် နောက်ထပ် ထည့်
+        if (c.suggestions && c.suggestions.length) {
+          ms.push({ role: 'bot', text: '', suggestions: c.suggestions });
+        }
+      }
       setMsgs((m) => [...m, ...ms]);
     } catch {
-      setMsgs((m) => [...m, { role: 'bot', text: `⚠️ ${t('ရှာဖွေ၍ မရပါ — ခဏအကြာတွင် ပြန်ကြိုးစားပါ')}` }]);
+      setMsgs((m) => [...m, { role: 'bot', text: `🤔 ${t('ဒီအချိန်မှာ ဖြေကြားလို့ မရသေးပါ')}\n\n${t('ခဏအကြာမှာ ထပ်ကြိုးစားကြည့်ပါ')}\n\nဥပမာ — "ဆက်သွယ်ရန်" · "မြေကွက် ရန်ကုန်" · "ဈေးနှုန်း"` }]);
     } finally {
       setBusy(false);
     }
@@ -232,6 +249,11 @@ export default function AIChatWidget() {
                     ))}
                   </div>
                 )}
+                {m.hiddenItems && m.hiddenItems.length > 0 && !m.expanded && (
+                  <button type="button" className="ai-chip ai-chip-view" onClick={() => setMsgs((prev) => prev.map((msg, idx) => idx === i ? { ...msg, expanded: true, items: msg.hiddenItems } : msg))} disabled={busy}>
+                    👁 {t('ကြည့်မည်')} ({m.hiddenItems.length})
+                  </button>
+                )}
                 {m.items && m.items.length > 0 && (
                   <div className="ai-msg-cards">
                     {m.items.slice(0, 4).map((p) => (
@@ -243,6 +265,13 @@ export default function AIChatWidget() {
                           <div className="ai-card-price">{priceText(p)}</div>
                         </div>
                       </button>
+                    ))}
+                  </div>
+                )}
+                {m.suggestions && m.suggestions.length > 0 && (
+                  <div className="ai-msg-suggestions">
+                    {m.suggestions.map((sg, si) => (
+                      <button key={si} type="button" className="ai-chip ai-chip-sg" onClick={() => send(sg)} disabled={busy}>{sg}</button>
                     ))}
                   </div>
                 )}
@@ -265,8 +294,8 @@ export default function AIChatWidget() {
             </div>
           )}
           <div className="ai-chat-chips">
-            {[CONTACT_CHIP, ...adminChips, ...faqChips].map((c, i) => (
-              <button key={`${i}-${c}`} type="button" className="ai-chip" onClick={() => send(c)} disabled={busy}>{c}</button>
+            {[CONTACT_CHIP, ...adminChips, ...tagChips.map((tg) => `🏷️ ${tg}`), ...faqChips].map((c, i) => (
+              <button key={`${i}-${c}`} type="button" className="ai-chip" onClick={() => send(c.replace(/^🏷️\s*/, ''))} disabled={busy}>{c}</button>
             ))}
           </div>
           <div className="ai-chat-input-row">

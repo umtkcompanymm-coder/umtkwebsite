@@ -166,7 +166,7 @@ export default function Dashboard() {
         <StatCard to={canProperties ? '/app/properties' : undefined} icon={<IconHome />} label={t('စုစုပေါင်း အိမ်ခြံမြေ')} value={p.total} sub={canReports ? `${p.available} ${t('ရောင်း/ငှားရန်')}` : undefined} />
         {canReports && (
           <>
-            <StatCard to={canProperties ? '/app/properties' : undefined} icon={<IconLayers />} label={t('ရောင်းပြီး / ငှားပြီး')} value={p.sold + p.rented}
+            <StatCard to={canProperties ? '/app/properties' : undefined} icon={<IconLayers />} label={t('ရောင်းပြီး / ငှားပြီး')} value={Number(p.sold || 0) + Number(p.rented || 0)}
               sub={`${t('ရောင်းပြီး')} ${p.sold}၊ ${t('ငှားပြီး')} ${p.rented}`} bg="var(--warning-50)" color="var(--warning)" />
             <StatCard to={canTransactions ? '/app/transactions' : undefined} icon={<IconChart />} label={t('စုစုပေါင်း ရောင်းဝယ်မှု')} value={data.revenue.deals_completed}
               sub={`${t('စုစုပေါင်း')} ${fmtMoney(Number(data.revenue.sale_revenue || 0) + Number(data.revenue.rent_revenue || 0))}`} bg="var(--accent-50)" color="var(--accent)" />

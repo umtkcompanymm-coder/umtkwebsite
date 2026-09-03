@@ -1,7 +1,6 @@
 // Shared branding helper — PDF ဖိုင်များ (Properties PDF / Report PDF) အတွက်
 // company / logo / money-unit ဆက်တင်များကို query တစ်ခုတည်းဖြင့် ရယူသည်။
-// (အရင်က key တစ်ခုစီ သီးခြား query ၈-၉ ခု ဆင့်ပြေးခဲ့ရာ — Render တွင်
-//  DB round-trip တစ်ခုစီ 50–150ms ဖြစ်၍ PDF export နှေးနေခြင်းကို ဖြေရှင်းသည်)
+// (အရင်က key တစ်ခုစီ သီးခြား query ၈-၉ ခု ဆင့်ပြေးခဲ့ရာ — DB round-trip နှေးခြင်းကို ဖြေရှင်းသည်)
 import { query } from '../db.js';
 
 const BRANDING_KEYS = [

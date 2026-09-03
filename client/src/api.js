@@ -312,7 +312,7 @@ export const fmtMoney = (n, currency = 'MMK') => {
   const num = Number(n);
   if (isNaN(num)) return '—';
   if (currency === 'MMK') return formatMMKAmount(num);
-  const sym = currency === 'USD' ? '$' : currency === 'THB' ? '฿' : currency === 'CNY' ? 'CN¥' : currency === 'SGD' ? 'S$' : currency === 'EUR' ? '€' : currency === 'JPY' ? '¥' : '';
+  const sym = currency === 'USD' ? '$' : currency === 'THB' ? '฿' : currency === 'SGD' ? 'S$' : currency === 'EUR' ? '€' : currency === 'JPY' ? '¥' : '';
   return `${sym}${num.toLocaleString()}`;
 };
 

@@ -8,7 +8,7 @@ import Modal from '../../components/Modal.jsx';
 import Pagination from '../../components/Pagination.jsx';
 import useDraftCommit from '../../lib/useDraftCommit.js';
 import MediaUploader from '../../components/MediaUploader.jsx';
-import { fmtNum, CLIENT_TYPE_LABELS, STATUS_LABELS, docMeta, CURRENCIES } from '../../components/Labels.jsx';
+import { fmtNum, CLIENT_TYPE_LABELS, STATUS_LABELS, docMeta } from '../../components/Labels.jsx';
 import { IconSearch, IconPlus, IconTrash, IconEdit } from '../../components/Icons.jsx';
 import ImgFallback from '../../components/ImgFallback.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
@@ -169,14 +169,14 @@ export default function Transactions() {
       </div>
 
       <TxFormModal open={showForm} onClose={() => setShowForm(false)} editing={editing}
-        properties={properties} clients={clients} agents={agents} onSaved={() => { setShowForm(false); load(); }} />
+        properties={properties} clients={clients} setClients={setClients} agents={agents} onSaved={() => { setShowForm(false); load(); }} />
 
       <TxDetailModal detail={detail} onClose={() => setDetail(null)} onChanged={() => openDetail(detail.transaction)} />
     </div>
   );
 }
 
-function TxFormModal({ open, onClose, editing, properties, clients, agents, onSaved }) {
+function TxFormModal({ open, onClose, editing, properties, clients, setClients, agents, onSaved }) {
   const { t: tr } = useLang();
   const { toast } = useToast();
   const [form, setForm] = useState({ property_id: '', client_id: '', agent_name: '', agent_phone: '', kind: 'sale', price: '', currency: 'MMK', commission: '', commission_pct: '', deal_date: new Date().toISOString().slice(0, 10), status: 'completed', notes: '' });
@@ -196,6 +196,16 @@ function TxFormModal({ open, onClose, editing, properties, clients, agents, onSa
       setForm({ property_id: '', client_id: '', agent_name: '', agent_phone: '', kind: 'sale', price: '', currency: 'MMK', commission: '', commission_pct: '', deal_date: new Date().toISOString().slice(0, 10), status: 'completed', notes: '' });
     }
   }, [open, editing]);
+
+  const addClient = async (name) => {
+    try {
+      const res = await api.post('/api/clients', { name });
+      const newClient = res.client;
+      setClients((prev) => [...prev, newClient]);
+      setForm((f) => ({ ...f, client_id: String(newClient.id) }));
+      toast(tr('Client အသစ် ထည့်ပြီးပါပြီ'));
+    } catch (e) { toast(e.message, 'error'); }
+  };
 
   const onPropChange = (id) => {
     const p = properties.find((x) => String(x.id) === String(id));
@@ -223,7 +233,8 @@ function TxFormModal({ open, onClose, editing, properties, clients, agents, onSa
             <SearchableSelect options={properties.map((p) => ({ value: String(p.id), label: `${p.code} · ${p.title}` }))} value={form.property_id} onChange={onPropChange} emptyLabel={tr('— ရွေးပါ —')} placeholder={tr('အိမ်ခြံမြေ')} />
           </div>
           <div className="field"><label>Client</label>
-            <SearchableSelect options={clients.map((c) => ({ value: String(c.id), label: `${c.name} (${CLIENT_TYPE_LABELS[c.type]})` }))} value={form.client_id} onChange={(v) => setForm({ ...form, client_id: v })} emptyLabel={tr('— ရွေးပါ —')} placeholder="Client" />
+            <SearchableSelect options={clients.map((c) => ({ value: String(c.id), label: `${c.name} (${CLIENT_TYPE_LABELS[c.type]})` }))} value={form.client_id} onChange={(v) => setForm({ ...form, client_id: v })} emptyLabel={tr('— ရွေးပါ —')} placeholder="Client"
+              addLabel={tr('➕ Client အသစ်')} onAdd={addClient} />
           </div>
           <div className="field"><label>{tr('အမျိုးအစား')}</label>
             <SearchableSelect options={[{ value: 'sale', label: tr('ရောင်းချမှု') }, { value: 'rent', label: tr('ငှားရမ်းမှု') }]} value={form.kind} onChange={(v) => setForm({ ...form, kind: v })} placeholder={tr('အမျိုးအစား')} />
@@ -237,7 +248,7 @@ function TxFormModal({ open, onClose, editing, properties, clients, agents, onSa
           </div>
           <div className="field"><label>{tr('ပမာဏ')}</label><input className="input" type="number" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} /></div>
           <div className="field"><label>{tr('ငွေကြေး')}</label>
-            <SearchableSelect options={CURRENCIES} value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} placeholder={tr('ငွေကြေး')} />
+            <SearchableSelect options={['MMK', 'USD', 'THB', 'SGD', 'EUR', 'JPY']} value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} placeholder={tr('ငွေကြေး')} />
           </div>
           <div className="field"><label>{tr('ရက်')}</label><input className="input" type="date" value={form.deal_date} onChange={(e) => setForm({ ...form, deal_date: e.target.value })} /></div>
           <div className="field"><label>{tr('ကော်မရှင်')}</label><input className="input" type="number" value={form.commission} onChange={(e) => setForm({ ...form, commission: e.target.value })} /></div>

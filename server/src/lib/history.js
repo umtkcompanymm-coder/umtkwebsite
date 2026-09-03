@@ -25,7 +25,7 @@ export async function recordPropertyChanges(propertyId, oldRow, newRow, user) {
   }
   if (changes.length === 0) return 0;
   // field တစ်ခုချင်းစီအတွက် query တစ်ခုစီ မပြေးစေရန် — single multi-row INSERT ဖြင့် အကုန် တစ်ခါတည်း ထည့်သည်
-  // (Render ကဲ့သို့ web/DB ဝေးသော ပတ်ဝန်းကျင်တွင် round-trip အရေအတွက် လျှော့၍ Save မြန်သည်)
+  // (round-trip အရေအတွက် လျှော့၍ Save မြန်သည်)
   const placeholders = changes.map((_, i) => `($${i * 6 + 1}, $${i * 6 + 2}, $${i * 6 + 3}, $${i * 6 + 4}, $${i * 6 + 5}, $${i * 6 + 6})`).join(', ');
   const params = [];
   for (const c of changes) {

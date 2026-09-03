@@ -7,9 +7,9 @@ import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 
 // Zero Settings scope စာရင်း — server ရဲ့ RESET_SCOPES နှင့် ကိုက်ညီရမည်
-const RESET_ORDER = ['properties', 'transactions', 'clients', 'sales_stats', 'inquiries', 'wanted', 'ads', 'users', 'settings', 'logs'];
-// 'ဒေတာအားလုံး' master checkbox — အောက်ပါ ဒေတာ scope ၆ ခုကို တစ်ချက်နှိပ်ဖြင့် တစ်ပြိုင်နက် ရွေး/ဖြုတ်
-const DATA_SCOPES = ['properties', 'transactions', 'clients', 'sales_stats', 'inquiries', 'wanted'];
+const RESET_ORDER = ['properties', 'transactions', 'clients', 'sales_stats', 'inquiries', 'ads', 'users', 'settings', 'logs'];
+// 'ဒေတာအားလုံး' master checkbox — အောက်ပါ ဒေတာ scope ၅ ခုကို တစ်ချက်နှိပ်ဖြင့် တစ်ပြိုင်နက် ရွေး/ဖြုတ်
+const DATA_SCOPES = ['properties', 'transactions', 'clients', 'sales_stats', 'inquiries'];
 
 const TABS = [
   { key: 'backup', label: '📤 Backup' },
@@ -168,7 +168,7 @@ export default function BackupPage() {
 
   // ---- Zero Settings ----
   const selectedScopes = RESET_ORDER.filter((k) => selected[k]);
-  const selectedCount = selectedScopes.reduce((n, k) => n + (preview?.[k]?.count || 0), 0);
+  const selectedCount = selectedScopes.reduce((n, k) => n + Number(preview?.[k]?.count || 0), 0);
 
   const doReset = async () => {
     if (!selectedScopes.length) return;
@@ -191,7 +191,7 @@ export default function BackupPage() {
 
   // ---- 'ဒေတာအားလုံး' master checkbox ----
   const allDataSelected = DATA_SCOPES.every((k) => selected[k]);
-  const dataTotal = DATA_SCOPES.reduce((n, k) => n + (preview?.[k]?.count || 0), 0);
+  const dataTotal = DATA_SCOPES.reduce((n, k) => n + Number(preview?.[k]?.count || 0), 0);
   const toggleAllData = () =>
     setSelected((s) => {
       const next = { ...s };

@@ -1,7 +1,7 @@
 // Sample media generator — writes real files under server/uploads/<kind>/ and
 // returns { filename, original_name, mime, size } so seed scripts can insert rows.
 // Uses SVG for photos (renders fine in <img>) and a plain text document — no
-// image libraries needed, works on Render/CI too.
+// image libraries needed.
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';

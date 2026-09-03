@@ -301,12 +301,12 @@ export default function SiteLineChart({ data, mode = 'count', labelKey = 'townsh
           </div>
         )}
       </div>
-      {/* legend */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', justifyContent: 'center', fontSize: 12, marginTop: 2 }}>
+      {/* legend — mobile တွင် ဘောင်ကျော်မမြင်ရအောင် wrap + overflow */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px', justifyContent: 'center', fontSize: 12, marginTop: 2, maxWidth: '100%', overflow: 'hidden' }}>
         {lineDefs.map((ld) => (
-          <span key={ld.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ width: 10, height: 10, borderRadius: '50%', background: ld.color, flexShrink: 0 }} />
-            <span style={{ color: 'var(--text-2)' }}>{ld.name}</span>
+          <span key={ld.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, minWidth: 0, maxWidth: '100%' }}>
+            <span style={{ width: 8, height: 8, borderRadius: '50%', background: ld.color, flexShrink: 0 }} />
+            <span style={{ color: 'var(--text-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{ld.name}</span>
           </span>
         ))}
       </div>

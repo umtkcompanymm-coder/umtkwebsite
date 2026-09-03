@@ -5,7 +5,7 @@ import { useToast } from '../../components/Toast.jsx';
 import MapDrawer from '../../components/MapDrawer.jsx';
 import PropCard from '../../components/PropCard.jsx';
 import SocialLinks from '../../components/SocialLinks.jsx';
-import ChatButtons, { intlPhone, chatMessage } from '../../components/ChatButtons.jsx';
+import ChatButtons from '../../components/ChatButtons.jsx';
 import PropertySocialLinks from '../../components/PropertySocialLinks.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
 import { TYPE_LABELS, priceText, areaText, docMeta } from '../../components/Labels.jsx';
@@ -13,13 +13,66 @@ import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import ImgFallback from '../../components/ImgFallback.jsx';
 import Lightbox from '../../components/Lightbox.jsx';
-import Modal from '../../components/Modal.jsx';
+import ShareMenu from '../../components/ShareMenu.jsx';
 import { useFavorites } from '../../hooks/useFavorites.js';
 
 const fileUrl = (m) => m?.url || (m?.kind && m?.filename ? `/uploads/${m.kind}/${m.filename}` : '');
 
-// 💰 ချေးငွေ/အရစ်ကျ တွက်စက် — တစ်နေရာတည်း (/loan-calculator စာမျက်နှာ) တွင် သုံးရန် ·
-// Property Detail မှာ ဤစာရင်း၏ ဈေး/ငွေကြေးကို ယူပြီး စာမျက်နှာသို့ link ချိတ်သည် (multi-currency ပံ့ပိုး)
+// 💰 ချေးငွေ/အရစ်ကျ တွက်စက် — လစဉ် ဆပ်ရမည့်ငွေ ခန့်မှန်း
+// သိန်းဖြင့် ဈေးထည့် (lakh = 100,000 ကျပ်) · down payment % · သက်တမ်း (နှစ်) · အတိုးနှုန်း (%/နှစ်)
+function MortgageCalculator({ p }) {
+  const { t } = useLang();
+  const kyat = (lakh) => Math.round(Number(lakh) * 100000).toLocaleString();
+  const priceLakh = Math.round((Number(p.price) || 0) / 100000);
+  const [open, setOpen] = useState(false);
+  const [downPct, setDownPct] = useState(30);
+  const [years, setYears] = useState(10);
+  const [rate, setRate] = useState(10);
+  if (!priceLakh) return null;
+  const loanLakh = Math.max(0, priceLakh * (1 - downPct / 100));
+  const r = rate / 100 / 12;
+  const n = years * 12;
+  const monthly = r > 0 && n > 0 && loanLakh > 0 ? Math.round((loanLakh * r) / (1 - Math.pow(1 + r, -n))) : 0;
+  return (
+    <div className="card card-pad mb-4">
+      <button type="button" className="card-title" style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '1.05em', textAlign: 'left' }}
+        onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        💰 {t('ချေးငွေ/အရစ်ကျ တွက်စက်')} {open ? '▴' : '▾'}
+      </button>
+      {open && (
+        <div className="mt-3">
+          <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
+            <div className="field" style={{ flex: '1 1 160px' }}>
+              <label>{t('အိမ်ခြံမြေဈေး (သိန်း)')}</label>
+              <input className="input" type="number" value={priceLakh} disabled />
+            </div>
+            <div className="field" style={{ flex: '1 1 160px' }}>
+              <label>{t('ငွေသွင်း (%)')}</label>
+              <input className="input" type="number" min="0" max="100" value={downPct} onChange={(e) => setDownPct(Math.min(100, Math.max(0, Number(e.target.value) || 0)))} />
+            </div>
+            <div className="field" style={{ flex: '1 1 140px' }}>
+              <label>{t('သက်တမ်း (နှစ်)')}</label>
+              <input className="input" type="number" min="1" max="30" value={years} onChange={(e) => setYears(Math.min(30, Math.max(1, Number(e.target.value) || 1)))} />
+            </div>
+            <div className="field" style={{ flex: '1 1 140px' }}>
+              <label>{t('အတိုးနှုန်း (%/နှစ်)')}</label>
+              <input className="input" type="number" min="1" max="30" step="0.5" value={rate} onChange={(e) => setRate(Math.min(30, Math.max(1, Number(e.target.value) || 1)))} />
+            </div>
+          </div>
+          <div className="mt-3" style={{ padding: 12, borderRadius: 10, background: 'color-mix(in srgb, var(--brand) 8%, transparent)', border: '1px solid color-mix(in srgb, var(--brand) 25%, transparent)' }}>
+            <div className="text-sm muted">{t('ခန့်မှန်း လစဉ် ဆပ်ရမည့်ငွေ')} ({t('ခန့်မှန်းချက်သာ')})</div>
+            <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--brand-600)' }}>
+              {monthly.toLocaleString()} {t('သိန်း')} <span className="muted" style={{ fontSize: 14, fontWeight: 400 }}>(≈ {kyat(monthly)} {t('ကျပ်')})</span>
+            </div>
+            <div className="text-xs muted mt-2">
+              {t('ချေးငွေ')}: {loanLakh.toLocaleString()} {t('သိန်း')} · {t('ငွေသွင်း')}: {Math.round(priceLakh * downPct / 100).toLocaleString()} {t('သိန်း')}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 // ကီးဘုတ် (Enter/Space) ဖြင့်လည်း gallery item ကို ဖွင့်နိုင်ရန် — အတွင်းက ခလုတ်/link များကိုမူ မသက်ရောက်စေရ
 const openOnKey = (fn) => (e) => {
   if (e.target !== e.currentTarget) return;
@@ -41,30 +94,6 @@ export default function SitePropertyDetail() {
   // အပေါ်မှ စပြ (logo ပေါ်သည်) — landscape ပုံကျ cover_pos အတိုင်း
   const [heroPortrait, setHeroPortrait] = useState(false);
   const [compare, setCompare] = useState(null); // ဈေးနှိုင်းယှဉ် (အမျိုးအစားတူ + အကျယ်အလိုက်)
-  // 🚩 Report — scam/spam သတင်းပို့ (anti-scam)
-  const [reportOpen, setReportOpen] = useState(false);
-  const [reportForm, setReportForm] = useState({ reason: '', details: '', name: '', phone: '' });
-  const [reportBusy, setReportBusy] = useState(false);
-
-  const REPORT_REASONS = [
-    t('အတုအယောင် / မရှိသော စာရင်း'),
-    t('ဈေးနှုန်း လှည့်ဖြားမှု'),
-    t('Spam / ကြော်ငြာ လွန်း'),
-    t('သတင်း မမှန်ကန်သော အချက်အလက်'),
-    t('အခြား'),
-  ];
-
-  const submitReport = async (e) => {
-    e.preventDefault();
-    if (!reportForm.reason) { toast(t('အကြောင်းရင်း ရွေးပါ'), 'warning'); return; }
-    setReportBusy(true);
-    try {
-      await api.post(`/api/public/properties/${p.id}/report`, reportForm);
-      toast(t('သတင်းပို့ပြီးပါပြီ — စီမံခန့်ခွဲသူအဖွဲ့က စစ်ဆေးပါမည်'), 'success');
-      setReportOpen(false);
-      setReportForm({ reason: '', details: '', name: '', phone: '' });
-    } catch (err) { toast(err.message, 'error'); } finally { setReportBusy(false); }
-  };
 
   useEffect(() => {
     api.get(`/api/public/properties/${id}`).then(setData).catch(() => setData(null));
@@ -89,10 +118,13 @@ export default function SitePropertyDetail() {
       if (!el) { el = document.createElement('meta'); el.setAttribute(name.startsWith('og:') ? 'property' : 'name', name); document.head.appendChild(el); }
       el.setAttribute('content', val);
     };
+    // og:image သည် absolute URL ဖြစ်ရမည် — Facebook/Telegram crawler များက relative ကို မဖတ်နိုင်
+    const absUrl = (u) => (u && /^https?:/i.test(u) ? u : window.location.origin + u);
     setMeta('og:title', title);
     setMeta('og:description', desc);
     setMeta('og:url', window.location.href);
-    setMeta('og:image', photo ? photo.url : '/icons/icon-512.png');
+    setMeta('og:image', photo ? absUrl(photo.url) : absUrl('/icons/icon-512.png'));
+    setMeta('og:type', 'website');
     setMeta('description', desc);
     // 🔍 Schema.org — RealEstateListing (Google rich result: ဈေး/ပုံ/နေရာ)
     try {
@@ -104,7 +136,7 @@ export default function SitePropertyDetail() {
         name: p.title,
         url: window.location.href,
         description: desc,
-        image: photo ? photo.url : undefined,
+        image: photo ? absUrl(photo.url) : undefined,
         datePosted: (p.created_at || '').slice(0, 10),
         offers: {
           '@type': 'Offer',
@@ -137,14 +169,18 @@ export default function SitePropertyDetail() {
   const p = data.property;
   // ဈေးနှိုင်းယှဉ် badge — အမျိုးအစားတူ + အကျယ်အလိုက် (per-sqft) ယှဉ်
   const lakh = (n) => Math.round(Number(n) / 100000).toLocaleString();
-  const BASIS_LABEL = { type_area: `${t('အကျယ်အလိုက်')}`, type: t('အမျိုးအစားတူ') };
+  // 🎯 Tiered comparison badge — basis အလိုက် ကွာခြားမှု ပြသည်
+  const BASIS_LABEL = {
+    ward_street_type_tag: t('ဒီလမ်းထဲက · တူညီသော tag'),
+    ward_street_type: t('ဒီလမ်းထဲက'),
+    ward_type_tag: t('ဒီရပ်ကွက်ထဲက · တူညီသော tag'),
+    ward_type: t('ဒီရပ်ကွက်ထဲက'),
+  };
   let priceBadge = null;
   if (compare) {
     const d = compare.diff_pct;
-    // township basis ဆို — အမျိုးအစား မခွဲထားလို့ "မြို့နယ် ပျမ်းမျှ" ဟု တိုတိုပြ (type/basis မထည့်)
-    const base = compare.basis === 'township'
-      ? `${t('ဒီမြို့နယ်')} ${t('ပျမ်းမျှ')} ${lakh(compare.estimate)} ${t('သိန်း')}`
-      : `${t('ဒီမြို့နယ်')} · ${TYPE_LABELS[compare.type] || compare.type} (${BASIS_LABEL[compare.basis] || compare.basis}) ${t('ပျမ်းမျှ')} ${lakh(compare.estimate)} ${t('သိန်း')}`;
+    const basisLabel = BASIS_LABEL[compare.basis] || compare.basis;
+    const base = `${basisLabel} ${TYPE_LABELS[compare.type] || compare.type} ${t('ပျမ်းမျှ')} ${lakh(compare.estimate)} ${t('သိန်း')}`;
     if (Math.abs(d) <= 5) priceBadge = { kind: 'eq', text: `${base} — ${t('ဈေးက ပျမ်းမျှနဲ့ ညီပါတယ်')}` };
     else if (d < 0) priceBadge = { kind: 'good', text: `${base} — ${t('ဒီစာရင်းက')} ${Math.abs(Math.round(d))}% ${t('သက်သာပါတယ်')}` };
     else priceBadge = { kind: 'high', text: `${base} — ${t('ဒီစာရင်းက')} ${Math.round(d)}% ${t('မြင့်ပါတယ်')}` };
@@ -207,8 +243,22 @@ export default function SitePropertyDetail() {
             <button type="button" className={`btn btn-sm ${has(p.id) ? 'btn-accent' : 'btn-outline'}`}
               onClick={() => toggle(p.id)}
               title={has(p.id) ? t('စိတ်ကြိုက်မှ ဖယ်မည်') : t('သိမ်းထားမည်')}>
-              {has(p.id) ? '❤️' : '🤍'} {has(p.id) ? t('သိမ်းပြီး') : t('သိမ်းထားမည်')}
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: 4 }}
+                fill={has(p.id) ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.29 1.51 4.04 3 5.5l7 7Z"/>
+              </svg>
+              {has(p.id) ? t('သိမ်းပြီး') : t('သိမ်းထားမည်')}
             </button>
+            <ShareMenu url={window.location.href} title={p.title}
+              trigger={
+                <button type="button" className="btn btn-sm btn-outline" title={t('ဤအိမ်ခြံမြေကို မျှဝေရန်')} aria-label={t('ဤအိမ်ခြံမြေကို မျှဝေရန်')}>
+                  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: 4 }} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
+                    <path d="M8.59 13.51l6.83 3.98M15.41 6.51l-6.82 3.98" />
+                  </svg>
+                  {t('မျှဝေရန်')}
+                </button>
+              } />
           </div>
           <h1>{p.title}</h1>
           <div className="mb-3">
@@ -217,6 +267,7 @@ export default function SitePropertyDetail() {
           </div>
 
           <div className="card card-pad mb-4">
+            {/* ဈေးနှုန်း + ဧရိယာ + ကြည့်ရှုမှု — top row */}
             <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
               <div>
                 <div className="text-3 text-sm">{t('ဈေးနှုန်း')}</div>
@@ -236,25 +287,29 @@ export default function SitePropertyDetail() {
                 <div className="bold">{p.views} {t('ကြိမ်')}</div>
               </div>
             </div>
-          </div>
-
-          {p.price ? (
-            <Link to={`/loan-calculator?price=${encodeURIComponent(p.price)}&currency=${encodeURIComponent(p.currency || 'MMK')}`}
-              className="card card-pad mb-4 loan-calc-link" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, textDecoration: 'none', color: 'var(--text-1)' }}>
-              <span>
-                <span className="bold">💰 {t('ချေးငွေ/အရစ်ကျ တွက်စက်')}</span>
-                <span className="muted text-sm" style={{ display: 'block', marginTop: 2 }}>{t('ဤစာရင်း၏ ဈေးဖြင့် လစဉ် ဆပ်ရမည့်ငွေ ခန့်မှန်းရန်')}</span>
-              </span>
-              <span className="btn btn-outline btn-sm" style={{ flexShrink: 0 }}>{t('ဖွင့်ကြည့်ရန်')} →</span>
-            </Link>
-          ) : null}
-
-          <div className="spec-grid mb-4">
-            {p.bedrooms ? <div className="spec-item"><div className="k">{t('အိပ်ခန်း')}</div><div className="v">🛏 {p.bedrooms}</div></div> : null}
-            {p.bathrooms ? <div className="spec-item"><div className="k">{t('ရေချိုးခန်း')}</div><div className="v">🛁 {p.bathrooms}</div></div> : null}
-            {p.floors ? <div className="spec-item"><div className="k">{t('အထပ်')}</div><div className="v">{p.floors}</div></div> : null}
-            {p.facing ? <div className="spec-item"><div className="k">{t('မျက်နှာမူ')}</div><div className="v">🧭 {p.facing}</div></div> : null}
-            {p.polygon_area_acres ? <div className="spec-item"><div className="k">{t('မြေပုံဧရိယာ')}</div><div className="v">{Number(p.polygon_area_acres).toLocaleString(undefined, { maximumFractionDigits: 3 })} {t('ဧက')}</div></div> : null}
+            {/* အသေးစိတ် — Modern Card Grid (same card) */}
+            <div className="spec-card-grid" style={{ marginTop: 14 }}>
+              {[
+                p.bedrooms && { icon: '🛏', color: '#818cf8', label: t('အိပ်ခန်း'), value: p.bedrooms },
+                p.bathrooms && { icon: '🛁', color: '#38bdf8', label: t('ရေချိုးခန်း'), value: p.bathrooms },
+                p.floors && { icon: '🏢', color: '#a78bfa', label: t('အထပ်'), value: p.floors },
+                p.facing && { icon: '🧭', color: '#fbbf24', label: t('မျက်နှာမူ'), value: p.facing },
+                (p.dim_length && p.dim_width) && { icon: '📐', color: '#34d399', label: t('အလျားအနံ'), value: `${Number(p.dim_length)}×${Number(p.dim_width)} ${t('ပေ')}` },
+                p.frontage_ft && { icon: '📏', color: '#fb923c', label: t('မျက်နှာစာ'), value: `${Number(p.frontage_ft)} ${t('ပေ')}` },
+                p.land_type && { icon: '🗂', color: '#818cf8', label: t('မြေအမျိုးအစား'), value: p.land_type },
+                p.doc_type && { icon: '📄', color: '#f87171', label: t('စာရွက်စာတမ်း'), value: p.doc_type },
+                p.price_per_sqft && Number(p.price_per_sqft) > 0 && { icon: '💰', color: '#007a2d', label: t('1 sqft ဈေး'), value: `${(Number(p.price_per_sqft) / 100000).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${t('သိန်း')}` },
+                p.features && typeof p.features === 'object' && Object.keys(p.features).length > 0 && { icon: '✨', color: '#f59e0b', label: t('Features'), value: Object.entries(p.features).filter(([,v]) => v).map(([k]) => k).join(', ') },
+              ].filter(Boolean).map((s) => (
+                <div key={s.label} className="spec-card">
+                  <span className="spec-card-icon" style={{ color: s.color }}>{s.icon}</span>
+                  <div>
+                    <div className="spec-card-label">{s.label}</div>
+                    <div className="spec-card-value">{s.value}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
 
           {p.description && (
@@ -267,15 +322,6 @@ export default function SitePropertyDetail() {
           {(p.tags || []).length > 0 && (
             <div className="row mb-4" style={{ gap: 6, flexWrap: 'wrap' }}>
               {(p.tags || []).map((t) => <span key={t} className="pill active" style={{ cursor: 'default' }}>{t}</span>)}
-            </div>
-          )}
-
-          {(p.polygon || (p.latitude && p.longitude)) && (
-            <div className="mb-4">
-              <div className="card-title">{t('မြေပုံပေါ်တွင် ကြည့်ရန်')}</div>
-              <div className="site-map-card">
-                <MapDrawer polygon={p.polygon} latlng={p.latitude && p.longitude ? [Number(p.latitude), Number(p.longitude)] : null} readOnly showToolbar={false} searchable={false} height={340} priceText={priceText(p)} />
-              </div>
             </div>
           )}
 
@@ -323,6 +369,17 @@ export default function SitePropertyDetail() {
               )}
             </div>
           )}
+
+          {(p.polygon || (p.latitude && p.longitude)) && (
+            <div className="mb-4">
+              <div className="card-title">{t('မြေပုံပေါ်တွင် ကြည့်ရန်')}</div>
+              <div className="site-map-card">
+                <MapDrawer polygon={p.polygon} latlng={p.latitude && p.longitude ? [Number(p.latitude), Number(p.longitude)] : null} readOnly showToolbar={false} searchable={false} height={340} priceText={priceText(p)} />
+              </div>
+            </div>
+          )}
+
+          <MortgageCalculator p={p} />
         </div>
 
         <div className="site-side">
@@ -330,9 +387,6 @@ export default function SitePropertyDetail() {
             {/* h2 — page h1 နောက် heading ဆက်ရန် (h1→h3 skip ကို ရှောင် — Lighthouse heading-order) */}
             <h2>{t('စိတ်ဝင်စားပါသလား?')}</h2>
             <p className="text-sm muted">{t('ဤအိမ်ခြံမြေအကြောင်း အသေးစိတ် သိလိုပါက ဖောင်ဖြည့်၍ ပေးပို့ပါ — မကြာမီ ဆက်သွယ်ပါမည်။')}</p>
-            {p.owner_user_id && !p.direct_contact && (
-              <div className="alert" style={{ fontSize: 13, marginBottom: 12 }}>🛡️ {t('ဤစာရင်းကို UMTK အဖွဲ့မှ တဆင့် ဆက်သွယ်ပေးပါမည်')}</div>
-            )}
             <form onSubmit={submit}>
               <div className="field"><label htmlFor="inq-d-name">{t('အမည် *')}</label><input id="inq-d-name" className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
               <div className="field"><label htmlFor="inq-d-phone">{t('ဖုန်းနံပါတ်')}</label><input id="inq-d-phone" className="input" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
@@ -342,29 +396,6 @@ export default function SitePropertyDetail() {
             </form>
           </div>
 
-          {p.owner_user_id && (
-            <div className="card card-pad mt-4">
-              <div className="card-title">🏪 {t('စာရင်းတင်သူ')} {p.owner?.verified && <span title="Verified" style={{ color: '#1d4ed8' }}>✔️</span>}</div>
-              {p.direct_contact && p.owner ? (
-                <>
-                  <p className="text-sm" style={{ marginBottom: 8 }}><b>{p.owner.name}</b>{p.owner.agency ? ` — ${p.owner.agency}` : ''}</p>
-                  {p.owner.phone && (
-                    <div className="chat-btns" style={{ marginBottom: 8 }}>
-                      <a className="chat-btn chat-call" href={`tel:${p.owner.phone}`}>📞 <span>{p.owner.phone}</span></a>
-                      <a className="chat-btn chat-whatsapp" href={`https://wa.me/${intlPhone(p.owner.phone)}?text=${encodeURIComponent(chatMessage(s, p))}`} target="_blank" rel="noreferrer">
-                        <img className="chat-btn-img" src="/icons/whatsapp.png" alt="WhatsApp" /><span>WhatsApp</span>
-                      </a>
-                    </div>
-                  )}
-                  {p.owner.email && <p className="text-sm muted" style={{ marginBottom: 10 }}>✉️ {p.owner.email}</p>}
-                </>
-              ) : (
-                <p className="text-sm muted" style={{ marginBottom: 10 }}>🛡️ {t('ဤစာရင်းကို UMTK အဖွဲ့မှ တဆင့် ဆက်သွယ်ပေးပါမည် — အကျိုးဆောင်၏ တိုက်ရိုက် ဆက်သွယ်ရန် မရရှိနိုင်သေးပါ')}</p>
-              )}
-              <Link to={`/agent/${p.owner_user_id}`} className="btn btn-outline btn-block">{t('🏪 အကျိုးဆောင် ပရိုဖိုင် ကြည့်ရန် →')}</Link>
-            </div>
-          )}
-
           <div className="card card-pad mt-4">
             <div className="card-title">{t('📱 ချက်ချင်း မေးမြန်းရန်')}</div>
             <p className="text-sm muted" style={{ marginBottom: 10 }}>{t('အိမ်ခြံမြေနာမည်ပါပြီး — ခလုတ်နှိပ်လိုက်ရုံဖြင့် ဖုန်းအက်ပ်တွင် ဖွင့်ပေးပါမည်')}</p>
@@ -373,12 +404,6 @@ export default function SitePropertyDetail() {
             <div className="col text-sm" style={{ marginTop: 14 }}>
               <SocialLinks s={s} withPhoneEmail />
             </div>
-          </div>
-
-          <div className="text-center" style={{ marginTop: 14 }}>
-            <button type="button" className="btn-link muted" style={{ fontSize: 12.5 }} onClick={() => setReportOpen(true)}>
-              🚩 {t('ဤစာရင်းကို သတင်းပို့ရန်')}
-            </button>
           </div>
         </div>
         </div>
@@ -396,35 +421,6 @@ export default function SitePropertyDetail() {
       {lbIndex !== null && mediaItems.length > 0 && (
         <Lightbox items={mediaItems} index={lbIndex} onClose={() => setLbIndex(null)} />
       )}
-
-      <Modal open={reportOpen} onClose={() => setReportOpen(false)} title={t('🚩 စာရင်း သတင်းပို့ခြင်း')}>
-        <form onSubmit={submitReport}>
-          <div className="field">
-            <label htmlFor="rep-reason">{t('အကြောင်းရင်း *')}</label>
-            <select id="rep-reason" className="select" value={reportForm.reason} onChange={(e) => setReportForm({ ...reportForm, reason: e.target.value })}>
-              <option value="">{t('— ရွေးပါ —')}</option>
-              {REPORT_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="rep-details">{t('အသေးစိတ် (ရွေးချယ်နိုင်)')}</label>
-            <textarea id="rep-details" className="textarea" rows={3} value={reportForm.details} onChange={(e) => setReportForm({ ...reportForm, details: e.target.value })} placeholder="…" />
-          </div>
-          <div className="grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <div className="field">
-              <label htmlFor="rep-name">{t('အမည်')}</label>
-              <input id="rep-name" className="input" value={reportForm.name} onChange={(e) => setReportForm({ ...reportForm, name: e.target.value })} />
-            </div>
-            <div className="field">
-              <label htmlFor="rep-phone">{t('ဖုန်းနံပါတ်')}</label>
-              <input id="rep-phone" className="input" value={reportForm.phone} onChange={(e) => setReportForm({ ...reportForm, phone: e.target.value })} />
-            </div>
-          </div>
-          <button className="btn btn-primary btn-block" disabled={reportBusy} type="submit">
-            {reportBusy ? t('ပေးပို့နေသည်…') : t('🚩 သတင်းပို့မည်')}
-          </button>
-        </form>
-      </Modal>
     </div>
   );
 }

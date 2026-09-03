@@ -2,18 +2,18 @@
    Real Estate Management System — Base / Design Tokens
    ============================================================ */
 :root {
-  /* Company မူလအရောင် — modern green (real-estate trust) #16a34a ladder · accent = logo red */
-  --brand: #16a34a;
-  --brand-50: #f0fdf4;
-  --brand-100: #dcfce7;
-  --brand-200: #bbf7d0;
-  --brand-300: #86efac;
-  --brand-400: #4ade80;
-  --brand-500: #22c55e;
-  --brand-600: #15803d;
-  --brand-700: #166534;
-  --brand-800: #14532d;
-  --brand-readable: #15803d; /* စာသား/လိုင်း အရောင် — dark mode တွင် ပေါ့သောအရောင် ပြောင်း (accent-readable အတိုင်း) */
+  /* Company မူလအရောင် — modern green (real-estate trust) #007a2d ladder · accent = logo red */
+  --brand: #007a2d;
+  --brand-50: #ecfdf5;
+  --brand-100: #d1fae5;
+  --brand-200: #a7f3d0;
+  --brand-300: #6ee7b7;
+  --brand-400: #34d399;
+  --brand-500: #10b981;
+  --brand-600: #059669;
+  --brand-700: #047857;
+  --brand-800: #065f46;
+  --brand-readable: #059669; /* စာသား/လိုင်း အရောင် — dark mode တွင် ပေါ့သောအရောင် ပြောင်း (accent-readable အတိုင်း) */
   --accent: #ef4444;
   --accent-50: #fef2f2;
   --accent-100: #fee2e2;
@@ -41,10 +41,10 @@
   --danger: #b91c1c;
   --danger-50: #fef2f2;
   --danger-readable: var(--danger); /* စာသားအနီ — dark mode တွင် ပေါ့သောအနီ ပြောင်း (brand-readable အတိုင်း) */
-  --success: #16a34a;
-  --success-50: #f0fdf4;
+  --success: #007a2d;
+  --success-50: #ecfdf5;
   /* စာသားအစိမ်း — light တွင် green-700 (အဖြူပေါ် 5:1) · dark mode တွင် ပေါ့သောအစိမ်း ပြောင်း */
-  --success-readable: #15803d;
+  --success-readable: #047857; /* emerald-700 — success-50 (#ecfdf5) ပေါ်တွင် 5.2:1 · အဖြူပေါ် 5.5:1 (a11y AA ≥4.5:1 — #059669 သည် 3.6:1 သာရှိ၍ badge စာသား မမြင်ရ) */
   --warning: #d97706;
   --warning-50: #fffbeb;
   /* စာသားလိမ္မော်/အဝါ — light တွင် amber-700 (အဖြူပေါ် 4.9:1) · dark mode တွင် ပေါ့သောအဝါ ပြောင်း */
@@ -100,6 +100,17 @@ html, body { margin: 0; padding: 0; }
      Tagalog U+1700 + Private Use အကုန်) · range မသတ်ထားလျှင် စာလုံးတိုင်းနှင့် ကိုက်ပြီး
      myanmar subset အစား ဖောင့်တစ်ခုလုံး (185KB) ဒေါင်းမိမည် */
   unicode-range: U+1700, U+E000-E084, U+E100-E1F3, U+E220-E2F2, U+E390-E39C, U+E430, U+E52B-E554, U+E602-E609, U+EA7E, U+EE00-EE9A;
+}
+
+/* Helvetica Bold — Company Name — latin subset (27KB) only: brand စာသားများ (company name/
+   page titles) သည် ASCII ချည်းဖြစ်၍ subset က အကုန်ဖုံး · fallback face (full TTF 308KB)
+   ထည့်ထားလျှင် Chrome က character တစ်ခုခုအတွက် ဒေါင်းမိပြီး ချွေတာမှု ပျက်သည် */
+@font-face {
+  font-family: "Helvetica";
+  src: url("/fonts/Helvetica-Bold-latin.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
 }
 
 body {
@@ -509,8 +520,11 @@ pre { max-width: 100%; overflow-x: auto; }
 .price-alert-chip.alert-up { background: #fee2e2; color: #dc2626; }
 .price-alert-chip.alert-down { background: #dcfce7; color: #15803d; }
 
-/* Timeline chip — မြေကွက်တစ်ခုချင်းစီအတွက် ဈေးနှုန်းမှတ်တမ်း */
-.timeline {
+/* Timeline chip — မြေကွက်တစ်ခုချင်းစီအတွက် ဈေးနှုန်းမှတ်တမ်း။
+   ⚠️ ဤ flex-wrap chip ပုံစံသည် `.tl-chip` ပါမှသာ သက်ရောက်စေရန် `:has()` ဖြင့် scope ထားသည် —
+   admin.css ရှိ `.timeline` (`.tl-item` vertical change-log) ကို flex-wrap ဖြင့် မထိစေရန်
+   (သို့မဟုတ် ပါလျှင် history entries များ ဘေးချင်းကပ် စီးကာ စာသားများ ထပ်နေ/ရှုပ်ပွေနေမည်) */
+.timeline:has(> .tl-chip) {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 4px;

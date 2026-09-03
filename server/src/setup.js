@@ -1,8 +1,5 @@
 // One-time setup: create database, apply schema, seed admin user + defaults.
 // Usage: npm run setup   (edit server/.env first)
-// NOTE: schema + admin + defaults seeding lives in lib/ensureSetup.js so the
-//       server can also auto-run it at boot when AUTO_SETUP=true (Render free
-//       tier does not support preDeployCommand — see index.js).
 import pg from 'pg';
 import dotenv from 'dotenv';
 import { ensureSetup } from './lib/ensureSetup.js';
@@ -28,7 +25,7 @@ adminUrl.pathname = '/postgres';
 const SSL = process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false;
 
 async function main() {
-  // 1) try to create target db if missing — cloud DBs (Render/Neon/Supabase) usually
+  // 1) try to create target db if missing — cloud DBs (Neon/Supabase) usually
   //    cannot connect to the maintenance 'postgres' DB → skip silently, the DB already exists
   try {
     const adminClient = new pg.Client({ connectionString: adminUrl.toString(), ssl: SSL });

@@ -183,11 +183,9 @@ export function verifyUploadContent(req, res, next) {
 }
 
 // Avatar/ပရိုဖိုင်ပုံ များကို DB ထဲတွင်လည်း base64 သိုလှောင်ရန် payload ပြန်ပေးသည်။
-// (Render ephemeral filesystem — restart/deploy တိုင်း uploads/ ဖျက်ခံရလျှင်လည်း ပုံ မပျောက်စေရန်၊
-//  brand logo ၏ logo_data pattern အတိုင်း — /uploads/photo/:file က disk မရလျှင် DB မှ ပြန်ကျွေးသည်)
+// (disk မရှိတော့လျှင်ပင် DB ထဲမှ ပြန်ကျွေးနိုင်ရန်)
 // Avatar (user/agent/client ပရိုဖိုင်ပုံ) အတွက် DB base64 backup ကန့်သတ်ချက် —
-// ဖုန်းကင်မရာ ပုံအများစု (JPEG 5–12MB) ပါ ဖုံးနိုင်ရန် 15MB (Render free tier က restart/wake
-// တိုင်း uploads/ disk ရှင်းခံရသောကြောင့် — DB ထဲ backup မရှိလျှင် ပုံ ပျောက်သည်)
+// ဖုန်းကင်မရာ ပုံအများစု (JPEG 5–12MB) ပါ ဖုံးနိုင်ရန် 15MB
 export const MAX_DB_IMAGE = 15 * 1024 * 1024;
 export const MAX_DB_PROPERTY_PHOTO = 10 * 1024 * 1024; // Property ဓာတ်ပုံများအတွက် ပိုများသော ကန့်သတ်ချက် (ဖုန်းပုံအများစု ဖုံးရန်)
 

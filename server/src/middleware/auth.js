@@ -13,7 +13,7 @@ export function requireStrongSecret() {
     console.error(
       '❌ JWT_SECRET ကို အားကောင်းသော random value (အနည်းဆုံး 32 လုံး) သတ်မှတ်ရန် လိုအပ်သည် —\n' +
       '   server/.env တွင် ဥပမာ:  JWT_SECRET=' + crypto.randomBytes(32).toString('hex') + '\n' +
-      '   (Render dashboard → Environment → JWT_SECRET ကိုလည်း စစ်ပါ)'
+      '   (server/.env ထဲမှာ စစ်ပါ)'
     );
     process.exit(1);
   }
@@ -83,8 +83,7 @@ export function requireRole(...roles) {
   };
 }
 
-// Public Marketplace — ပြင်ပ Agent/Company အကောင့် သာ ဝင်ခွင့်ရသော portal API များအတွက်
-// (admin/manager/staff က /api/agent ကို မသုံးနိုင် — သူတို့သည် /app + permissions ကိုသာ သုံးသည်)
+// 🏪 Agent/Company Portal — role='agent' ရှိမှသာ ဝင်နိုင်သည် (staff/admin → 403)
 export function requireAgent(req, res, next) {
   if (!req.user) return res.status(401).json({ error: 'Authentication required' });
   if (req.user.role === 'agent') return next();

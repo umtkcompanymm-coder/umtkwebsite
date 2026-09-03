@@ -10,110 +10,80 @@
 
 .site-nav {
   position: sticky; top: 0; z-index: 500;
-  background: color-mix(in srgb, var(--surface) 85%, transparent);
-  backdrop-filter: blur(14px) saturate(1.4);
+  background: rgba(255,255,255,0.94);
+  backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
-  box-shadow: 0 1px 0 rgba(255,255,255,0.5) inset, 0 8px 28px -20px rgba(6, 10, 22, 0.3);
 }
 .site-nav-inner {
   max-width: var(--site-width, 1200px); margin: 0 auto;
-  display: flex; align-items: center; gap: 14px;
-  padding: 13px 20px;
+  display: flex; align-items: center; gap: 18px;
+  padding: 12px 20px;
 }
-.site-logo { display: flex; align-items: center; gap: 10px; font-weight: 800; color: var(--text); font-size: calc(18px * var(--font-scale)); }
-/* Company name — ပိုထင်ရှားရန် အနည်းငယ် ပိုထူ (header ရဲ့ ဘေးစာသားများနှင့် ခွဲထွက်မြင်ရ) */
-.site-logo span { letter-spacing: 0.01em; }
+.site-logo { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--text); font-size: calc(18px * var(--font-scale)); }
+/* Company name — ပိုထင်ရှားရန် ပိုထူ (Pyidaungsu max 800 ဖြစ်၍ 900 က browser က ပိုထူအောင် synthesize လုပ်သည်) ·
+   header ရဲ့ ဘေးစာသားများနှင့် ခွဲထွက်မြင်ရအောင် အနည်းငယ် ပိုကြီးပြီး အစွန်းကွင်းများကို ကျဉ်းစေသည် */
+.site-logo span { letter-spacing: -0.01em; font-weight: 700; font-family: "Helvetica", sans-serif; }
+/* Logo — transparent ပုံက အဖြူ nav ပေါ်တွင် မပျောက်စေရန် အဖြူခံ + မြင်သာသော အစွန်း + ဖျော့ shadow ထည့်သည် */
 .site-logo img {
-  width: var(--logo-size, 40px); height: var(--logo-size, 40px);
+  width: var(--logo-size, 48px); height: var(--logo-size, 48px);
   border-radius: var(--logo-radius, 22%);
   padding: var(--logo-padding, 4px); box-sizing: border-box;
   object-fit: contain;
-  background: var(--logo-bg, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border-2) 45%, transparent);
+  background: var(--logo-bg, #fff);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14), inset 0 0 0 1px color-mix(in srgb, var(--border-2) 60%, transparent);
   transition: width 0.2s ease, height 0.2s ease;
 }
 .site-logo:hover { text-decoration: none; }
 /* Website (public) တစ်ခုလုံး — hover လုပ်လျှင် link အောက်မျဉ်း (underline) မပေါ်စေရန် —
    clickable ဖြစ်ကြောင်းကို အရောင်/border ဖြင့်သာ ဖော်ပြသည် (Admin ဘက်နှင့် တစ်ပြေးညီ) */
 .site-page a:hover { text-decoration: none; }
-
-/* ── Nav links — modern rounded pill (hover/active) ── */
-.site-links { display: flex; gap: 2px; align-items: center; }
+.site-links { display: flex; gap: 4px; margin-left: auto; align-items: center; }
 .site-links a {
-  padding: 8px 13px; border-radius: 999px;
+  padding: 8px 14px; border-radius: 8px;
   color: var(--text-2); font-weight: 600; font-size: calc(14px * var(--font-scale));
-  transition: background 0.16s ease, color 0.16s ease;
+  transition: all 0.14s;
   /* nav စာသားများ ဘယ်တော့မှ နှစ်ကြောင်း မဖြစ်စေရန် (နေရာကျဉ်းလျှင် အောက်က breakpoint က ကျစ်အောင် ချိန်သည်) */
   white-space: nowrap;
 }
 .site-logo span { white-space: nowrap; }
-.site-links a:hover { background: var(--brand-50); color: var(--brand-600); text-decoration: none; }
-.site-links a.active { color: var(--brand-600); background: var(--brand-50); font-weight: 700; }
-
-/* ── Right cluster: favorites + theme + login dropdown ── */
-.site-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.site-actions .nav-fav {
-  position: relative; width: 38px; height: 38px;
-  display: inline-flex; align-items: center; justify-content: center;
-  font-size: 17px; line-height: 1;
+.site-links a:hover { background: var(--bg); color: var(--brand-600); text-decoration: none; }
+.site-links a.active { color: var(--brand-600); background: var(--brand-50); }
+.site-links .admin-link {
+  margin-left: 6px;
+  border: 1.5px solid var(--brand);
+  color: var(--brand-600);
   border-radius: 999px;
-  border: 1.5px solid var(--border); background: var(--surface); color: var(--text-2);
-  transition: all 0.16s ease;
+  padding: 7px 14px;
+  background: var(--brand-50);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
 }
-.site-actions .nav-fav:hover { background: var(--brand-50); border-color: var(--brand); color: var(--brand-600); }
-.site-actions .nav-fav.active { background: #fff0f3; border-color: #fda4af; color: #e11d48; }
-.site-login { position: relative; }
-.site-login-btn {
-  display: inline-flex; align-items: center; gap: 7px;
-  padding: 9px 16px; border: none; border-radius: 999px; cursor: pointer;
-  background: linear-gradient(120deg, var(--brand), color-mix(in srgb, var(--brand) 58%, var(--accent)));
-  color: #fff; font-weight: 800; font-size: calc(13.5px * var(--font-scale));
-  box-shadow: 0 8px 20px -10px color-mix(in srgb, var(--brand) 65%, transparent);
-  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+.site-links .admin-link svg { width: 17px; height: 17px; }
+.site-links .admin-link:hover { background: var(--brand); color: #fff; text-decoration: none; }
+.site-links .lang-toggle {
+  margin-left: 6px;
+  border: 1.5px solid var(--border, #cbd5e1);
+  background: #fff;
+  color: var(--text-2);
+  border-radius: 999px;
+  padding: 7px 13px;
+  font-weight: 700;
+  font-size: calc(13px * var(--font-scale));
+  cursor: pointer;
+  transition: all 0.16s;
 }
-.site-login-btn svg { width: 17px; height: 17px; }
-.site-login-btn:hover { filter: brightness(1.07); box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--brand) 80%, transparent); }
-.site-login-btn:active { transform: scale(0.97); }
-.site-login-admin {
-  font-size: 12px; color: var(--text-2); text-decoration: none; padding: 3px 6px;
-  border-radius: 6px; margin-left: 4px; white-space: nowrap; opacity: 0.85;
-}
-.site-login-admin:hover { color: var(--brand); background: var(--brand-50); opacity: 1; text-decoration: none; }
-.site-login-menu {
-  position: absolute; top: calc(100% + 10px); right: 0; min-width: 232px;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
-  box-shadow: 0 20px 48px -14px rgba(6, 10, 22, 0.3);
-  padding: 7px; display: flex; flex-direction: column; gap: 2px;
-  animation: pop-in 0.18s ease;
-}
-.site-login-menu::before {
-  content: ''; position: absolute; top: -6px; right: 22px;
-  width: 12px; height: 12px; background: var(--surface);
-  border-left: 1px solid var(--border); border-top: 1px solid var(--border);
-  transform: rotate(45deg);
-}
-.site-login-menu a {
-  display: flex; align-items: center; gap: 10px;
-  padding: 11px 13px; border-radius: 11px;
-  color: var(--text-2); font-weight: 600; font-size: calc(13.5px * var(--font-scale));
-  text-decoration: none; transition: background 0.14s ease, color 0.14s ease;
-}
-.site-login-menu a:hover { background: var(--brand-50); color: var(--brand-600); text-decoration: none; }
-.site-login-menu a svg { width: 17px; height: 17px; opacity: 0.8; }
-
-/* dark mode — dropdown/surface များကို ချိန်သည် */
-.dark-mode .site-login-menu { border-color: color-mix(in srgb, #fff 10%, transparent); }
-.dark-mode .site-login-menu::before { background: var(--surface); border-color: color-mix(in srgb, #fff 10%, transparent); }
+.site-links .lang-toggle:hover { border-color: var(--brand); color: var(--brand-600); background: var(--brand-50); }
 
 /* ---- အလယ်အလတ် အကျယ် (tablet / ကျဉ်းသော window) — nav ကို ကျစ်အောင် ချိန်၍ wrap မဖြစ်စေရန် ---- */
 @media (max-width: 1080px) {
-  .site-nav-inner { gap: 10px; padding: 10px 16px; }
-  .site-logo { font-size: calc(15px * var(--font-scale)); }
-  .site-logo img { width: 34px; height: 34px; }
-  .site-links { gap: 1px; }
-  .site-links a { padding: 6px 9px; font-size: calc(13px * var(--font-scale)); }
-  .site-actions { gap: 6px; }
-  .site-login-btn { padding: 8px 13px; }
+  .site-nav-inner { gap: 12px; padding: 10px 16px; }
+  .site-logo { font-size: calc(16px * var(--font-scale)); }
+  .site-logo img { width: 42px; height: 42px; }
+  .site-links { gap: 2px; }
+  .site-links a { padding: 6px 10px; font-size: calc(13px * var(--font-scale)); }
+  .site-links .admin-link { padding: 6px 11px; }
 }
 
 /* ---- Hamburger button — desktop တွင် ဝှက် · mobile တွင် ပြ ---- */
@@ -144,12 +114,11 @@
      button များ နောက်ကျ/မပေါ်တာ ဖြစ်တတ်သည် — mobile nav တွင် blur ဖယ်သည် (nav bg က 94% opaque မို့ အမြင်အား မထိခိုက်) */
   .site-nav { backdrop-filter: none; }
   .site-nav-inner { gap: 12px; padding: 10px 14px; }
-  .site-logo { flex: 1; min-width: 0; font-size: calc(14px * var(--font-scale)); }
+  .site-logo { flex: 1; min-width: 0; font-size: calc(15px * var(--font-scale)); }
   .site-logo span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .site-logo img { width: 34px; height: 34px; flex-shrink: 0; }
+  .site-logo img { width: 42px; height: 42px; flex-shrink: 0; }
   /* desktop nav ကို ဝှက် — hamburger ဖြင့် ဖွင့်သည် */
   .site-links { display: none; }
-  .site-actions { display: none; }
   .site-menu-btn { display: inline-flex; width: 46px; height: 46px; }
   .site-mobile-menu {
     display: block;
@@ -185,21 +154,6 @@
     font-weight: 700;
   }
   .site-mobile-menu .admin-link svg { width: 18px; height: 18px; }
-  /* Login entries — mobile menu တွင် အုပ်စုခွဲပြထားသည် */
-  .site-mobile-menu .mobile-login {
-    margin: 8px 14px;
-    border: 1.5px solid var(--border);
-    border-radius: 14px;
-    overflow: hidden;
-    background: var(--surface);
-  }
-  .site-mobile-menu .mobile-login a {
-    border-bottom: 1px solid var(--border);
-    color: var(--brand-600);
-    font-weight: 700;
-  }
-  .site-mobile-menu .mobile-login a:last-child { border-bottom: none; }
-  .site-mobile-menu .mobile-login svg { width: 18px; height: 18px; }
 
   /* ဘာသာစကား ပြောင်းရန် — hamburger menu ထဲ (footer မသွားရဘဲ) */
   .site-mobile-menu .mobile-lang {
@@ -284,7 +238,8 @@
 .brand-hero-name {
   margin: 0;
   font-size: clamp(2em, 5.2vw, 3.2em) !important;
-  font-weight: 800;
+  font-weight: 700;
+  font-family: "Helvetica", sans-serif;
   letter-spacing: -0.01em;
   line-height: 1.4;
   text-shadow: 0 2px 18px rgba(0, 0, 0, 0.25);
@@ -370,27 +325,6 @@
 }
 .prop-card:hover .pc-badge { transform: translateY(-2px); }
 .prop-card .pc-badge.rent { background: var(--accent); }
-/* ⭐ ထိပ်တန်း ကြော်ငြာ badge — purpose badge အောက် (top: 40px) တွင် အဝါရောင် ပြသည် */
-.prop-card .pc-badge-featured {
-  top: 40px;
-  background: linear-gradient(135deg, #f59e0b, #d97706);
-  color: #fff;
-  box-shadow: 0 2px 8px rgba(217, 119, 6, 0.45);
-}
-/* သက်တမ်း countdown — ပုံအောက်ခြေ ဘယ်ဘက် (badge နှင့် မထိအောင်) */
-.prop-card .pc-ft-left {
-  position: absolute;
-  left: 10px;
-  bottom: 10px;
-  background: rgba(15, 23, 42, 0.78);
-  color: #fcd34d;
-  padding: 2px 10px;
-  border-radius: 999px;
-  font-size: calc(11px * var(--font-scale));
-  font-weight: 600;
-  z-index: 1;
-  backdrop-filter: blur(4px);
-}
 /* Company Logo overlay — photo ပြချိန်တွင် ထောင့်မှာ ပြသည် (upload ချိန်တွင် ဖိုင်ထဲ မရိုက်တော့ပါ ·
    download ချိန်တွင် server /api/public/download-photo က ဖိုင်ထဲ ရိုက်သွင်းသည်) */
 .wm-logo {
@@ -422,9 +356,25 @@
 .prop-card:hover .pc-title { color: var(--brand-600); text-decoration: none; }
 .prop-card .pc-loc { color: var(--text-3); font-size: calc(12.5px * var(--font-scale)); display: flex; align-items: center; gap: 5px; transition: color 0.2s ease; }
 .prop-card:hover .pc-loc { color: var(--text-2); }
+/* 🧭 location လမ်းကြောင်းပြ ခလုတ် — တစ်ချက်နှိပ်ရင် Google Maps navigation ဖွင့်သည် */
+.prop-card .pc-nav {
+  margin-left: auto;
+  flex: none;
+  width: 28px; height: 28px;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 14px;
+  background: var(--brand, #059669);
+  color: #fff;
+  text-decoration: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+.prop-card .pc-nav:hover { transform: scale(1.15); filter: brightness(1.1); color: #fff; }
+.prop-card .pc-nav:focus-visible { outline: 2px solid var(--brand-readable, #fff); outline-offset: 2px; }
 .prop-card .pc-price { font-weight: 800; color: var(--brand-600); font-size: calc(16px * var(--font-scale)); transition: color 0.2s ease; }
 .prop-card .pc-area { color: var(--text-2); font-size: calc(12.5px * var(--font-scale)); }
-.prop-card .pc-feats { display: flex; gap: 10px; color: var(--text-3); font-size: calc(12px * var(--font-scale)); border-top: 1px solid var(--border); padding-top: 9px; }
+.prop-card .pc-feats { display: flex; flex-wrap: wrap; gap: 10px; color: var(--text-3); font-size: calc(12px * var(--font-scale)); border-top: 1px solid var(--border); padding-top: 9px; }
 
 .site-foot {
   background: var(--text);
@@ -471,7 +421,7 @@
   background: rgba(255,255,255,0.08);
   flex: none;
 }
-.foot-brand h2 { margin-bottom: 0; }
+.foot-brand h2 { margin-bottom: 0; font-family: "Helvetica", sans-serif; font-weight: 700; }
 .foot-tagline {
   font-size: calc(12px * var(--font-scale));
   color: rgba(255,255,255,0.6);
@@ -1108,7 +1058,7 @@
   transition: all 0.15s;
 }
 .kn-act:hover { border-color: var(--brand); color: var(--brand-readable); background: var(--brand-50); }
-.kn-act.copied { border-color: #16a34a; color: #16a34a; background: color-mix(in srgb, #16a34a 10%, transparent); }
+.kn-act.copied { border-color: var(--brand); color: var(--brand); background: color-mix(in srgb, var(--brand) 10%, transparent); }
 .kn-read {
   display: inline-flex;
   align-items: center;
@@ -1445,11 +1395,69 @@
   display: flex; align-items: center; justify-content: center; font-size: 17px;
   box-shadow: 0 2px 8px rgba(0,0,0,.35); transition: transform .15s ease, box-shadow .15s ease;
 }
-.prop-card .pc-fav { right: 52px; background: rgba(255,255,255,.92); }
-.prop-card .pc-fav.on { background: #fff0f3; }
+.prop-card .pc-fav { right: 52px; background: rgba(255,255,255,.92); color: #475569; }
+.prop-card .pc-fav.on { background: #fff0f3; color: #e11d48; }
+.prop-card .pc-fav svg { pointer-events: none; }
 .prop-card .pc-fav:hover { transform: scale(1.12); }
 .prop-card .pc-call { right: 10px; background: var(--brand, #2563eb); color: #fff; text-decoration: none; }
 .prop-card .pc-call:hover { transform: scale(1.12); }
+/* 🔗 မျှဝေရန် ခလုတ် — pc-fav ဘယ်ဘက် (အောက်တန်း) · ကူးယူပြီးလျှင် အစိမ်းရောင် ပြောင်းသည် */
+.prop-card .pc-share {
+  position: absolute; bottom: 10px; right: 94px; z-index: 2;
+  width: 34px; height: 34px; border-radius: 50%; border: none; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; font-size: 15px;
+  background: rgba(255,255,255,.92); color: #334155;
+  box-shadow: 0 2px 8px rgba(0,0,0,.35); transition: transform .15s ease, box-shadow .15s ease;
+}
+.prop-card .pc-share.on { background: #ecfdf5; color: #047857; }
+.prop-card .pc-share:hover { transform: scale(1.12); }
+
+/* ---------- Share popup (ShareMenu) — လူမှုကွန်ရက် များသို့ တိုက်ရိုက် မျှဝေရန် ---------- */
+.share-menu { display: inline-flex; }
+.share-pop {
+  position: fixed; z-index: 3000;
+  background: var(--surface, #fff);
+  border: 1px solid color-mix(in srgb, var(--border, #e2e8f0) 80%, var(--brand) 20%);
+  border-radius: 14px;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.2);
+  padding: 12px;
+  min-width: 230px;
+  animation: share-pop-in .14s ease;
+}
+@keyframes share-pop-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+.share-pop-preview {
+  width: 100%; aspect-ratio: 16/10; border-radius: 10px; overflow: hidden;
+  margin-bottom: 10px; border: 1px solid color-mix(in srgb, var(--border, #e2e8f0) 70%, transparent);
+  background: color-mix(in srgb, var(--brand) 6%, var(--bg, #fff));
+}
+.share-pop-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.share-pop-title {
+  font-size: 12px; font-weight: 700; letter-spacing: .04em;
+  color: var(--text-3, #64748b); text-transform: uppercase;
+  margin: 0 0 8px;
+}
+.share-pop-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.share-pop-item {
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  padding: 8px 4px; border: none; border-radius: 10px; cursor: pointer;
+  background: none; font-size: 11px; color: var(--text-2, #475569); text-decoration: none;
+  font-family: inherit; line-height: 1.2;
+  transition: background .12s ease;
+}
+.share-pop-item:hover { background: color-mix(in srgb, var(--brand) 9%, transparent); }
+.share-pop-item img, .share-pop-item svg { width: 27px; height: 27px; }
+.share-pop-copy {
+  width: 100%; margin-top: 8px; padding: 8px; border: 1px dashed color-mix(in srgb, var(--border, #e2e8f0) 85%, var(--text-3));
+  border-radius: 10px; background: none; cursor: pointer; font-size: 12.5px; font-family: inherit;
+  color: var(--text-2, #475569); display: flex; align-items: center; justify-content: center; gap: 6px;
+  transition: background .12s ease;
+}
+.share-pop-copy:hover { background: color-mix(in srgb, var(--brand) 7%, transparent); }
+.share-pop-copy.copied { color: #047857; border-color: #047857; background: #ecfdf5; }
+.dark-mode .share-pop-copy.copied { color: #34d399; border-color: #34d399; background: rgba(16, 185, 129, .12); }
 /* Favorites nav link + count badge */
 .nav-fav { position: relative; font-size: 18px; line-height: 1; padding: 4px 6px; }
 .fav-count {
@@ -1788,7 +1796,7 @@
 .ai-card-img-fb { display: flex; align-items: center; justify-content: center; font-size: 20px; color: #94a3b8; border: 1px solid var(--border, #e2e8f0); }
 .ai-card-title { font-size: 12.5px; font-weight: 700; line-height: 1.3; }
 .ai-card-loc { font-size: 11px; color: var(--text-2, #64748b); margin-top: 2px; }
-.ai-card-price { font-size: 13px; font-weight: 800; color: #16a34a; margin-top: 3px; }
+.ai-card-price { font-size: 13px; font-weight: 800; color: var(--brand); margin-top: 3px; }
 .ai-chat-chips { display: flex; gap: 6px; flex-wrap: wrap; padding: 12px 14px 10px; }
 /* .ai-chat-chips အောက်မှာသာ scope — admin.css (lazy load) ရဲ့ .ai-chip စာသားအရောင်
    (Admin AI စာမျက်နှာအတွက် blue) website chat chip ကို ဝင်မလွှမ်းမိုးစေရန် */
@@ -1866,6 +1874,13 @@
 .dark-mode .ai-chat-chips .ai-chip:active { transform: translateY(0) scale(.96); }
 /* Message bubbles / cards — list နောက်ခံ (#101a2c) ထက် အနည်းငယ် ပေါ့သော မျက်နှာပြင် —
    dark mode တွင် စာတန်း (bubble) များ နောက်ခံနှင့် မရောနှောစေရန် */
+/* Suggestion chips inside messages */
+.ai-msg-suggestions{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.ai-chip-sg{font-size:11.5px;padding:4px 10px;border-radius:999px;cursor:pointer;border:1px solid var(--border,#e2e8f0);background:var(--surface,#fff);color:var(--text,#0f172a);transition:transform .16s,box-shadow .16s}
+.ai-chip-sg:hover{background:#eef2ff;border-color:#6366f1;color:#6366f1;transform:translateY(-1px);box-shadow:0 2px 6px rgba(99,102,241,.18)}
+.dark-mode .ai-chip-sg{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.12);color:var(--text,#f1f5f9)}
+.dark-mode .ai-chip-sg:hover{background:rgba(99,102,241,.15);border-color:#818cf8;color:#a5b4fc}
+
 .dark-mode .ai-msg-text, .dark-mode .ai-card {
   background: #1a2740; border-color: #2e4060; color: #e2e8f0;
 }
@@ -1878,7 +1893,7 @@
   font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 999px;
   border: 1px solid var(--border, #e2e8f0); background: var(--surface, #fff);
 }
-.price-badge.good { color: #16a34a; border-color: rgba(22,163,74,.4); background: rgba(22,163,74,.08); }
+.price-badge.good { color: var(--brand); border-color: color-mix(in srgb, var(--brand) 40%, transparent); background: color-mix(in srgb, var(--brand) 8%, transparent); }
 .price-badge.eq { color: #64748b; }
 .price-badge.high { color: #dc2626; border-color: rgba(220,38,38,.4); background: rgba(220,38,38,.07); }
 .ai-card-ico {
@@ -1887,3 +1902,34 @@
   background: rgba(22,163,74,.1); border: 1px solid rgba(22,163,74,.25);
 }
 .ai-card-desc { font-size: 11.5px; color: var(--text-2, #64748b); margin-top: 3px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* ---- Spec Card Grid (Property Detail) ---- */
+.spec-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+.spec-card {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 14px; border-radius: 10px;
+  background: color-mix(in srgb, var(--bg, #f8fafc) 92%, var(--text, #0f172a));
+  border: 1px solid var(--border, #e2e8f0);
+}
+.spec-card-icon {
+  font-size: 20px; line-height: 1;
+  width: 36px; height: 36px; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.spec-card-label {
+  font-size: 11px; color: var(--text-2, #94a3b8);
+  line-height: 1.3; font-weight: 500;
+  margin-bottom: 2px;
+}
+.spec-card-value {
+  font-size: 14px; font-weight: 700;
+  color: var(--text, #e2e8f0);
+  line-height: 1.4;
+}
+
+/* AI Chat — View button for hidden property results */
+.ai-chip-view { display:inline-flex; align-items:center; gap:6px; padding:8px 16px; border-radius:20px; background:var(--accent,#22c55e); color:#fff; font-size:13px; font-weight:600; border:none; cursor:pointer; transition:all .15s; box-shadow:0 2px 8px rgba(34,197,94,.3); }
+.ai-chip-view:hover:not(:disabled) { background:#16a34a; transform:translateY(-1px); box-shadow:0 4px 12px rgba(34,197,94,.4); }
+.ai-chip-view:disabled { opacity:.6; cursor:not-allowed; }

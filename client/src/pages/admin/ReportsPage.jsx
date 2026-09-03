@@ -49,7 +49,7 @@ export default function ReportsPage() {
     <div>
       <div className="row-between mb-4">
         <div>
-          <h1 style={{ marginBottom: 2 }}>🚩 {t('စာရင်း သတင်းပို့မှုများ')}</h1>
+          <h1 style={{ marginBottom: 2 }}>{t('စာရင်း သတင်းပို့မှုများ')}</h1>
           <div className="muted text-sm">{t('Website 🚩 Report ခလုတ်မှ ဝင်လာသော သတင်းပို့ချက်များ — ဖြေရှင်းပါ သို့မဟုတ် scam ဆိုလျှင် စာရင်း ဖျက်ပါ')}</div>
         </div>
         <div className="filter-bar" style={{ border: 'none', padding: 0, margin: 0 }}>

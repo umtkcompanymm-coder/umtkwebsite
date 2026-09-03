@@ -40,8 +40,6 @@ const AboutPageAdmin = lazy(() => import('./pages/admin/AboutPageAdmin.jsx'));
 const BackupPage = lazy(() => import('./pages/admin/BackupPage.jsx'));
 const InquiriesPage = lazy(() => import('./pages/admin/InquiriesPage.jsx'));
 const InquiryDetail = lazy(() => import('./pages/admin/InquiryDetail.jsx'));
-const ReportsPage = lazy(() => import('./pages/admin/ReportsPage.jsx'));
-const WantedPage = lazy(() => import('./pages/admin/WantedPage.jsx'));
 const AccountSettings = lazy(() => import('./pages/admin/AccountSettings.jsx'));
 const HelpPage = lazy(() => import('./pages/admin/HelpPage.jsx'));
 const Knowledge = lazy(() => import('./pages/admin/Knowledge.jsx'));
@@ -55,6 +53,8 @@ const SiteAbout = lazy(() => import('./pages/public/SiteAbout.jsx'));
 const PlacementPage = lazy(() => import('./pages/public/PlacementPage.jsx'));
 const SiteKnowledge = lazy(() => import('./pages/public/SiteKnowledge.jsx'));
 const LoanCalculator = lazy(() => import('./pages/public/LoanCalculator.jsx'));
+const AgentProfile = lazy(() => import('./pages/public/AgentProfile.jsx'));
+const AgentsDirectory = lazy(() => import('./pages/public/AgentsDirectory.jsx'));
 // 🏪 Public Marketplace — Agent/Company Portal (ပြင်ပ အကျိုးဆောင်များအတွက်)
 const AgentLogin = lazy(() => import('./pages/portal/AgentLogin.jsx'));
 const PortalLayout = lazy(() => import('./pages/portal/PortalLayout.jsx'));
@@ -63,8 +63,9 @@ const PortalListings = lazy(() => import('./pages/portal/PortalListings.jsx'));
 const PortalListingForm = lazy(() => import('./pages/portal/PortalListingForm.jsx'));
 const PortalInquiries = lazy(() => import('./pages/portal/PortalInquiries.jsx'));
 const PortalSettings = lazy(() => import('./pages/portal/PortalSettings.jsx'));
-const AgentProfile = lazy(() => import('./pages/public/AgentProfile.jsx'));
-const AgentsDirectory = lazy(() => import('./pages/public/AgentsDirectory.jsx'));
+// Admin — ပြင်ပ စာရင်း/လိုအပ်ချက် စီမံမှု (public marketplace)
+const ReportsPage = lazy(() => import('./pages/admin/ReportsPage.jsx'));
+const WantedPage = lazy(() => import('./pages/admin/WantedPage.jsx'));
 
 function PageLoader({ variant }) {
   return <PageSkeleton variant={variant} />;
@@ -190,8 +191,6 @@ export default function App() {
         <Route path="admin" element={<RequirePerm perm={['users.manage', 'groups.manage', 'locations.manage', 'settings.manage', 'announcements.manage', 'inquiries.manage']}><Page variant="form"><AdminPanel /></Page></RequirePerm>} />
         <Route path="inquiries" element={<RequirePerm perm="inquiries.manage"><Page variant="table"><InquiriesPage /></Page></RequirePerm>} />
         <Route path="inquiries/:id" element={<RequirePerm perm="inquiries.manage"><Page variant="detail"><InquiryDetail /></Page></RequirePerm>} />
-        <Route path="property-reports" element={<RequirePerm perm="properties.edit"><Page variant="table"><ReportsPage /></Page></RequirePerm>} />
-        <Route path="wanted" element={<RequirePerm perm="wanted.manage"><Page variant="table"><WantedPage /></Page></RequirePerm>} />
         <Route path="settings" element={<RequirePerm perm="settings.manage"><Page variant="form"><SettingsPage /></Page></RequirePerm>} />
         <Route path="about-page" element={<RequirePerm perm="settings.manage"><Page variant="form"><AboutPageAdmin /></Page></RequirePerm>} />
         <Route path="backup" element={<RequirePerm perm="backup.manage"><Page><BackupPage /></Page></RequirePerm>} />
@@ -200,6 +199,8 @@ export default function App() {
         <Route path="knowledge" element={<RequirePerm perm="knowledge.manage"><Page variant="table"><Knowledge /></Page></RequirePerm>} />
         <Route path="chatbot" element={<RequirePerm perm="chatbot.manage"><Page variant="table"><ChatbotFaqs /></Page></RequirePerm>} />
         <Route path="announcements" element={<RequirePerm perm="announcements.manage"><Page variant="table"><Announcements /></Page></RequirePerm>} />
+        <Route path="property-reports" element={<RequirePerm perm="properties.edit"><Page variant="table"><ReportsPage /></Page></RequirePerm>} />
+        <Route path="wanted" element={<RequirePerm perm="wanted.manage"><Page variant="table"><WantedPage /></Page></RequirePerm>} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

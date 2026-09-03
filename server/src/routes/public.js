@@ -9,8 +9,8 @@ import { withUrlAll, PHOTOS_COL, COVER_POS_COL } from '../lib/media.js';
 import { parseAiQuery, bestNameMatch } from '../lib/aiParse.js';
 import { shortCache } from '../lib/publicCache.js';
 import { countPropertyView, countKnowledgeView } from '../lib/views.js';
+import { getContactInfo, buildPhotoDownloadComposites } from '../lib/images.js';
 import { getMonetizationConfig, isEffectivelyPaid } from '../lib/monetization.js';
-import { buildContactStripSvg, getContactInfo, getLogoBuffer, buildPhotoWatermarkComposite } from '../lib/images.js';
 import sharp from 'sharp';
 import fs from 'fs';
 import path from 'path';
@@ -88,7 +88,7 @@ router.get('/knowledge', shortCache(60 * 1000, 'knowledge'), async (req, res) =>
   let where = 'active = true';
   if (category) { where += ` AND category = $${params.length + 1}`; params.push(category); }
   const rows = await query(
-    `SELECT id, title, body, post_type, excerpt, interviewee, sort_order, category, pinned, cover_emoji, cover_color, views, created_at
+    `SELECT id, title, body, sort_order, category, pinned, cover_emoji, cover_color, views, created_at
      FROM knowledge WHERE ${where}
      ORDER BY pinned DESC, created_at DESC, id DESC`, params
   );
@@ -136,7 +136,7 @@ router.get('/properties', async (req, res) => {
   if (max_price) { where.push(`(COALESCE(p.price,0) <= $${params.length+1})`); params.push(parseFloat(max_price)); }
   const lim = Math.min(parseInt(limit, 10) || 12, 500);
   const off = (Math.max(parseInt(page, 10) || 1, 1) - 1) * lim;
-  // Render (cloud DB) round-trip နှေးခြင်းကို လျှော့ရန် — query ၅ ခုလုံး parallel (Promise.all) ပြေးသည်
+  // round-trip နှေးခြင်းကို လျှော့ရန် — query ၅ ခုလုံး parallel (Promise.all) ပြေးသည်
   // (အရင်က count → rows → townships → regions → wardRows ဆင့်ပြေးလို့ listing တစ်ခုတည်းက 5× ကြာခဲ့သည်)
   const [count, rows, townships, regions, wardRows, regionTownshipRows] = await Promise.all([
     q1(`SELECT COUNT(*)::int AS n FROM properties p WHERE ${where.join(' AND ')}`, params),
@@ -234,7 +234,13 @@ async function loadPublicInfo() {
 async function searchSiteContent(q, propertyIntent = false) {
   const out = { answer: null, articles: [], announcements: [] };
 
-  // 0) Admin FAQ — ထည့်ထားသော မေးခွန်း/စာလုံးများနှင့် အကောင်းဆုံး ကိုက်ညီမှုကို ရှာပြီး တိုက်ရိုက် အဖြေ
+  // 0) နှုတ်ဆက်ခြင်း — FAQ/feature ထက် ဦးစားပေး ("hello" article body ကြောင့် မပျက်စေရ)
+  if (/^\s*(မင်္ဂလာ|ဟိုင်း|hello|hi\b|ကျေးဇူး|thanks|thank)/.test(q.trim())) {
+    out.answer = '👋 မင်္ဂလာပါ! အိမ်ခြံမြေ ရှာဖွေမှု၊ ကုမ္ပဏီ အကြောင်း၊ ဆက်သွယ်ရန် — ဘာမဆို မေးနိုင်ပါတယ်။';
+    return out;
+  }
+
+  // 1) Admin FAQ — ထည့်ထားသော မေးခွန်း/စာလုံးများနှင့် အကောင်းဆုံး ကိုက်ညီမှုကို ရှာပြီး တိုက်ရိုက် အဖြေ
   //    (FAQ က priority အမြင့်ဆုံး — Admin က ထိန်းချုပ်ထားသော အဖြေများကို ဦးစားပေး)
   try {
     const faqs = await query(
@@ -256,7 +262,10 @@ async function searchSiteContent(q, propertyIntent = false) {
   } catch { /* optional */ }
 
   // 1) ဆက်သွယ်ရန် — ဖုန်း/လိပ်စာ/email/contact
-  if (/ဖုန်း|ဆက်သွယ်|လိပ်စာ|email|address|phone|contact|ဘယ်မှာ|ဘယ်လိုဆက်သွယ်/.test(q)) {
+  //    "ဘယ်မှာ" ကို property-related context မှာသာ သုံး ("အစားအစာ ဘယ်မှာ" မပါ)
+  const contactKeywords = /ဖုန်း|ဆက်သွယ်|လိပ်စာ|email|address|phone|contact|ဘယ်လိုဆက်သွယ်/;
+  const whereLocation = /ဘယ်မှာ.*(ရှိ|တည်|ဆက်)|ရုံး.*ဘယ်မှာ|office.*ဘယ်မှာ/;
+  if (contactKeywords.test(q) || whereLocation.test(q)) {
     const s = await loadPublicInfo();
     const lines = [];
     if (s.company_name) lines.push(`🏢 ${s.company_name}`);
@@ -283,6 +292,43 @@ async function searchSiteContent(q, propertyIntent = false) {
       ? `🏢 ${s.company_name || 'UMTK Real Estate'} — ${excerptText(story, 220)}`
       : '🏢 အကြောင်း အချက်အလက် မရရှိနိုင်သေးပါ — မကြာမီ ထည့်သွင်းပေးပါမည်';
     return out;
+  }
+
+  // 2.5) Built-in Feature Explanations — software feature အကြောင်း မေးရင် ဖြေပေး
+  //     Admin FAQ ထက် priority နည်း — FAQ မရှိမှသာ built-in ကို သုံး
+  const FEATURE_EXPLANATIONS = [
+    { keywords: ['price.badge', 'price badge', 'ဈေး.*badge', '📊', 'ဈေးနှိုင်းယှဉ်', 'price.compare', 'price compare', 'ဈေး.*ပျမ်းမျှ', 'ဈေး.*သက်သာ', 'ဈေး.*မြင့်'],
+      answer: '📊 Price Badge ဆိုတာ — ဒီအိမ်ခြံမြေရဲ့ဈေးက တခြားတူညီတဲ့အိမ်ခြံမြေတွေနဲ့ နှိုင်းယှဉ်ပြီး ဘယ်လောက် မျှတလဲ ပြပေးတာပါ။\n\n🟢 သက်သာပါတယ် = ပျမ်းမျှထက် ဈေးပေါတယ် (ကောင်းတယ်!)\n🟡 ညီပါတယ် = ပျမ်းမျှနဲ့ ဈေးတူတယ်\n🔴 မြင့်ပါတယ် = ပျမ်းမျှထက် ဈေးမြင့်တယ်\n\nရပ်ကွက်တူ + typeတူ ရှိတဲ့ အိမ်ခြံမြေတွေနဲ့ပဲ ယှဉ်ပါတယ် — မတူတဲ့နေရာက ဈေးတွေနဲ့ မယှဉ်ပါဘူး။' },
+    { keywords: ['lead.attribution', 'lead attribution', 'စွမ်းဆောင်ရည်', 'lead', 'ကြည့်ရှုမှု', 'unique.visitor', 'unique visitor', 'ထူးခြားသော.*ကြည့်', 'ထူးခြား.*visitor', 'conversion', 'ကြည့်.*မေး.*အချိုး'],
+      answer: '📈 Lead Attribution ဆိုတာ — ဒီအိမ်ခြံမြေကို ဘယ်လောက်ကြည့်ခံရလဲ၊ ဘယ်နှစ်ယောက်မေးလဲ၊ ဖြစ်သွားလဲ ခြေရာခံပေးတာပါ။\n\n• စုစုပေါင်း ကြည့်ရှုမှု = ဘယ်နှစ်ခါ page ဖွင့်လဲ\n• ထူးခြားသော ကြည့်ရှုသူ = IP dedup — တစ်ယောက်ချင်းစီ (၂၄ နာရီအတွင်း)\n• မေးမြန်းမှု = WhatsApp/Viber/Telegram/Email inquiry\n• ကြည့်→မေး အချိုး = conversion rate\n\nဘယ် marketing channel က ပိုထိရောက်လဲ သိနိုင်ပါတယ်။' },
+    { keywords: ['spec.card', 'spec card', 'spec card grid', 'အသေးစိတ်.*card', 'အိပ်ခန်း.*အနံ', 'အလျားအနံ', 'မျက်နှာစာ', 'စာရွက်စာတမ်း.*card'],
+      answer: '📋 Spec Cards ဆိုတာ — အိမ်ခြံမြေရဲ့ အသေးစိတ် အချက်အလက်တွေကို card ပုံစံနဲ့ ပြပေးတာပါ။\n\n🛏 အိပ်ခန်း · 🛁 ရေချိုးခန်း · 🏢 အထပ်\n🧭 မျက်နှာမူ · 📐 အလျားအနံ · 📏 မျက်နှာစာ\n📄 စာရွက်စာတမ်း · 🗺 မြေပုံဧရိယာ\n\nField တစ်ခုချင်းစီ ဗလာဖြစ်ရင် မပေါ်ဘဲ ရှောင်ထားပါတယ်။' },
+    { keywords: ['mortgage', 'ချေးငွေ', 'အရစ်ကျ', 'တွက်စက်', 'loan', 'installment', 'monthly.payment'],
+      answer: '🧮 ချေးငွေ/အရစ်ကျ တွက်စက် ဆိုတာ — အိမ်ခြံမြေဈေးကို ဘဏ်ချေးငွေနဲ့ ဝယ်ရင် လစဉ် ဘယ်လောက်ဆပ်ရမလဲ ခန့်မှန်းပေးတာပါ။\n\n• ငွေသွင်း (%) — ပထမဆုံး ဘယ်လောက်ထည့်မလဲ\n• သက်တမ်း (နှစ်) — ဘယ်နှစ်နှစ် ဆပ်မလဲ\n• အတိုးနှုန်း (%/နှစ်) — ဘဏ်အတိုးနှုန်း\n\nခန့်မှန်းချက်သာဖြစ်ပြီး တကယ့်ဘဏ်ချေးငွေနဲ့ ကွာခြားနိုင်ပါတယ်။' },
+    { keywords: ['ad.performance', 'ad performance', 'ad perf', 'ကြော်ငြာ.*စွမ်းဆောင်ရည်', 'ကြော်ငြာ.*performance', 'ဘယ်ကြော်ငြာ', 'ad.*track'],
+      answer: '📊 Ad Performance ဆိုတာ — ဘယ်ကြော်ငြာက ဖောက်သည်မေးလာစေလဲ ခြေရာခံပေးတာပါ။\n\n• ဖုန်းနံပါတ် တိုက်ဆိုင်မှု — inquiry ထဲက ဖုန်းနံပါတ်ကို client/transaction နဲ့ တိုက်စစ်\n• ကြော်ငြာ website — Facebook, Google, WhatsApp...\n• Agent name — ဘယ် agent က ကြော်ငြာထားလဲ\n\nFacebook Ad က ပိုထိရောက်ရင် budget ကို အဲ့ဘက် ပိုချထားနိုင်ပါတယ်။' },
+    { keywords: ['tag', 'tags', 'tag.*search', 'tag.*chip', '🏷', 'label.*search'],
+      answer: '🏷 Tags ဆိုတာ — အိမ်ခြံမြေရဲ့ အထူးလက္ခဏာတွေကို မှတ်သားထားတာပါ။\n\nဥပမာ — ထောင့်ကွက်၊ လမ်းမကြီးကပ်၊ ရေမီးစုံ၊ လှပ...\n\nAI Chat Bot မှာ tag chip တွေကို နှိပ်ပြီး ရှာလို့ရပါတယ်။ ထည့်ထားတဲ့ tag နဲ့ ကိုက်ညီတဲ့ အိမ်ခြံမြေတွေကိုပဲ ပြပေးပါတယ်။' },
+    { keywords: ['polygon', 'မြေပုံ', 'map', 'မြေပုံပေါ်', 'ဧရိယာ.*တွက်', 'area.*compute', 'polygon.*area'],
+      answer: '🗺 မြေပုံ ဆိုတာ — အိမ်ခြံမြေ မြေပုံပေါ်မှာ ခြံကွက်ကို ဆွဲပြီး ဧရိယာကို အလိုအလျောက် တွက်ပေးတာပါ။\n\n• Admin Panel → မြေပုံ tab မှာ ခြံကွက်ဆွဲလို့ရပါတယ်\n• ဧရိယာကို acres/ sqft/ sqm နဲ့ ပြပေးပါတယ်\n• Website မှာ visitor တွေကို မြေပုံပေါ်မှာ ကြည့်ခိုင်းလို့ရပါတယ်' },
+    { keywords: ['view', 'views', 'ကြည့်ရှု', 'visitor', 'visitor.*track', 'unique.*visitor', 'IP.*hash'],
+      answer: '👁 View Tracking ဆိုတာ — အိမ်ခြံမြေ page ကို ဘယ်နှစ်ခါ ကြည့်လဲ ရေတွက်ပေးတာပါ။\n\n• Bot တွေကို ဖယ်ပေးတယ် (Googlebot, Facebook...)\n• IP hash နဲ့ တစ်ယောက်ချင်းစီ ခွဲခြမ်းတယ် (privacy ကောင်း)\n• ၂၄ နာရီအတွင်း ပြန်ကြည့်ရင် count မတိုးဘူး\n• ၃၀ ရက်ကျော် log တွေကို auto-cleanup လုပ်ပေးတယ်' },
+    { keywords: ['compare', 'ဈေးနှိုင်း', 'price.*compare', 'ဈေး.*နှိုင်းယှဉ်', 'market.*rate', 'ဈေးကွက်'],
+      answer: '⚖️ Price Compare ဆိုတာ — ဒီအိမ်ခြံမြေရဲ့ဈေးကို တခြားတူညီတဲ့အိမ်ခြံမြေတွေနဲ့ နှိုင်းယှဉ်ပေးတာပါ။\n\nရပ်ကွက်တူ + typeတူ ရှိတဲ့ အိမ်ခြံမြေတွေနဲ့ပဲ ယှဉ်ပါတယ် — မတူတဲ့နေရာက ဈေးတွေနဲ့ မယှဉ်ဘူး။ ဒါကြောင့် တိကျပါတယ်။' },
+    { keywords: ['confirm.*modal', 'confirm modal', 'အတည်ပြု', 'confirm.*save', 'သိမ်းမည်.*confirm'],
+      answer: '✅ Confirm Modal ဆိုတာ — အိမ်ခြံမြေ ထည့်/ပြင်တဲ့အခါ သိမ်းခါနီးမှာ ထည့်ထားတဲ့ data အကုန်ကို card view နဲ့ ပြပြီး Confirm လုပ်ခိုင်းတာပါ။\n\n• Enter နှိပ်ရုံနဲ့ သိမ်းမသွားတော့ဘူး\n• ဖောင်ဖြည့်ထားတာ မှန်လား ပြန်စစ်လို့ရတယ်\n• ပြန်ပြင်ချင်ရင် ပြန်ပြင်လို့ရတယ်' },
+    { keywords: ['dark.mode', 'dark mode', 'မှောင်ဘက်', 'mode.*dark', 'theme.*dark', 'အမှောင်'],
+      answer: '🌙 Dark Mode ဆိုတာ — Website ကို မှောင်ညိတဲ့ ပုံစံနဲ့ ပြောင်းလို့ရတာပါ။\n\n• ထိပ်ပိုင်း ညာဘက်ထောင့်က 🌙 icon ကို နှိပ်ပြီး ပြောင်းလို့ရပါတယ်\n• Browser ရဲ့ dark mode setting ကိုလည်း အလိုအလျောက် လိုက်ပါတယ်\n• Dark mode မှာလည်း စာတွေ ပြတ်သားစွာ မြင်ရပါတယ်' },
+  ];
+
+  if (!out.answer) {
+    const qLower = q.toLowerCase();
+    for (const feat of FEATURE_EXPLANATIONS) {
+      const matched = feat.keywords.some((kw) => {
+        try { return new RegExp(kw, 'i').test(qLower) || qLower.includes(kw.toLowerCase()); } catch { return qLower.includes(kw.toLowerCase()); }
+      });
+      if (matched) { out.answer = feat.answer; out.featureAnswer = true; break; }
+    }
   }
 
   // property ရည်ရွယ်ချက် ရှင်းရှင်း ရှိလျှင် (အမျိုးအစား/မြို့နယ်/ဈေး …) — ဆောင်းပါး/ကြေညာချက် မရော (အိမ်ခြံမြေ ရလဒ်သာ)
@@ -321,9 +367,17 @@ async function searchSiteContent(q, propertyIntent = false) {
     out.announcements = matched.slice(0, 2).map((m) => ({ id: m.a.id, title: m.a.title, message: excerptText(m.a.message, 120) }));
   } catch { /* optional */ }
 
-  // 5) နှုတ်ဆက်ခြင်း
-  if (!out.answer && !out.articles.length && !out.announcements.length && /မင်္ဂလာ|ဟိုင်း|hello|hi\b|ကျေးဇူး/.test(q)) {
-    out.answer = '👋 မင်္ဂလာပါ! အိမ်ခြံမြေ ရှာဖွေမှု၊ ကုမ္ပဏီ အကြောင်း၊ ဆက်သွယ်ရန် — ဘာမဆို မေးနိုင်ပါတယ်။';
+  // 5) မသိတဲ့မေးခွန်း — modern fallback with suggestions
+  if (!out.answer && !out.articles.length && !out.announcements.length) {
+    out.answer = '🤖 ဒီမေးခွန်းကို ဖြေဖို့ ကျွန်တော့်မှာ အဖြေ မရှိသေးပါ။ ဒါပေမယ့် အောက်ပါ အကြောင်းအရာတွေကို မေးနိုင်ပါတယ် —';
+    out.suggestions = [
+      '🏢 ကုမ္ပဏီအကြောင်း',
+      '📞 ဆက်သွယ်ရန်',
+      '🏷 Tags ဆိုတာဘာလဲ',
+      '📊 Price badge ဆိုတာဘာလဲ',
+      '🧮 ချေးငွေ/အရစ်ကျ တွက်စက်',
+      'မြေကွက် ရန်ကုန်',
+    ];
   }
 
   return out;
@@ -354,7 +408,11 @@ router.post('/ai/search', aiSearchLimit, async (req, res) => {
       else filters.township = best;
     }
 
-    // — DB query — (website: active + available သာ · အများဆုံး 12 ခု)
+    // — DB query — filter ရှိမှသာ property search ပြ (filter မရှိရင် အကုန်ပြမည်)
+    const hasFilter = filters.type || filters.purpose || filters.township || filters.region ||
+      filters.max_price || filters.min_price || filters.bedrooms || (filters.tags && filters.tags.length);
+    let rows = [];
+    if (hasFilter) {
     const where = ["p.is_active = true", "p.status = 'available'"];
     const params = [];
     const P = (v) => { params.push(v); return `$${params.length}`; };
@@ -365,20 +423,27 @@ router.post('/ai/search', aiSearchLimit, async (req, res) => {
     if (filters.max_price) where.push(`(p.price IS NOT NULL AND p.price <= ${P(filters.max_price)})`);
     if (filters.min_price) where.push(`(p.price IS NOT NULL AND p.price >= ${P(filters.min_price)})`);
     if (filters.bedrooms) where.push(`p.bedrooms = ${P(filters.bedrooms)}`);
-    const { rows } = await query(
+    if (filters.tags && filters.tags.length) {
+      where.push(`p.tags && ${P(filters.tags)}`);
+    }
+    const qResult = await query(
       `SELECT p.id, p.code, p.title, p.type, p.purpose, p.price, p.rent_price, p.currency,
          p.township, p.region, p.area_value, p.area_unit, p.bedrooms, p.updated_at,
          (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
          ${COVER_POS_COL()} AS cover_pos
        FROM properties p WHERE ${where.join(' AND ')} ORDER BY p.updated_at DESC LIMIT 12`, params);
+    rows = qResult.rows;
+    } // end hasFilter
     // — Website အကြောင်းအရာ (အသိပညာ/ကြော်ငြာ/ဆက်သွယ်ရန်) — property နှင့် တွဲ ပြန်
     // property ရည်ရွယ်ချက် (အမျိုးအစား/မြို့နယ်/ဈေး …) ရှိလျှင် ဆောင်းပါး/ကြေညာချက် မရော
-    const propertyIntent = Boolean(filters.type || filters.purpose || filters.township || filters.region || filters.max_price || filters.min_price || filters.bedrooms);
+    const propertyIntent = hasFilter;
     let content = null;
     try { content = await searchSiteContent(q, propertyIntent); } catch { content = null; }
-    // တိုက်ရိုက် အဖြေ/ဆောင်းပါး ရှိပြီးသား ဆိုလျှင် — စာရင်းမဲ့ generic property dump (အကုန်ပြ) ကို မပြ
+    // feature explanation ရှိရင် — property results မပြ (feature question ကို property search နဲ့ ရောမပြ)
+    // ဒါပေမယ့် filter ရှိရင် (tags/type/...) — feature explanation + property results နှစ်ခုလုံး ပြ
     const contentHit = content && (content.answer || (content.articles && content.articles.length) || (content.announcements && content.announcements.length));
-    const items = contentHit && !propertyIntent ? [] : rows;
+    const featureAnswer = content && content.featureAnswer;
+    const items = (contentHit && !propertyIntent) ? [] : (featureAnswer && !hasFilter) ? [] : rows;
 
     res.json({ query: raw, filters, count: items.length, items, content });
   } catch (e) {
@@ -400,6 +465,20 @@ router.get('/chatbot-faqs', shortCache(60 * 1000, 'chatbot-faqs'), async (req, r
       if (Array.isArray(a)) chips = a.map((c) => String(c).trim()).filter(Boolean).slice(0, 12);
     } catch {}
     res.json({ items: rows.rows, chips });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ---------------- PUBLIC PROPERTY TAGS (AI Chat chip suggestions) ----------------
+// အိမ်ခြံမြေထဲမှ သုံးထားသော tag များကို chip အဖြစ် ပြရန် — AI Chat Bot မှ နှိပ်၍ ရှာနိုင်ရန်
+router.get('/tags', shortCache(300 * 1000, 'property-tags'), async (req, res) => {
+  try {
+    const { rows } = await query(
+      `SELECT DISTINCT unnest(tags) AS tag FROM properties
+       WHERE is_active = true AND tags IS NOT NULL AND array_length(tags, 1) > 0
+       ORDER BY tag`);
+    res.json({ items: rows.map((r) => r.tag) });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -448,7 +527,7 @@ router.get('/ai/price-compare', async (req, res) => {
     const id = parseInt(req.query.property_id, 10);
     if (!id) return res.status(400).json({ error: 'property_id required' });
     const p = await q1(
-      `SELECT id, township, type, purpose, price, rent_price, area_value, area_unit, is_active
+      `SELECT id, township, ward_village, street, type, purpose, price, rent_price, area_value, area_unit, is_active
        FROM properties WHERE id = $1`, [id]);
     if (!p) return res.status(404).json({ error: 'Property not found' });
 
@@ -458,70 +537,74 @@ router.get('/ai/price-compare', async (req, res) => {
     const targetSqft = toSqft(p.area_value, p.area_unit);
     if (!actual || actual <= 0) return res.json({ ok: false, property_id: id, reason: 'no_price' });
 
-    // 1) အမျိုးအစားတူ + မြို့နယ် — ယူနစ်ဈေး (per-sqft) ဖြင့် ယှဉ်
-    const sameType = await query(
-      `SELECT ${priceCol} AS price, area_value, area_unit FROM properties
-       WHERE township = $1 AND type = $2 AND is_active = true AND status = 'available' AND id <> $3
-         AND ${priceCol} IS NOT NULL AND ${priceCol} > 0`,
-      [p.township, p.type, id]);
-    const withArea = sameType.rows.filter((r) => toSqft(r.area_value, r.area_unit) != null);
-
+    // 🎯 Tiered comparison — ရပ်ကွက်ထဲမှာသာ ယှဉ်
+    // Tag ပါတဲ့ tier တွေက ပိုတိကျ (ထောင့်ကွက်/လမ်းမကြီးကပ်...)
+    // Tier 1: ward + street + type + tag (အတိကျဆုံး)
+    // Tier 2: ward + street + type
+    // Tier 3: ward + type + tag
+    // Tier 4: ward + type
+    // ward ထဲမှာ မတွေ့ရင် → ဘာမှ မပြ
+    const hasTags = p.tags && p.tags.length > 0;
     let basis = null, estimate = null, sample = 0, medPsf = null;
-    if (withArea.length > 0 && targetSqft) {
-      const psfs = withArea.map((r) => Number(r.price) / toSqft(r.area_value, r.area_unit));
-      medPsf = median(psfs);
-      if (medPsf) { estimate = medPsf * targetSqft; basis = 'type_area'; sample = withArea.length; }
+
+    async function tryCompare(label, whereClause, params) {
+      if (estimate != null) return; // ရပြီးသားဆို ထပ်မစစ်နဲ့
+      const rows = (await query(
+        `SELECT ${priceCol} AS price, area_value, area_unit FROM properties
+         WHERE ${whereClause} AND is_active = true AND status = 'available' AND id <> $${params.length}
+           AND ${priceCol} IS NOT NULL AND ${priceCol} > 0`, params)).rows;
+      if (!rows.length) return;
+      const withArea = rows.filter((r) => toSqft(r.area_value, r.area_unit) != null);
+      if (withArea.length > 0 && targetSqft) {
+        const psfs = withArea.map((r) => Number(r.price) / toSqft(r.area_value, r.area_unit));
+        const m = median(psfs);
+        if (m) { estimate = m * targetSqft; medPsf = m; basis = label; sample = withArea.length; return; }
+      }
+      // area မရှိရင် median price ဖြင့်
+      const m = median(rows.map((r) => Number(r.price)));
+      if (m) { estimate = m; basis = label; sample = rows.length; }
     }
-    if (estimate == null && sameType.rows.length) {
-      estimate = median(sameType.rows.map((r) => Number(r.price)));
-      basis = 'type'; sample = sameType.rows.length;
+
+    // Tier 1: ward + street + type + tag
+    if (p.ward_village && p.street && hasTags) {
+      await tryCompare('ward_street_type_tag',
+        'ward_village = $1 AND street = $2 AND type = $3 AND tags && $4',
+        [p.ward_village, p.street, p.type, p.tags, id]);
     }
-    if (estimate == null) {
-      const all = await query(
-        `SELECT ${priceCol} AS price FROM properties
-         WHERE township = $1 AND is_active = true AND status = 'available'
-           AND ${priceCol} IS NOT NULL AND ${priceCol} > 0`,
-        [p.township]);
-      if (all.rows.length) { estimate = median(all.rows.map((r) => Number(r.price))); basis = 'township'; sample = all.rows.length; }
+    // Tier 2: ward + street + type
+    if (p.ward_village && p.street) {
+      await tryCompare('ward_street_type',
+        'ward_village = $1 AND street = $2 AND type = $3',
+        [p.ward_village, p.street, p.type, id]);
     }
+    // Tier 3: ward + type + tag
+    if (p.ward_village && hasTags) {
+      await tryCompare('ward_type_tag',
+        'ward_village = $1 AND type = $2 AND tags && $3',
+        [p.ward_village, p.type, p.tags, id]);
+    }
+    // Tier 4: ward + type
+    if (p.ward_village) {
+      await tryCompare('ward_type',
+        'ward_village = $1 AND type = $2',
+        [p.ward_village, p.type, id]);
+    }
+    // ward ထဲမှာ မတွေ့ရင် → ဘာမှ မပြ
+
     if (estimate == null) return res.json({ ok: false, property_id: id, reason: 'no_comparables' });
 
     const diffPct = ((actual - estimate) / estimate) * 100;
     res.json({
-      ok: true, property_id: id, township: p.township, type: p.type, kind, basis,
-      sample, estimate, actual, diff_pct: diffPct, med_psf: medPsf,
+      ok: true, property_id: id, township: p.township, ward_village: p.ward_village, street: p.street,
+      type: p.type, kind, basis, sample, estimate, actual, diff_pct: diffPct, med_psf: medPsf,
     });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });
 
-// ---------------- PUBLIC FEATURED (ထိပ်တန်း ကြော်ငြာ) ----------------
-// Website ရှေ့မျက်နှာစာ အတွက် — လက်ရှိ featured (featured_until အနာဂတ်) + available + active စာရင်းများကို
-// သက်တမ်း နီးကပ်လာ (လက်ကျန် ရက်နည်း → ရက်များသော) စဉ်ဖြင့် ပြန်သည် (နေရာယူထားသော ကြော်ငြာများကို ထိပ်ဆုံးပြရန်)
-// "အားလုံးကြည့်ရန်" ကတ္တားတွင် featured စာရင်းများကို ရှေ့ဆုံး ပြသလိုလျှင် "/api/public/properties?featured=1" သုံးနိုင်သည်
-router.get('/properties/featured', async (req, res) => {
-  const limit = Math.min(parseInt(req.query.limit, 10) || 6, 50);
-  const rows = await query(
-    `SELECT p.id, p.code, p.title, p.type, p.status, p.purpose, p.price, p.rent_price, p.currency,
-       p.land_type, p.doc_type, p.area_value, p.area_unit, p.area_computed, p.area_computed_unit,
-       p.township, p.region, p.ward_village, p.facing, p.bedrooms, p.bathrooms, p.floors, p.tags, p.updated_at,
-       p.featured_until,
-       (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
-       ${COVER_POS_COL()} AS cover_pos
-     FROM properties p
-     WHERE p.is_active = true AND p.status = 'available'
-       AND p.featured_until IS NOT NULL AND p.featured_until > now()
-     ORDER BY p.featured_until ASC
-     LIMIT $1`, [limit]
-  );
-  res.json({ items: rows.rows });
-});
-
 // ---------------- PUBLIC AGENT PROFILES (Public Marketplace) ----------------
 // ပြင်ပ Agent/Company အကောင့်များ — လက်ရှိ တက်ကြွသော စာရင်းရှိသူများသာ စာရင်းတွင် ပေါ်သည်
-// ဤ list က monetization mode/agent plan ပေါ် မူတည်၍ ချက်ချင်း ပြောင်းရသောကြောင့် မကက်ရှ်ပါ
-// (60s cache ကြောင့် paid mode ပြောင်းပြီးမှ အဟောင်း phone ပေါက်နေမည်)
 router.get('/agents', async (req, res) => {
   const rows = await query(
     `SELECT u.id, u.full_name, u.agency_name, u.agent_verified, u.phone, u.avatar,
@@ -535,11 +618,9 @@ router.get('/agents', async (req, res) => {
      ORDER BY listing_count DESC, u.id
      LIMIT 200`
   );
-  // Monetization — free agent ၏ ဖုန်းကို directory တွင် မပြ (paid မှသာ)
   const cfg = await getMonetizationConfig();
   for (const a of rows.rows) {
     a.direct_contact = isEffectivelyPaid(a, cfg);
-    // plan_paid — လစဉ်ကြေး အမှန်တကယ် ပေးထားမှသာ true (free mode တွင် အားလုံး direct ဖြစ်သော်လည်း လစဉ်ကြေး ပေးထားသည်ဟု မဆိုလို)
     a.plan_paid = a.plan_tier === 'paid' && (!a.plan_until || new Date(a.plan_until) > new Date());
     if (!a.direct_contact) a.phone = '';
     delete a.plan_tier; delete a.plan_until;
@@ -554,10 +635,8 @@ router.get('/agents/:id', async (req, res) => {
             u.plan_tier, u.plan_until, u.created_at
      FROM users u WHERE u.id = $1 AND u.role = 'agent' AND u.active = true`, [id]);
   if (!agent) return res.status(404).json({ error: 'Agent not found' });
-  // Monetization — agent ၏ ဖုန်း/အီးမေးလ်ကို ဖောက်သည်က တိုက်ရိုက် မြင်ခွင့်ရှိမရှိ
   const cfg = await getMonetizationConfig();
   agent.direct_contact = isEffectivelyPaid(agent, cfg);
-  // Monetization — free agent ၏ ဖုန်း/အီးမေးလ်ကို ဖောက်သည်က မမြင်ရ
   if (!agent.direct_contact) { agent.phone = ''; agent.email = ''; }
   const listings = await query(
     `SELECT p.id, p.code, p.title, p.type, p.status, p.purpose, p.price, p.rent_price, p.currency,
@@ -577,59 +656,59 @@ router.get('/agents/:id', async (req, res) => {
   res.json({ agent, listings: listings.rows, testimonials: testimonials.rows });
 });
 
-// ---------------- PUBLIC PROPERTY DETAIL ----------------
-// ============================================================
-//  PUBLIC PROPERTY DETAIL — view counting (unique visitor)
-// ============================================================
-router.get('/properties/:id', async (req, res) => {
-  const id = parseInt(req.params.id, 10);
-  if (!id || id < 1) return res.status(404).json({ error: 'Property not found' });
+// ---------------- WANTED (ဝယ်လိုသူ စာရင်းများ — Buyer များက လိုချင်သော အိမ်ခြံမြေ တင်နိုင်) ----------------
+const wantedLimit = rateLimit({ windowMs: 10 * 60 * 1000, max: 10, keyPrefix: 'wanted', message: 'တင်မှု များလွန်းနေပါသည် — ခဏအကြာတွင် ပြန်ကြိုးစားပါ' });
+router.post('/wanted', wantedLimit, async (req, res) => {
+  const b = req.body || {};
+  if (!b.name) return res.status(400).json({ error: 'အမည် ထည့်ရပါမည်' });
+  if (!b.phone && !b.email) return res.status(400).json({ error: 'ဖုန်းနံပါတ် သို့မဟုတ် အီးမေးလ် ထည့်ရပါမည်' });
+  const purpose = ['sale', 'rent', 'both'].includes(b.purpose) ? b.purpose : 'sale';
+  const currency = String(b.currency || 'MMK').toUpperCase().slice(0, 5) || 'MMK';
   const row = await q1(
-    `SELECT p.*,
-       COALESCE((SELECT full_name FROM users WHERE id = p.updated_by), (SELECT full_name FROM users WHERE id = p.created_by), '') AS last_editor_name
-     FROM properties p WHERE p.id = $1 AND p.is_active = true`, [id]);
-  if (!row) return res.status(404).json({ error: 'Property not found' });
-  // Monetization — စာရင်းပိုင်ရှင် (ပြင်ပ agent) ရှိလျှင် တိုက်ရိုက် ဆက်သွယ်ခွင့်ရှိမရှိ ထည့်ပေးသည်
-  // (owner info ပါ — paid agent ကို ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်၊ free agent ကို Company မှတဆင့်)
-  let owner = null;
-  let directContact = false;
-  if (row.owner_user_id) {
-    const cfg = await getMonetizationConfig();
-    const o = await q1(
-      `SELECT id, full_name, phone, email, agency_name, agent_verified, avatar, plan_tier, plan_until
-       FROM users WHERE id = $1 AND active = true`, [row.owner_user_id]);
-    if (o) {
-      directContact = isEffectivelyPaid(o, cfg);
-      owner = {
-        id: o.id, name: o.full_name,
-        // Monetization — တိုက်ရိုက် ဆက်သွယ်ခွင့်မရှိသော (free) agent ၏ ဖုန်း/အီးမေးလ်ကို ဖောက်သည်ကို မပေါက်စေရ
-        phone: directContact ? (o.phone || '') : '',
-        email: directContact ? (o.email || '') : '',
-        agency: o.agency_name || '', verified: !!o.agent_verified, avatar: o.avatar || '',
-      };
+    `INSERT INTO wanted_listings (name, phone, email, property_type, purpose, region, township,
+       budget_min, budget_max, currency, notes)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+    [b.name, b.phone || '', b.email || '', b.property_type || '', purpose, b.region || '', b.township || '',
+     b.budget_min != null && b.budget_min !== '' ? Number(b.budget_min) : null,
+     b.budget_max != null && b.budget_max !== '' ? Number(b.budget_max) : null,
+     currency, b.notes || '']
+  );
+
+  // CRM — တင်သူကို Client အဖြစ် အလိုအလျောက် မှတ်တမ်းတင်ခြင်း (lead_source = website · type က purpose အတိုင်း)
+  try {
+    let clientId = null;
+    const phone = (b.phone || '').trim();
+    const email = (b.email || '').trim();
+    if (phone || email) {
+      const existing = await q1(
+        `SELECT id FROM clients WHERE (phone <> '' AND phone = $1) OR (email <> '' AND email = $2) LIMIT 1`,
+        [phone, email]
+      );
+      if (existing) {
+        clientId = existing.id;
+      } else {
+        const type = purpose === 'rent' ? 'renter' : purpose === 'both' ? 'both' : 'buyer';
+        const created = await q1(
+          `INSERT INTO clients (name, phone, email, type, status, lead_source, notes, created_by)
+           VALUES ($1,$2,$3,$4,'new','website',$5,NULL) RETURNING id`,
+          [b.name, phone, email, type,
+           `Website မှ ဝယ်လိုသည့်စာရင်း — ${b.property_type || ''} ${b.notes || ''}`.trim().slice(0, 500)]
+        );
+        clientId = created.id;
+      }
+      await q1('UPDATE wanted_listings SET client_id = $1 WHERE id = $2', [clientId, row.id]);
+      row.client_id = clientId;
     }
+  } catch (e) {
+    // Client ချိတ်ဆက်မှု မအောင်လျှင် တင်ထားသော စာရင်း မပျက်စေရ — log သာ ထားသည်
+    console.error('wanted->client link failed:', e.message);
   }
-  row.direct_contact = directContact;
-  row.owner = owner;
-  // media + related — parallel (Render round-trip နှေးခြင်း လျှော့ရန်) · views counter ကို fire-and-forget လုပ်သည် (page load ကို မထိခိုက်စေရ)
-  const [media, related] = await Promise.all([
-    query(`SELECT * FROM property_media WHERE property_id = $1 ORDER BY is_cover DESC, id`, [id]),
-    query(
-      `SELECT id, title, code, price, rent_price, township, type, purpose, polygon_area_acres,
-         (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
-         ${COVER_POS_COL()} AS cover_pos
-       FROM properties p WHERE is_active=true AND status='available' AND township = $1 AND id <> $2
-       ORDER BY updated_at DESC LIMIT 4`, [row.township, id]),
-  ]);
-  // Website ကြည့်ရှုမှု — bot ဖယ် · IP တစ်ခု ၂၄ နာရီအတွင်း ၁ ကြိမ်သာ (unique visitor)
-  // fire-and-forget — page load ကို မထိခိုက်စေရန် · response ထဲမှာ DB ထဲက လက်ရှိတန်ဖိုး ပြသည်
-  countPropertyView(id, req).catch(() => {});
-  res.json({ property: row, media: withUrlAll(media.rows), related: related.rows });
+
+  res.status(201).json({ ok: true, wanted: row, message: 'ဝယ်လိုသည့် စာရင်း တင်ပြီးပါပြီ — အကျိုးဆောင် အဖွဲ့က မကြာမီ ဆက်သွယ်ပါမည်' });
 });
 
 // ---------------- PUBLIC LISTING REPORT (🚩 scam/spam သတင်းပို့) ----------------
-// Website မှ စာရင်းတစ်ခုကို သတင်းပို့နိုင်သည် — rate-limit (IP ၁ နာရီ ၅ ကြိမ်) ·
-// admin မှ /app/reports တွင် ကြည့်၍ ဖြေရှင်း (resolve) သို့မဟုတ် စာရင်း ဖျက် (takedown) လုပ်သည်
+// Website မှ စာရင်းတစ်ခုကို သတင်းပို့နိုင်သည် — rate-limit (IP ၁ နာရီ ၅ ကြိမ်)
 const reportLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 5, keyPrefix: 'report', message: 'သတင်းပို့မှု များလွန်းနေပါသည် — ခဏအကြာတွင် ပြန်ကြိုးစားပါ' });
 
 router.post('/properties/:id/report', reportLimit, async (req, res) => {
@@ -647,6 +726,33 @@ router.post('/properties/:id/report', reportLimit, async (req, res) => {
      String(b.name || '').trim().slice(0, 100), String(b.phone || '').trim().slice(0, 50)]
   );
   res.status(201).json({ ok: true, message: 'သတင်းပို့ပြီးပါပြီ — စီမံခန့်ခွဲသူအဖွဲ့က စစ်ဆေးပါမည်' });
+});
+
+// ---------------- PUBLIC PROPERTY DETAIL ----------------
+// ============================================================
+//  PUBLIC PROPERTY DETAIL — view counting (unique visitor)
+// ============================================================
+router.get('/properties/:id', async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const row = await q1(
+    `SELECT p.*,
+       COALESCE((SELECT full_name FROM users WHERE id = p.updated_by), (SELECT full_name FROM users WHERE id = p.created_by), '') AS last_editor_name
+     FROM properties p WHERE p.id = $1 AND p.is_active = true`, [id]);
+  if (!row) return res.status(404).json({ error: 'Property not found' });
+  // media + related — parallel · views counter ကို fire-and-forget လုပ်သည် (page load ကို မထိခိုက်စေရ)
+  const [media, related] = await Promise.all([
+    query(`SELECT * FROM property_media WHERE property_id = $1 ORDER BY is_cover DESC, id`, [id]),
+    query(
+      `SELECT id, title, code, price, rent_price, township, type, purpose, polygon_area_acres,
+         (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
+         ${COVER_POS_COL()} AS cover_pos
+       FROM properties p WHERE is_active=true AND status='available' AND township = $1 AND id <> $2
+       ORDER BY updated_at DESC LIMIT 4`, [row.township, id]),
+  ]);
+  // Website ကြည့်ရှုမှု — bot ဖယ် · IP တစ်ခု ၂၄ နာရီအတွင်း ၁ ကြိမ်သာ (unique visitor)
+  // fire-and-forget — page load ကို မထိခိုက်စေရန် · response ထဲမှာ DB ထဲက လက်ရှိတန်ဖိုး ပြသည်
+  countPropertyView(id, req).catch(() => {});
+  res.json({ property: row, media: withUrlAll(media.rows), related: related.rows });
 });
 
 // ---------------- PUBLIC SALES STATS (website chart) ----------------
@@ -766,27 +872,9 @@ router.post('/inquiries', inquiryLimit, async (req, res) => {
   const b = req.body || {};
   if (!b.name) return res.status(400).json({ error: 'အမည် ထည့်ရပါမည်' });
   if (!b.phone && !b.email) return res.status(400).json({ error: 'ဖုန်းနံပါတ် သို့မဟုတ် အီးမေးလ် ထည့်ရပါမည်' });
-  // Monetization — စာရင်းပိုင်ရှင် (agent) က တိုက်ရိုက် ဆက်သွယ်ခွင့်ရှိသူ မဟုတ်လျှင်
-  // မေးမြန်းချက်ကို Company (UMTK) မှတဆင့်သာ လက်ခံပြီး agent ၏ inbox ထဲ မပေါက်စေရ
-  let routedTo = 'agent';
-  try {
-    const pid = b.property_id ? parseInt(b.property_id, 10) : null;
-    if (pid) {
-      const ownerRow = await q1(
-        `SELECT u.id, u.plan_tier, u.plan_until FROM properties p
-         JOIN users u ON u.id = p.owner_user_id AND u.active = true
-         WHERE p.id = $1`, [pid]);
-      if (ownerRow) {
-        const cfg = await getMonetizationConfig();
-        if (!isEffectivelyPaid(ownerRow, cfg)) routedTo = 'company';
-      }
-    }
-  } catch (e) {
-    console.error('inquiry routing failed:', e.message);
-  }
   const row = await q1(
-    `INSERT INTO inquiries (property_id, name, phone, email, message, routed_to) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-    [b.property_id ? parseInt(b.property_id, 10) : null, b.name, b.phone || '', b.email || '', b.message || '', routedTo]
+    `INSERT INTO inquiries (property_id, name, phone, email, message) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+    [b.property_id ? parseInt(b.property_id, 10) : null, b.name, b.phone || '', b.email || '', b.message || '']
   );
 
   // CRM — မေးမြန်းလာသူကို Client အဖြစ် အလိုအလျောက် မှတ်တမ်းတင်ခြင်း (lead_source = website)
@@ -836,58 +924,6 @@ router.post('/inquiries', inquiryLimit, async (req, res) => {
   }
 });
 
-// ---------------- WANTED LISTING (ဝယ်လိုသူ လိုအပ်ချက်စာရင်း) ----------------
-// Buyer များက လိုချင်သော အိမ်ခြံမြေကို တင်နိုင်သည် — agents များက admin မှ ကြည့်၍ ကိုက်ညီသော စာရင်းနှင့် တွဲ/ဆက်သွယ်နိုင်
-const wantedLimit = rateLimit({ windowMs: 10 * 60 * 1000, max: 10, keyPrefix: 'wanted', message: 'တင်မှု များလွန်းနေပါသည် — ခဏအကြာတွင် ပြန်ကြိုးစားပါ' });
-router.post('/wanted', wantedLimit, async (req, res) => {
-  const b = req.body || {};
-  if (!b.name) return res.status(400).json({ error: 'အမည် ထည့်ရပါမည်' });
-  if (!b.phone && !b.email) return res.status(400).json({ error: 'ဖုန်းနံပါတ် သို့မဟုတ် အီးမေးလ် ထည့်ရပါမည်' });
-  const purpose = ['sale', 'rent', 'both'].includes(b.purpose) ? b.purpose : 'sale';
-  const currency = String(b.currency || 'MMK').toUpperCase().slice(0, 5) || 'MMK';
-  const row = await q1(
-    `INSERT INTO wanted_listings (name, phone, email, property_type, purpose, region, township,
-       budget_min, budget_max, currency, notes)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-    [b.name, b.phone || '', b.email || '', b.property_type || '', purpose, b.region || '', b.township || '',
-     b.budget_min != null && b.budget_min !== '' ? Number(b.budget_min) : null,
-     b.budget_max != null && b.budget_max !== '' ? Number(b.budget_max) : null,
-     currency, b.notes || '']
-  );
-
-  // CRM — တင်သူကို Client အဖြစ် အလိုအလျောက် မှတ်တမ်းတင်ခြင်း (lead_source = website · type က purpose အတိုင်း)
-  try {
-    let clientId = null;
-    const phone = (b.phone || '').trim();
-    const email = (b.email || '').trim();
-    if (phone || email) {
-      const existing = await q1(
-        `SELECT id FROM clients WHERE (phone <> '' AND phone = $1) OR (email <> '' AND email = $2) LIMIT 1`,
-        [phone, email]
-      );
-      if (existing) {
-        clientId = existing.id;
-      } else {
-        const type = purpose === 'rent' ? 'renter' : purpose === 'both' ? 'both' : 'buyer';
-        const created = await q1(
-          `INSERT INTO clients (name, phone, email, type, status, lead_source, notes, created_by)
-           VALUES ($1,$2,$3,$4,'new','website',$5,NULL) RETURNING id`,
-          [b.name, phone, email, type,
-           `Website မှ ဝယ်လိုသည့်စာရင်း — ${b.property_type || ''} ${b.notes || ''}`.trim().slice(0, 500)]
-        );
-        clientId = created.id;
-      }
-      await q1('UPDATE wanted_listings SET client_id = $1 WHERE id = $2', [clientId, row.id]);
-      row.client_id = clientId;
-    }
-  } catch (e) {
-    // Client ချိတ်ဆက်မှု မအောင်လျှင် တင်ထားသော စာရင်း မပျက်စေရ — log သာ ထားသည်
-    console.error('wanted->client link failed:', e.message);
-  }
-
-  res.status(201).json({ ok: true, wanted: row, message: 'ဝယ်လိုသည့် စာရင်း တင်ပြီးပါပြီ — အကျိုးဆောင် အဖွဲ့က မကြာမီ ဆက်သွယ်ပါမည်' });
-});
-
 // ---------------- PROPERTY ALERTS (စာရင်းအသစ် အကြောင်းကြားချက်) ----------------
 const alertLimit = rateLimit({ windowMs: 10 * 60 * 1000, max: 10, keyPrefix: 'alert', message: 'အကြောင်းကြားချက် စာရင်းသွင်းမှု များလွန်းနေပါသည် — ခဏအကြာတွင် ပြန်ကြိုးစားပါ' });
 
@@ -917,33 +953,34 @@ router.get('/alerts/unsubscribe', async (req, res) => {
 // ဓာတ်ပုံ download လုပ်တဲ့အခါ — (၁) အပေါ်ညာဘက်ထောင့်တွင် Company Logo watermark
 // (photo_watermark ဖွင့်ထားမှ) + (၂) အောက်ခြေ contact strip — ဖိုင်ထဲကို ရိုက်သွင်းပေးသည်။
 // (upload ချိန်တွင် မရိုက်တော့ပါ — မူရင်းပုံ သန့်သန့် သိမ်း၊ website က client overlay ဖြင့် ပြသည်)
+// watermark settings များကို တစ်ကြိမ်တည်း ဖတ်၍ download ရော preview ရော သုံးရန်
+async function readPhotoWmSettings() {
+  const rows = (await query(
+    `SELECT key, value FROM settings WHERE key = ANY($1::text[])`,
+    [['photo_watermark', 'photo_watermark_opacity', 'pdf_watermark_font', 'pdf_watermark_opacity']]
+  )).rows || [];
+  const kv = {};
+  for (const r of rows) kv[r.key] = r.value;
+  const wmOpacityNum = parseFloat(kv.photo_watermark_opacity);
+  const stripOpNum = parseFloat(kv.pdf_watermark_opacity);
+  return {
+    wmOn: String(kv.photo_watermark ?? '1') !== '0',
+    wmOpacity: Number.isFinite(wmOpacityNum) && wmOpacityNum >= 0 && wmOpacityNum <= 1 ? wmOpacityNum : 1,
+    stripFont: parseFloat(kv.pdf_watermark_font) > 0 ? parseFloat(kv.pdf_watermark_font) : 56,
+    stripOpacity: Number.isFinite(stripOpNum) && stripOpNum >= 0 ? Math.min(1, Math.max(0, stripOpNum)) : 0.14,
+  };
+}
+
 router.get('/download-photo/:filename', async (req, res) => {
   try {
     const { filename } = req.params;
     if (!filename || /[\\/\.]{2}|\.\./.test(filename)) return res.status(400).json({ error: 'Invalid filename' });
     const filePath = path.join(UPLOAD_DIR, 'photo', filename);
     if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Photo not found' });
-    const info = await getContactInfo();
-    const wmRow = await q1(`SELECT value FROM settings WHERE key = 'photo_watermark'`);
-    const wmOn = !wmRow || wmRow.value !== '0';
-    const hasContact = !!(info.company || info.phones.length || info.email || info.website);
-    if (!wmOn && !hasContact) {
-      // watermark ရော contact info ပါ မလိုအပ်ရင် မူရင်းပုံ ပြန်ပေး
-      return res.sendFile(filePath);
-    }
     const meta = await sharp(filePath).metadata();
     if (!meta.width || !meta.height) return res.sendFile(filePath);
-    const composites = [];
-    if (wmOn) {
-      const logoBuf = await getLogoBuffer();
-      const wm = await buildPhotoWatermarkComposite(meta, logoBuf);
-      if (wm && wm.length) composites.push(...wm);
-    }
-    if (hasContact) {
-      const { svg, stripH } = buildContactStripSvg(meta.width, info);
-      const strip = await sharp(Buffer.from(svg)).png().toBuffer();
-      composites.push({ input: strip, left: 0, top: Math.max(0, meta.height - stripH) });
-    }
+    const [info, wm] = await Promise.all([getContactInfo(), readPhotoWmSettings()]);
+    const composites = await buildPhotoDownloadComposites(meta, info, wm);
     if (!composites.length) return res.sendFile(filePath);
     const result = await sharp(filePath).composite(composites).toBuffer();
     const mime = filename.endsWith('.webp') ? 'image/webp' : filename.endsWith('.png') ? 'image/png' : 'image/jpeg';
@@ -953,6 +990,59 @@ router.get('/download-photo/:filename', async (req, res) => {
   } catch (e) {
     console.error('[download-photo] failed:', e.message);
     res.sendFile(path.join(UPLOAD_DIR, 'photo', req.params.filename));
+  }
+});
+
+// ⚡ Settings ရဲ့ နမူနာ ကြိုကြည့်ရှုမှု — Admin က watermark slider ပြောင်းတာနဲ့ download အစစ်မှာ
+// ရမည့် ရလဒ် (ထောင့် logo + အောက်ခြေ contact strip) ကို ချက်ချင်း မြင်ရအောင် sample ပုံပေါ်တွင် ပြသည်။
+// (တူညီသော buildPhotoDownloadComposites pipeline ကို သုံး၍ preview == download အစစ်)
+const SAMPLE_W = 1200;
+const SAMPLE_H = 800;
+let sampleBaseCache = null;
+function sampleSceneSvg() {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SAMPLE_W}" height="${SAMPLE_H}" viewBox="0 0 ${SAMPLE_W} ${SAMPLE_H}">` +
+    '<defs>' +
+    '<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8ec5f7"/><stop offset="1" stop-color="#edf7ff"/></linearGradient>' +
+    '<linearGradient id="grass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8ccd70"/><stop offset="1" stop-color="#3d8b41"/></linearGradient>' +
+    '</defs>' +
+    '<rect width="1200" height="470" fill="url(#sky)"/>' +
+    '<circle cx="160" cy="140" r="150" fill="#ffffff" opacity="0.4"/>' +
+    '<circle cx="160" cy="140" r="64" fill="#ffe28a"/>' +
+    '<rect y="450" width="1200" height="350" fill="url(#grass)"/>' +
+    '<path d="M0 520 Q210 400 430 500 T840 495 T1200 470 V560 H0 Z" fill="#aade97" opacity="0.85"/>' +
+    '<g stroke="#ffffff" stroke-opacity="0.6" stroke-width="3" fill="none">' +
+    '<rect x="90" y="585" width="250" height="160"/><rect x="360" y="585" width="250" height="160"/>' +
+    '<rect x="630" y="585" width="250" height="160"/><rect x="900" y="585" width="230" height="160"/>' +
+    '</g>' +
+    '<g fill="#d8eec4">' +
+    '<rect x="150" y="630" width="130" height="80"/><rect x="420" y="645" width="130" height="70"/>' +
+    '<rect x="690" y="625" width="130" height="95"/><rect x="950" y="640" width="120" height="75"/>' +
+    '</g>' +
+    '<circle cx="80" cy="535" r="26" fill="#2e7d32"/><circle cx="80" cy="560" r="30" fill="#256d29"/>' +
+    '<circle cx="560" cy="555" r="30" fill="#2e7d32"/><circle cx="1120" cy="530" r="24" fill="#2e7d32"/>' +
+    '</svg>';
+}
+async function getSampleBase() {
+  if (sampleBaseCache) return sampleBaseCache;
+  sampleBaseCache = await sharp(Buffer.from(sampleSceneSvg())).jpeg({ quality: 90 }).toBuffer();
+  return sampleBaseCache;
+}
+// နမူနာကြည့်ရှုမှု — public (logo/contact info များက website တွင် ပြီးသား public) — cache မလုပ်ရန် no-store
+router.get('/photo-watermark-preview', async (req, res) => {
+  try {
+    const [info, wm] = await Promise.all([getContactInfo(), readPhotoWmSettings()]);
+    const base = await getSampleBase();
+    const meta = { width: SAMPLE_W, height: SAMPLE_H };
+    const composites = await buildPhotoDownloadComposites(meta, info, wm);
+    const out = composites.length
+      ? await sharp(base).composite(composites).jpeg({ quality: 90 }).toBuffer()
+      : base;
+    res.set('Content-Type', 'image/jpeg');
+    res.set('Cache-Control', 'no-store');
+    res.send(out);
+  } catch (e) {
+    console.error('[photo-watermark-preview] failed:', e.message);
+    res.status(500).json({ error: e.message });
   }
 });
 

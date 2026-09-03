@@ -7,6 +7,14 @@ export const TYPE_LABELS = {
 export const STATUS_LABELS = {
   available: 'ရောင်းရန်/ငှားရန်', sold: 'ရောင်းပြီး', rented: 'ငှားပြီး', withdrawn: 'ရုပ်သိမ်း',
 };
+// Filter dropdown အတွက် — available ကို ရောင်းရန်/ငှားရန် ခွဲပြထားသည်
+export const STATUS_FILTER_OPTIONS = [
+  { value: 'available_sale', label: 'ရောင်းရန်' },
+  { value: 'available_rent', label: 'ငှားရန်' },
+  { value: 'sold', label: 'ရောင်းပြီး' },
+  { value: 'rented', label: 'ငှားပြီး' },
+  { value: 'withdrawn', label: 'ရုပ်သိမ်း' },
+];
 export const PURPOSE_LABELS = { sale: 'ရောင်းရန်', rent: 'ငှားရန်', both: 'နှစ်မျိုးလုံး' };
 export const UNIT_LABELS = { acres: 'ဧက', sqft: 'စတုရန်းပေ', sqm: 'စတုရန်းမီတာ', perches: 'ပေစတုရန်း' };
 export const CLIENT_TYPE_LABELS = { buyer: 'ဝယ်သူ', seller: 'ရောင်းသူ', renter: 'ငှားသူ', landlord: 'အိမ်ရှင်', both: 'နှစ်မျိုးလုံး' };
@@ -23,7 +31,7 @@ export const LEAD_SOURCE_OPTIONS = [
 export const ROLE_LABELS = { admin: 'အက်ဒမင်', manager: 'မန်နေဂျာ', staff: 'ဝန်ထမ်း', viewer: 'ကြည့်ရှုသူ' };
 export const AREA_UNITS = ['acres', 'sqft', 'sqm', 'perches'];
 export const PROPERTY_TYPES = ['house', 'land', 'condo', 'farm', 'shop', 'office', 'other'];
-export const CURRENCIES = ['MMK', 'USD', 'THB', 'CNY', 'SGD', 'EUR', 'JPY'];
+export const CURRENCIES = ['MMK', 'USD', 'THB', 'SGD', 'EUR', 'JPY'];
 export const FACINGS = ['တောင်', 'မြောက်', 'အရှေ့', 'အနောက်', 'အရှေ့တောင်', 'အနောက်တောင်', 'အရှေ့မြောက်', 'အနောက်မြောက်'];
 
 export const FEATURE_OPTIONS = [
@@ -102,8 +110,14 @@ export function fmtAreaNum(v) {
 
 export function areaText(p) {
   if (!p) return '—';
+  // အနံ × အလျား (dim_width × dim_length) — ဥပမာ 40×60 ပေ
+  const w = p.dim_width, l = p.dim_length;
+  if (w && l) return `${Number(w)}×${Number(l)} ပေ`;
+  if (w) return `${Number(w)} ပေ`;
+  if (l) return `${Number(l)} ပေ`;
+  // dim မရှိရင် ဧရိယာ ပြန်ပြ
+  if (p.area_value) return `${Number(p.area_value).toLocaleString(undefined, { maximumFractionDigits: 3 })} ${UNIT_LABELS[p.area_unit] || p.area_unit}`;
   if (p.area_computed) return `${Number(p.area_computed).toLocaleString(undefined, { maximumFractionDigits: 3 })} ဧက (မြေပုံတွက်ချက်)`;
-  if (p.area_value) return `${Number(p.area_value).toLocaleString()} ${UNIT_LABELS[p.area_unit] || p.area_unit}`;
   if (p.polygon_area_acres) return `${Number(p.polygon_area_acres).toLocaleString(undefined, { maximumFractionDigits: 3 })} ဧက`;
   return '—';
 }
@@ -154,6 +168,6 @@ export function fmtNum(n, currency = 'MMK') {
   const num = Number(n);
   if (isNaN(num)) return '—';
   if (currency === 'MMK') return formatMMKAmount(num);
-  const sym = currency === 'USD' ? '$' : currency === 'THB' ? '฿' : currency === 'CNY' ? 'CN¥' : currency === 'SGD' ? 'S$' : currency === 'EUR' ? '€' : currency === 'JPY' ? '¥' : '';
+  const sym = currency === 'USD' ? '$' : currency === 'THB' ? '฿' : currency === 'SGD' ? 'S$' : currency === 'EUR' ? '€' : currency === 'JPY' ? '¥' : '';
   return `${sym}${num.toLocaleString()}`;
 }

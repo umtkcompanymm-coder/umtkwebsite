@@ -7,7 +7,6 @@ import crypto from 'crypto';
 import { query, q1 } from '../db.js';
 import { getSmtpConfig, sendMail, escapeHtml } from './mail.js';
 import { isTelegramEnabled, sendMessage } from './telegram.js';
-import { priceToKyat, priceTextFor } from './exchangeRates.js';
 
 const SITE_URL = () => (process.env.SITE_URL || 'http://localhost:3001').replace(/\/$/, '');
 
@@ -41,7 +40,7 @@ export async function unsubscribeAlert(token) {
 export async function runAlertJob() {
   try {
     const rows = await query(
-      `SELECT p.id, p.title, p.code, p.township, p.region, p.purpose, p.type, p.price, p.currency, p.created_at
+      `SELECT p.id, p.title, p.code, p.township, p.region, p.purpose, p.type, p.price, p.created_at
        FROM properties p
        WHERE p.is_active = true
          AND p.created_at > now() - interval '24 hours'
@@ -56,7 +55,7 @@ export async function runAlertJob() {
     let sent = 0;
     for (const p of rows.rows) {
       for (const a of subs.rows) {
-        if (!(await matches(a, p))) continue;
+        if (!matches(a, p)) continue;
         // တစ်ခါပို့ပြီးသော စာရင်းကို ထပ်မပို့ — last_notified_at ပြီးနောက် ပေါ်ခဲ့သော စာရင်းသာ
         if (a.last_notified_at && new Date(p.created_at) <= new Date(a.last_notified_at)) continue;
         const ok = await notifyOne(a, p);
@@ -75,18 +74,14 @@ export async function runAlertJob() {
   }
 }
 
-// filter ကိုက်ညီမှု — ဈေးနှိုင်းယှဉ်ချက် ကို ကျပ် (MMK) ဖြင့် ပြုလုပ်သည်။
-// buyer က max_price_lakh (သိန်း) ထည့်ထားသည် → ကျပ်သို့ ပြောင်းပြီး (lakh × 100,000) သိမ်းထားသည် —
-// USD/THB/CNY စသည် ဖြင့် သွင်းထားသော စာရင်း ဖြစ်လျှင် ထို ဈေးကို ငွေလဲနှုန်းဖြင့် ကျပ်သို့ ပြောင်း၍ နှိုင်းယှဉ်သည်
-// (rate မရှိသော ငွေကြေး → ဈေးအပိုင်း ခွင့်ပြု — စာရင်း မပျောက်)
-async function matches(a, p) {
+function matches(a, p) {
   if (a.township && p.township && String(p.township) !== a.township) return false;
   if (a.region && p.region && String(p.region) !== a.region) return false;
   if (a.purpose && p.purpose && String(p.purpose) !== a.purpose && !(a.purpose === 'both' && p.purpose !== 'rent' && p.purpose !== 'sale')) return false;
   if (a.type && p.type && String(p.type) !== a.type) return false;
-  if (a.max_price && p.price != null && !(p.purpose === 'rent')) { // ငှားစာရင်း ဈေးနှိုင်းယှဉ်မှု မလို
-    const kyat = await priceToKyat(p.price, p.currency);
-    if (kyat != null && kyat > Number(a.max_price)) return false;
+  if (a.max_price && p.price != null) {
+    const maxKyat = Number(a.max_price);
+    if (Number(p.price) > maxKyat && !(p.purpose === 'rent')) return false; // ငှားစာရင်း ဈေးနှိုင်းယှဉ်မှု မလို
   }
   return true;
 }
@@ -100,7 +95,7 @@ async function notifyOne(a, p) {
       const cfg = await getSmtpConfig();
       if (cfg) {
         const company = escapeHtml(process.env.COMPANY_NAME || 'အိမ်ခြံမြေစနစ်');
-        const price = p.price ? ` · ${priceTextFor(p.price, p.currency)}` : '';
+        const price = p.price ? ` · ${Math.round(Number(p.price) / 100000).toLocaleString()} သိန်း` : '';
         const html = `
           <div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden">
             <div style="background:#1d4ed8;color:#fff;padding:14px 20px"><b>🏠 ${company} — စာရင်းအသစ် 🔔</b></div>
@@ -123,7 +118,7 @@ async function notifyOne(a, p) {
       if (await isTelegramEnabled()) {
         const txt = [
           `🏠 <b>${escapeHtml(title)}</b>`,
-          `📍 ${escapeHtml([p.township, p.region].filter(Boolean).join(', ') || '—')}${p.price ? ` · ${priceTextFor(p.price, p.currency)}` : ''}`,
+          `📍 ${escapeHtml([p.township, p.region].filter(Boolean).join(', ') || '—')}${p.price ? ` · ${Math.round(Number(p.price) / 100000).toLocaleString()} သိန်း` : ''}`,
           ``,
           `<a href="${url}">စာရင်းကြည့်ရန် →</a>`,
         ].join('\n');

@@ -8,7 +8,7 @@ import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import { SkTableRows } from '../../components/Skeleton.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
-import { TYPE_LABELS, STATUS_LABELS, UNIT_LABELS, OPTION_DEFAULTS, mergeDropdowns, areaText, priceText, CURRENCIES } from '../../components/Labels.jsx';
+import { TYPE_LABELS, STATUS_LABELS, STATUS_FILTER_OPTIONS, UNIT_LABELS, OPTION_DEFAULTS, mergeDropdowns, areaText, priceText } from '../../components/Labels.jsx';
 import {
   IconSearch, IconPlus, IconDownload, IconUpload, IconCompare, IconEdit, IconTrash, IconHome, IconEye, IconDoc, IconMail,
 } from '../../components/Icons.jsx';
@@ -187,6 +187,10 @@ function autoDetect(headers, fieldKey) {
   return '';
 }
 
+// ဈေးနှုန်း filter များ — သိန်းဖြင့် ရိုက်သွင်းသည် (ဇယားပြမှု နှင့် တူညီ) · server သို့ ကျပ် (×100000) အဖြစ် ပို့ရန်
+const lakhToKyat = (v) => (v === '' || v === null || v === undefined ? '' : String(Math.round(Number(v) * 100000)));
+const withPriceLakh = (f) => ({ ...f, min_price: lakhToKyat(f.min_price), max_price: lakhToKyat(f.max_price) });
+
 export default function Properties() {
   const { toast } = useToast();
   const confirm = useConfirm();
@@ -201,8 +205,7 @@ export default function Properties() {
   });
   const [data, setData] = useState({ items: [], total: 0 });
   const [loading, setLoading] = useState(true);
-  // currency — staff ၏ မူလငွေကြေး (localStorage မှတ်မိသည် — "umtk:props-currency"): ထိုငွေကြေးဖြင့် စာရင်းများ စစ်ပြီး ပြသည်
-  const [filters, setFilters] = useState({ q: '', type: '', status: '', purpose: '', land_type: '', doc_type: '', region: '', township: '', ward: '', agent: '', min_price: '', max_price: '', min_area: '', max_area: '', currency: (typeof localStorage !== 'undefined' ? localStorage.getItem('umtk:props-currency') : '') || '' });
+  const [filters, setFilters] = useState({ q: '', type: '', status: '', purpose: '', land_type: '', doc_type: '', region: '', township: '', ward: '', agent: '', min_price: '', max_price: '', min_area: '', max_area: '' });
   const [page, setPage] = useState(1);
   // ကော်လံအလိုက် စီခြင်း — ဈေးနှုန်း (price) · Last Update (updated_at) · ကြည့်ရှုမှု (views) — export အစီအစဉ်ကိုပါ သက်ရောက်သည်
   const [sort, setSort] = useState('created_at');
@@ -272,7 +275,7 @@ export default function Properties() {
     setLoading(true);
     try {
       const params = new URLSearchParams({ page, per_page: 15, sort, dir });
-      for (const [k, v] of Object.entries(filters)) if (v) params.set(k, v);
+      for (const [k, v] of Object.entries(withPriceLakh(filters))) if (v) params.set(k, v);
       const res = await api.get(`/api/properties?${params}`);
       setData(res);
     } catch (e) {
@@ -295,12 +298,7 @@ export default function Properties() {
   // cascade — ရွေးစာရင်းများ (တိုင်း → မြို့နယ် → ရပ်ကွက်)
   const townshipOpts = filters.region ? (locs.townshipsByRegion[filters.region] || []) : locs.townships;
   const wardOpts = filters.township ? (locs.wardsByTownship[filters.township] || []) : locs.wards;
-  // ငွေကြေး quick-switch — ရွေးလိုက်လျှင် filter လည်း သက်ရောက် · နောက်တစ်ကြိမ် ဝင်လျှင် မှတ်မိသည် (default)
-  const setCurrency = (v) => {
-    setF('currency', v);
-    try { if (v) localStorage.setItem('umtk:props-currency', v); else localStorage.removeItem('umtk:props-currency'); } catch { /* private mode */ }
-  };
-  const resetFilters = () => { setQInput(''); setFilters({ q: '', type: '', status: '', purpose: '', land_type: '', doc_type: '', region: '', township: '', ward: '', agent: '', min_price: '', max_price: '', min_area: '', max_area: '', currency: '' }); setPage(1); };
+  const resetFilters = () => { setQInput(''); setFilters({ q: '', type: '', status: '', purpose: '', land_type: '', doc_type: '', region: '', township: '', ward: '', agent: '', min_price: '', max_price: '', min_area: '', max_area: '' }); setPage(1); };
 
   const toggleSelect = (id) => {
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : s.length < 4 ? [...s, id] : s));
@@ -425,43 +423,9 @@ export default function Properties() {
     } catch (e) { toast(e.message, 'error'); }
   };
 
-  // ⭐ ထိပ်တန်း ကြော်ငြာ (featured/promoted) — featured_until ရက်အထိ website ရှေ့မျက်နှာစာတွင် တွန်းပြသည်
-  const [featuredFor, setFeaturedFor] = useState(null); // modal ဖွင့်ထားသော စာရင်း
-  const [featuredUntil, setFeaturedUntil] = useState('');  // datetime-local input တန်ဖိုး
-  const openFeatured = (p) => {
-    setFeaturedFor(p);
-    // လက်ရှိ featured_until ရှိလျှင် input တွင် ပြန်ဖြည့် (local datetime) — မရှိလျှင် default +7 ရက်
-    const cur = p.featured_until ? new Date(p.featured_until) : new Date(Date.now() + 7 * 864e5);
-    const pad = (n) => String(n).padStart(2, '0');
-    setFeaturedUntil(`${cur.getFullYear()}-${pad(cur.getMonth() + 1)}-${pad(cur.getDate())}T${pad(cur.getHours())}:${pad(cur.getMinutes())}`);
-  };
-  const setFeaturedPreset = (days) => {
-    const d = new Date(Date.now() + days * 864e5);
-    const pad = (n) => String(n).padStart(2, '0');
-    setFeaturedUntil(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`);
-  };
-  const saveFeatured = async () => {
-    if (!featuredFor) return;
-    try {
-      const res = await api.patch(`/api/properties/${featuredFor.id}/featured`, { featured_until: featuredUntil });
-      toast(res.property.featured_until ? t('⭐ ထိပ်တန်း ကြော်ငြာ ဖွင့်ပြီးပါပြီ') : t('⭐ ထိပ်တန်း ကြော်ငြာ ရပ်ပြီးပါပြီ'));
-      setFeaturedFor(null);
-      load();
-    } catch (e) { toast(e.message, 'error'); }
-  };
-  const unfeature = async () => {
-    if (!featuredFor) return;
-    try {
-      await api.patch(`/api/properties/${featuredFor.id}/featured`, { featured_until: null });
-      toast(t('⭐ ထိပ်တန်း ကြော်ငြာ ရပ်ပြီးပါပြီ'));
-      setFeaturedFor(null);
-      load();
-    } catch (e) { toast(e.message, 'error'); }
-  };
-
   const exportUrl = (() => {
     const p = new URLSearchParams();
-    for (const [k, v] of Object.entries(filters)) if (v) p.set(k, v);
+    for (const [k, v] of Object.entries(withPriceLakh(filters))) if (v) p.set(k, v);
     p.set('sort', sort);
     p.set('dir', dir);
     return `/api/properties/export?${p}`;
@@ -493,7 +457,7 @@ export default function Properties() {
     if (!emailTo.trim()) { toast(t('Email လိပ်စာ ထည့်ပါ'), 'warning'); return; }
     setSending(true);
     try {
-      const res = await api.post('/api/properties/email', { recipient: emailTo.trim(), cols: pdfCols.join(','), sort, dir, ...filters });
+      const res = await api.post('/api/properties/email', { recipient: emailTo.trim(), cols: pdfCols.join(','), sort, dir, ...withPriceLakh(filters) });
       toast(res.message || t('Email ပို့ပြီးပါပြီ'));
       setEmailTo('');
       setShowEmail(false);
@@ -547,22 +511,13 @@ export default function Properties() {
       )}
 
       <div className="filter-bar mb-4">
-        {/* မူလငွေကြေး quick-switch — staff က မိမိအသုံးပြုသော ငွေကြေးရွေး → ထိုငွေကြေးစာရင်းများသာ ပြ · မှတ်မိသည် */}
-        <SearchableSelect
-          options={CURRENCIES.map((c) => ({ value: c, label: c }))}
-          value={filters.currency}
-          onChange={setCurrency}
-          emptyLabel={t('ငွေကြေး အားလုံး')}
-          placeholder={t('💱 ငွေကြေး')}
-          style={{ minWidth: 150 }}
-        />
         <div className="search-box" style={{ flex: '2 1 240px' }}>
           <IconSearch />
           <input className="input" placeholder={t('Key Search — ခေါင်းစဉ်၊ ကုဒ်၊ မြို့နယ်၊ လိပ်စာ၊ ပိုင်ရှင်…')}
             value={qInput} onChange={(e) => setQInput(e.target.value)} />
         </div>
         <SearchableSelect options={typeOptions.map((o) => ({ value: o.key, label: o.label }))} value={filters.type} onChange={(v) => setF('type', v)} emptyLabel={t('အမျိုးအစားအားလုံး')} placeholder={t('အမျိုးအစား')} />
-        <SearchableSelect options={Object.entries(STATUS_LABELS).map(([k, v]) => ({ value: k, label: v }))} value={filters.status} onChange={(v) => setF('status', v)} emptyLabel={t('အခြေအနေအားလုံး')} placeholder={t('အခြေအနေ')} />
+        <SearchableSelect options={STATUS_FILTER_OPTIONS} value={filters.status} onChange={(v) => setF('status', v)} emptyLabel={t('အခြေအနေအားလုံး')} placeholder={t('အခြေအနေ')} />
         <SearchableSelect options={Object.entries(PURPOSE_LABELS).map(([k, v]) => ({ value: k, label: v }))} value={filters.purpose} onChange={(v) => setF('purpose', v)} emptyLabel={t('ရည်ရွယ်ချက်အားလုံး')} placeholder={t('ရည်ရွယ်ချက်')} />
         <SearchableSelect options={OPTIONS.land_types || []} value={filters.land_type} onChange={(v) => setF('land_type', v)} emptyLabel={t('မြေအမျိုးအစားအားလုံး')} placeholder={t('မြေအမျိုးအစား')} />
         <SearchableSelect options={OPTIONS.doc_types || []} value={filters.doc_type} onChange={(v) => setF('doc_type', v)} emptyLabel={t('စာရွက်စာတမ်းအားလုံး (ဂရံ)')} placeholder={t('စာရွက်စာတမ်း')} />
@@ -574,9 +529,9 @@ export default function Properties() {
           if (filters.ward && ws.length && !ws.includes(filters.ward)) setF('ward', '');
         }} emptyLabel={t('မြို့နယ်အားလုံး')} placeholder={t('မြို့နယ်')} />
         <SearchableSelect options={wardOpts} value={filters.ward} onChange={(v) => setF('ward', v)} emptyLabel={t('ရပ်ကွက်အားလုံး')} placeholder={t('ရပ်ကွက်/ကျေးရွာ')} />
-        <input className="input" type="number" placeholder={t('ဈေး အနည်းဆုံး')} value={filters.min_price} onChange={(e) => setF('min_price', e.target.value)} style={{ width: 130 }} />
-        <input className="input" type="number" placeholder={t('ဈေး အများဆုံး')} value={filters.max_price} onChange={(e) => setF('max_price', e.target.value)} style={{ width: 130 }} />
-        <input className="input" type="number" placeholder={t('ဧက အနည်းဆုံး')} value={filters.min_area} onChange={(e) => setF('min_area', e.target.value)} style={{ width: 130 }} />
+        <input className="input" type="number" min="0" placeholder={t('ဈေး အနည်းဆုံး (သိန်း)')} value={filters.min_price} onChange={(e) => setF('min_price', e.target.value)} style={{ width: 150 }} />
+        <input className="input" type="number" min="0" placeholder={t('ဈေး အများဆုံး (သိန်း)')} value={filters.max_price} onChange={(e) => setF('max_price', e.target.value)} style={{ width: 150 }} />
+
         <SearchableSelect options={agents.map((a) => ({ value: a.name, label: a.name }))} value={filters.agent} onChange={(v) => setF('agent', v)} emptyLabel={t('အကျိုးဆောင်အားလုံး')} placeholder={t('အကျိုးဆောင်')} />
         <button className="btn btn-ghost btn-sm" onClick={resetFilters}>
           {activeFilterCount ? `${t('ရှင်းမည်')} (${activeFilterCount})` : t('ရှင်းမည်')}
@@ -593,10 +548,10 @@ export default function Properties() {
                 <th style={{ minWidth: colWidths[1] }}>{t('အိမ်ခြံမြေ')}<ResizeHandle idx={1} onResize={startResize} /></th>
                 <th style={{ minWidth: colWidths[2] }}>{t('အမျိုးအစား')}<ResizeHandle idx={2} onResize={startResize} /></th>
                 <th style={{ minWidth: colWidths[3] }}>{t('အခြေအနေ')}<ResizeHandle idx={3} onResize={startResize} /></th>
-                <th style={{ minWidth: colWidths[4] }}>{t('မြို့နယ်')}<ResizeHandle idx={4} onResize={startResize} /></th>
-                <th style={{ minWidth: colWidths[5] }}>{t('ရပ်ကွက်')}<ResizeHandle idx={5} onResize={startResize} /></th>
-                <th style={{ minWidth: colWidths[6] }}>{t('ဧရိယာ')}<ResizeHandle idx={6} onResize={startResize} /></th>
-                <SortTh col="price" style={{ minWidth: colWidths[7] }}>{t('ဈေးနှုန်း')}{filters.currency ? ` (${filters.currency})` : ''}<ResizeHandle idx={7} onResize={startResize} /></SortTh>
+                <SortTh col="township" style={{ minWidth: colWidths[4] }}>{t('မြို့နယ်')}<ResizeHandle idx={4} onResize={startResize} /></SortTh>
+                <SortTh col="ward_village" style={{ minWidth: colWidths[5] }}>{t('ရပ်ကွက်')}<ResizeHandle idx={5} onResize={startResize} /></SortTh>
+                <SortTh col="area_value" style={{ minWidth: colWidths[6] }}>{t('ဧရိယာ')}<ResizeHandle idx={6} onResize={startResize} /></SortTh>
+                <SortTh col="price" style={{ minWidth: colWidths[7] }}>{t('ဈေးနှုန်း')}<ResizeHandle idx={7} onResize={startResize} /></SortTh>
                 <th style={{ minWidth: colWidths[8] }}>{t('အရောင်းအဝယ်')}<ResizeHandle idx={8} onResize={startResize} /></th>
                 <SortTh col="updated_at" style={{ minWidth: colWidths[9] }}>Last Update<ResizeHandle idx={9} onResize={startResize} /></SortTh>
                 <SortTh col="views" style={{ minWidth: colWidths[10] }}>{t('ကြည့်ရှုမှု')}<ResizeHandle idx={10} onResize={startResize} /></SortTh>
@@ -620,11 +575,6 @@ export default function Properties() {
                       <div className="col" style={{ gap: 1 }}>
                         <span className="bold">{p.title}</span>
                         <span className="text-xs mono muted">{p.code}</span>
-                        {p.featured && (
-                          <span className="badge" style={{ background: 'color-mix(in srgb, #d97706 14%, transparent)', color: '#b45309', border: '1px solid color-mix(in srgb, #d97706 40%, transparent)', marginTop: 3 }} title={p.featured_until ? `${t('ထိပ်တန်း ကြော်ငြာ သက်တမ်း')}: ${fmtDateTime(p.featured_until)}` : ''}>
-                            ⭐ {t('ထိပ်တန်း')}{p.featured_until ? ` · ${timeAgoShort(p.featured_until)}` : ''}
-                          </span>
-                        )}
                         {p.agent_name && (
                           <span className="text-xs" style={{ color: 'var(--text-3)' }}>👤 {t('အကျိုးဆောင်')}: {p.agent_name}</span>
                         )}
@@ -632,7 +582,7 @@ export default function Properties() {
                     </div>
                   </td>
                   <td><span className={`badge badge-${p.type}`}>{TYPE_LABELS[p.type] || p.type}</span></td>
-                  <td><span className={`badge badge-${p.status}`}>{STATUS_LABELS[p.status] || p.status}</span></td>
+                  <td><span className={`badge badge-${p.status}`}>{p.status === 'available' ? (PURPOSE_LABELS[p.purpose] || STATUS_LABELS[p.status]) : STATUS_LABELS[p.status] || p.status}</span></td>
                   <td style={{ whiteSpace: 'nowrap' }}>{p.township || '—'}</td>
                   <td className="text-sm">{p.ward_village || '—'}</td>
                   <td className="text-sm">{areaText(p)}</td>
@@ -653,9 +603,6 @@ export default function Properties() {
                   </td>
                   <td onClick={(e) => e.stopPropagation()}>
                     <div className="row" style={{ gap: 5 }}>
-                      <button className={`icon-btn${p.featured ? ' featured-on' : ''}`} title={p.featured ? t('ထိပ်တန်း ကြော်ငြာ ပြင်ရန်') : t('ထိပ်တန်း ကြော်ငြာ တင်ရန်')} onClick={() => openFeatured(p)} style={p.featured ? { color: '#d97706' } : undefined}>
-                        ⭐
-                      </button>
                       <Link className="icon-btn" to={`/app/properties/${p.id}`} title={t('ကြည့်ရန်')}><IconEye /></Link>
                       <Link className="icon-btn" to={`/app/properties/${p.id}/edit`} title={t('ပြင်ရန်')}><IconEdit /></Link>
                       <button className="icon-btn danger" title={t('ဖျက်ရန်')} onClick={() => del(p)}><IconTrash /></button>
@@ -949,34 +896,6 @@ export default function Properties() {
               </div>
             )}
           </div>
-        )}
-      </Modal>
-
-      {/* ⭐ ထိပ်တန်း ကြော်ငြာ (featured) modal — ရက်သတ်မှတ်၍ website ရှေ့မျက်နှာစာတွင် တွန်းပြရန် */}
-      <Modal open={!!featuredFor} onClose={() => setFeaturedFor(null)} title={t('⭐ ထိပ်တန်း ကြော်ငြာ တင်ရန်')} size="sm"
-        footer={
-          <div className="row">
-            {featuredFor?.featured && (
-              <button className="btn btn-ghost" onClick={unfeature} style={{ marginRight: 'auto', color: 'var(--danger)' }}>🗑 {t('ထိပ်တန်းမှ ဖယ်ရန်')}</button>
-            )}
-            <button className="btn btn-ghost" onClick={() => setFeaturedFor(null)}>{t('ပိတ်မည်')}</button>
-            <button className="btn btn-primary" onClick={saveFeatured}>{t('💾 သိမ်းမည်')}</button>
-          </div>
-        }>
-        {featuredFor && (
-          <>
-            <div className="text-sm bold mb-2">🏠 {featuredFor.title} <span className="mono muted">{featuredFor.code}</span></div>
-            <p className="muted text-sm mb-3">{t('ဤစာရင်းကို သတ်မှတ်ထားသော ရက်အထိ website ရှေ့မျက်နှာစာ (ထိပ်တန်း) တွင် ပြသပါမည် — သက်တမ်း ကုန်လျှင် အလိုအလျောက် ဖယ်ပေးပါသည်။')}</p>
-            <div className="field">
-              <label>{t('သက်တမ်း ကုန်ဆုံးမည့် ရက်/အချိန်')}</label>
-              <input type="datetime-local" className="input" value={featuredUntil} onChange={(e) => setFeaturedUntil(e.target.value)} />
-            </div>
-            <div className="row mt-2" style={{ gap: 8, flexWrap: 'wrap' }}>
-              <button className="btn btn-sm btn-outline" onClick={() => setFeaturedPreset(1)}>1 {t('ရက်')}</button>
-              <button className="btn btn-sm btn-outline" onClick={() => setFeaturedPreset(7)}>7 {t('ရက်')}</button>
-              <button className="btn btn-sm btn-outline" onClick={() => setFeaturedPreset(30)}>30 {t('ရက်')}</button>
-            </div>
-          </>
         )}
       </Modal>
     </div>

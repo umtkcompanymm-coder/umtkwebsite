@@ -13,7 +13,7 @@ import { useSettings } from '../../context/SettingsContext.jsx';
 import Modal from '../../components/Modal.jsx';
 import MediaUploader from '../../components/MediaUploader.jsx';
 import MapDrawer from '../../components/MapDrawer.jsx';
-import { TYPE_LABELS, STATUS_LABELS, UNIT_LABELS, areaText, priceText, fmtNum, CLIENT_TYPE_LABELS, docMeta, CURRENCIES } from '../../components/Labels.jsx';
+import { TYPE_LABELS, STATUS_LABELS, UNIT_LABELS, areaText, priceText, fmtNum, CLIENT_TYPE_LABELS, docMeta } from '../../components/Labels.jsx';
 import { fmtDate, fmtDateTime, timeAgo, toYmd } from '../../api.js';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import ImgFallback from '../../components/ImgFallback.jsx';
@@ -124,7 +124,7 @@ export default function PropertyDetail() {
   const [clients, setClients] = useState([]);
   const [lbIndex, setLbIndex] = useState(null);
   const [viewHistory, setViewHistory] = useState([]);
-  const [showSocial, setShowSocial] = useState(false); // 📱 FB/TikTok/Video Script ထုတ်ပေးရန်
+  const [showSocial, setShowSocial] = useState(false); // 📱 Script Studio — FB/TikTok/Video Script ထုတ်ပေးရန်
   // မူလပုံ ပြသပုံ (focal point) ချိန်ညှိရန် — ရွေးထားသော ပုံ
   const [coverPosFor, setCoverPosFor] = useState(null);
   // Online ကြော်ငြာမှတ်တမ်း (Ads) — ထည့်/ပြင်/ဖျက်
@@ -249,7 +249,7 @@ export default function PropertyDetail() {
         <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
           <ChatButtons s={s} p={p} compact />
           <PropertySocialLinks p={p} />
-          <button className="btn btn-accent btn-sm" onClick={() => setShowSocial(true)} title={t('Facebook Post + TikTok Caption + Video Script ထုတ်ပေးရန်')}>✨ {t('FB/TikTok ပစ္စည်း')}</button>
+          <button className="btn btn-accent btn-sm" onClick={() => setShowSocial(true)} title={t('Script Studio မှ FB/TikTok + Video Script ထုတ်ပေးရန်')}>✨ {t('FB/TikTok Script')}</button>
           <button className={`btn btn-outline ${p.is_active ? '' : 'danger-outline'}`} onClick={toggleActive} title={t('Website တွင် ပြမပြ ချိန်ရန်')}>
             {p.is_active ? t('🔓 အရောင်းဖွင့်ထား') : t('🔒 အရောင်းပိတ်ထား')}
           </button>
@@ -315,7 +315,7 @@ export default function PropertyDetail() {
                 </ResponsiveContainer>
               </div>
             )}
-            <div className="text-sm muted" style={{ marginTop: 8 }}>{t('စုစုပေါင်း')} {viewHistory.reduce((a, x) => a + x.views, 0)} {t('ကြိမ်')}</div>
+            <div className="text-sm muted" style={{ marginTop: 8 }}>{t('စုစုပေါင်း')} {viewHistory.reduce((a, x) => a + Number(x.views || 0), 0)} {t('ကြိမ်')}</div>
           </div>
         </div>
       )}
@@ -492,7 +492,7 @@ export default function PropertyDetail() {
         <div className="card card-pad">
           <div className="card-title">{t('အချက်အလက် ပြောင်းလဲမှုမှတ်တမ်း')}</div>
           {!data.history.length && <div className="empty">{t('ပြောင်းလဲမှု မရှိသေးပါ')}</div>}
-          <div className="timeline">
+          <div className="timeline tl-cards">
             {data.history.map((h) => (
               <div key={h.id} className="tl-item">
                 <div className="row-between">
@@ -532,16 +532,16 @@ export default function PropertyDetail() {
                   <th style={{ minWidth: colWidths[7] }}>{t('မှတ်စု')}<ResizeHandle idx={7} onResize={startResize} /></th>
                 </tr></thead>
                 <tbody>
-                  {data.transactions.map((t, i) => (
-                    <tr key={t.id}>
+                  {data.transactions.map((tx, i) => (
+                    <tr key={tx.id}>
                       <td className="muted">{i + 1}</td>
-                      <td><span className={`badge badge-${t.kind}`}>{t.kind === 'sale' ? t('ရောင်း') : t('ငှား')}</span></td>
-                      <td>{t.client_name || '—'}</td>
-                      <td className="bold">{fmtNum(t.price, t.currency)}</td>
-                      <td>{fmtNum(t.commission)}</td>
-                      <td>{fmtDate(t.deal_date)}</td>
-                      <td><span className={`badge badge-${t.status}`}>{STATUS_LABELS[t.status] || t.status}</span></td>
-                      <td className="text-sm muted" style={{ maxWidth: 200 }}>{t.notes}</td>
+                      <td><span className={`badge badge-${tx.kind}`}>{tx.kind === 'sale' ? t('ရောင်း') : t('ငှား')}</span></td>
+                      <td>{tx.client_name || '—'}</td>
+                      <td className="bold">{fmtNum(tx.price, tx.currency)}</td>
+                      <td>{fmtNum(tx.commission)}</td>
+                      <td>{fmtDate(tx.deal_date)}</td>
+                      <td><span className={`badge badge-${tx.status}`}>{STATUS_LABELS[tx.status] || tx.status}</span></td>
+                      <td className="text-sm muted" style={{ maxWidth: 200 }}>{tx.notes}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -570,7 +570,7 @@ export default function PropertyDetail() {
                 <div className="field"><label>{t('ဖုန်း')}</label><input className="input" value={adForm.agent_phone} onChange={(e) => setAdForm({ ...adForm, agent_phone: e.target.value })} /></div>
                 <div className="field"><label>{t('ကြော်ငြာဈေး')}</label><input className="input" type="number" value={adForm.price} onChange={(e) => setAdForm({ ...adForm, price: e.target.value })} /></div>
                 <div className="field"><label>{t('ငွေကြေး')}</label>
-                  <SearchableSelect options={CURRENCIES} value={adForm.currency} onChange={(v) => setAdForm({ ...adForm, currency: v })} placeholder={t('ငွေကြေး')} />
+                  <SearchableSelect options={['MMK', 'USD', 'THB', 'SGD']} value={adForm.currency} onChange={(v) => setAdForm({ ...adForm, currency: v })} placeholder={t('ငွေကြေး')} />
                 </div>
                 <div className="field" style={{ gridColumn: 'span 2' }}><label>{t('မှတ်စု')}</label><input className="input" value={adForm.note} onChange={(e) => setAdForm({ ...adForm, note: e.target.value })} placeholder={t('ကြော်ငြာ အကြောင်း မှတ်စု (မဖြစ်မနေ မလို)')} /></div>
               </div>
@@ -587,7 +587,7 @@ export default function PropertyDetail() {
           <div className="card card-pad">
             <div className="card-title">{t('📈 ဈေးနှုန်းသမိုင်း (ရက်စွဲအလိုက်)')}</div>
             {!priceEntries.length && <div className="empty">{t('ကြော်ငြာ/ဈေးနှုန်းမှတ်တမ်း မရှိသေးပါ')} — "{t('ကြော်ငြာ ထည့်ရန်')}" {t('မှ စတင်နိုင်သည်')}</div>}
-            <div className="timeline">
+            <div className="timeline tl-cards">
               {priceEntries.map((en) => en.kind === 'ad' ? (
                 <div key={en.id} className={`tl-item ${en.status === 'superseded' ? 'tl-dim' : ''}`}>
                   <div className="row-between">
@@ -625,8 +625,8 @@ export default function PropertyDetail() {
         </div>
       )}
 
-      <AddTransactionModal open={showTx} onClose={() => setShowTx(false)} property={p} clients={clients} onSaved={() => { setShowTx(false); load(); }} />
-      <AddFollowUpModal open={showFollow} onClose={() => setShowFollow(false)} property={p} clients={clients} onSaved={() => { setShowFollow(false); load(); }} />
+      <AddTransactionModal open={showTx} onClose={() => setShowTx(false)} property={p} clients={clients} setClients={setClients} onSaved={() => { setShowTx(false); load(); }} />
+      <AddFollowUpModal open={showFollow} onClose={() => setShowFollow(false)} property={p} clients={clients} setClients={setClients} onSaved={() => { setShowFollow(false); load(); }} />
 
       {/* Lightbox */}
       {lbIndex !== null && mediaItems.length > 0 && (
@@ -666,15 +666,37 @@ function formatVal(field, v) {
   return String(v);
 }
 
-function AddTransactionModal({ open, onClose, property, clients, onSaved }) {
+function AddTransactionModal({ open, onClose, property, clients, setClients, onSaved }) {
   const { toast } = useToast();
   const { t: tr } = useLang();
   const [form, setForm] = useState({ kind: 'sale', client_id: '', price: property?.price ?? '', currency: 'MMK', commission: '', commission_pct: '', deal_date: new Date().toISOString().slice(0, 10), status: 'completed', notes: '' });
   const [busy, setBusy] = useState(false);
+  const [showClientForm, setShowClientForm] = useState(false);
+  const [clientForm, setClientForm] = useState({ name: '', phone: '', type: 'buyer' });
+  const [clientBusy, setClientBusy] = useState(false);
 
   useEffect(() => {
-    if (open && property) setForm((f) => ({ ...f, price: property.price ?? '', kind: property.purpose === 'rent' ? 'rent' : f.kind }));
+    if (open && property) setForm((f) => ({ ...f, price: property.price ?? '', kind: property.purpose === 'rent' ? 'rent' : 'sale' }));
   }, [open, property]);
+
+  const openClientForm = () => {
+    setClientForm({ name: '', phone: '', type: 'buyer' });
+    setShowClientForm(true);
+  };
+
+  const submitClient = async (e) => {
+    e.preventDefault();
+    if (!clientForm.name.trim()) { toast(tr('Client အမည် ထည့်ပါ'), 'warning'); return; }
+    setClientBusy(true);
+    try {
+      const res = await api.post('/api/clients', clientForm);
+      const newClient = res.client;
+      setClients((prev) => [...prev, newClient]);
+      setForm((f) => ({ ...f, client_id: String(newClient.id) }));
+      setShowClientForm(false);
+      toast(tr('Client အသစ် ထည့်ပြီးပါပြီ'));
+    } catch (e) { toast(e.message, 'error'); } finally { setClientBusy(false); }
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -688,6 +710,7 @@ function AddTransactionModal({ open, onClose, property, clients, onSaved }) {
   };
 
   return (
+    <>
     <Modal open={open} onClose={onClose} title={`${property?.code} — ${tr('ရောင်း/ငှားမှု ထည့်ရန်')}`} footer={<div className="row"><button className="btn btn-ghost" onClick={onClose}>{tr('ပိတ်မည်')}</button><button className="btn btn-primary" onClick={submit} disabled={busy}>{tr('သိမ်းမည်')}</button></div>}>
       <form onSubmit={submit}>
         <div className="grid grid-2">
@@ -695,10 +718,11 @@ function AddTransactionModal({ open, onClose, property, clients, onSaved }) {
             <SearchableSelect options={[{ value: 'sale', label: tr('ရောင်းချမှု') }, { value: 'rent', label: tr('ငှားရမ်းမှု') }]} value={form.kind} onChange={(v) => setForm({ ...form, kind: v })} placeholder={tr('အမျိုးအစား')} />
           </div>
           <div className="field"><label>Client *</label>
-            <SearchableSelect options={clients.map((c) => ({ value: String(c.id), label: `${c.name} (${CLIENT_TYPE_LABELS[c.type]})` }))} value={form.client_id} onChange={(v) => setForm({ ...form, client_id: v })} emptyLabel={tr('— ရွေးပါ —')} placeholder="Client" />
+            <SearchableSelect options={clients.map((c) => ({ value: String(c.id), label: `${c.name} (${CLIENT_TYPE_LABELS[c.type]})` }))} value={form.client_id} onChange={(v) => setForm({ ...form, client_id: v })} emptyLabel={tr('— ရွေးပါ —')} placeholder="Client"
+              addLabel={tr('➕ Client အသစ်')} onAdd={openClientForm} />
           </div>
           <div className="field"><label>{tr('ပမာဏ')}</label><input className="input" type="number" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} /></div>
-          <div className="field"><label>{tr('ငွေကြေး')}</label><SearchableSelect options={CURRENCIES} value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} placeholder={tr('ငွေကြေး')} /></div>
+          <div className="field"><label>{tr('ငွေကြေး')}</label><SearchableSelect options={['MMK', 'USD', 'THB', 'SGD']} value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} placeholder={tr('ငွေကြေး')} /></div>
           <div className="field"><label>{tr('ကော်မရှင်')}</label><input className="input" type="number" value={form.commission} onChange={(e) => setForm({ ...form, commission: e.target.value })} /></div>
           <div className="field"><label>{tr('ကော်မရှင် %')}</label><input className="input" type="number" value={form.commission_pct} onChange={(e) => setForm({ ...form, commission_pct: e.target.value })} /></div>
           <div className="field"><label>{tr('ရက်')}</label><input className="input" type="date" value={form.deal_date} onChange={(e) => setForm({ ...form, deal_date: e.target.value })} /></div>
@@ -709,10 +733,24 @@ function AddTransactionModal({ open, onClose, property, clients, onSaved }) {
         <div className="field"><label>{tr('မှတ်စု')}</label><textarea className="textarea" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder={tr('ဥပမာ — ပထမအကြိမ် ရောင်းချမှု')} /></div>
       </form>
     </Modal>
+
+    {/* Client အသစ် Form Modal */}
+    <Modal open={showClientForm} onClose={() => setShowClientForm(false)} title={tr('➕ Client အသစ် ထည့်ရန်')} footer={<div className="row"><button className="btn btn-ghost" onClick={() => setShowClientForm(false)}>{tr('ပိတ်မည်')}</button><button className="btn btn-primary" onClick={submitClient} disabled={clientBusy}>{tr('သိမ်းမည်')}</button></div>}>
+      <form onSubmit={submitClient}>
+        <div className="grid grid-2">
+          <div className="field"><label>{tr('အမည်')} *</label><input className="input" value={clientForm.name} onChange={(e) => setClientForm({ ...clientForm, name: e.target.value })} placeholder={tr('Client အမည်')} autoFocus /></div>
+          <div className="field"><label>{tr('ဖုန်း')}</label><input className="input" value={clientForm.phone} onChange={(e) => setClientForm({ ...clientForm, phone: e.target.value })} placeholder="09-..." /></div>
+          <div className="field"><label>{tr('အမျိုးအစား')}</label>
+            <SearchableSelect options={[{ value: 'buyer', label: tr('ဝယ်သူ') }, { value: 'renter', label: tr('ငှားသူ') }, { value: 'both', label: tr('နှစ်မျိုးလုံး') }]} value={clientForm.type} onChange={(v) => setClientForm({ ...clientForm, type: v })} />
+          </div>
+        </div>
+      </form>
+    </Modal>
+    </>
   );
 }
 
-function AddFollowUpModal({ open, onClose, property, clients, onSaved }) {
+function AddFollowUpModal({ open, onClose, property, clients, setClients, onSaved }) {
   const { toast } = useToast();
   const { t: tr } = useLang();
   const { user } = useAuth();
@@ -729,10 +767,20 @@ function AddFollowUpModal({ open, onClose, property, clients, onSaved }) {
       onSaved();
     } catch (e) { toast(e.message, 'error'); }
   };
+  const addClient = async (name) => {
+    try {
+      const res = await api.post('/api/clients', { name });
+      const newClient = res.client;
+      setClients((prev) => [...prev, newClient]);
+      setForm((f) => ({ ...f, client_id: String(newClient.id) }));
+      toast(tr('Client အသစ် ထည့်ပြီးပါပြီ'));
+    } catch (e) { toast(e.message, 'error'); }
+  };
   return (
     <Modal open={open} onClose={onClose} title={tr('Follow-up အသစ်')} footer={<div className="row"><button className="btn btn-ghost" onClick={onClose}>{tr('ပိတ်မည်')}</button><button className="btn btn-primary" onClick={submit}>{tr('သိမ်းမည်')}</button></div>}>
       <div className="field"><label>Client</label>
-        <SearchableSelect options={clients.map((c) => ({ value: String(c.id), label: c.name }))} value={form.client_id} onChange={(v) => setForm({ ...form, client_id: v })} emptyLabel={tr('— ရွေးပါ —')} placeholder="Client" />
+        <SearchableSelect options={clients.map((c) => ({ value: String(c.id), label: c.name }))} value={form.client_id} onChange={(v) => setForm({ ...form, client_id: v })} emptyLabel={tr('— ရွေးပါ —')} placeholder="Client"
+          addLabel={tr('➕ Client အသစ်')} onAdd={addClient} />
       </div>
       <div className="field"><label>{tr('ခေါင်းစဉ်')}</label><input className="input" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></div>
       <div className="field"><label>{tr('ရက်')}</label><input className="input" type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} /></div>

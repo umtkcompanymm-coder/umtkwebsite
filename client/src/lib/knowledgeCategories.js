@@ -1,15 +1,5 @@
 // Knowledge article categories — admin form dropdown + public filter pills တွင် သုံးသည်
 // (key ကို DB ထဲ သိမ်းသည် · label ကို UI မှာ ပြသည် — t() ဖြင့် English သို့ ပြောင်းနိုင်သည်)
-// Knowledge post types — Q&A (မေးခွန်း/အဖြေ) · interview (အင်တာဗျူး) · article (ဆောင်းပါး)
-// iMyanmarHouse ကဲ့သို့ content မျိုးစုံ ပံ့ပိုးရန် (admin ဖောင်တွင် type ရွေးနိုင် · public တွင် ပုံစံခွဲပြ)
-export const KNOWLEDGE_POST_TYPES = [
-  { key: 'article',   label: 'ဆောင်းပါး',              icon: '📄' },
-  { key: 'qa',        label: 'Q&A (မေးခွန်း/အဖြေ)',   icon: '❓' },
-  { key: 'interview', label: 'အင်တာဗျူး',             icon: '🎙️' },
-];
-
-export const postTypeOf = (key) => KNOWLEDGE_POST_TYPES.find((t) => t.key === key) || KNOWLEDGE_POST_TYPES[0];
-
 export const KNOWLEDGE_CATEGORIES = [
   { key: 'buy',   label: 'ဝယ်ယူ',          icon: '🛒', color: '#166534' },
   { key: 'sell',  label: 'ရောင်းချ',        icon: '🏷️', color: '#1d4ed8' },

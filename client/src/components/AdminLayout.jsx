@@ -12,7 +12,8 @@ import { ToastProvider } from './Toast.jsx';
 import NotificationsBell from './NotificationsBell.jsx';import UserAvatar from './UserAvatar.jsx';
 import {
   IconDashboard, IconHome, IconMap, IconChart, IconUsers, IconHistory, IconShield,
-  IconBackup, IconMenu, IconLogout, IconSettings, IconDoc, IconHelp, IconGlobe, IconMail, IconAgent, IconTag, IconTrend, IconPie, IconTrendUp, IconBulb, IconWanted, IconFlag,
+  IconBackup, IconMenu, IconLogout, IconSettings, IconDoc, IconHelp, IconGlobe, IconMail, IconAgent, IconTag, IconTrend, IconPie, IconTrendUp, IconBulb,
+  IconWanted, IconFlag,
 } from './Icons.jsx';
 import { api } from '../api.js';
 
@@ -45,7 +46,7 @@ const NAV = [
     { to: '/app/settings', icon: <IconSettings />, label: 'ဆက်တင်', perm: 'settings.manage' },
     { to: '/app/admin', icon: <IconShield />, label: 'Administration', perm: ['users.manage', 'groups.manage', 'locations.manage', 'agents.manage', 'settings.manage', 'announcements.manage', 'inquiries.manage'] },
     { to: '/app/inquiries', icon: <IconMail />, label: 'Website မေးမြန်းချက်များ', perm: 'inquiries.manage', badge: 'inquiries' },
-    { to: '/app/property-reports', icon: <IconFlag />, label: '🚩 စာရင်း သတင်းပို့မှုများ', perm: 'properties.edit' },
+    { to: '/app/property-reports', icon: <IconFlag />, label: 'စာရင်း သတင်းပို့မှုများ', perm: 'properties.edit' },
     { to: '/app/wanted', icon: <IconWanted />, label: 'ဝယ်လိုသူ စာရင်းများ', perm: 'wanted.manage', badge: 'wanted' },
     { to: '/app/backup', icon: <IconBackup />, label: 'Backup & Restore', perm: 'backup.manage' },
     // AI လက်ထောက် — စနစ် group အောက်ဆုံး (စနစ်အဆင့် လက်ထောက် သဘော)
@@ -73,7 +74,6 @@ function helpKeyForPath(pathname) {
   if (p.startsWith('/settings')) return 'settings';
   if (p.startsWith('/admin')) return 'admin';
   if (p.startsWith('/inquiries')) return 'inquiries';
-  if (p.startsWith('/wanted')) return 'wanted';
   if (p.startsWith('/backup')) return 'backup';
   if (p.startsWith('/account')) return 'account';
   if (p.startsWith('/help')) return null; // Help စာမျက်နှာပေါ်တွင် "?" ခလုတ် မလို
@@ -245,12 +245,7 @@ export default function AdminLayout() {
             <button className="icon-btn burger" aria-label={t('မီနူး')} title={t('မီနူး')} onClick={() => setOpen(true)}>
               <IconMenu />
             </button>
-            <div className="page-title">
-              <span className="topbar-logo">
-                {settings?.logo ? <img src={settings.logo} alt="logo" /> : <img src="/icons/umtk-logo.png" alt={settings?.company_name || 'UMTK Real Estate'} />}
-              </span>
-              <span className="topbar-title-text">{settings?.company_name || 'Dashboard'}</span>
-            </div>
+            <div className="page-title">{settings?.company_name || 'Dashboard'}</div>
             <div className="spacer" />
             <div className="lang-toggle" role="group" aria-label={t('ဘာသာစကား')}>
               <button type="button" className={lang === 'my' ? 'on' : ''} aria-pressed={lang === 'my'} onClick={() => setLang('my')}>မြန်မာ</button>

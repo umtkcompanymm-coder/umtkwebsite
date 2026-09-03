@@ -1,8 +1,5 @@
 # 🏠 UMTK Real Estate Management System
 
-[![CI — Client Tests](https://github.com/heinzawkoservice/umtknewapp/actions/workflows/ci.yml/badge.svg)](https://github.com/heinzawkoservice/umtknewapp/actions/workflows/ci.yml)
-[![Lighthouse CI](https://github.com/heinzawkoservice/umtknewapp/actions/workflows/lighthouse.yml/badge.svg)](https://github.com/heinzawkoservice/umtknewapp/actions/workflows/lighthouse.yml)
-
 အိမ်၊ ခြံ၊ မြေ အကျိုးဆောင် လုပ်ငန်းများအတွက် အပြည့်အစုံ Web App — Admin (Webapp) နှင့် Customer Website နှစ်ခုလုံး ပါဝင်သည်။
 
 ---
@@ -14,24 +11,23 @@
 | 🗺️ **မြေပုံ** | Custom polygon ဆွဲခြင်း (ဧက/စတုရန်းပေ အလိုအလျောက် တွက်ပေး) · Google Map location ရွေးချိတ် · Satellite View · ရောင်း/ငှား အရောင်ခွဲ marker + Legend · ခြံကွက် အလယ် ဧရိယာ label (နှိပ်၍ ပတ်လည်/ထောင့်/ဈေးနှုန်း အသေးစိတ် popup) · polygon ရှိလျှင် pin ဖျောက်ပြီး ရှင်းလင်းပြ |
 | 📚 **အသိပညာ (Knowledge Hub)** | ဆောင်းပါး CRUD · မျက်နှာဖုံး emoji + အရောင် ရွေးချယ် · ကဏ္ဍ (ဝယ်ယူ/ငှားရမ်း/အခွန်…) · Photo/Video/မည်သည့်ဖိုင်မဆို တင် + Download · ကြည့်ရှုမှု counter (တစ်နေ့ unique visitor) · လူကြိုက်များသော ဆောင်းပါး ရှေ့ဆုံးစီခြင်း · Star/Pin · `?category=` API filter · ဖတ်ရန် ကြာချိန် · EN/MM |
 | 📊 **ဇယားများ** | Dashboard chart · မြို့နယ်×နှစ် heatmap · Line chart (ဒေသအလိုက် ယှဉ်ကြည့်ရန်) · Website မှာလည်း ပြနိုင် |
+| 📈 **Market Watch / Sales Stats** | ဒေသယှဉ်ပြ ဈေးနှုန်း/စာရင်းဇယား · Sales Stats Excel import/export (column mapping ဖြင့် · re-import = upsert) · သင်ခန်းစာ ရည်ညွှန်းဒေတာ |
 | 🏠 **အိမ်ခြံမြေ** | စာရင်းထည့်/ပြင်/ဖျက် · ဓာတ်ပုံ/ဗီဒီယို/စာရွက် media · ရောင်း/ငှား toggle · Key Search · Compare · Excel import/export · PDF ထုတ် |
-| 🌟 **Brand Hero** | Website ရှေ့ဆုံးတွင် logo + ကုမ္ပဏီအမည် + tagline ကို ထင်ရှားစွာ ပြရန် toggle (Admin → ဆက်တင် → အမှတ်တံဆိပ်) · server-side prerender ဖြင့် hydration မကွဲ |
+| 🌟 **Brand Hero** | Website ရှေ့ဆုံးတွင် logo + ကုမ္ပဏီအမည် + tagline ကို ထင်ရှားစွာ ပြရန် toggle (Admin → ဆက်တင် → အမှတ်တံဆိပ်) · server-side prerender + hydration (homepage — fresh visitor တွင် byte-exact · CLS 0) |
 | 📝 **ရောင်း/ငှားမှတ်တမ်း** | တစ်အိမ်တည်းကို အကြိမ်များစွာ မှတ်တမ်းတင် · transaction media · ကော်မရှင် |
 | 👥 **Client CRM** | Client စာရင်း · Follow-up အသိပေးချက် · မေးမြန်းချက်များ |
 | 🔐 **လုံခြုံရေး** | Login rate-limit · 2FA (Email OTP / Authenticator TOTP) · User Permission / Group · Password-on-save · Activity log · ပြောင်းလဲမှုမှတ်တမ်း (History) |
 | 🌐 **Website (Customer View)** | အိမ်ခြံမြေစာရင်း ရှာဖွေ/စစ်ထုတ် · မြေပုံ · ကြော်ငြာ/သတင်း · ဆက်သွယ်ရန် (WhatsApp/Viber/Telegram/Gmail) · EN/MM ဘာသာပြန် · Dark Mode · PWA (ဖုန်းမှာ App လိုထည့်လို့ရ) |
+| 🤖 **AI လက်ထောက် / Chatbot** | Admin AI page (FAQ / ဈေးခန့်မှန်း) · Website chatbot — မေးလေ့ရှိမေးခွန်း (FAQ) CRUD · EN/MM အဖြေ · enable/disable · enabled FAQ များကို အရင်ဆုံး သုံး၍ ဖြေသည် |
 | ⚙️ **Administration** | Company Logo/အမည် · Theme အရောင် · Font (Pyidaungsu) · Website အကျယ် · Unit စာရင်းများ · မြို့နယ်/ရပ်ကွက်စာရင်း · အကျိုးဆောင်များ · Backup & Restore |
-| 🏪 **Public Marketplace (Agent Portal)** | ပြင်ပ Company/Agency/Agent များ email ဖြင့် အကောင့်ဖွင့်၍ စာရင်း လုံးဝ အခမဲ့/အကန့်အသတ်မဲ့ တင်နိုင် · ကိုယ်ပိုင် dashboard/listings/inquiries · Public agent profile + agent directory (`/agents`) · အခြားသူစာရင်း ဝင်မထိနိုင် (tenant isolation) |
-| 🚩 **Scam ကာကွယ်ရေး** | Website မှ 🚩 Report ခလုတ် (အကြောင်းရင်း ၅ မျိုး) · Admin `🚩 စာရင်း သတင်းပို့မှုများ` inbox — ဖြေရှင်း/စာရင်းဖျက် (takedown) · agent တစ်ဦးချင်း posting rate-limit · register rate-limit + duplicate စစ်ဆေး |
-| 💰 **Monetization (လစဉ်ကြေး)** | Admin → ဆက်တင် → Monetization — Totally Free / Free Trial (ရက်အထိ) / Paid mode စိတ်ကြိုက် ပြောင်းနိုင် (ငွေစမကောက်ချင်ချိန်မှ စ) · Paid agent ကို ဖောက်သည်က ဖုန်း/WhatsApp/email တိုက်ရိုက် ဆက်သွယ်နိုင် · Free agent ကို UMTK မှတဆင့်သာ (ဖုန်းဝှက် + မေးမြန်းချက် company သို့) · Admin Users → 💳 Plan ဖြင့် paid/သက်တမ်း သတ်မှတ် |
-| 🧪 **Automated Test** | `server/test` — node:test API/security tests (လက်ရှိ 123 tests — Auth / Permission / Properties CRUD / Featured / Upload Security / CSRF / Excel / Backup / Cloud / Views / Knowledge / Marketplace / Reports / Monetization) |
+| 🧪 **Automated Test** | `server/test` — node:test API/security tests (လက်ရှိ 92 tests — Auth / Permission / Properties CRUD / Upload Security / CSRF / Excel / Backup / Cloud / Views / Knowledge) |
 
 ---
 
 ## 🛠️ Tech Stack
 
 - **Frontend:** React 18 · Vite 5 · React Router 6 · Leaflet (မြေပုံ) · Recharts (ဇယား) · Turf.js (ဧရိယာတွက်)
-- **Backend:** Node.js · Express 4 · PostgreSQL (pg) · JWT · bcrypt · multer (file upload) · nodemailer (SMTP) · Puppeteer/Chromium (PDF — မြန်မာစာ မှန်ကန်စွာ ပုံဖော်ရန်) · xlsx (Excel)
+- **Backend:** Node.js · Express 4 · PostgreSQL (pg) · JWT (jsonwebtoken) · bcryptjs · multer (file upload) · nodemailer (SMTP) · Puppeteer/Chromium (PDF — မြန်မာစာ မှန်ကန်စွာ ပုံဖော်ရန်) · exceljs (Excel import/export) · sharp (image/watermark/favicon) · pdf-lib/pdfkit (PDF) · megajs (MEGA cloud backup) · ioredis (optional — multi-instance rate limit)
 - **Telegram OTP:** Bot token သိမ်းချိန်တွင် Telegram `getMe` ဖြင့် `@username` အလိုအလျောက်ဖြည့်ပြီး bot အသစ်အတွက် webhook မှတ်ပုံတင်သည်။ User တစ်ဦးချင်းစီသည် Telegram ထဲတွင် bot ကိုဖွင့်၍ `/start` နှိပ်ပြီးမှ account link ချိတ်နိုင်သည်။
 - **2FA:** node:crypto TOTP (RFC 6238) — ပြင်ပ package မလို
 
@@ -54,11 +50,15 @@
     │   ├── index.js        # Express app ဝင်ပေါက်
     │   ├── setup.js        # DB ဖန်တီး + schema + admin seed
     │   ├── seed.js         # Sample data
-    │   ├── schema.sql      # PostgreSQL schema (ဇယား ၂၀ ခု)
-    │   ├── routes/         # API routes (15 ခု)
-    │   ├── lib/            # totp / mail / rateLimit / permissions / pdf
+    │   ├── schema.sql      # PostgreSQL schema (ဇယား ၂၉ ခု)
+    │   ├── migrations/     # versioned schema migrations (npm run migrate)
+    │   ├── routes/         # API route modules (23 ခု)
+    │   ├── lib/            # totp / mail / rateLimit / permissions / pdf / cloudBackup / publicCache / brotli-static
     │   └── middleware/
-    ├── test/               # node:test API tests
+    ├── test/               # node:test API tests (npm test)
+    ├── tests/              # Playwright browser/a11y checks (npm run test:a11y)
+    ├── scripts/            # lh-median / export-boundaries / gen-test-report စသည်
+    ├── assets/             # PDF fonts (Pyidaungsu) စသည်
     ├── uploads/            # Media files (photo/video/document) — gitignore
     └── .env                # Server config — gitignore (secret!)
 ```
@@ -121,7 +121,7 @@ npm run dev        # Website on http://localhost:5173 (API ကို proxy လ�
 cd server
 npm test        # API tests (လက်ရှိ 92) — သီးခြား realestate_test DB တွင် run (production မထိ)
 cd ../client
-npm test        # UI/unit tests (29)
+npm test        # UI/unit tests (46)
 ```
 
 | Suite | စမ်းသပ်မှု |
@@ -133,6 +133,8 @@ npm test        # UI/unit tests (29)
 | Security — CSRF | Double-submit — header မပါ/wrong → 403 · Bearer bypass · token လှည့် |
 | Security — Multer | FileFilter reject (.html/.txt/.svg) → 400 · LIMIT_FILE_SIZE → 400 |
 | Excel / Sales-Stats | Export/Import round-trip · upsert · mapping JSON · lakh→kyat conversion |
+| Backup & Restore | local restore round-trip · activity_logs ပါဝင်မှု · cloud (test) route |
+| Views | unique visitor — bot UA မရေတွက် · IP ၂၄ နာရီ ၁ ကြိမ် · admin detail GET မတိုး · daily view-history |
 | Knowledge API | `?category=` filter — buy/rent သီးခြားစီ ပြန် · မသိသော ကဏ္ဍ → empty list (200) · cache က ကဏ္ဍအလိုက် သီးခြား key |
 
 > 📋 **စနစ်အပြည့်အစုံ စမ်းသပ်မှု အစီရင်ခံစာ** (Pyidaungsu font ဖြင့် — မည်သည့်စက်တွင်မဆို မြန်မာစာ မှန်ကန်စွာ ပြ): [`docs/Test-Report.html`](docs/Test-Report.html)
@@ -140,45 +142,6 @@ npm test        # UI/unit tests (29)
 ---
 
 ## ☁️ Deployment (Production)
-
-### Render (အလွယ်ဆုံး — free tier)
-
-#### နည်းလမ်း A — Blueprint (တစ်ချက်နှိပ်ရုံပဲ၊ အကြံပြုသည်) ⭐
-
-Repo တွင် `render.yaml` ပါပြီးသား — web service + PostgreSQL ကို အလိုအလျောက် ဖန်တီးပေးသည်။
-
-1. [render.com](https://render.com) → **Sign up** (GitHub နဲ့ ဝင်လို့ရသည်) → **New +** → **Blueprint**
-2. ဒီ repo (`heinzawkomhzk-glitch/umtkrealestate`) ကို ရွေးပါ → **Apply**
-3. Render က `render.yaml` ဖတ်ပြီး **PostgreSQL (free) + Web Service** နှစ်ခုကို အလိုအလျောက် ဖန်တီးပြီး deploy လုပ်မည်
-4. Deploy ပြီးပါက website က **`https://realestateatenewapp-ihtm.onrender.com`** တွင် ရှိမည် (Service Dashboard မှ URL အတိအကျ စစ်ပါ — Render က service အမည်နောက် suffix ထည့်တတ်သည်)
-5. **DB setup ကို အလိုအလျောက် လုပ်ပေးသည်** (`AUTO_SETUP=true` — server boot ချိန်တွင် schema + admin/admin123 ကို ဖန်တီးသည်) — ဘာမှ ကိုယ်တိုင် လုပ်စရာ မလို
-
-#### နည်းလမ်း B — ကိုယ်တိုင် (manual)
-
-1. **PostgreSQL:** [render.com](https://render.com) → New → PostgreSQL → Free plan → DB 생성. Connection string ကို သိမ်းပါ (Internal vs External — External သုံးပါ)။
-2. **Web Service:** New → Web Service → GitHub repo နဲ့ ချိတ်ပါ
-3. **Settings:**
-   - Build Command: `npm install --prefix server && cd server && npx puppeteer browsers install chrome && cd .. && npm install --prefix client && npm run build --prefix client`
-   - Start Command: `npm start --prefix server`
-4. **Environment Variables** (Server → Environment):
-   ```
-   DATABASE_URL=postgres://...@...render.com/realestate  (Render DB မှ ကူးထည့်)
-   DB_SSL=true
-   JWT_SECRET=<ရှည်လျားသော random string>
-   SITE_URL=https://<your-app>.onrender.com
-   PUPPETEER_CACHE_DIR=/opt/render/project/src/.cache/puppeteer   (PDF အတွက် Chromium cache — redeploy တိုင်း ပြန်ဒေါင်းမလိုအောင်)
-   ```
-5. **DB Setup (အရေးကြီး):** Deploy ပြီးနောက် Render Console → Service → **Shell** ဖွင့်ပြီး schema + admin user ဖန်တီးပါ (app သည် boot ချိန်တွင် schema အလိုအလျောက် မဖန်တီးပါ):
-   ```bash
-   npm install --prefix server
-   npm run setup --prefix server
-   # (optional) sample data လိုလျှင်:
-   npm run seed --prefix server
-   ```
-
-> Server သည် `client/dist` ရှိလျှင် website + API + uploads အားလုံးကို တစ်ခုတည်း ကျွေးနိုင်သည် — သီးခြား hosting မလို။
->
-> ✅ Blueprint နည်းလမ်းဖြင့် deploy လုပ်ပါက `SITE_URL` ကို အလိုအလျောက် သတ်မှတ်ပေးပြီး sitemap/robots.txt မှန်မှန် အလုပ်လုပ်မည်။
 
 ### z.com Cloud VPS (Cloud Panel) ⭐
 
@@ -237,8 +200,7 @@ pm2 save && pm2 startup
 | `PORT` | API port | `3001` |
 | `JWT_SECRET` | Token လုံခြုံရေး key (random string) | *(မဖြစ်မနေ — production)* |
 | `MAX_UPLOAD_MB` | File upload အများဆုံး size | `200` |
-| `DB_SSL` | Cloud DB (Render/Neon) များအတွက် `true` | *(ထည့်ရန် မလို)* |
-| `AUTO_SETUP` | `true` ထားလျှင် server boot ချိန်တွင် schema + admin user ကို အလိုအလျောက် ဖန်တီးသည် (Render free tier က preDeployCommand ကို မထောက်ပံ့သောကြောင့် လိုအပ်) | *(ထည့်ရန် မလို)* |
+| `DB_SSL` | Cloud DB (Neon/Supabase) များအတွက် `true` | *(ထည့်ရန် မလို)* |
 
 ### `client/.env`
 
@@ -264,6 +226,7 @@ Admin → ဆက်တင်တွင် ချိန်နိုင်သည်
 
 - ဖိုင်များ (ဓာတ်ပုံ · ဗီဒီယို · document · logo) ကို **`server/uploads/`** တွင် သိမ်းသည် — ဒီဖိုင်တွဲသည် `gitignore` ဖြစ်သောကြောင့် **git ထဲ မဝင်ပါ**။
 - **Local / VPS (တိုက်ရိုက် run):** disk က persistent — deploy/restart လုပ်တိုင်း မပျောက်ပါ။
+
 - ⚠️ **Docker ဖြင့် VPS မှာ run လျှင်:** container ပြန်ဆောက်တိုင်း မပျောက်စေရန် **volume mount** လုပ်ရမည် — ဥပမာ `-v /opt/realestate/uploads:/app/server/uploads`။
 - **Backup:** `server/uploads` ကိုပါ နေ့စဉ် backup လုပ်ရန် မမေ့ပါနှင့် (DB backup နှင့် အတူ — ဥပမာ rsync cron)။
 
@@ -278,19 +241,20 @@ App ကိုယ်တိုင် (code/DB) သည် 500+ user အတွက်
 - **Static cache** — hashed assets 7d cache · index.html no-cache (deploy ချက်ချင်း သက်ရောက်ရန်)။
 - **Public API cache** — read-only website endpoints (settings 30s · announcements/stats/trend 60s · regions 5min) ကို in-memory short-TTL cache ထားသည် (DB round-trip လျှော့ရန်) — admin ဝင်ထားလျှင် cache မသုံး (SMTP secrets မပေါက်စေရန်) · Admin မှ settings/announcements သိမ်းလျှင် ချက်ချင်း ဖျက်သည် (`server/src/lib/publicCache.js` — `invalidatePublic`)။
 - **Client settings short-TTL cache** — `/api/settings` ကို page load တိုင်း မခေါ်ဘဲ `localStorage` (`re_settings_cache`, TTL 30s — server cache နှင့် ကိုက်ညီ) မှ ပထမဆုံး render တည်းက အပြည့်အစုံ ပြသည် · cache လတ်ဆတ်နေလျှင် fetch လုံးဝ မလုပ် · Admin webapp (`/app`) တွင်မူ အမြဲ fetch (SMTP ကဲ့သို့ admin-သာ fields ပြည့်စုံရန်) · သိမ်းမှုတွင် SMTP secrets + `logo_data` ကို ဖယ်၍သာ သိမ်းသည် (`client/src/context/SettingsContext.jsx` — `readCachedSettings`/`writeCachedSettings`)။
-- **Anonymous settings payload trim** — public (anonymous) `/api/settings` သည် client မလိုအပ်သော admin-သာ fields (public map အတွက် `marker_color_*` ၃ ခုမှလွဲ၍ code_prefix / backup / OTP / SMTP / google-maps key စသည်) ကို ဖယ်ကာ **65 fields (24KB) → 39 fields (3KB)** သာ ပြန်သည် · Admin ဝင်ထားသူအား full response ပေးဆဲ (settings ဖောင် အကုန်လိုသည်) (`server/src/routes/settings.js` — `PUBLIC_SETTINGS`)။
-- **Uploads cache** — `/uploads` (ဓာတ်ပုံ/ဗီဒီယို) ကို `max-age=7d, immutable` ဖြင့် ကျွေးသည် (ဖိုင်နာမည်များ content-addressed ဖြစ်၍ ပြောင်းလဲမှုမရှိ)။
-- **Website chart — recharts မပါ** — Homepage ၏ ဒေသယှဉ်ပြ ဇယားကို dependency-free SVG (`client/src/components/SiteLineChart.jsx`) ဖြင့် ဆွဲသည် — recharts (341KB raw / 83KB gzip) ကို homepage bundle ထဲ မပါစေရန် (Admin စာမျက်နှာများကသာ recharts သုံးသည်) — homepage cold load 452KB → 355KB (-21%)။
+- **Settings payload trim** — response အကုန်မှ `logo_data`/`logo_mime` (base64 — 47KB+) နှင့် `zip_password` ကို ဖယ်ထား · public (anonymous) `/api/settings` သည် client မလိုအပ်သော admin-သာ fields (public map အတွက် `marker_color_*` ၃ ခုမှလွဲ၍ code_prefix / backup / OTP / SMTP / google-maps key စသည်) ကို ထပ်ဖယ်ကာ **82 fields (3.6KB) → 41 fields (2.2KB)** သာ ပြန်သည် · Admin ဝင်ထားသူအား SMTP secrets ပါသော full response (82 fields) ပေးဆဲ (settings ဖောင် အကုန်လိုသည်) (`server/src/routes/settings.js` — `PUBLIC_SETTINGS`)။
+- **Uploads cache** — `/uploads` (ဓာတ်ပုံ/ဗီဒီယို) ကို `max-age=7d` ဖြင့် ကျွေးသည် (immutable မသုံး — watermark backfill ကဲ့သို့ ဖိုင်ကို in-place ပြန်ရေးနိုင်လို့ reload တိုင်း revalidate လုပ်သည်)။
+- **Website chart — recharts မပါ** — Homepage ၏ ဒေသယှဉ်ပြ ဇယားကို dependency-free SVG (`client/src/components/SiteLineChart.jsx`) ဖြင့် ဆွဲသည် — recharts (341KB raw / 83KB gzip) ကို homepage bundle ထဲ မပါစေရန် (Admin စာမျက်နှာများကသာ recharts သုံးသည် — `charts` chunk) — homepage cold load ≈ **547KB raw / 211KB gzip** (fonts 74KB ပါ)။
 - **Font subsets (Pyidaungsu)** — ဖောင့်တစ်ခုလုံး (185KB TTF) အစား latin + myanmar WOFF2 subsets (14KB + 61KB) ကို `unicode-range` ဖြင့် ခွဲကျွေးသည် — browser က လိုအပ်သော subset သာဒေါင်းသည် (အရင် 97KB gzip TTF → 74KB woff2) · LCP-critical latin subset ကို `index.html` တွင် `preload` လုပ်ထားသည် · full TTF ကို PUA-only `unicode-range` ဖြင့် safety net အဖြစ် ထားသည် (range မသတ်လျှင် emoji ကြောင့် ဖောင့်တစ်ခုလုံး ပြန်ဒေါင်းမိမည်) · PDF export က `server/assets/fonts` မှ မိတ္တူဖြင့် ဆက်အလုပ်လုပ်သည်။
 - **CLS 0 (homepage)** — layout shift အရင်းအမြစ်များကို browser-level probe (LayoutShift entries + rects + A/B tests) ဖြင့် ရှာ၍ ဖယ်ထားသည်: (၁) `Home` ကို eager import (lazy လျှင် chunk load ကြားတွင် footer ခုန်၍ CLS ~0.08) (၂) banner 270px + properties grid (9 ကတ်) + news grid (4 ကတ်) တို့ကို skeleton ဖြင့် အတိအကျ နေရာယူ (ကတ် body `min-height` ကိုက်ညီ) (၃) hero popular-pills နေရာ — mobile 2 ကြောင်း (78px) / desktop 1 ကြောင်း (36px) — နှင့် "View all" button ပါ ကြိုနေရာယူ (၄) **server က brand ကို `<meta name="re-brand">` ဖြင့် HTML ထဲ ထည့်ပေးသည်** (CSP-safe — inline script ပိတ်ထားသည်) — client က ပထမဆုံး render တည်းက company name/tagline ရ၍ hero စာသား async settings ရောက်ချိန် ပြန်မဆွဲ (ရလဒ်: CLS 0.64 → **0.000**) (၅) font swap မဖြစ်ရန် `document.fonts.load()` ကို React mount မတိုင်မီ await + preload `fetchpriority=high`။
-- **Lighthouse (production build)** — Mobile: **Performance 85 · A11y 100 · Best Practices 100 · SEO 100** (LCP 2.5s · CLS **0**) · Desktop: **100/100/100/100** (LCP 0.6s · CLS 0) — report: `lighthouse/report-mobile.report.html` + `report-desktop.report.html` · run ရန်: `cd server && npm run lh:mobile` / `npm run lh:desktop` · ဤစက်၏ ~27 Chrome tabs ကြောင့် mobile TBT ဆူညံသည် (290–830ms) — trace တွင် အမှန်တကယ် post-FCP အလုပ် ~80–180ms သာ ရှိပြီး သန့်ရှင်းသော machine တွင် perf ~90 ရောက်ရန် မျှော်လင့်ရသည်။
-- **Homepage critical JS လျှော့** — Login/ResetPassword (`App.jsx`) + SiteLineChart (`Home.jsx` lazy + Suspense) တို့ကို route/use-time ခွဲ — homepage critical JS 173KB → **160KB gzip** (LCP 2.7s → **2.5s**)။
+- **Lighthouse (production build — 2026-08-17 စစ်တမ်း · အသေးစိတ် [`lighthouse/README.md`](lighthouse/README.md))** — Mobile **5-run median**: **Performance 96 · A11y 100 · Best Practices 100 · SEO 100** (LCP **2.44s** sim / **~0.34s** real · TBT **132ms** · CLS **0.000**) · Desktop: **100/100/100/100** (LCP 0.6s · TBT 10ms · CLS 0) · Public pages အကုန် A11y/BP/SEO **100** — `/app` သည် robots ပိတ်ထားလို့ SEO 66 (intentional) — report: `lighthouse/report-mobile.report.html` + `report-desktop.report.html` · run ရန်: `cd server && npm run lh:median` (mobile 5-run median — single run များ ဤစက်၏ background load ကြောင့် ဆူညံသည်) / `npm run lh:desktop`
+- **Homepage critical JS လျှော့** — Login/ResetPassword (`App.jsx`) + SiteLineChart (`Home.jsx` lazy + Suspense) တို့ကို route/use-time ခွဲ — homepage critical JS ≈ **119KB gzip** (entry 37.5 + react 50.1 + vendor 26.6 + router 5.0 — brotli q11 ဖြင့် ထပ်ကျစ်သည်) (LCP sim 2.44s / real ~0.34s — အသေးစိတ် lighthouse/README.md)။
 
 Deploy ဘက်တွင် ပြင်သင့်သည်:
 
 | အကြောင်းအရာ | အကြံပြုချက် |
 |---|---|
 | **gzip/compression** | Server တွင် `compression` middleware ထည့်ထားပြီးသား (API JSON + static JS/CSS — payload 60-80% ကျသည်) · VPS + nginx သုံးလျှင် `gzip on;` ထပ်ထည့်နိုင်သည် (အပိုသက်သာမည်) |
+
 | **Rate limit (multi-instance)** | instance >1 သုံးလျှင် `REDIS_URL` ထည့်ပါ — rate limit counter များ Redis တွင် စုစည်းမည် |
 | **Upload storage** | scale လာလျှင် `server/uploads` → S3/Cloudinary ပြောင်းရန် စဉ်းစားပါ (အပေါ်ပါ upload section ကြည့်ပါ) |
 | **DB pool** | server/src/db.js `max: 10` — ပုံမှန် လုံလောက်သည် · burst များလျှင် 20 အထိ မြှင့်နိုင်သည် |
@@ -305,7 +269,7 @@ Deploy ဘက်တွင် ပြင်သင့်သည်:
 | Server စမတတ်ဘူး / `JWT_SECRET` error | `.env` ထဲက `JWT_SECRET` သည် အနည်းဆုံး 32 လုံး ရှိရမည် (security fail-fast) — `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` ဖြင့် အသစ်ထုတ်ပါ |
 | PDF export ထွက်မလာ / စာမျက်နှာဖြူ | Puppeteer Chromium မရှိခြင်း — `cd server && npx puppeteer browsers install chrome` run ပါ |
 | Login rate limit ပိတ်သွားသည် ("များလွန်းသည်") | Password ၃ ကြိမ်မှားလျှင် ၁ မိနစ်၊ ထပ်မံမှားယွင်းမှုများတွင် ၅ မိနစ် → ၁၅ မိနစ် → ၁ နာရီ → အများဆုံး ၁ ရက်အထိ lock ဖြစ်နိုင်သည် · nginx နောက်ကွယ်ဆို `TRUST_PROXY=true` ထည့်ထားကြောင်း စစ်ပါ |
-| Port 3001/5173 နေရာယူထားသည် (EADDRINUSE) | Server က stack trace အစား ရှင်းလင်းသော အမှားစာတမ်းဖြင့် ချက်ချင်း exit လုပ်သည်: `❌ Port 3001 is already in use — ဤ app (သို့) အခြား program တစ်ခုက ယူထားသည်။` · `netstat -ano | grep :3001` ဖြင့် process ရှာ၍ ပိတ်ပါ၊ သို့မဟုတ် `server/.env` မှာ `PORT` ပြောင်းပါ (exit code 1 — process manager က fail ဖြစ်ကြောင်း မှန်မှန် သိရသည်) |
+| Port 3001/5173 နေရာယူထားသည် | `netstat -ano | grep :3001` ဖြင့် စစ်ပြီး process ကို ပိတ်ပါ၊ သို့မဟုတ် `.env` မှာ `PORT` ပြောင်းပါ |
 | Browser မှာ CORS error | `server/.env` → `SITE_URL` / `SITE_URLS` ထဲ ကိုယ့် origin (https://...) ထည့်ပါ |
 | Node version error (npm install မှာ engines warning) | Node ≥ 18 ထည့်ပါ (server/client package.json တွင် `engines` ဖြင့် သတ်မှတ်ထားသည်) |
 
@@ -319,7 +283,7 @@ Deploy ဘက်တွင် ပြင်သင့်သည်:
 2. **DB:** `npm install && npx puppeteer browsers install chrome && npm run setup && npm run seed`
 3. **Server:** `npm start` (http://localhost:3001) · **Client:** `cd ../client && npm install && npm run dev` (http://localhost:5173)
 4. **Login:** `admin` / `admin123` (ပထမဆုံး login ပြီး password ချက်ချင်း ပြောင်းပါ)
-5. **Test:** `cd server && npm test` (99 API/security tests) · `cd client && npm test` (29 UI tests) · `cd server && npm run test:a11y` (public browser accessibility checks) — production data မထိ၊ သီးခြား `realestate_test` DB တွင် run
+5. **Test:** `cd server && npm test` (92 API/security tests) · `cd client && npm test` (46 UI tests) · `cd server && npm run test:a11y` (public browser accessibility checks) — production data မထိ၊ သီးခြား `realestate_test` DB တွင် run
 
 **အရေးကြီးသော သိထားရမည့်အချက်များ:**
 
@@ -335,15 +299,16 @@ Deploy ဘက်တွင် ပြင်သင့်သည်:
 
 ### Admin Webapp
 
-Admin ဝင်ပြီးနောက် sidebar/tab များကို အောက်ပါအစီအစဉ်ဖြင့် စစ်ဆေးနိုင်သည် — Dashboard (chart/statistics), Properties (စာရင်းထည့်/ပြင်/ဖျက်, media, Excel/PDF, map), Clients (CRM/follow-up/media), Transactions (ရောင်း/ငှားမှတ်တမ်းနှင့် commission), Agents (agent/profile/listings), Inquiries (မေးမြန်းချက်နှင့် detail — ⭐ Agent တိုက်ရိုက် / 🏢 Company မှတဆင့် badge), Knowledge (article/category/media/EN-MM), Announcements (ကြော်ငြာ/media), Sales Stats/Market Watch (ဒေသနှင့်နှစ်အလိုက် data), Reports (report/PDF), AI (FAQ/price estimate), **Chatbot FAQs (မေးလေ့ရှိသောမေးခွန်း/အဖြေ CRUD, EN-MM, enable/disable နှင့် website chatbot အဖြေများ)**, Map (polygon/marker/layers), Settings (brand/contact/email/Telegram/units/regions/**Monetization**), 🚩 **စာရင်း သတင်းပို့မှုများ** (public report → ဖြေရှင်း/စာရင်းဖျက်), Backup & Restore (local/cloud backup), Administration (users/groups/permissions — agent 💳 Plan), Help/About.
+Admin ဝင်ပြီးနောက် sidebar/tab များကို အောက်ပါအစီအစဉ်ဖြင့် စစ်ဆေးနိုင်သည် — Dashboard (chart/statistics), Properties (စာရင်းထည့်/ပြင်/ဖျက်, media, Excel/PDF, map), Clients (CRM/follow-up/media), Transactions (ရောင်း/ငှားမှတ်တမ်းနှင့် commission), Agents (agent/profile/listings), Inquiries (မေးမြန်းချက်နှင့် detail), Knowledge (article/category/media/EN-MM), Announcements (ကြော်ငြာ/media), Sales Stats/Market Watch (ဒေသနှင့်နှစ်အလိုက် data), Reports (report/PDF), AI (FAQ/price estimate), **Chatbot FAQs (မေးလေ့ရှိသောမေးခွန်း/အဖြေ CRUD, EN-MM, enable/disable နှင့် website chatbot အဖြေများ)**, Map (polygon/marker/layers), Settings (brand/contact/email/Telegram/units/regions), Backup & Restore (local/cloud backup), Administration (users/groups/permissions), Help/About.
 
-### Public Marketplace / Monetization စမ်းသပ်နည်း
+### Map (Mobile + Desktop)
 
-- `/portal/login` → Register tab → အကောင့်အသစ်ဖွင့် (email/ဖုန်း) → စာရင်း တင်ပါ → `/agents` directory တွင် ပေါ်ပါမည်။
-- Admin → Administration → User များ → agent ရဲ့ 💳 Plan → Paid သတ်မှတ်ပါ → website property detail တွင် ဖုန်း/WhatsApp ပေါ်လာပါမည်။
-- Admin → ဆက်တင် → စနစ်ဆက်တင်များ → Monetization → Paid ပြောင်းပါ → Free agent စာရင်းမှ ဖုန်း ဝှက်ပြီး "UMTK မှတဆင့်" ပြပါမည် — မေးမြန်းချက်များလည်း company ဆီသို့သာ ရောက်ပါမည်။
+**Desktop zoom:**
 
-### Mobile Map
+- scroll-wheel zoom ကို ပိတ်ထားသည် (page scroll နှင့် မရောရန်) — zoom ရန် **Ctrl/Cmd + Scroll** ကို သုံးပါ (cursor နေရာကို ဗဟိုပြု — cursor အောက်ရှိ နေရာ မရွေ့) သို့မဟုတ် +/− ခလုတ် (map ဗဟို) · **Shift+drag** = box zoom · zoom limit: **6–20** (minZoom 6 = မြန်မာတစ်နိုင်ငံလုံး + အိမ်နီးချင်း နယ်စပ်ဝန်းကျင် အနည်းငယ် · maxZoom 20 — tile providers များကို `maxNativeZoom: 19` ထားပြီး z20 တွင် Leaflet က z19 tile ကို ချဲ့ပြသည် — မြန်မာနိုင်ငံအတွက် true z20 tiles ရှိသော key-မလို provider မရှိ၍ (OSM z19 အထိသာ · CARTO/Esri z20 က placeholder/watermark) blank မပြဘဲ ပိုကြီးသော မြင်ကွင်းကို ရသည် · street = OSM (fallback CARTO/OSM-DE) · ဂြိုဟ်တု = Esri World_Imagery · pan ကိုလည်း မြန်မာ `maxBounds` အတွင်းသာ)။
+- Ctrl+scroll လုပ်နေစဉ် cursor အောက်က နေရာ ပြောင်းမသွားစေရန် cursor-anchored zoom ကို သုံးထားသည် — တခြားနေရာ ရောက်သွားလျှင် မြေပုံကို refresh လုပ်ကြည့်ပါ။
+
+**Mobile / touch:**
 
 - Polygon အသစ်ဆွဲရာတွင် tap ဖြင့် vertex ထည့်ပြီး **Magnifier မပြပါ**။
 - ရှိပြီးသား polygon ကို Edit လုပ်ပြီး vertex ကို drag ချိန်တွင်သာ **Magnifier ပြပါ**။

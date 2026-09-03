@@ -9,6 +9,7 @@ import { requirePerm } from '../lib/permissions.js';
 import { upload, UPLOAD_DIR, verifyUploadContent } from '../middleware/upload.js';
 import { logActivity } from '../lib/audit.js';
 import { resetTelegramTokenCache, setTelegramWebhook } from '../lib/telegram.js';
+import { resetGeminiCache, testGeminiConnection } from '../lib/gemini.js';
 import { smtpConfig, mailApiConfig, sendMail, SMTP_PRIVATE_KEYS } from '../lib/mail.js';
 import { rescheduleCloudAutoBackup } from './backup.js';
 import { resetMegaCache } from '../lib/cloudBackup.js';
@@ -34,7 +35,8 @@ const DEFAULTS = {
   pdf_watermark_opacity: '0.14',  // PDF watermark အား (opacity 0.05–0.40) — ပိုထူလေ ဖျက်ရခက်လေ
   pdf_watermark_font: '56',  // PDF watermark company-name font size (pt)
   pdf_watermark_spacing: '140',  // PDF watermark diagonal ကြား အကွာအဝေး (pt — သေးလေ သိပ်လေ)
-  primary_color: '#16a34a',  // မူလအရောင် — default green (client styles/base.css --brand နှင့် တသမတ်တည်း)
+  photo_watermark_opacity: '1',  // Photo download — ထောင့် logo watermark ထူမှု (opacity 0.1–1.0 — 1 = မူလ အပြည့်)
+  primary_color: '#0284c7',  // မူလအရောင် (sky cyan — company logo ၏ သမုဒ္ဒရာ/UMTK စာလုံးအရောင်) — client CSS base နှင့် DEFAULT_THEME တို့နှင့် တသမတ်တည်း
   accent_color: '#ef4444',   // accent (red — logo swoosh)
   marker_color_sale: '#16a34a',  // မြေပုံ marker — ရောင်းရန်
   marker_color_rent: '#2563eb',  // မြေပုံ marker — ငှားရန်
@@ -50,9 +52,6 @@ const DEFAULTS = {
   code_prefix: 'PR',
   currency: 'MMK',
   money_unit: 'lakh',  // ငွေပမာဏ ပြသယူနစ် — lakh (သိန်း) / million (သန်း) / crore (ကုဋေ)
-  // ငွေလဲနှုန်း (MMK per 1 unit) — Website ဈေးစစ်ထုတ်မှု (အကြောင်းကြားချက် max သိန်း) ကို
-  // USD/THB/CNY/SGD/EUR/JPY စာရင်းများနှင့် နှိုင်းယှဉ်ရန် (lib/exchangeRates.js DEFAULT_EXCHANGE_RATES နှင့် ကိုက်ညီ)
-  exchange_rates: '{"USD":2900,"THB":85,"CNY":400,"SGD":2200,"EUR":3200,"JPY":20}',
   phone: '',
   phone2: '',
   phone3: '',
@@ -84,7 +83,7 @@ const DEFAULTS = {
   smtp_from: '',
   notify_email: '',  // မေးမြန်းချက်အသစ်ရောက်လျှင် ပို့မည့်လိပ်စာ
   notify_telegram_chat: '',  // မေးမြန်းချက်အသစ်ရောက်လျှင် ပို့မည့် Telegram chat ID (ပိုင်ရှင် ဖုန်း)
-  // HTTP Mail API — Render ကဲ့သို့ SMTP ပိတ်ထားသော hosting အတွက် (brevo / sendgrid / resend)
+  // HTTP Mail API — SMTP ပိတ်ထားသော hosting အတွက် (brevo / sendgrid / resend)
   // mail_api ရွေးထားလျှင် ဤ API က SMTP ထက် ဦးစားပေးသုံးသည်
   mail_api: '',
   mail_api_key: '',  // လျှို့ဝှက်
@@ -101,6 +100,8 @@ const DEFAULTS = {
   cloud_status: '',  // JSON — နောက်ဆုံး cloud upload ရလဒ် ({ telegram: {ok,at,error}, mega: {...} })
   cloud_auto_enabled: '0',  // Cloud Auto Backup — cloud ကိုပဲ အလိုအလျောက် (local မသိမ်း)
   cloud_auto_hours: '24',  // Cloud Auto Backup ကြားကာလ (နာရီ) — 1 / 6 / 12 / 24 / 48 / 72 / 168
+  gemini_api_key: '',  // 🤖 Gemini (AI) API key — လျှို့ဝှက် (public GET တွင် မပြ) · env GEMINI_API_KEY ထက် ဦးစားပေး
+  gemini_model: 'gemini-2.5-flash',  // Gemini model — env GEMINI_MODEL မရှိလျှင် ဤတန်ဖိုး သုံး
 };
 
 
@@ -124,6 +125,7 @@ const PUBLIC_SETTINGS = [
   'money_unit', 'currency', 'site_width', 'dropdown_options',
   'marker_color_sale', 'marker_color_rent', 'marker_color_both', // public map (SiteMap) — lib/mapMarkers မှ သုံး
   'photo_watermark', // website ပုံပြချိန် client logo overlay ပြရန် (download မှာ server က ရိုက်သည်)
+  'photo_watermark_opacity', // photo download ထောင့် logo ထူမှု (Admin slider)
   'phone', 'phone2', 'phone3', 'email', 'address', 'open_hours', 'about', 'about_trust',
   'facebook', 'website', 'whatsapp', 'viber', 'telegram', 'tiktok', 'youtube', 'instagram', 'linkedin', 'x',
 ];
@@ -171,8 +173,8 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
   } else {
     body.mail_api_key = String(body.mail_api_key).replace(/\s+/g, '');
   }
-  // Cloud Backup လျှို့ဝှက်များ — tg_token / mega_password ဗလာပို့လျှင် သိမ်းထားပြီးသားကို မပြောင်း (space ဖြုတ်ပြီး သိမ်း)
-  for (const k of ['tg_token', 'mega_password']) {
+  // Cloud Backup လျှို့ဝှက်များ — tg_token / mega_password / gemini_api_key ဗလာပို့လျှင် သိမ်းထားပြီးသားကို မပြောင်း (space ဖြုတ်ပြီး သိမ်း)
+  for (const k of ['tg_token', 'mega_password', 'gemini_api_key']) {
     if (body[k] === undefined || body[k] === '' || body[k] === null) {
       delete body[k];
     } else {
@@ -236,7 +238,7 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
       console.error('[telegram] getMe (bot name auto-fill) error:', e.message);
     }
   }
-  // သိမ်းမြန်ရန် — key တစ်ခုချင်းစီ query ပြေးမည့်အစား တစ်ကြိမ်တည်း batch upsert (Render မှာ DB round-trip နှေးသောကြောင့် 47+ ကြိမ်ပြေးနေခြင်း)
+  // သိမ်းမြန်ရန် — key တစ်ခုချင်းစီ query ပြေးမည့်အစား တစ်ကြိမ်တည်း batch upsert
   const entries = Object.entries(body);
   if (entries.length) {
     const values = [];
@@ -263,12 +265,28 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
   if (Object.keys(body).some((k) => ['mega_email', 'mega_password'].includes(k))) {
     resetMegaCache();
   }
+  // Gemini (AI) key/model ပြောင်းလျှင် — cache ရှင်း၍ server restart မလိုဘဲ ချက်ချင်း သက်ရောက်ရန်
+  if (Object.keys(body).some((k) => k === 'gemini_api_key' || k === 'gemini_model')) {
+    resetGeminiCache();
+  }
   res.json({ ok: true, codesUpdated, telegramWebhook });
 });
 
 function escapeRegExp(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+
+// Gemini (AI) API key စမ်းသပ်ရန် — သိမ်းမထားဘဲ ဖောင်ထဲက key/model ဖြင့် စမ်းနိုင်သည်
+router.post('/test-gemini', requireAuth, requirePerm('settings.manage'), async (req, res) => {
+  try {
+    const b = req.body || {};
+    const r = await testGeminiConnection(b.gemini_api_key, b.gemini_model);
+    if (!r.ok) return res.status(400).json({ error: r.error });
+    res.json({ ok: true, message: `✅ Gemini ချိတ်ဆက်မှု အောင်မြင်ပါပြီ (${r.model}${r.source === 'form' ? '' : ' — သိမ်းထားပြီးသား key'})`, model: r.model });
+  } catch (e) {
+    res.status(400).json({ error: 'Gemini စမ်းသပ်၍မရပါ: ' + e.message });
+  }
+});
 
 // Test email စမ်းပို့ — သိမ်းမထားဘဲ ဖောင်ထဲက တန်ဖိုးများနှင့် စမ်းနိုင်သည်
 // (Mail API ရွေးထားလျှင် API ဖြင့်၊ မရွေးလျှင် SMTP ဖြင့်)
@@ -290,7 +308,7 @@ router.post('/test-email', requireAuth, requirePerm('settings.manage'), async (r
   }
 });
 
-// Logo upload — WebP အဖြစ် ချုံ့၍ သိမ်းသည် (အရွယ်ကြီးလျှင် resize) — Render တွင် upload/save ပိုမြန်စေရန်
+// Logo upload — WebP အဖြစ် ချုံ့၍ သိမ်းသည် (အရွယ်ကြီးလျှင် resize)
 router.post('/logo', requireAuth, requirePerm('settings.manage'), upload.single('file'), verifyUploadContent, async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No file' });
   let buffer = null;
@@ -311,8 +329,7 @@ router.post('/logo', requireAuth, requirePerm('settings.manage'), upload.single(
     await fs.promises.writeFile(dest, buffer);
     try { fs.unlinkSync(req.file.path); } catch {} // multer temp ဖိုင် ဖျက်
     url = `/uploads/brand/${filename}`;
-    // Render ကဲ့သို့ ephemeral filesystem ပေါ်တွင် restart/deploy တိုင်း uploads folder ရှင်းခံရသော်လည်း
-    // logo မပျက်စေရန် — ပုံဒေတာကို DB ထဲပါ base64 အဖြစ် သိမ်းသည် (ဖိုင်မရှိတော့လျှင် ဤနေရာမှ ပြန်ကျွေးမည်)
+    // logo ပုံဒေတာကို DB ထဲပါ base64 အဖြစ် သိမ်းသည်
     const b64 = buffer.toString('base64');
     const mime = { '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml' }[ext] || 'application/octet-stream';
     const old = (await q1(`SELECT value FROM settings WHERE key='logo'`))?.value; // DB မရေးမီ old တန်ဖိုး

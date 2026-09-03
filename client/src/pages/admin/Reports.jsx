@@ -350,8 +350,8 @@ export default function Reports() {
 
   const dealsData = timeline.map((x) => ({
     period: x.period,
-    ရောင်းမှု: x.sale_count,
-    ငှားမှု: x.rent_count,
+    sale: Number(x.sale_count || 0),
+    rent: Number(x.rent_count || 0),
   }));  const setPreset = (p) => {
     commitParams((q) => { q.delete('year'); q.set('from', p.from); q.set('to', p.to || today()); });
   };

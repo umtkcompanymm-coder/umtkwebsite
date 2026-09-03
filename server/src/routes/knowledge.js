@@ -11,14 +11,11 @@ import path from 'path';
 const router = Router();
 router.use(requireAuth, requirePerm('knowledge.manage'));
 
-const FIELDS = ['title', 'body', 'sort_order', 'active', 'category', 'pinned', 'cover_emoji', 'cover_color', 'post_type', 'excerpt', 'interviewee'];
-
-// ခွင့်ပြုထားသော post type — article (ဆောင်းပါး) · qa (Q&A) · interview (အင်တာဗျူး)
-const POST_TYPES = ['article', 'qa', 'interview'];
+const FIELDS = ['title', 'body', 'sort_order', 'active', 'category', 'pinned', 'cover_emoji', 'cover_color'];
 
 router.get('/', async (req, res) => {
   const rows = await query(
-    `SELECT id, title, body, post_type, excerpt, interviewee, sort_order, active, category, pinned, cover_emoji, cover_color, views, created_at, updated_at
+    `SELECT id, title, body, sort_order, active, category, pinned, cover_emoji, cover_color, views, created_at, updated_at
      FROM knowledge ORDER BY pinned DESC, created_at DESC, id DESC`
   );
   res.json({ items: rows.rows });
@@ -27,11 +24,10 @@ router.get('/', async (req, res) => {
 router.post('/', async (req, res) => {
   const b = req.body || {};
   if (!b.title || !String(b.title).trim()) return res.status(400).json({ error: 'ခေါင်းစဉ် ထည့်ရပါမည်' });
-  const postType = POST_TYPES.includes(b.post_type) ? b.post_type : 'article';
   const row = await q1(
-    `INSERT INTO knowledge (title, body, post_type, excerpt, interviewee, sort_order, active, category, pinned, cover_emoji, cover_color, created_by, updated_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12) RETURNING *`,
-    [String(b.title).trim(), b.body || '', postType, String(b.excerpt || '').trim(), String(b.interviewee || '').trim(), Math.max(0, parseInt(b.sort_order, 10) || 0), b.active !== false, String(b.category || '').trim(), b.pinned === true, String(b.cover_emoji || '').trim().slice(0, 8), String(b.cover_color || '').trim().slice(0, 16), req.user.id]
+    `INSERT INTO knowledge (title, body, sort_order, active, category, pinned, cover_emoji, cover_color, created_by, updated_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) RETURNING *`,
+    [String(b.title).trim(), b.body || '', Math.max(0, parseInt(b.sort_order, 10) || 0), b.active !== false, String(b.category || '').trim(), b.pinned === true, String(b.cover_emoji || '').trim().slice(0, 8), String(b.cover_color || '').trim().slice(0, 16), req.user.id]
   );
   await logActivity(req.user, 'create_knowledge', 'knowledge', row.id, { title: row.title });
   invalidatePublic('knowledge'); // website Knowledge page cache ကို ချက်ချင်း သက်တမ်းတိုး
@@ -48,7 +44,6 @@ router.put('/:id', async (req, res) => {
     if (f === 'sort_order') { params.push(Math.max(0, parseInt(b[f], 10) || 0)); sets.push(`sort_order = $${params.length}`); }
     else if (f === 'active') { params.push(b[f] !== false); sets.push(`active = $${params.length}`); }
     else if (f === 'pinned') { params.push(b[f] === true); sets.push(`pinned = $${params.length}`); }
-    else if (f === 'post_type') { params.push(POST_TYPES.includes(b[f]) ? b[f] : 'article'); sets.push(`post_type = $${params.length}`); }
     else { params.push(String(b[f] ?? '')); sets.push(`${f} = $${params.length}`); }
   }
   if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });

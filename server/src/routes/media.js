@@ -54,8 +54,7 @@ router.post('/property/:propertyId', requirePerm('properties.edit', 'properties.
         });
       }
     }
-    // ဖိုင်ကို DB ထဲတွင်လည်း base64 သိမ်းသည် — Render ephemeral disk ပျောက်လျှင်လည်း ပြန်ကျွေးနိုင်ရန်
-    // (avatar_data / photo pattern အတိုင်း — disk မရလျှင် property_media.data မှ ပြန်ကျွေးသည်)
+    // ဖိုင်ကို DB ထဲတွင်လည်း base64 သိမ်းသည်
     const { data } = kind === 'photo' ? imageToDbPayload(f, MAX_DB_PROPERTY_PHOTO) : (kind === 'document' ? imageToDbPayload(f, MAX_DB_PROPERTY_PHOTO) : { data: '' });
     const row = await q1(
       `INSERT INTO property_media (property_id, kind, filename, original_name, mime, size, caption, is_cover, data, created_by)

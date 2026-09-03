@@ -99,7 +99,17 @@ export default function SearchableSelect({
     else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
     else if (e.key === 'Home') { e.preventDefault(); setHi(0); }
     else if (e.key === 'End') { e.preventDefault(); setHi(items.length - 1); }
-    else if (e.key === 'Enter') { e.preventDefault(); selectAt(hiSafe); }
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      // ရှာမတွေ့ပါက + ထည့်မည် — Enter နှိပ်ရုံနှင့် အသစ်ထည့်ပေးရန်
+      const qTrimmed = q.trim();
+      if (addLabel && qTrimmed && filtered.length === 0) {
+        onAdd && onAdd(qTrimmed);
+        close();
+      } else {
+        selectAt(hiSafe);
+      }
+    }
   };
 
   // trigger ပေါ် ကီးဘုတ် — Enter/Space/↓ ဖွင့်ရန်

@@ -49,7 +49,7 @@ function sslOpt() {
 // ------------------------------------------------------------
 // ⚠️ ဤ test များသည် /postgres maintenance DB မှ realestate_test ဇယားကို ဖန်တီး/ဖျက်သည် —
 //    local PostgreSQL (CREATE DATABASE ခွင့်ရှိသူ) လိုအပ်သည်။
-//    Cloud DB (Neon/Render/Supabase) ဆိုပါက CREATE DATABASE မရနိုင် → test မအောင်ပါ။
+//    Cloud DB (Neon/Supabase) ဆိုပါက CREATE DATABASE မရနိုင် → test မအောင်ပါ။
 export async function setupTestDb() {
   const admin = new pg.Client({ connectionString: adminDbUrl(), ssl: sslOpt() });
   try {

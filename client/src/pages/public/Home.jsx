@@ -22,8 +22,6 @@ export default function Home() {
   const [items, setItems] = useState([]);
   const [itemsLoading, setItemsLoading] = useState(true); // properties fetch ပြီးသည့်တိုင် grid နေရာယူထားရန် (CLS မဖြစ်စေရန်)
   const [banners, setBanners] = useState([]);
-  const [featured, setFeatured] = useState([]); // ⭐ ထိပ်တန်း ကြော်ငြာ (website ရှေ့မျက်နှာစာ)
-  const [featuredLoading, setFeaturedLoading] = useState(true);
   const [news, setNews] = useState([]);
   const [customGroups, setCustomGroups] = useState([]); // [{ key, label, items }] — စိတ်ကြိုက် placement များ
   const [annLoading, setAnnLoading] = useState(true); // ကြော်ငြာ/သတင်း fetch ပြီးသည့်တိုင် နေရာယူထားရန် (CLS မဖြစ်စေရန်)
@@ -84,11 +82,6 @@ export default function Home() {
     }).catch(() => {}).finally(() => setItemsLoading(false));
     // regions — main-thread long task မဖြစ်စေရန် အခြား arrivals များနှင့် မပေါင်းဘဲ သီးခြား task (setTimeout 0) ဖြင့် render
     api.get('/api/public/regions').then((r) => setTimeout(() => setRegions(r.regions || []), 0)).catch(() => {});
-    // ⭐ ထိပ်တန်း ကြော်ငြာများ — featured_until ရှိ စာရင်းများ (ရှေ့မျက်နှာစာ အပိုင်း)
-    api.get('/api/public/properties/featured').then((r) => setTimeout(() => {
-      setFeatured(r.items || []);
-      setFeaturedLoading(false);
-    }, 0)).catch(() => setTimeout(() => setFeaturedLoading(false), 0));
   }, []);
 
   // ကြော်ငြာ/သတင်းများ — placement စာရင်း ပြောင်းလဲချိန်တွင် ပြန်ယူသည် (label အသစ်များ ရရှိရန်)
@@ -223,8 +216,6 @@ export default function Home() {
         </section>
       )}
 
-      <FeaturedGrid items={featured} loading={featuredLoading} />
-
       <PropertyGrid items={items} itemsLoading={itemsLoading} />
 
       {/* below-fold အပိုင်းများ မစမီ sentinel — ဤနေရာသို့ ရောက်မှသာ chart/news/custom groups render (TBT ကျစေရန်) */}
@@ -326,23 +317,6 @@ function PropCardSkeleton({ i }) {
     </div>
   );
 }
-
-// ⭐ ထိပ်တန်း ကြော်ငြာ (Featured) grid — featured_until ရှိသော စာရင်းများကို website ရှေ့မျက်နှာစာတွင် ပြသည်
-// (ကတ်တိုင်းတွင် featured badge + countdown ကို PropCard ထဲမှ ပြသည်) · မရှိလျှင် section လုံးဝ မပြ
-const FeaturedGrid = memo(function FeaturedGrid({ items, loading }) {
-  const { t } = useLang();
-  if (!items.length && !loading) return null; // featured မရှိ — နေရာ မယူ
-  return (
-    <section className="site-section cv-auto">
-      <h2>⭐ {t('ထိပ်တန်း ကြော်ငြာများ')}</h2>
-      <div className="sec-sub">{t('ပိုင်ရှင်များက တွန်းတင်ထားသော အထူး စာရင်းများ')}</div>
-      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
-        {loading && [0, 1, 2].map((i) => <PropCardSkeleton key={`ft-${i}`} i={i} />)}
-        {items.map((p) => <PropCard key={p.id} p={p} />)}
-      </div>
-    </section>
-  );
-});
 
 const PropertyGrid = memo(function PropertyGrid({ items, itemsLoading }) {
   const navigate = useNavigate();

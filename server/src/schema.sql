@@ -50,12 +50,6 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_method TEXT NOT NULL DEFAULT 'ema
 ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_chat_id TEXT DEFAULT '';  -- Telegram Bot OTP အတွက် chat ID
 -- profile picture (Account Settings)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT DEFAULT '';
--- Public Marketplace — ပြင်ပ Company/Agency/Agent အကောင့်များ (role='agent')
-ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_name TEXT DEFAULT '';      -- ကုမ္ပဏီ/အေဂျင်စီ အမည်
-ALTER TABLE users ADD COLUMN IF NOT EXISTS agent_verified BOOLEAN NOT NULL DEFAULT false;  -- verified badge (admin မှ ပေး)
-ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_tier TEXT NOT NULL DEFAULT 'free';  -- 'free' | 'paid'
-ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_until TIMESTAMPTZ;          -- paid သက်တမ်း (NULL = အကန့်အသတ်မဲ့/current)
-ALTER TABLE users ADD COLUMN IF NOT EXISTS listing_limit INTEGER NOT NULL DEFAULT 999999;  -- စာရင်းတင်ခြင်း အခမဲ့/အကန့်အသတ်မဲ့ (admin မှ ချိန်ညှိနိုင်)
 
 -- Activity log (user actions)
 CREATE TABLE IF NOT EXISTS activity_logs (
@@ -128,30 +122,11 @@ CREATE TABLE IF NOT EXISTS properties (
   instagram_url TEXT DEFAULT '',
   views INTEGER NOT NULL DEFAULT 0,
   is_active BOOLEAN NOT NULL DEFAULT true,
-  -- ထိပ်တန်း ကြော်ငြာ (featured/promoted) — သတ်မှတ်ထားသော ရက် (featured_until) မတိုင်မီ website ရှေ့မျက်နှာစာတွင် တွန်းပြသည်
-  featured_until TIMESTAMPTZ,              -- NULL/အတိတ်ဆိုလျှင် featured မဟုတ်
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-
--- Listing reports (scam/spam ကာကွယ်ရေး — 🚩 Report button)
-CREATE TABLE IF NOT EXISTS property_reports (
-  id SERIAL PRIMARY KEY,
-  property_id INTEGER REFERENCES properties(id) ON DELETE CASCADE,
-  reason TEXT NOT NULL DEFAULT '',
-  details TEXT DEFAULT '',
-  reporter_name TEXT DEFAULT '',
-  reporter_phone TEXT DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'open',   -- open | resolved
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  resolved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  resolved_at TIMESTAMPTZ
-);
-CREATE INDEX IF NOT EXISTS idx_property_reports_status ON property_reports(status);
-CREATE INDEX IF NOT EXISTS idx_property_reports_property ON property_reports(property_id);
-
 -- idempotent for databases created before this column existed
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS building_name TEXT DEFAULT '';
@@ -175,11 +150,6 @@ ALTER TABLE properties ADD COLUMN IF NOT EXISTS youtube_url TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS instagram_url TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS linkedin_url TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS x_url TEXT DEFAULT '';
-ALTER TABLE properties ADD COLUMN IF NOT EXISTS featured_until TIMESTAMPTZ;
--- Public Marketplace — ပြင်ပ agent မှ တင်သော စာရင်း ပိုင်ရှင် (tenant isolation: ကိုယ့်စာရင်းကိုသာ စီမံနိုင်)
-ALTER TABLE properties ADD COLUMN IF NOT EXISTS owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
-CREATE INDEX IF NOT EXISTS idx_properties_owner_user ON properties (owner_user_id);
-CREATE INDEX IF NOT EXISTS idx_properties_featured ON properties (featured_until DESC) WHERE featured_until IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_properties_updated_at ON properties (updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_properties_type ON properties (type);
 CREATE INDEX IF NOT EXISTS idx_properties_status ON properties (status);
@@ -209,7 +179,6 @@ CREATE INDEX IF NOT EXISTS idx_property_media_prop ON property_media (property_i
 CREATE INDEX IF NOT EXISTS idx_property_media_cover ON property_media (property_id, is_cover) WHERE is_cover;
 
 -- Property ပုံများကို DB ထဲတွင်လည်း base64 သိုလှောင်ခြင်း (avatar_data pattern အတိုင်း) —
--- Render ကဲ့သို့ ephemeral filesystem တွင် restart/deploy တိုင်း uploads/ ဖျက်ခံရသော်လည်း
 -- /uploads/photo/:file route က disk မှ မရလျှင် property_media.data (base64) မှ ပြန်ကျွေးသည်။
 -- data = base64 ပုံ · mime က ရှိပြီးသား mime column ကိုသုံး · photo (> MAX_DB_*) မဟုတ်လျှင် '' (disk ဖြင့်သာ)
 ALTER TABLE property_media ADD COLUMN IF NOT EXISTS data TEXT DEFAULT '';
@@ -373,31 +342,6 @@ CREATE TABLE IF NOT EXISTS inquiries (
 CREATE INDEX IF NOT EXISTS idx_inquiries_created ON inquiries (created_at DESC);
 -- idempotent for databases created before this column existed
 ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL;
--- Monetization — မေးမြန်းချက် ဘယ်သူဆီ သွားသနည်း (agent = စာရင်းပိုင်ရှင် ဆီ တိုက်ရိုက် ·
--- company = monetization မစသေးသူ/အခမဲ့ agent ကြောင့် UMTK မှတဆင့် ဆက်သွယ်ပေးရမည့်)
-ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS routed_to TEXT NOT NULL DEFAULT 'agent';
-
--- Buyer wanted listings (ဝယ်လိုသူများ တင်သော လိုအပ်ချက်စာရင်း — agents မှ ကိုက်ညီသော စာရင်းနှင့် တွဲ/ဆက်သွယ်နိုင်)
-CREATE TABLE IF NOT EXISTS wanted_listings (
-  id SERIAL PRIMARY KEY,
-  client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,  -- CRM ချိတ်ဆက် (website မှ တင်လာသူ)
-  name TEXT NOT NULL DEFAULT '',
-  phone TEXT DEFAULT '',
-  email TEXT DEFAULT '',
-  property_type TEXT DEFAULT '',
-  purpose TEXT NOT NULL DEFAULT 'sale',        -- sale | rent | both
-  region TEXT DEFAULT '',
-  township TEXT DEFAULT '',
-  budget_min NUMERIC,
-  budget_max NUMERIC,
-  currency TEXT NOT NULL DEFAULT 'MMK',
-  notes TEXT DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'new',          -- new | contacted | matched | closed
-  matched_property_id INTEGER REFERENCES properties(id) ON DELETE SET NULL,  -- ကိုက်ညီသော စာရင်း (agent မှ ချိတ်)
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS idx_wanted_created ON wanted_listings (created_at DESC);
 
 -- Backups (metadata of created backups)
 CREATE TABLE IF NOT EXISTS backups (
@@ -493,8 +437,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_stats_uniq ON sales_stats (year, mon
 ALTER TABLE sales_stats ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'MMK';
 
 -- ---------- Avatar/ပရိုဖိုင်ပုံ များကို DB ထဲတွင် base64 သိုလှောင်ခြင်း ----------
--- Render ကဲ့သို့ ephemeral filesystem တွင် restart/deploy တိုင်း uploads/ ဖိုလ်ဒါ ဖျက်ခံရသည်။
--- ထို့ကြောင့် ပုံဖိုင်ကို disk တွင် သိမ်းရုံသာမက DB ထဲတွင်လည်း base64 အဖြစ် သိမ်းသည်
+-- ပုံဖိုင်ကို disk တွင် သိမ်းရုံသာမက DB ထဲတွင်လည်း base64 အဖြစ် သိမ်းသည်
 -- (brand logo ၏ logo_data pattern အတိုင်း) — /uploads/photo/:file route က disk မှ မရလျှင် DB မှ ပြန်ကျွေးသည်။
 -- avatar = ပုံ URL (/uploads/photo/xxx) · avatar_data = base64 · avatar_mime = image type
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data TEXT DEFAULT '';
@@ -530,9 +473,6 @@ CREATE TABLE IF NOT EXISTS knowledge (
   id SERIAL PRIMARY KEY,
   title TEXT NOT NULL,
   body TEXT NOT NULL DEFAULT '',
-  post_type TEXT NOT NULL DEFAULT 'article',  -- article (ဆောင်းပါး) | qa (Q&A) | interview (အင်တာဗျူး)
-  excerpt TEXT NOT NULL DEFAULT '',           -- qa=short answer preview · interview=one-line နိဒါန်း
-  interviewee TEXT NOT NULL DEFAULT '',       -- interview အခါ ဧည့်သည်အမည်
   sort_order INTEGER NOT NULL DEFAULT 0,
   active BOOLEAN NOT NULL DEFAULT true,
   category TEXT NOT NULL DEFAULT '',          -- ကဏ္ဍ: buy | sell | rent | tax | legal | guide ('') = မရွေးရသေး
@@ -551,10 +491,6 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_pinned ON knowledge (pinned, created_at
 -- Cover tile (မျက်နှာဖုံး) — admin မှ emoji + အရောင် ရွေးထားနိုင်သည် (မရွေးပါက ခေါင်းစဉ်မှ အလိုအလျောက်)
 ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS cover_emoji TEXT NOT NULL DEFAULT '';
 ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS cover_color TEXT NOT NULL DEFAULT '';
--- Post type (article/qa/interview) — idempotent for databases created before these columns existed
-ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS post_type TEXT NOT NULL DEFAULT 'article';
-ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS excerpt TEXT NOT NULL DEFAULT '';
-ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS interviewee TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS knowledge_files (
   id SERIAL PRIMARY KEY,

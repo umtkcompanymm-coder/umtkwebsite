@@ -1,16 +1,56 @@
 // ============================================================
-//  Gemini API helper (optional) — GEMINI_API_KEY မရှိလျှင် null ပြန်၍
+//  Gemini API helper (optional) — key မရှိလျှင် null ပြန်၍
 //  အင်္ဂါရပ်အားလုံးသည် data-driven logic ဖြင့် ဆက်အလုပ်လုပ်သည်
 //  (AI သည် enhancement သာ — key ထည့်သည့်အခါ မြန်မာစာသား ပိုကောင်းအောင် မြှင့်တင်ပေးသည်)
+//
+//  Key/Model ကို Admin ဆက်တင် (DB settings → gemini_api_key / gemini_model) မှ ဖတ်သည် —
+//  settings.js မှ သိမ်းလိုက်လျှင် resetGeminiCache() ခေါ်၍ server restart မလိုဘဲ ချက်ချင်း သက်ရောက်သည်
+//  (DB တွင် မထည့်ရသေးလျှင် env — GEMINI_API_KEY / GEMINI_MODEL ကို fallback အဖြစ် သုံးသည်)
 // ============================================================
 
-const MODEL = () => process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-const KEY = () => process.env.GEMINI_API_KEY || '';
-const ENDPOINT = (m) => `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`;
+import { q1 } from '../db.js';
 
-export function geminiEnabled() {
-  return !!KEY();
+let keyCache = null;      // null = မဖတ်ရသေး · '' = key မရှိ
+let modelCache = null;
+let loading = null;       // တစ်ပြိုင်နက် ခေါ်မှု များလျှင် တစ်ကြိမ်တည်း ဖတ်ရန် in-flight promise
+
+async function loadOnce() {
+  if (keyCache !== null) return;
+  if (loading) return loading;
+  loading = (async () => {
+    let k = process.env.GEMINI_API_KEY || '';
+    let m = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+    try {
+      const kRow = await q1(`SELECT value FROM settings WHERE key = 'gemini_api_key'`);
+      if (kRow?.value && String(kRow.value).trim()) k = String(kRow.value).trim();
+      const mRow = await q1(`SELECT value FROM settings WHERE key = 'gemini_model'`);
+      if (mRow?.value && String(mRow.value).trim()) m = String(mRow.value).trim();
+    } catch {
+      // DB မရသေးလျှင် env သာ သုံးသည် (fresh install / boot အစောပိုင်း)
+    }
+    keyCache = k;
+    modelCache = m;
+  })();
+  return loading;
 }
+
+async function getKey() { await loadOnce(); return keyCache; }
+async function getModel() { await loadOnce(); return modelCache; }
+
+// Admin ဆက်တင် သိမ်းပြီးနောက် cache ရှင်းရန် — settings.js မှ ခေါ်သည်
+export function resetGeminiCache() {
+  keyCache = null;
+  modelCache = null;
+  loading = null;
+}
+
+/** Gemini key ရှိ/မရှိ — async (DB မှ ဖတ်ရန်) · ai.js တွင် await ဖြင့် သုံးသည် */
+export async function geminiEnabled() {
+  await loadOnce();
+  return !!keyCache;
+}
+
+const ENDPOINT = (m) => `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`;
 
 /**
  * Gemini မှ စာသားထုတ်ယူသည် — key မရှိ/ခေါ်၍မရလျှင် null (caller က fallback သုံးရန်)
@@ -19,8 +59,9 @@ export function geminiEnabled() {
  * @returns {Promise<string|null>}
  */
 export async function geminiText(prompt, { system = '', timeoutMs = 25000, json = false } = {}) {
-  const key = KEY();
+  const key = await getKey();
   if (!key) return null;
+  const model = await getModel();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -33,7 +74,7 @@ export async function geminiText(prompt, { system = '', timeoutMs = 25000, json 
       body.generationConfig.responseMimeType = 'application/json';
       body.generationConfig.temperature = 0.2;
     }
-    const res = await fetch(`${ENDPOINT(MODEL())}?key=${key}`, {
+    const res = await fetch(`${ENDPOINT(model)}?key=${key}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -45,6 +86,49 @@ export async function geminiText(prompt, { system = '', timeoutMs = 25000, json 
     return text || null;
   } catch {
     return null; // network / timeout / rate-limit — silent fallback
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * ချိတ်ဆက်မှု စမ်းသပ်ရန် — ဖောင်ထဲက key/model ဖြင့် သိမ်းမထားဘဲ စမ်းနိုင်သည်
+ * (key ဗလာဆိုလျှင် သိမ်းထားပြီးသား/env key ကို သုံးသည်)
+ * @param {string} [apiKey]
+ * @param {string} [model]
+ * @returns {Promise<{ok: boolean, error?: string, model?: string, source?: string}>}
+ */
+export async function testGeminiConnection(apiKey, model) {
+  const key = String(apiKey || '').trim();
+  const effKey = key || (await getKey());
+  if (!effKey) {
+    return { ok: false, error: 'Gemini API key မထည့်ရသေးပါ — အပေါ်က အကွက်တွင် key ထည့်ပြီး စမ်းပါ (သို့မဟုတ် server/.env → GEMINI_API_KEY ထည့်ပါ)' };
+  }
+  const m = String(model || '').trim() || (await getModel()) || 'gemini-2.5-flash';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const res = await fetch(`${ENDPOINT(m)}?key=${effKey}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: 'Hi' }] }],
+        generationConfig: { maxOutputTokens: 5 },
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      let detail = '';
+      try {
+        const d = await res.json();
+        detail = d?.error?.message || JSON.stringify(d).slice(0, 200);
+      } catch { /* ignore */ }
+      return { ok: false, error: detail ? `Gemini API အမှား (${res.status}): ${detail}` : `Gemini API အမှား (HTTP ${res.status})` };
+    }
+    await res.json();
+    return { ok: true, model: m, source: key ? 'form' : 'saved' };
+  } catch (e) {
+    return { ok: false, error: `Gemini သို့ ချိတ်ဆက်၍မရပါ: ${e.name === 'AbortError' ? 'timeout (20s)' : e.message}` };
   } finally {
     clearTimeout(timer);
   }

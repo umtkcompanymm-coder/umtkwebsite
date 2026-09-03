@@ -2,7 +2,7 @@
 //  Rate-limit store — Redis (multi-instance) + in-memory fallback
 // ------------------------------------------------------------
 //  Single-instance / local dev  → REDIS_URL မထားလျှင် in-memory (အရင်အတိုင်း)
-//  Multi-instance deploy (Render/VPS scaling) → REDIS_URL ထားလျှင် Redis
+//  Multi-instance deploy (VPS scaling) → REDIS_URL ထားလျှင် Redis
 //  သုံးသည် — instance တစ်ခုစီ၏ counter များ တစ်နေရာတည်းတွင် စုပြီး
 //  limit ကို cluster တစ်ခုလုံးတွင် တစ်ပြေးညီ ကျင့်သုံးနိုင်သည်။
 //

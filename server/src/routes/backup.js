@@ -4,7 +4,7 @@ import path from 'path';
 import multer from 'multer';
 import bcrypt from 'bcryptjs';
 import { ZipWriter, ZipReader, BlobReader, Uint8ArrayWriter, Uint8ArrayReader, TextReader, configure } from '@zip.js/zip.js/index-native.js';
-// Node — Web Worker မသုံး (embedded JS zlib) — Render ကဲ့သို့ environment တွင် ပိုတည်ငြိမ်
+// Node — Web Worker မသုံး (embedded JS zlib)
 configure({ useWebWorkers: false });
 import { fileURLToPath } from 'url';
 import { query, q1, pool } from '../db.js';
@@ -27,7 +27,7 @@ const TABLES = [
   // Website view log (unique visitor dedup) — properties ပြီးမှ re-insert (FK: property_id → properties)
   'property_view_log',
   'clients', 'client_notes', 'client_media', 'follow_ups', 'transactions', 'transaction_media',
-  'inquiries', 'wanted_listings', 'locations', 'announcements', 'sales_stats',
+  'inquiries', 'locations', 'announcements', 'sales_stats',
   // အကျိုးဆောင်များ (agents) နှင့် ကြော်ငြာမှတ်တမ်း (ads — Market Watch) —
   // backup/restore တွင် ပါဝင်စေရန် (ads.property_id → properties ON DELETE CASCADE ဖြစ်၍
   // restore စဉ် DELETE FROM properties က ads ကိုပါ cascade ဖျက်နိုင်သည် — TABLES ထဲမပါလျှင် ပျောက်သွားမည်)
@@ -67,11 +67,6 @@ const RESET_SCOPES = {
     label: 'Website မေးမြန်းချက်များ',
     desc: 'Website Contact နှင့် အိမ်ခြံမြေအသေးစိတ်မှ မေးမြန်းချက်များ',
     tables: ['inquiries'],
-  },
-  wanted: {
-    label: 'ဝယ်လိုသူ စာရင်းများ (Wanted)',
-    desc: 'Website မှ Buyer များ တင်သော ဝယ်လိုသည့်စာရင်းများ',
-    tables: ['wanted_listings'],
   },
   ads: {
     label: 'ကြော်ငြာ/သတင်းများ',
@@ -152,9 +147,6 @@ router.post('/reset', async (req, res) => {
     }
     if (valid.includes('inquiries')) {
       await clearTables(RESET_SCOPES.inquiries.tables);
-    }
-    if (valid.includes('wanted')) {
-      await clearTables(RESET_SCOPES.wanted.tables);
     }
 
     if (valid.includes('ads')) {

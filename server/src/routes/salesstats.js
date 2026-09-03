@@ -34,7 +34,7 @@ function parseMonth(v) {
   return 0;
 }
 
-const CURRENCIES = ['MMK', 'USD', 'THB', 'CNY', 'SGD', 'EUR', 'JPY'];
+const CURRENCIES = ['MMK', 'USD', 'THB', 'SGD', 'EUR', 'JPY'];
 
 // တန်ဖိုး စစ်ဆေး — year (2000–2100), month (1–12), region မဖြစ်မနေ, count >= 0, amount optional
 // ငွေကြေး (currency) + ယူနစ် (amount_unit: lakh/kyat) — PropertyForm နှင့် ကိုက်ညီအောင်

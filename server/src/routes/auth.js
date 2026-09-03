@@ -64,8 +64,7 @@ function genOtp() {
 router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
   const { username, password } = req.body || {};
   if (!username || !password) return res.status(400).json({ error: 'Username and password required' });
-  // username သို့မဟုတ် email ဖြင့် ဝင်နိုင်သည် (Public Marketplace — agent များက email ဖြင့် ဝင်သည်)
-  const user = await q1('SELECT * FROM users WHERE LOWER(username) = LOWER($1) OR LOWER(email) = LOWER($1) LIMIT 1', [String(username).trim()]);
+  const user = await q1('SELECT * FROM users WHERE username = $1', [username]);
   if (!user) { loginFailTracker.noteFailure(req); return res.status(401).json({ error: 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ' }); }
   if (!user.active) { loginFailTracker.noteFailure(req); return res.status(403).json({ error: 'အကောင့် ပိတ်ထားပါသည်' }); }
   const ok = await bcrypt.compare(password, user.password_hash);
@@ -175,9 +174,8 @@ router.post('/verify-otp', otpFailTracker, async (req, res) => {
   res.json({ user: { ...(await safeUser(user)), permissions } });
 });
 
-// ---------------- Public Marketplace — Agent/Company အကောင့် ဖွင့်ခြင်း ----------------
-// ပြင်ပ အကျိုးဆောင်/ကုမ္ပဏီ/အေဂျင်စီများ ကိုယ်တိုင် စာရင်းဖွင့်နိုင်သည် (role='agent') —
-// Admin ခွင့်ပြုချက် မလို · စာရင်းတင်ခြင်း လုံးဝ အခမဲ့ · အောင်သည်နှင့် အလိုအလျောက် ဝင်ပြီးသား (auto-login)
+// 🏪 ပြင်ပ အကျိုးဆောင်/ကုမ္ပဏီ/အေဂျင်စီများ ကိုယ်တိုင် စာရင်းဖွင့်နိုင်သည် (role='agent') —
+// Admin ခွင့်ပြုချက် မလို · စာရင်းတင်ခြင်း အခမဲ့ · အောင်သည်နှင့် အလိုအလျောက် ဝင်ပြီးသား (auto-login)
 const registerLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 10, keyPrefix: 'register', message: 'အကောင့်ဖွင့်မှု များလွန်းသည် — ၁ နာရီအကြာတွင် ပြန်ကြိုးစားပါ' });
 
 router.post('/register', registerLimit, async (req, res) => {
@@ -423,7 +421,7 @@ router.post('/avatar', requireAuth, upload.single('file'), verifyUploadContent, 
     return res.status(400).json({ error: 'ပုံဖိုင် (JPG/PNG) သာ တင်နိုင်ပါသည်' });
   }
   const avatar = `/uploads/photo/${req.file.filename}`;
-  // ပုံကို DB ထဲတွင်လည်း base64 သိမ်းသည် — Render ephemeral filesystem တွင် disk ပျောက်လျှင်လည်း ပြန်ကျွေးနိုင်ရန်
+  // ပုံကို DB ထဲတွင်လည်း base64 သိမ်းသည်
   const { data, mime } = imageToDbPayload(req.file);
   // အဟောင်း ပရိုဖိုင်ပုံ ဖိုင် ဖျက် (best-effort) — orphan မကျန်စေရန် (အသစ်ဖြင့် အစားထိုးသည့်အခါ)
   const old = (await q1('SELECT avatar FROM users WHERE id = $1', [req.user.id]))?.avatar;
@@ -475,11 +473,6 @@ export async function safeUser(u) {
     totp_enabled: !!u.totp_enabled,
     telegram_linked: !!(u.telegram_chat_id && (await isTelegramEnabled())),
     must_change_password: !!u.must_change_password,
-    // Public Marketplace — agent profile fields
-    agency_name: u.agency_name || '',
-    agent_verified: !!u.agent_verified,
-    plan_tier: u.plan_tier || 'free',
-    listing_limit: u.listing_limit ?? 999999,
   };
 }
 

@@ -20,10 +20,10 @@ router.use(requireAuth);
 router.get('/', async (req, res) => {
   const rows = await query(
     `SELECT a.*,
-       (SELECT COUNT(*) FROM properties p WHERE p.agent_name = a.name AND p.is_active = true) AS property_count,
-       (SELECT COUNT(*) FROM transactions t WHERE t.agent_name = a.name) AS transaction_count,
-       (SELECT COUNT(*) FROM ads ad WHERE ad.agent_name = a.name) AS ad_count,
-       (SELECT COUNT(*) FROM clients c WHERE c.agent_name = a.name) AS client_count
+       (SELECT COUNT(*)::int FROM properties p WHERE p.agent_name = a.name AND p.is_active = true) AS property_count,
+       (SELECT COUNT(*)::int FROM transactions t WHERE t.agent_name = a.name) AS transaction_count,
+       (SELECT COUNT(*)::int FROM ads ad WHERE ad.agent_name = a.name) AS ad_count,
+       (SELECT COUNT(*)::int FROM clients c WHERE c.agent_name = a.name) AS client_count
      FROM agents a
      ORDER BY a.active DESC, a.name NULLS LAST`
   );
@@ -172,10 +172,10 @@ router.delete('/:id/avatar', requirePerm('agents.manage'), async (req, res) => {
 async function buildAgentsPdf(user) {
   const rows = await query(
     `SELECT a.*,
-       (SELECT COUNT(*) FROM properties p WHERE p.agent_name = a.name AND p.is_active = true) AS property_count,
-       (SELECT COUNT(*) FROM transactions t WHERE t.agent_name = a.name) AS transaction_count,
-       (SELECT COUNT(*) FROM ads ad WHERE ad.agent_name = a.name) AS ad_count,
-       (SELECT COUNT(*) FROM clients c WHERE c.agent_name = a.name) AS client_count
+       (SELECT COUNT(*)::int FROM properties p WHERE p.agent_name = a.name AND p.is_active = true) AS property_count,
+       (SELECT COUNT(*)::int FROM transactions t WHERE t.agent_name = a.name) AS transaction_count,
+       (SELECT COUNT(*)::int FROM ads ad WHERE ad.agent_name = a.name) AS ad_count,
+       (SELECT COUNT(*)::int FROM clients c WHERE c.agent_name = a.name) AS client_count
      FROM agents a
      ORDER BY a.active DESC, a.name NULLS LAST`
   );

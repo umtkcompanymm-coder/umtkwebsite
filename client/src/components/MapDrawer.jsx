@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet-draw';
 // Map ပါသော စာမျက်နှာများမှသာ load — homepage တွင် map.css (28KB) မဆွဲစေရန်
@@ -440,7 +440,7 @@ export default function MapDrawer({
   gmapLinkInit = '',
   priceText = '',
 }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const mapRef = useRef(null);
   const containerRef = useRef(null);
   const drawLayerRef = useRef(null);
@@ -472,6 +472,8 @@ export default function MapDrawer({
   const loupeLastPosRef = useRef(null); // နောက်ဆုံး ဆွဲပြီးသား လက်ချောင်းအနေအထား (container နှင့် ဆက်စပ် px)
   const [gmapLink, setGmapLink] = useState(gmapLinkInit);
   const [full, setFull] = useState(false);
+  // ဧရိယာပြ ယူနစ် — dropdown မှ ရွေးသည် · ရွေးလိုက်သည်နှင့် ကျန်တန်ဖိုးများ အလိုအလျောက် ပြန်တွက်သည်
+  const [areaUnit, setAreaUnit] = useState('acres');
   const { toast } = useToast();
 
   useEffect(() => {
@@ -648,7 +650,7 @@ export default function MapDrawer({
                 const b = poly.getBounds();
                 // အနည်းဆုံး zoom 2 ဆင့် တိုးပြီး ခြံကွက်ကို မြင်ရအောင် ချဲ့ပြရန်
                 const target = Math.max((map.getZoom() || 14) + 2, 15);
-                map.flyToBounds(b, { padding: [40, 40], maxZoom: Math.min(target, 19) });
+                map.flyToBounds(b, { padding: [40, 40], maxZoom: Math.min(target, 20) });
                 // animation ပြီးမှ popup ဖွင့်ရန် (မသေချာသော setTimeout အစား)
                 map.once('moveend', () => poly.openPopup());
               });
@@ -932,6 +934,19 @@ export default function MapDrawer({
     onChange({ polygon: null, areas: null, latlng: null });
   }
 
+  // နေရာမှတ် (point marker) သာ ဖျက် — polygon ကို မထိပါ (ရပ်ကွက်/မြို့နယ် polygon ကို ဆက်ထိန်း)
+  function removeMarker() {
+    const layer = drawLayerRef.current;
+    if (!layer) return;
+    if (markerRef.current) {
+      layer.removeLayer(markerRef.current);
+      markerRef.current = null;
+    }
+    setMarker(null);
+    setGmapLink('');
+    onChange({ ...currentFromLayer(), latlng: null });
+  }
+
   // ခြံကွက်၏ အလယ်တွင် ဧက/စတုရန်းပေ label marker ဆောက်ရန် (ring နှင့် အတူ)
   // Polygon ဆွဲပြီးသွားမှသာ ပြသည် (ဆွဲနေစဉ် မပြ)
   // readOnly (ကြည့်ရှုရန်) မြေပုံများတွင် label ကို နှိပ်လို့ရသည် — နှိပ်လျှင်
@@ -989,6 +1004,18 @@ export default function MapDrawer({
   }
 
   const fmt = (v, d = 3) => (v == null ? '0' : Number(v).toLocaleString(undefined, { maximumFractionDigits: d }));
+
+  // လမ်းကြောင်းပြ (Navigate) — ခလုတ်နှိပ်လျှင် Google Maps directions ဖွင့်ရန် နေရာကိုဩဒိနိတ်
+  // (marker (lat/lng) ရှိလျှင် ထိုနေရာ · မရှိလျှင် ခြံကွက် polygon ၏ အလယ်ဗဟို)
+  const navUrl = useMemo(() => {
+    if (marker && marker.length === 2) {
+      return `https://www.google.com/maps/dir/?api=1&destination=${marker[0]},${marker[1]}`;
+    }
+    const ll = geoJsonToLatLngs(polygon);
+    const c = centroidOf(ll);
+    if (c) return `https://www.google.com/maps/dir/?api=1&destination=${c[0]},${c[1]}`;
+    return null;
+  }, [marker, polygon]);
 
   return (
     <div>
@@ -1067,15 +1094,62 @@ export default function MapDrawer({
         >
           {full ? <IconShrink /> : <IconExpand />}
         </button>
+        {/* Google Maps လမ်းကြောင်းပြ (Navigate) — ကြည့်ရှုရန် (readOnly) မြေပုံပေါ်တွင်သာ ·
+            နှိပ်လျှင် Google Maps (app/web) မှ ထိုနေရာသို့ turn-by-turn navigation ဖွင့်ပေးသည်
+            — marker (lat/lng) မရှိလျှင် polygon အလယ်ဗဟိုမှ ခေါ်သည် (navUrl — အပေါ်က useMemo) */}
+        {readOnly && navUrl && (
+          <a
+            className="map-nav-btn"
+            href={navUrl}
+            target="_blank"
+            rel="noreferrer"
+            title={lang === 'en' ? 'Navigate with Google Maps' : t('လမ်းကြောင်းပြ (Navigate)')}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 11l19-9-9 19-2-8-8-2z" />
+            </svg>
+            <span>{lang === 'en' ? 'Navigate' : 'လမ်းကြောင်းပြ'}</span>
+          </a>
+        )}
       </div>
 
       <div className="row" style={{ gap: 12, marginTop: 12, flexWrap: 'wrap' }}>
         {areas && (
           <div className="area-readout">
-            <div className="ar"><span className="k">{t('ပေ (Feet)')}</span><span className="v">{fmt(areas.feet)}</span></div>
-            <div className="ar"><span className="k">{t('ဧက (Acres)')}</span><span className="v">{fmt(areas.acres)}</span></div>
-            <div className="ar"><span className="k">{t('စတုရန်းပေ (Sq.Ft)')}</span><span className="v">{fmt(areas.sqft, 0)}</span></div>
-            <div className="ar"><span className="k">{t('စတုရန်းမီတာ (Sq.M)')}</span><span className="v">{fmt(areas.sqm, 0)}</span></div>
+            <div className="ar-head">
+              <span className="ar-title">🗺️ {t('မြေပုံဧရိယာ')}</span>
+              <div className="ar-head-right">
+                <label className="ar-unit">
+                  <span className="ar-unit-label">{t('ယူနစ်')}</span>
+                  <select value={areaUnit} onChange={(e) => setAreaUnit(e.target.value)} aria-label={t('ယူနစ်')}>
+                    <option value="acres">🌱 {t('ဧက (Acres)')}</option>
+                    <option value="sqft">📐 {t('စတုရန်းပေ (Sq.Ft)')}</option>
+                    <option value="sqm">📊 {t('စတုရန်းမီတာ (Sq.M)')}</option>
+                    <option value="perches">⛰️ {t('ပါချာ (Perches)')}</option>
+                  </select>
+                </label>
+                {navUrl && (
+                  <a className="ar-nav" href={navUrl} target="_blank" rel="noreferrer" title={t('လမ်းကြောင်းပြ (Navigate)')}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M3 11l19-9-9 19-2-8-8-2z" />
+                    </svg>
+                    {t('လမ်းကြောင်းပြ (Navigate)')}
+                  </a>
+                )}
+              </div>
+            </div>
+            <div className="ar-grid">
+              {/* ရွေးထားသော ယူနစ် — primary (brand highlight) · ကျန် ယူနစ်များ အလိုအလျောက် ပြောင်းပြ */}
+              <div className="ar ar-primary">
+                <span className="k">{areaUnit === 'acres' ? '🌱' : areaUnit === 'sqft' ? '📐' : areaUnit === 'sqm' ? '📊' : '⛰️'} {t(areaUnit === 'acres' ? 'ဧက (Acres)' : areaUnit === 'sqft' ? 'စတုရန်းပေ (Sq.Ft)' : areaUnit === 'sqm' ? 'စတုရန်းမီတာ (Sq.M)' : 'ပါချာ (Perches)')}</span>
+                <span className="v">{fmt(areas[areaUnit], areaUnit === 'sqft' || areaUnit === 'sqm' ? 0 : 3)}</span>
+              </div>
+              {areaUnit !== 'sqft' && <div className="ar"><span className="k">📐 {t('စတုရန်းပေ (Sq.Ft)')}</span><span className="v">{fmt(areas.sqft, 0)}</span></div>}
+              {areaUnit !== 'sqm' && <div className="ar"><span className="k">📊 {t('စတုရန်းမီတာ (Sq.M)')}</span><span className="v">{fmt(areas.sqm, 0)}</span></div>}
+              {areaUnit !== 'acres' && <div className="ar"><span className="k">🌱 {t('ဧက (Acres)')}</span><span className="v">{fmt(areas.acres)}</span></div>}
+              {areaUnit !== 'perches' && <div className="ar"><span className="k">⛰️ {t('ပါချာ (Perches)')}</span><span className="v">{fmt(areas.perches)}</span></div>}
+              <div className="ar"><span className="k">📏 {t('ပေ (Feet)')}</span><span className="v">{fmt(areas.feet)}</span></div>
+            </div>
           </div>
         )}
         {marker && !readOnly && (
@@ -1085,6 +1159,9 @@ export default function MapDrawer({
                href={`https://www.google.com/maps?q=${marker[0]},${marker[1]}`}>
               <IconPin /> Google Maps
             </a>
+            <button type="button" className="btn btn-sm btn-danger" onClick={removeMarker} title={t('နေရာမှတ် (marker) ဖျက်ရန်')}>
+              <IconTrash16 /> {t('marker ဖျက်ရန်')}
+            </button>
           </div>
         )}
       </div>

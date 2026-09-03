@@ -16,9 +16,11 @@
     <link rel="preload" href="/fonts/Pyidaungsu-myanmar.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high" />
     <!-- Homepage ဒေတာ API များကို t=0 ကပင် ဒေါင်း (fetch preload) — React mount နောက် (2.3s) ရောက်မည့်အစား
          FCP မတိုင်မီ ရောက်၍ properties/banner များ render ချိန် TBT window (FCP→TTI) ပြင်ပ ဖြစ်စေသည် -->
-    <link rel="preload" href="/api/public/properties?limit=9" as="fetch" crossorigin fetchpriority="low" />
-    <link rel="preload" href="/api/public/announcements" as="fetch" crossorigin fetchpriority="low" />
-    <link rel="preload" href="/api/public/regions" as="fetch" crossorigin fetchpriority="low" />
+    <!-- credentials mode ကို app ရဲ့ fetch (credentials:'include') နှင့် ကိုက်ညီစေရန် crossorigin="use-credentials" —
+         crossorigin (anonymous) ဖြစ်နေလျှင် browser က preload ကို မသုံးဘဲ "credentials mode does not match" warning ပြတတ်သည် -->
+    <link rel="preload" href="/api/public/properties?limit=9" as="fetch" crossorigin="use-credentials" fetchpriority="low" />
+    <link rel="preload" href="/api/public/announcements" as="fetch" crossorigin="use-credentials" fetchpriority="low" />
+    <link rel="preload" href="/api/public/regions" as="fetch" crossorigin="use-credentials" fetchpriority="low" />
     <!-- Hero (Burmese) စာသား font swap ကြောင့် layout shift မဖြစ်ရန် — preload ပြီးသား font ကို main.jsx တွင်
          React mount မတိုင်မီ parse/apply လုပ်စေသည် (preload ဖြင့် network မစောင့်ရပါ — parse သာ စောင့်သည်) -->
     <link rel="manifest" href="/manifest.webmanifest" />

@@ -5,7 +5,7 @@
 // မလုပ်နိုင်ပါ — သရ/ဗျည်း အစီအစဉ် မှားယွင်းပြီး စာမမှန်ထွက်သည်။
 // Chromium သည် HarfBuzz ဖြင့် မြန်မာစာကို မှန်ကန်စွာ ပုံဖော်နိုင်သောကြောင့်
 // HTML → print-to-PDF နည်းလမ်းဖြင့် အားလုံးကို ပြောင်းလဲထားသည်။
-// Pyidaungsu ဖောင့်ကို base64 data-URI ဖြင့် ထည့်သွင်းထားသည် — Render ကဲ့သို့
+// Pyidaungsu ဖောင့်ကို base64 data-URI ဖြင့် ထည့်သွင်းထားသည် —
 // ephemeral filesystem တွင်ပင် ဖောင့်အမြဲ ရနိုင်သည်။
 // ============================================================
 import puppeteer from 'puppeteer';
@@ -61,7 +61,7 @@ const LAUNCH_ARGS = [
   '--font-render-hinting=none',
 ];
 
-// Render ကဲ့သို့ cloud host များတွင် build-time Chrome download ပျက်သွားနိုင်သည် —
+// cloud host များတွင် build-time Chrome download ပျက်သွားနိုင်သည် —
 // runtime တွင် system Chrome များနှင့် နောက်ဆုံးတွင် on-demand install ကို ပြန်စမ်းသည်။
 function chromeCandidates() {
   return [
@@ -171,7 +171,7 @@ async function launchOnce() {
         }
       }
     }
-    // ③ နောက်ဆုံး — runtime တွင် Chrome ကို install လုပ်ပြီး ပြန်စမ်းသည် (Render build quirk အတွက်)
+    // ③ နောက်ဆုံး — runtime တွင် Chrome ကို install လုပ်ပြီး ပြန်စမ်းသည်
     console.error('[pdf-html] installing Chrome at runtime...');
     await installChromeNow();
     try {
@@ -248,7 +248,7 @@ export function warmUpPdf() {
  * @returns {Promise<Buffer>} PDF buffer
  */
 export async function htmlToPdf(html, { footer = '' } = {}) {
-  // Chromium သည် runtime တွင် ပျက်သွားနိုင်သည် (Render free tier ကဲ့သို့ memory pressure)
+  // Chromium သည် runtime တွင် ပျက်သွားနိုင်သည် (memory pressure)
   // — error ဖြစ်လျှင် browser ကို ပြန်ဖွင့်ပြီး တစ်ကြိမ် ပြန်ကြိုးစားသည်
   try {
     return await renderOnce(html, footer);

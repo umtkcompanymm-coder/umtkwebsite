@@ -13,7 +13,7 @@ export function fmtMoney(v, currency = 'MMK', moneyUnit = 'lakh') {
   if (v === null || v === undefined || v === '') return '—';
   const num = Number(v);
   if (isNaN(num)) return '—';
-  const sym = currency === 'USD' ? '$ ' : currency === 'THB' ? '฿ ' : currency === 'CNY' ? 'CN¥ ' : currency === 'SGD' ? 'S$ ' : '';
+  const sym = currency === 'USD' ? '$ ' : currency === 'THB' ? '฿ ' : currency === 'SGD' ? 'S$ ' : '';
   const abs = Math.abs(num);
   if (moneyUnit === 'million') {
     if (abs >= 1e6) return `${sym}${(num / 1e6).toLocaleString('en-US', { maximumFractionDigits: 1 })} သန်း`;

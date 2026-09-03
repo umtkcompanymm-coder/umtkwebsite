@@ -23,7 +23,6 @@ export const IconDownload = () => <I><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2
 export const IconUpload = () => <I><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" /></I>;
 export const IconCompare = () => <I><path d="M16 3h5v5M8 21H3v-5M21 3l-7 7M3 21l7-7" /></I>;
 export const IconTag = () => <I><path d="M20.6 13.4L12 22 2 12V2h10l8.6 8.6a2 2 0 010 2.8z" /><circle cx="7" cy="7" r="1.5" /></I>;
-export const IconFlag = () => <I><path d="M4 22V4a1 1 0 011-1h12.3a1 1 0 01.9 1.4L17 8l1.2 3.6a1 1 0 01-.9 1.4H5" /></I>;
 export const IconMoney = () => <I><rect x="2" y="6" width="20" height="12" rx="2" /><circle cx="12" cy="12" r="3" /><path d="M6 12h.01M18 12h.01" /></I>;
 export const IconPin = () => <I><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z" /><circle cx="12" cy="10" r="3" /></I>;
 export const IconMenu = () => <I><path d="M3 6h18M3 12h18M3 18h18" /></I>;
@@ -62,5 +61,7 @@ export const IconBell = () => <I><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-
 export const IconAt = () => <I><circle cx="12" cy="12" r="4" /><path d="M16 8v5a3 3 0 006 0v-1a10 10 0 10-3.9 7.9" /></I>;
 // နောက်သို့ — detail page မှ စာရင်းသို့
 export const IconArrowLeft = () => <I><path d="M19 12H5M12 19l-7-7 7-7" /></I>;
-// ဝယ်လိုသူ စာရင်း (Wanted) — target/heart list
+// အလံ — အလိုရှိစာရင်း (Wanted) / အထူး flag
+export const IconFlag = () => <I><path d="M4 22V4a1 1 0 011-1h12.3a1 1 0 01.9 1.4L17 8l1.2 3.6a1 1 0 01-.9 1.4H5" /></I>;
+// 🔍+ — Wanted (လိုအပ်ချက် ရှာဖွေ) စာရင်း
 export const IconWanted = () => <I><circle cx="11" cy="11" r="8" /><path d="M21 21l-4.3-4.3" /><path d="M11 8v6M8 11h6" /></I>;

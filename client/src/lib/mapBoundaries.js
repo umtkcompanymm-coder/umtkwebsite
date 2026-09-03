@@ -1,6 +1,6 @@
 // မြို့နယ်/ခရိုင်/တိုင်း နယ်နိမိတ်မျဉ်းများ — OpenStreetMap Overpass API မှ ရယူသည်
 // (အခမဲ့၊ API key မလို · boundary ကို relation["boundary"="administrative"] အဖြစ် OSM တွင် သိမ်းသည်)
-// zoom ပေါ်မူတည်၍ အသေးစိတ်အဆင့် ရွေးသည် (မြေပုံ minZoom = 7 — မြန်မာတစ်နိုင်ငံလုံး):
+// zoom ပေါ်မူတည်၍ အသေးစိတ်အဆင့် ရွေးသည် (မြေပုံ minZoom = 6 — မြန်မာတစ်နိုင်ငံလုံး + အနည်းငယ်):
 //   zoom 7    → admin_level=2  (နိုင်ငံ နယ်စပ်)
 //   zoom 8    → admin_level=4  (တိုင်း/ပြည်နယ်)
 //   zoom 9    → admin_level=6  (ခရိုင်)

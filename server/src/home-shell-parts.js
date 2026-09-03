@@ -4,120 +4,156 @@
 // tree တစ်ခုလုံး regenerate ဖြစ်၍ static H1 ပျက်၍ LCP က React mount အချိန်သို့ ပြန်ရောက်သည်)။
 // Home.jsx/SiteLayout.jsx ပြောင်းလျှင် ဤဖိုင်ကိုပါ ပြောင်းရန် — `npm run lh:median` (hydration check) က စောင့်ကြည့်သည်။
 
-const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');
 
 export const HERO_H1 = "သင်လိုချင်သော အိမ်၊ ခြံ၊ မြေ — ဤနေရာတွင် ရှာဖွေပါ";
 const SVG_ATTRS = "viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"";
 const GEAR_SVG = `<svg ${SVG_ATTRS}><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.2a1.7 1.7 0 00-1-1.5 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.2a1.7 1.7 0 001.5-1 1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3h.1a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.2a1.7 1.7 0 001 1.5h.1a1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9v.1a1.7 1.7 0 001.5 1h.2a2 2 0 110 4h-.2a1.7 1.7 0 00-1.5 1z"></path></svg>`;
-const USER_SVG = `<svg ${SVG_ATTRS}><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>`;
 const MENU_SVG = `<svg ${SVG_ATTRS}><path d="M3 6h18M3 12h18M3 18h18"></path></svg>`;
 const CHEV_SVG = `<svg ${SVG_ATTRS}><path d="M6 9l6 6 6-6"></path></svg>`;
+// ThemeBar (topbar အတွင်း) — IconMoon/IconSun (client/src/components/Icons.jsx နှင့် တူညီ)
+const MOON_SVG = `<svg ${SVG_ATTRS}><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"></path></svg>`;
+const SUN_SVG = `<svg ${SVG_ATTRS}><circle cx="12" cy="12" r="4.5"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>`;
 
 const SHELL_BANNER = "<section class=\"site-banners\"><div class=\"sk banner-ph\" aria-hidden=\"true\"></div></section>";
-const PROP_CARD = "<div class=\"prop-card\" aria-hidden=\"true\"><div class=\"pc-img\"><div class=\"sk\" style=\"position: absolute; inset: 0px;\"></div></div><div class=\"pc-body\"><div class=\"sk\" style=\"height: 17px; width: 88%;\"></div><div class=\"sk\" style=\"height: 13px; width: 62%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 17px; width: 38%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 13px; width: 50%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 12px; width: 100%; margin-top: 12px;\"></div></div></div>";
 const SHELL_GRID = "<section class=\"site-section\"><h2>နောက်ဆုံး ထည့်သွင်းထားသော အိမ်ခြံမြေများ</h2><div class=\"sec-sub\">လက်ရှိရရှိနိုင်သော အိမ်ခြံမြေများထဲမှ နောက်ဆုံးစာရင်းများ</div><div class=\"grid\" style=\"grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));\"><div class=\"prop-card\" aria-hidden=\"true\"><div class=\"pc-img\"><div class=\"sk\" style=\"position: absolute; inset: 0px;\"></div></div><div class=\"pc-body\"><div class=\"sk\" style=\"height: 17px; width: 88%;\"></div><div class=\"sk\" style=\"height: 13px; width: 62%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 17px; width: 38%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 13px; width: 50%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 12px; width: 100%; margin-top: 12px;\"></div></div></div><div class=\"prop-card\" aria-hidden=\"true\"><div class=\"pc-img\"><div class=\"sk\" style=\"position: absolute; inset: 0px;\"></div></div><div class=\"pc-body\"><div class=\"sk\" style=\"height: 17px; width: 88%;\"></div><div class=\"sk\" style=\"height: 13px; width: 62%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 17px; width: 38%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 13px; width: 50%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 12px; width: 100%; margin-top: 12px;\"></div></div></div><div class=\"prop-card\" aria-hidden=\"true\"><div class=\"pc-img\"><div class=\"sk\" style=\"position: absolute; inset: 0px;\"></div></div><div class=\"pc-body\"><div class=\"sk\" style=\"height: 17px; width: 88%;\"></div><div class=\"sk\" style=\"height: 13px; width: 62%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 17px; width: 38%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 13px; width: 50%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 12px; width: 100%; margin-top: 12px;\"></div></div></div><div class=\"prop-card\" aria-hidden=\"true\"><div class=\"pc-img\"><div class=\"sk\" style=\"position: absolute; inset: 0px;\"></div></div><div class=\"pc-body\"><div class=\"sk\" style=\"height: 17px; width: 88%;\"></div><div class=\"sk\" style=\"height: 13px; width: 62%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 17px; width: 38%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 13px; width: 50%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 12px; width: 100%; margin-top: 12px;\"></div></div></div><div class=\"prop-card\" aria-hidden=\"true\"><div class=\"pc-img\"><div class=\"sk\" style=\"position: absolute; inset: 0px;\"></div></div><div class=\"pc-body\"><div class=\"sk\" style=\"height: 17px; width: 88%;\"></div><div class=\"sk\" style=\"height: 13px; width: 62%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 17px; width: 38%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 13px; width: 50%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 12px; width: 100%; margin-top: 12px;\"></div></div></div><div class=\"prop-card\" aria-hidden=\"true\"><div class=\"pc-img\"><div class=\"sk\" style=\"position: absolute; inset: 0px;\"></div></div><div class=\"pc-body\"><div class=\"sk\" style=\"height: 17px; width: 88%;\"></div><div class=\"sk\" style=\"height: 13px; width: 62%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 17px; width: 38%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 13px; width: 50%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 12px; width: 100%; margin-top: 12px;\"></div></div></div><div class=\"prop-card\" aria-hidden=\"true\"><div class=\"pc-img\"><div class=\"sk\" style=\"position: absolute; inset: 0px;\"></div></div><div class=\"pc-body\"><div class=\"sk\" style=\"height: 17px; width: 88%;\"></div><div class=\"sk\" style=\"height: 13px; width: 62%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 17px; width: 38%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 13px; width: 50%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 12px; width: 100%; margin-top: 12px;\"></div></div></div><div class=\"prop-card\" aria-hidden=\"true\"><div class=\"pc-img\"><div class=\"sk\" style=\"position: absolute; inset: 0px;\"></div></div><div class=\"pc-body\"><div class=\"sk\" style=\"height: 17px; width: 88%;\"></div><div class=\"sk\" style=\"height: 13px; width: 62%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 17px; width: 38%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 13px; width: 50%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 12px; width: 100%; margin-top: 12px;\"></div></div></div><div class=\"prop-card\" aria-hidden=\"true\"><div class=\"pc-img\"><div class=\"sk\" style=\"position: absolute; inset: 0px;\"></div></div><div class=\"pc-body\"><div class=\"sk\" style=\"height: 17px; width: 88%;\"></div><div class=\"sk\" style=\"height: 13px; width: 62%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 17px; width: 38%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 13px; width: 50%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 12px; width: 100%; margin-top: 12px;\"></div></div></div></div><div class=\"mt-4\" style=\"text-align: center;\"><button class=\"btn btn-outline btn-lg\">အားလုံးကြည့်ရန် →</button></div></section>";
-const SHELL_FEATURED = "<section class=\"site-section cv-auto\"><h2>⭐ ထိပ်တန်း ကြော်ငြာများ</h2><div class=\"sec-sub\">ပိုင်ရှင်များက တွန်းတင်ထားသော အထူး စာရင်းများ</div><div class=\"grid\" style=\"grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));\"><div class=\"prop-card\" aria-hidden=\"true\"><div class=\"pc-img\"><div class=\"sk\" style=\"position: absolute; inset: 0px;\"></div></div><div class=\"pc-body\"><div class=\"sk\" style=\"height: 17px; width: 88%;\"></div><div class=\"sk\" style=\"height: 13px; width: 62%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 17px; width: 38%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 13px; width: 50%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 12px; width: 100%; margin-top: 12px;\"></div></div></div><div class=\"prop-card\" aria-hidden=\"true\"><div class=\"pc-img\"><div class=\"sk\" style=\"position: absolute; inset: 0px;\"></div></div><div class=\"pc-body\"><div class=\"sk\" style=\"height: 17px; width: 88%;\"></div><div class=\"sk\" style=\"height: 13px; width: 62%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 17px; width: 38%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 13px; width: 50%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 12px; width: 100%; margin-top: 12px;\"></div></div></div><div class=\"prop-card\" aria-hidden=\"true\"><div class=\"pc-img\"><div class=\"sk\" style=\"position: absolute; inset: 0px;\"></div></div><div class=\"pc-body\"><div class=\"sk\" style=\"height: 17px; width: 88%;\"></div><div class=\"sk\" style=\"height: 13px; width: 62%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 17px; width: 38%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 13px; width: 50%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 12px; width: 100%; margin-top: 12px;\"></div></div></div></div></section>";
 const SHELL_SENTINEL = "<div aria-hidden=\"true\"></div>";
 const SHELL_CHART = "<section class=\"site-section cv-auto\"><h2>📈 ဒေသ ရွေးပြီး မြို့နယ်/ဒေသများကို Line ဇယားနဲ့ ယှဉ်ကြည့်ရန်</h2><div class=\"sec-sub\">2026 ခုနှစ်အတွင်း လစဉ် အရောင်း/ငှား အရေအတွက် — ဒေသ ရွေးပြီး မြို့နယ်/ဒေသအလိုက် ယှဉ်ကြည့်နိုင်သည်</div><div class=\"row mb-3\" style=\"gap: 8px; flex-wrap: wrap;\"><div class=\"searchable-select\" style=\"width: 200px;\"><div class=\"ss-trigger  \" role=\"button\" tabindex=\"0\" aria-haspopup=\"listbox\" aria-expanded=\"false\"><span class=\"ss-value \">🌏 ဒေသ အားလုံး</span><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 9l6 6 6-6\"></path></svg></div></div><button class=\"btn btn-sm btn-outline\">အရေအတွက်</button><button class=\"btn btn-sm btn-brand\">ရောင်း/ငှား</button></div><div class=\"card card-pad\"><div style=\"height: 320px;\"><div class=\"sk-chart\" aria-hidden=\"true\" style=\"height: 300px;\"><div class=\"sk \" aria-hidden=\"true\" style=\"width: 14px; height: 28%; border-radius: 4px;\"></div><div class=\"sk \" aria-hidden=\"true\" style=\"width: 14px; height: 65%; border-radius: 4px;\"></div><div class=\"sk \" aria-hidden=\"true\" style=\"width: 14px; height: 47%; border-radius: 4px;\"></div><div class=\"sk \" aria-hidden=\"true\" style=\"width: 14px; height: 29%; border-radius: 4px;\"></div><div class=\"sk \" aria-hidden=\"true\" style=\"width: 14px; height: 66%; border-radius: 4px;\"></div><div class=\"sk \" aria-hidden=\"true\" style=\"width: 14px; height: 48%; border-radius: 4px;\"></div><div class=\"sk \" aria-hidden=\"true\" style=\"width: 14px; height: 30%; border-radius: 4px;\"></div><div class=\"sk \" aria-hidden=\"true\" style=\"width: 14px; height: 67%; border-radius: 4px;\"></div><div class=\"sk \" aria-hidden=\"true\" style=\"width: 14px; height: 49%; border-radius: 4px;\"></div><div class=\"sk \" aria-hidden=\"true\" style=\"width: 14px; height: 31%; border-radius: 4px;\"></div></div></div></div></section>";
 const SHELL_FEATURES = "<section class=\"site-section\" style=\"background: var(--bg); border-radius: 0px;\"><div class=\"grid\" style=\"grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));\"><div class=\"card card-pad feat-card feat-link\" role=\"button\" tabindex=\"0\" style=\"text-align: center; cursor: pointer;\"><div class=\"feat-icon\" style=\"background: rgb(220, 252, 231); color: rgb(21, 128, 61);\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 3L3 6v15l6-3 6 3 6-3V3l-6 3-6-3z\"></path><path d=\"M9 3v15M15 6v15\"></path></svg></div><div class=\"bold mt-2\">မြေပုံပေါ်တွင် ကြည့်ရှုနိုင်</div><div class=\"text-sm muted mt-1\">အိမ်ခြံမြေတိုင်း၏ နေရာအတိအကျကို မြေပုံပေါ်တွင် ကြည့်ရှုနိုင်သည်</div><div class=\"feat-more\">မြေပုံကြည့်ရန် →</div></div><div class=\"card card-pad feat-card\" style=\"text-align: center;\"><div class=\"feat-icon\" style=\"background: rgb(224, 242, 254); color: rgb(3, 105, 161);\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 17l14-14 4 4L7 21z\"></path><path d=\"M9 11l2 2M12 8l2 2M6 14l2 2\"></path></svg></div><div class=\"bold mt-2\">တိကျသော ဧရိယာ</div><div class=\"text-sm muted mt-1\">ခြံကွက်တိုင်း၏ ဧက၊ စတုရန်းပေကို တိကျစွာ တွက်ချက်ထားသည်</div></div><div class=\"card card-pad feat-card\" style=\"text-align: center;\"><div class=\"feat-icon\" style=\"background: rgb(243, 232, 255); color: rgb(126, 34, 206);\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"></rect><circle cx=\"8.5\" cy=\"8.5\" r=\"1.5\"></circle><path d=\"M21 15l-5-5L5 21\"></path></svg></div><div class=\"bold mt-2\">ဓာတ်ပုံ &amp; ဗီဒီယို</div><div class=\"text-sm muted mt-1\">အိမ်ခြံမြေ၏ အသေးစိတ် မှတ်တမ်းများ ကြည့်ရှုနိုင်သည်</div></div><div class=\"card card-pad feat-card\" style=\"text-align: center;\"><div class=\"feat-icon\" style=\"background: rgb(254, 243, 199); color: rgb(180, 83, 9);\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M17 21v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2\"></path><circle cx=\"10\" cy=\"7\" r=\"4\"></circle><path d=\"M21 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75\"></path></svg></div><div class=\"bold mt-2\">ယုံကြည်စိတ်ချရ</div><div class=\"text-sm muted mt-1\">အတွေ့အကြုံရှိ အကျိုးဆောင် အဖွဲ့မှ ဝန်ဆောင်မှုပေးသည်</div></div></div></section>";
 const SHELL_NEWS = "<section class=\"site-section cv-auto\"><h2>📣 သတင်းနှင့် ကြေညာချက်များ</h2><div class=\"sec-sub\">ကုမ္ပဏီ၏ သတင်းများနှင့် အသိပေးချက်များ</div><div class=\"news-grid\" aria-hidden=\"true\"><div class=\"news-card\"><div class=\"sk\" style=\"height: 160px; width: 100%;\"></div><div class=\"news-body\"><div class=\"sk\" style=\"height: 13px; width: 35%;\"></div><div class=\"sk\" style=\"height: 18px; width: 85%; margin: 10px 0px;\"></div><div class=\"sk\" style=\"height: 14px; width: 100%;\"></div><div class=\"sk\" style=\"height: 14px; width: 70%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 16px; width: 45%; margin-top: 12px;\"></div></div></div><div class=\"news-card\"><div class=\"sk\" style=\"height: 160px; width: 100%;\"></div><div class=\"news-body\"><div class=\"sk\" style=\"height: 13px; width: 35%;\"></div><div class=\"sk\" style=\"height: 18px; width: 85%; margin: 10px 0px;\"></div><div class=\"sk\" style=\"height: 14px; width: 100%;\"></div><div class=\"sk\" style=\"height: 14px; width: 70%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 16px; width: 45%; margin-top: 12px;\"></div></div></div><div class=\"news-card\"><div class=\"sk\" style=\"height: 160px; width: 100%;\"></div><div class=\"news-body\"><div class=\"sk\" style=\"height: 13px; width: 35%;\"></div><div class=\"sk\" style=\"height: 18px; width: 85%; margin: 10px 0px;\"></div><div class=\"sk\" style=\"height: 14px; width: 100%;\"></div><div class=\"sk\" style=\"height: 14px; width: 70%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 16px; width: 45%; margin-top: 12px;\"></div></div></div><div class=\"news-card\"><div class=\"sk\" style=\"height: 160px; width: 100%;\"></div><div class=\"news-body\"><div class=\"sk\" style=\"height: 13px; width: 35%;\"></div><div class=\"sk\" style=\"height: 18px; width: 85%; margin: 10px 0px;\"></div><div class=\"sk\" style=\"height: 14px; width: 100%;\"></div><div class=\"sk\" style=\"height: 14px; width: 70%; margin-top: 8px;\"></div><div class=\"sk\" style=\"height: 16px; width: 45%; margin-top: 12px;\"></div></div></div></div></section>";
 const SHELL_CTA = "<section class=\"site-section cv-auto\" style=\"text-align: center;\"><h2>သင့်အိမ်ခြံမြေ ရောင်းရန်/ငှားရန် ရှိပါသလား?</h2><p class=\"sec-sub\" style=\"max-width: 560px; margin: 0px auto 20px;\">ကျွန်ုပ်တို့ထံ ဆက်သွယ်ပါ — သင့်အိမ်ခြံမြေကို ကျွန်ုပ်တို့၏ ကွန်ရက်ဖြင့် ကြော်ငြာပေးပါမည်။</p><button class=\"btn btn-primary btn-lg\">ဆက်သွယ်ရန်</button></section></div></main>";
-// AI chat widget — AIChatWidget.jsx ပထမဆုံး render (ပိတ်ထားသော ဖိုင်) + site-page ပိတ်သည့် `</div>` (နောက် toast-wrap)
-const SHELL_AI = "<div class=\"ai-chat-root\"><button type=\"button\" class=\"ai-chat-fab \" aria-label=\"AI Chat Bot\">🤖<span class=\"ai-chat-fab-pulse\"></span></button></div></div>";
-const SHELL_TOAST = "<div class=\"toast-wrap\"></div>";
-
-
 
 // SearchableSelect ပိတ်ထားသော trigger — React markup နှင့် အတိအကျ (ss-trigger နောက် space နှစ်ခု)
 const select = (label) => `<div class="searchable-select"><div class="ss-trigger  " role="button" tabindex="0" aria-haspopup="listbox" aria-expanded="false"><span class="ss-value muted">${escHtml(label)}</span>${CHEV_SVG}</div></div>`;
 
+// ⚠️ element အကြား whitespace တစ်လုံးမျှ မထည့်ရ (React text-node နှင့် မကိုက်ညီ → hydration mismatch)
 export function prerenderHomeShell(brand) {
-  const name = brand?.name || 'အိမ်ခြံမြေစနစ်';
-  const tagline = brand?.tagline || 'အိမ်၊ ခြံ၊ မြေ အကျိုးဆောင်';
-  const about = brand?.extra?.about || brand?.tagline || 'အိမ်၊ ခြံ၊ မြေ အကျိုးဆောင်။ ယုံကြည်စိတ်ချရသော ဝန်ဆောင်မှု။';
+  const e = brand?.extra || {};
+  const name = brand?.name || e.company_name || 'အိမ်ခြံမြေစနစ်';
+  const tagline = brand?.tagline || '';
+  const about = e.about || brand?.tagline || 'အိမ်၊ ခြံ၊ မြေ အကျိုးဆောင်။ ယုံကြည်စိတ်ချရသော ဝန်ဆောင်မှု။';
   const logo = brand?.logo || '';
   const year = new Date().getFullYear();
-  const siteWidth = brand?.extra?.site_width === '1400' ? '1400px'
-    : brand?.extra?.site_width === '1600' ? '1600px'
-    : brand?.extra?.site_width === 'auto' ? 'min(94%, 1600px)'
+  const dark = String(e.dark_mode) === '1';
+  const siteWidth = e.site_width === '1400' ? '1400px'
+    : e.site_width === '1600' ? '1600px'
+    : e.site_width === 'auto' ? 'min(94%, 1600px)'
     : '1200px';
-  const navHtml = nav(logo ? `<img src="${escHtml(logo)}" alt="" aria-hidden="true">` : `<img src="/icons/umtk-logo.png" alt="" aria-hidden="true">`, escHtml(name), GEAR_SVG, MENU_SVG);
-  const heroHtml = hero(select, HERO_H1, escHtml(name), escHtml(tagline), brand?.extra?.brand_hero === '1', logo);
-  const footHtml = foot(brand);
+  const s = {
+    name, logo, about, tagline,
+    phone: e.phone || '', phone2: e.phone2 || '', phone3: e.phone3 || '',
+    email: e.email || '', open_hours: e.open_hours || '', address: e.address || '',
+    whatsapp: e.whatsapp || '', viber: e.viber || '', telegram: e.telegram || '',
+    facebook: e.facebook || '', tiktok: e.tiktok || '', youtube: e.youtube || '',
+    website: e.website || '',
+  };
+  const navHtml = nav(s, dark);
+  const heroHtml = hero(select, HERO_H1, escHtml(name), escHtml(tagline), e.brand_hero === '1', logo);
+  const footHtml = footer(s, year);
   const chartHtml = SHELL_CHART.replaceAll('__YEAR__', String(year));
   // ⚠️ element အကြား whitespace တစ်လုံးမျှ မထည့်ရ (React text-node နှင့် မကိုက်ညီ → hydration mismatch)
   return `<div class="site-page" style="--site-width: ${siteWidth};">` +
-    navHtml + heroHtml + SHELL_BANNER + SHELL_FEATURED + SHELL_GRID + SHELL_SENTINEL + chartHtml + SHELL_FEATURES + SHELL_NEWS + SHELL_CTA + footHtml + SHELL_AI + SHELL_TOAST;
+    navHtml + heroHtml + SHELL_BANNER + SHELL_GRID + SHELL_SENTINEL + chartHtml + SHELL_FEATURES + SHELL_NEWS + SHELL_CTA + footHtml +
+    // SiteLayout.jsx ၏ နောက်ဆုံး — AIChatWidget (FAB) + site-page ပိတ် + ToastProvider ၏ toast-wrap
+    '<div class="ai-chat-root"><button type="button" class="ai-chat-fab " aria-label="AI Chat Bot">🤖<span class="ai-chat-fab-pulse"></span></button></div></div><div class="toast-wrap"></div>';
 }
+
+// intlPhone — ChatButtons.jsx နှင့် တူညီ (09… → 95… · + ရှိလျှင် ဖယ်)
+const intlPhone = (raw) => {
+  let d = String(raw || '').replace(/[^\d+]/g, '');
+  if (d.startsWith('+')) d = d.slice(1);
+  if (d.startsWith('0')) d = '95' + d.slice(1);
+  return d;
+};
+// ThemeBar topbar ခလုတ် — client က personal pref မရှိလျှင် စနစ် (dark_mode) အတိုင်း render လုပ်သည်
+const themeTopbarBtn = (dark) => {
+  const title = dark
+    ? 'Dark Mode — စနစ်ဆက်တင်အတိုင်း ဖွင့်ထား (နှိပ်၍ ကိုယ်ပိုင် ပိတ်မည်)'
+    : 'Dark Mode — စနစ်ဆက်တင်အတိုင်း ပိတ်ထား (နှိပ်၍ ကိုယ်ပိုင် ဖွင့်မည်)';
+  return `<button type="button" class="theme-topbar-btn ${dark ? 'on' : ''}" title="${title}" aria-label="${title}">${dark ? MOON_SVG : SUN_SVG}</button>`;
+};
 
 // nav/hero builders — စာသားနှင့် structure က Home.jsx/SiteLayout.jsx နှင့် အတိအကျ ကိုက်ညေံရမည်
-// ⚠️ SiteLayout.jsx ၏ ပထမဆုံး render (lang=my · menu ပိတ် · fav မရှိ) နှင့် byte-for-byte တူညေံရမည် —
-// လင့်များ ထည့်/ဖျက် သို့မဟုတ် order ပြောင်းလျှင် ဤ function ကိုပါ ပြောင်းရန် (hydration mismatch → #418)
-const nav = (logoHtml, nameHtml, gearSvg, menuSvg) => `<nav class="site-nav"><div class="site-nav-inner">` +
-  `<a class="site-logo" href="/">${logoHtml}<span>${nameHtml}</span></a>` +
-  `<div class="site-links"><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/loan-calculator">ချေးငွေတွက်စက်</a><a class="" href="/about">အကြောင်း</a><a class="" href="/contact">ဆက်သွယ်ရန်</a><a class="" href="/agents">အကျိုးဆောင်များ</a></div>` +
-  `<div class="site-actions"><a title="သိမ်းထားသော စာရင်းများ" class="nav-fav" href="/favorites">❤️</a><button type="button" class="theme-topbar-btn " title="Dark Mode — စနစ်ဆက်တင်အတိုင်း ပိတ်ထား (နှိပ်၍ ကိုယ်ပိုင် ဖွင့်မည်)" aria-label="Dark Mode — စနစ်ဆက်တင်အတိုင်း ပိတ်ထား (နှိပ်၍ ကိုယ်ပိုင် ဖွင့်မည်)">${SUN_SVG}</button><div class="site-login"><a class="site-login-btn" href="/portal/login">${USER_SVG} ဝင်ရန်</a><a class="site-login-admin" title="Staff / Admin" href="/login">⚙️ Admin</a></div></div>` +
-  `<button type="button" class="site-menu-btn " aria-label="မီနူး" aria-expanded="false">${menuSvg}</button>` +
+// ⚠️ element အကြား whitespace တစ်လုံးမျှ မထည့်ရ — text nodes ခွဲရန် လိုအပ်သော နေရာတွင်
+// React SSR ကဲ့သို့ <!-- --> comment separator များကို ထည့်ထားသည် (mobile favorites စသည်)
+const nav = (s, dark) => `<nav class="site-nav"><div class="site-nav-inner">` +
+  `<a class="site-logo" href="/"><img src="${escHtml(s.logo || '/icons/umtk-logo.png')}" alt="" aria-hidden="true"/><span>${escHtml(s.name)}</span></a>` +
+  `<div class="site-links"><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/about">အကြောင်း</a><a class="" href="/contact">ဆက်သွယ်ရန်</a><a title="သိမ်းထားသော စာရင်းများ" class="nav-fav" href="/favorites">❤️</a><a class="admin-link" title="Admin" href="/login">${GEAR_SVG} Admin</a></div>` +
+  themeTopbarBtn(dark) +
+  `<button type="button" class="site-menu-btn " aria-label="မီနူး" aria-expanded="false">${MENU_SVG}</button>` +
   `</div>` +
-  `<div class="site-mobile-menu "><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/loan-calculator">ချေးငွေတွက်စက်</a><a class="" href="/about">အကြောင်း</a><a class="" href="/contact">ဆက်သွယ်ရန်</a><a class="" href="/agents">အကျိုးဆောင်များ</a><a class="" href="/favorites">❤️ သိမ်းထားသော စာရင်းများ</a><div class="mobile-login"><a href="/login">${gearSvg} Staff / Admin ဝင်ရန်</a><a href="/portal/login">🏪 Agent / Company ဝင်ရန်</a></div><div class="mobile-lang"><span class="mobile-lang-label">🌐 ဘာသာစကား</span><div class="mobile-lang-toggle" role="group" aria-label="ဘာသာစကား"><button type="button" class="on" aria-pressed="true">မြန်မာ</button><button type="button" class="" aria-pressed="false">English</button></div></div></div>` +
+  `<div class="site-mobile-menu "><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/about">အကြောင်း</a><a class="" href="/contact">ဆက်သွယ်ရန်</a><a class="" href="/favorites">❤️ <!-- -->သိမ်းထားသော စာရင်းများ</a><a class="admin-link" href="/login">${GEAR_SVG} Admin</a><div class="mobile-lang"><span class="mobile-lang-label">🌐 ဘာသာစကား</span><div class="mobile-lang-toggle" role="group" aria-label="ဘာသာစကား"><button type="button" class="on" aria-pressed="true">မြန်မာ</button><button type="button" class="" aria-pressed="false">English</button></div></div></div>` +
   `</nav>`;
 
-// IconSun — ThemeBar (topbar) ပထမဆုံး render (dark ပိတ်) ၏ SVG
-const SUN_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.5"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>`;
-
-// SocialLinks (socialOnly) — footer လင့်များ ကော်လံအောက်ရှိ အဝိုင်းခလုတ်များ (SocialLinks.jsx နှင့် တူညေံရမည်)
-const SOCIAL_IMG = { whatsapp: '/icons/whatsapp.png', viber: '/icons/viber.png', telegram: '/icons/telegram.png', facebook: '/icons/facebook.png', tiktok: '/icons/tiktok.png', youtube: '/icons/youtube.png' };
-function socialRow(b) {
-  const s = [];
-  if (b.whatsapp) s.push({ img: SOCIAL_IMG.whatsapp, label: 'WhatsApp', href: `https://wa.me/${String(b.whatsapp).replace(/[^0-9+]/g, '')}`, cls: 'whatsapp' });
-  if (b.viber) s.push({ img: SOCIAL_IMG.viber, label: 'Viber', href: `viber://chat?number=${encodeURIComponent('+' + String(b.viber).replace(/[^0-9]/g, ''))}`, cls: 'viber' });
-  if (b.telegram) s.push({ img: SOCIAL_IMG.telegram, label: 'Telegram', href: `https://t.me/${String(b.telegram).replace(/^@/, '')}`, cls: 'telegram' });
-  if (b.facebook) s.push({ img: SOCIAL_IMG.facebook, label: 'Facebook', href: String(b.facebook), cls: 'facebook' });
-  if (b.tiktok) s.push({ img: SOCIAL_IMG.tiktok, label: 'TikTok', href: String(b.tiktok).startsWith('http') ? String(b.tiktok) : `https://www.tiktok.com/@${String(b.tiktok).replace(/^@/, '')}`, cls: 'tiktok' });
-  if (b.youtube) s.push({ img: SOCIAL_IMG.youtube, label: 'YouTube', href: String(b.youtube), cls: 'youtube' });
-  if (b.instagram) s.push({ svg: IG_SVG, label: 'Instagram', href: toProfile(b.instagram, 'www.instagram.com'), cls: 'instagram' });
-  if (b.linkedin) s.push({ svg: LI_SVG, label: 'LinkedIn', href: toProfile(b.linkedin, 'www.linkedin.com/in'), cls: 'linkedin' });
-  if (b.x) s.push({ svg: X_SVG, label: 'X (Twitter)', href: toProfile(b.x, 'x.com'), cls: 'x' });
-  if (b.website) s.push({ icon: '🌐', label: 'Website', href: String(b.website), cls: '' });
-  if (!s.length) return '';
-  return `<div class="social-icon-row">` + s.map((it) =>
-    `<a class="social-icon-btn social-ico-${it.cls || ''}" href="${escHtml(it.href)}" target="_blank" rel="noreferrer" title="${it.label}" aria-label="${it.label}">` +
-    (it.svg ? it.svg : it.img ? `<img src="${it.img}" alt="${it.label}">` : `<span>${it.icon}</span>`) +
-    `</a>`
-  ).join('') + `</div>`;
-}
-const toProfile = (v, domain) => {
-  const s = String(v || '').trim();
-  if (!s) return '';
-  if (/^https?:\/\//i.test(s)) return s;
-  if (/^www\./i.test(s)) return `https://${s}`;
-  return `https://${domain}/${s.replace(/^@/, '')}`;
+// Footer — SiteLayout.jsx အတိုင်း: trust strip + site-foot-inner ၄ ကော်လံ + copy
+// SocialLinks.jsx နှင့် တူညီသော စည်းမျဉ်း — တန်ဖိုးရှိမှသာ row တစ်ခုစီ ထည့်သည်
+const socialIcons = (s) => {
+  let out = '';
+  const defs = [
+    ['whatsapp', 'WhatsApp', s.whatsapp, (v) => `https://wa.me/${intlPhone(v)}`],
+    ['viber', 'Viber', s.viber, (v) => `viber://chat?number=${encodeURIComponent('+' + intlPhone(v))}`],
+    ['telegram', 'Telegram', s.telegram, (v) => `https://t.me/${String(v).replace(/^@/, '')}`],
+    ['facebook', 'Facebook', s.facebook, (v) => v],
+    ['tiktok', 'TikTok', s.tiktok, (v) => (v.startsWith('http') ? v : `https://www.tiktok.com/@${String(v).replace(/^@/, '')}`)],
+    ['youtube', 'YouTube', s.youtube, (v) => v],
+  ];
+  for (const [kind, label, val, href] of defs) {
+    const v = String(val || '').trim();
+    if (v) out += `<a class="social-icon-btn social-ico-${kind}" href="${escHtml(href(v))}" target="_blank" rel="noreferrer" title="${label}" aria-label="${label}"><img src="/icons/${kind}.png" alt="${label}"/></a>`;
+  }
+  return out ? `<div class="social-icon-row">${out}</div>` : '';
 };
-// Instagram / LinkedIn / X — inline SVG (SocialIcons.jsx နှင့် တူညေံရမည်)
-const IG_SVG = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><defs><linearGradient id="ig-grad-s" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f09433"></stop><stop offset="40%" stop-color="#e6683c"></stop><stop offset="60%" stop-color="#dc2743"></stop><stop offset="100%" stop-color="#cc2366"></stop></linearGradient></defs><rect x="2" y="2" width="20" height="20" rx="5.5" fill="url(#ig-grad-s)"></rect><circle cx="12" cy="12" r="4.4" fill="none" stroke="#fff" stroke-width="1.7"></circle><circle cx="17.4" cy="6.6" r="1.35" fill="#fff"></circle></svg>`;
-const LI_SVG = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="5.2" fill="#0A66C2"></rect><path fill="#fff" d="M6.6 8.9v7.4H4.3V8.9h2.3zM5.45 7.85c-.78 0-1.4-.62-1.4-1.42 0-.8.62-1.43 1.4-1.43.78 0 1.4.63 1.4 1.43 0 .8-.62 1.42-1.4 1.42zM19.6 12.6v3.7h-2.3v-3.62c0-.9-.33-1.53-1.15-1.53-.63 0-1 .42-1.16.83-.06.15-.08.35-.08.56v3.76h-2.3c.03-6.15 0-6.78 0-6.78h2.3v.96c.3-.47 1.05-1.14 2.05-1.14 1.5 0 2.64.98 2.64 3.26z"></path></svg>`;
-const X_SVG = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="5.5" fill="#000"></rect><path fill="#fff" d="M17.2 5.6h2.1l-4.7 5.3 5.5 7.5h-4.3l-3.4-4.5-3.9 4.5H6.4l5-5.7-5.3-7.1h4.4l3.1 4.1 3.6-4.1zM16.3 17.4h1.2L9.5 6.9H8.2l8.1 10.5z"></path></svg>`;
-
-// Footer — SiteLayout.jsx ၏ <footer> ပထမဆုံး render နှင့် byte-for-byte တူညေံရမည် (hydration #418 မဖြစ်ရန်)
-function foot(brand) {
-  const name = escHtml(brand?.name || 'အိမ်ခြံမြေစနစ်');
-  const about = escHtml(brand?.extra?.about || brand?.tagline || 'အိမ်၊ ခြံ၊ မြေ အကျိုးဆောင်။ ယုံကြည်စိတ်ချရသော ဝန်ဆောင်မှု။');
-  const tagline = brand?.tagline;
-  const logo = brand?.logo ? `<img src="${escHtml(brand.logo)}" alt="" aria-hidden="true">` : `<img src="/icons/umtk-logo.png" alt="" aria-hidden="true">`;
-  const b = brand?.extra || {};
-  const contact = [];
-  [b.phone, b.phone2, b.phone3].filter((p) => p && String(p).trim()).forEach((p) => {
+const contactRows = (s) => {
+  let out = '';
+  const phones = [s.phone, s.phone2, s.phone3].filter((p) => p && String(p).trim());
+  phones.forEach((p) => {
     const v = String(p).trim();
-    contact.push(`<a class="social-link" href="tel:${escHtml(v)}">📞 ${escHtml(v)}</a>`);
+    out += `<a class="social-link" href="tel:${escHtml(v)}"><span>📞</span>${escHtml(v)}</a>`;
   });
-  if (b.email) contact.push(`<a class="social-link" href="mailto:${escHtml(b.email)}">✉️ ${escHtml(b.email)}</a>`);
-  if (b.open_hours) contact.push(`<span style="font-size: 13.5px; display: block; padding: 3px 0;">🕐 ${escHtml(b.open_hours)}</span>`);
-  if (b.address) contact.push(`<span style="font-size: 13.5px; display: block; padding: 3px 0;">📍 ${escHtml(b.address)}</span>`);
-  const emptyHint = !b.phone && !b.email && !b.address && !b.whatsapp && !b.viber && !b.telegram && !b.facebook
-    ? `<span class="foot-empty-hint">ဆက်သွယ်ရန် အချက်အလက် မရရှိနိုင်သေးပါ — မကြာမီ ထည့်သွင်းပေးပါမည်</span>` : '';
-  const year = new Date().getFullYear();
-  return `<footer class="site-foot"><div class="foot-trust"><span class="ft-item"><span class="ft-ico">✅</span>လိုင်စင်ရ အိမ်ခြံမြေ ဝန်ဆောင်မှု</span><span class="ft-item"><span class="ft-ico">📍</span>မြေပုံပေါ်တွင် နေရာအတိအကျ</span><span class="ft-item"><span class="ft-ico">🤝</span>ပွင့်လင်းသော ဈေးနှုန်း</span><span class="ft-item"><span class="ft-ico">⏱️</span>မြန်ဆန်သော တုံ့ပြန်မှု</span></div><div class="site-foot-inner"><div><div class="foot-brand">${logo}<div><h2>${name}</h2>${tagline ? `<div class="foot-tagline">${escHtml(tagline)}</div>` : ''}</div></div><p style="font-size: 13.5px; line-height: 1.7;">${about}</p></div><div><h2>လင့်များ</h2><a href="/">ပင်မ</a><a href="/properties">အိမ်ခြံမြေများ</a><a href="/knowledge">အသိပညာ</a><a href="/loan-calculator">💰 ချေးငွေတွက်စက်</a><a href="/about">အကြောင်း</a><a href="/contact">ဆက်သွယ်ရန်</a><a href="/agents">🏪 အကျိုးဆောင်များ</a><a href="/portal/login">🏪 Agent Portal</a><a href="/login">⚙️ Admin</a><div class="foot-social-block"><h2>ဆိုရှယ်မီဒီယာ</h2>${socialRow(b)}</div></div><div><h2>🌐 Language</h2><div class="lang-switch-row"><span class="lang-label on">မြန်မာ</span><button type="button" role="switch" aria-checked="false" class="lang-switch " aria-label="Switch to English" title="Switch to English"><span class="lang-switch-knob"></span></button><span class="lang-label ">English</span></div></div><div><h2>ဆက်သွယ်ရန်</h2>${contact.join('')}${emptyHint}</div></div><div class="copy">© ${year} ${name} — All rights reserved</div></footer>`;
-}
+  if (s.email) out += `<a class="social-link" href="mailto:${escHtml(s.email)}"><span>✉️</span>${escHtml(s.email)}</a>`;
+  // SocialLinks.jsx — {it.icon}{' '}{it.label} → React SSR က text nodes ခွဲရန် <!-- --> ထည့်သည်
+  if (s.open_hours) out += `<span style="font-size:13.5px;display:block;padding:3px 0">🕐<!-- --> <!-- -->${escHtml(s.open_hours)}</span>`;
+  if (s.address) out += `<span style="font-size:13.5px;display:block;padding:3px 0">📍<!-- --> <!-- -->${escHtml(s.address)}</span>`;
+  return out;
+};
+const footer = (s, year) => {
+  const nameH = escHtml(s.name);
+  const logo = s.logo || '/icons/umtk-logo.png';
+  const social = socialIcons(s);
+  const contact = contactRows(s);
+  const hasContact = !!(s.phone || s.email || s.address || s.whatsapp || s.viber || s.telegram || s.facebook);
+  return '<footer class="site-foot">' +
+    '<div class="foot-trust">' +
+    '<span class="ft-item"><span class="ft-ico">✅</span>လိုင်စင်ရ အိမ်ခြံမြေ ဝန်ဆောင်မှု</span>' +
+    '<span class="ft-item"><span class="ft-ico">📍</span>မြေပုံပေါ်တွင် နေရာအတိအကျ</span>' +
+    '<span class="ft-item"><span class="ft-ico">🤝</span>ပွင့်လင်းသော ဈေးနှုန်း</span>' +
+    '<span class="ft-item"><span class="ft-ico">⏱️</span>မြန်ဆန်သော တုံ့ပြန်မှု</span>' +
+    '</div>' +
+    '<div class="site-foot-inner">' +
+    '<div>' +
+    '<div class="foot-brand">' +
+    `<img src="${escHtml(logo)}" alt="" aria-hidden="true"/>` +
+    `<div><h2>${nameH}</h2>${s.tagline ? `<div class="foot-tagline">${escHtml(s.tagline)}</div>` : ''}</div>` +
+    '</div>' +
+    `<p style="font-size:13.5px;line-height:1.7">${escHtml(s.about || s.tagline)}</p>` +
+    '</div>' +
+    '<div>' +
+    '<h2>လင့်များ</h2>' +
+    '<a href="/">ပင်မ</a><a href="/properties">အိမ်ခြံမြေများ</a><a href="/knowledge">အသိပညာ</a><a href="/about">အကြောင်း</a><a href="/contact">ဆက်သွယ်ရန်</a><a href="/login">⚙️ Admin</a>' +
+    `<div class="foot-social-block"><h2>ဆိုရှယ်မီဒီယာ</h2>${social}</div>` +
+    '</div>' +
+    '<div>' +
+    '<h2>🌐 Language</h2>' +
+    '<div class="lang-switch-row"><span class="lang-label on">မြန်မာ</span><button type="button" role="switch" aria-checked="false" class="lang-switch " aria-label="Switch to English" title="Switch to English"><span class="lang-switch-knob"></span></button><span class="lang-label ">English</span></div>' +
+    '</div>' +
+    '<div>' +
+    '<h2>ဆက်သွယ်ရန်</h2>' +
+    (contact || '<span class="foot-empty-hint">ဆက်သွယ်ရန် အချက်အလက် မရရှိနိုင်သေးပါ — မကြာမီ ထည့်သွင်းပေးပါမည်</span>') +
+    '</div>' +
+    '</div>' +
+    `<div class="copy">© ${year} ${nameH} — All rights reserved</div>` +
+    '</footer>';
+};
 // brandHero=true ဆိုလျှင် — ကုမ္ပဏီ အမည် + logo + tagline ထင်ရှားစွာ (brand_hero ဆက်တင်)
 // ⚠️ element အကြား whitespace တစ်လုံးမျှ မထည့်ရ (Home.jsx ၏ brand hero markup နှင့် byte-exact ဖြစ်ရန်)
 const hero = (select, h1, name, tagline, brandHero, logo) => `<main id="main"><div><section class="site-hero"><div class="site-hero-inner">` +

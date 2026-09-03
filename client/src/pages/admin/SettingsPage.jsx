@@ -10,7 +10,7 @@ export default function SettingsPage() {
       <div className="row-between mb-4">
         <div>
           <h1 style={{ marginBottom: 2 }}>{t('စနစ် ဆက်တင်များ')}</h1>
-          <div className="muted text-sm">{t('အမှတ်တံဆိပ် (Logo/ကုမ္ပဏီ/ဆိုရှယ်) · Theme · ငွေကြေး · Website အကျယ် · Glass Effect · Dark Mode · Marker အရောင်')}</div>
+          <div className="muted text-sm">{t('အမှတ်တံဆိပ် (Logo/ကုမ္ပဏီ/ဆိုရှယ်) · Theme · ငွေကြေး · Website အကျယ် · Glass Effect · Dark Mode · Marker အရောင် · API Keys (AI)')}</div>
         </div>
       </div>
       <SettingsTab />
