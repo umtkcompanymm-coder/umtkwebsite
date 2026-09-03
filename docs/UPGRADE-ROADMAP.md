@@ -95,8 +95,10 @@ the DB schema and API behavior unless the change explicitly requires it.*
 - A4. Knowledge / About / Contact / Agents directory consistency sweep ✅ *(agent
       directory/profile cards were unstyled (markup/CSS gap) — now glass tiles; About trust &
       testimonial cards glassed; Knowledge/About/Contact verified visually)*
-- A5. Empty / loading / error state components (shared `Skeleton`/`EmptyState`) — **next**
-      (partially done; bare loading spinners / raw error text remain on a few pages)
+- A5. Shared Empty/Error state components ✅ *(`EmptyState`/`ErrorState` in
+      `components/EmptyState.jsx` + glass styling; applied to agents, favorites, listing,
+      home, knowledge, placement + portal dashboard/listings/inquiries; Agent error blocks
+      now have retry. Legacy `.empty` sites untouched.)* — **Track A complete**
 
 ### Track B — Engineering (small, incremental)
 - B1. Adopt **Zod**: shared schemas used by both client forms and server routes (start

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
+import { EmptyState, ErrorState } from '../../components/EmptyState.jsx';
 
 // 🏪 Public Agent Directory — Public Marketplace ရှိ အကျိုးဆောင်/ကုမ္ပဏီ အားလုံး စာရင်း
 // (Paid agent ကိုသာ ဖုန်း တိုက်ရိုက် ပြ — Free agent ကို Company မှတဆင့် ဆက်သွယ်ရသည်)
@@ -10,14 +11,22 @@ export default function AgentsDirectory() {
   const { t } = useLang();
   const [items, setItems] = useState(null);
   const [error, setError] = useState('');
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
+    setError('');
     api.get('/api/public/agents')
       .then((r) => setItems(r.items || []))
       .catch((e) => setError(e.message || 'Error'));
-  }, []);
+  }, [tick]);
 
-  if (error) return <div className="site-container" style={{ padding: '60px 16px', textAlign: 'center' }}><h2>😕</h2><p className="muted">{error}</p></div>;
+  const retry = useCallback(() => { setItems(null); setTick((n) => n + 1); }, []);
+
+  if (error) return (
+    <div className="site-container" style={{ padding: '40px 16px' }}>
+      <ErrorState message={error} onRetry={retry} retryLabel={t('ပြန်ကြိုးစားရန်')} />
+    </div>
+  );
   if (!items) return <PageSkeleton variant="detail" />;
 
   return (
@@ -28,7 +37,7 @@ export default function AgentsDirectory() {
       </p>
 
       {items.length === 0 ? (
-        <div className="empty p-4"><p className="muted">{t('အကျိုးဆောင် မရှိသေးပါ')}</p></div>
+        <EmptyState compact icon="🏪" title={t('အကျိုးဆောင် မရှိသေးပါ')} hint={t('မကြာမီ ထပ်ထည့်ပါမည်')} />
       ) : (
         <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 16, marginTop: 18 }}>
           {items.map((a) => (

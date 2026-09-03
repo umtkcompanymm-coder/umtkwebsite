@@ -3,6 +3,7 @@ import { api } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import ShareMenu from '../../components/ShareMenu.jsx';
 import { KNOWLEDGE_CATEGORIES, categoryOf, coverFor } from '../../lib/knowledgeCategories.js';
+import { EmptyState } from '../../components/EmptyState.jsx';
 
 const FILE_ICONS = {
   pdf: '📄', doc: '📝', docx: '📝', xls: '📊', xlsx: '📊',
@@ -341,7 +342,7 @@ export default function SiteKnowledge() {
           </div>
         )}
         {!gridItems.length && !featured && (
-          <div className="kn-empty">{t('ရှာဖွေမှု ရလဒ် မရှိပါ')}</div>
+          <EmptyState compact icon="🔍" title={t('ရှာဖွေမှု ရလဒ် မရှိပါ')} hint={t('ကဏ္ဍ သို့မဟုတ် ရှာဖွေမှု ပြောင်းကြည့်ပါ')} />
         )}
       </section>
     </>

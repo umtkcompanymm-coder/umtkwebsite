@@ -4,6 +4,7 @@ import { api, fmtMoney, thumbUrl, timeAgoShort } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
+import { EmptyState } from '../../components/EmptyState.jsx';
 
 export default function PortalListings() {
   const { t } = useLang();
@@ -78,7 +79,7 @@ export default function PortalListings() {
       </div>
 
       {items.length === 0 ? (
-        <div className="chart-card"><div className="empty p-4"><p className="muted">{t('စာရင်း မတွေ့ပါ')}</p></div></div>
+        <div className="chart-card"><EmptyState compact icon="🏠" title={t('စာရင်း မတွေ့ပါ')} hint={t('စစ်ထုတ်မှုများ ပြောင်းကြည့်ပါ')} /></div>
       ) : (
         <div className="chart-card">
           <table className="table">

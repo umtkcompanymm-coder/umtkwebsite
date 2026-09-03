@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import PropCard from '../../components/PropCard.jsx';
 import SiteMap from '../../components/SiteMap.jsx';
+import { EmptyState } from '../../components/EmptyState.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { SkGrid } from '../../components/Skeleton.jsx';
@@ -240,7 +241,7 @@ export default function Listing() {
             )}
           </>
         ) : (
-          <div className="empty"><h2>{t('အိမ်ခြံမြေ မတွေ့ပါ')}</h2><p>{t('စစ်ထုတ်မှုများ ပြောင်းကြည့်ပါ')}</p></div>
+          <EmptyState icon="🔍" title={t('အိမ်ခြံမြေ မတွေ့ပါ')} hint={t('စစ်ထုတ်မှုများ ပြောင်းကြည့်ပါ')} />
         )}
 
         {allMap.length > 0 && (

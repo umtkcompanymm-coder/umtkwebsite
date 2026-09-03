@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import PropCard from '../../components/PropCard.jsx';
 import { useFavorites } from '../../hooks/useFavorites.js';
+import { EmptyState } from '../../components/EmptyState.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { SkGrid } from '../../components/Skeleton.jsx';
 
@@ -48,11 +49,12 @@ export default function FavoritesPage() {
             {list.map((p) => <PropCard key={p.id} p={p} />)}
           </div>
         ) : (
-          <div className="empty">
-            <h2>{t('သိမ်းထားသော စာရင်း မရှိသေးပါ')}</h2>
-            <p>{t('အိမ်ခြံမြေကတ်များပေါ်က နှလုံးသားခလုတ်ကို နှိပ်၍ သိမ်းထားနိုင်ပါသည်')}</p>
-            <Link to="/properties" className="btn btn-primary">{t('စာရင်းများ ကြည့်ရန်')} →</Link>
-          </div>
+          <EmptyState
+            icon="❤️"
+            title={t('သိမ်းထားသော စာရင်း မရှိသေးပါ')}
+            hint={t('အိမ်ခြံမြေကတ်များပေါ်က နှလုံးသားခလုတ်ကို နှိပ်၍ သိမ်းထားနိုင်ပါသည်')}
+            action={<Link to="/properties" className="btn btn-primary">{t('စာရင်းများ ကြည့်ရန်')} →</Link>}
+          />
         )}
       </section>
     </div>

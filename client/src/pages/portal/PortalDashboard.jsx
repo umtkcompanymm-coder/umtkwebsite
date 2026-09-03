@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, fmtMoney, timeAgoShort, thumbUrl } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
+import { EmptyState } from '../../components/EmptyState.jsx';
 
 export default function PortalDashboard() {
   const { t } = useLang();
@@ -67,10 +68,13 @@ export default function PortalDashboard() {
           <Link to="/portal/properties" className="btn-link">{t('အားလုံးကြည့်ရန် →')}</Link>
         </div>
         {recent.length === 0 ? (
-          <div className="empty p-4">
-            <p className="muted">{t('စာရင်း မရှိသေးပါ — ပထမဆုံး စာရင်းတင်ရန် ခလုတ်ကို နှိပ်ပါ')}</p>
-            <Link to="/portal/properties/new" className="btn btn-primary">➕ {t('စာရင်းအသစ် တင်ရန်')}</Link>
-          </div>
+          <EmptyState
+            compact
+            icon="🏠"
+            title={t('စာရင်း မရှိသေးပါ')}
+            hint={t('ပထမဆုံး စာရင်းတင်ရန် ခလုတ်ကို နှိပ်ပါ')}
+            action={<Link to="/portal/properties/new" className="btn btn-primary">➕ {t('စာရင်းအသစ် တင်ရန်')}</Link>}
+          />
         ) : (
           <table className="table">
             <thead>

@@ -9,6 +9,7 @@ import { lazy, Suspense } from 'react';
 const SiteLineChart = lazy(() => import('../../components/SiteLineChart.jsx'));
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
+import { EmptyState } from '../../components/EmptyState.jsx';
 import { SkChart } from '../../components/Skeleton.jsx';
 import { mergeDropdowns, placementLabel } from '../../components/Labels.jsx';
 import { IconMap, IconRuler, IconPhoto, IconUsers } from '../../components/Icons.jsx';
@@ -352,7 +353,7 @@ const PropertyGrid = memo(function PropertyGrid({ items, itemsLoading }) {
           {slots}
         </div>
       ) : (
-        <div className="empty"><h3>{t('အိမ်ခြံမြေ မရှိသေးပါ')}</h3><p>{t('မကြာမီ ထပ်ထည့်ပါမည်')}</p></div>
+        <EmptyState compact icon="🏠" title={t('အိမ်ခြံမြေ မရှိသေးပါ')} hint={t('မကြာမီ ထပ်ထည့်ပါမည်')} />
       )}
       {total > 0 && (
         // loading ချိန်ကပင် button နေရာယူထားသည် (items ရောက်ချိန် ပေါ်လာ၍ section ကြီးမလာ — CLS မဖြစ်ရန်)
