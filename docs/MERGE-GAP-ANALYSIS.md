@@ -82,3 +82,17 @@ one of those files is requested.
 2. Gap 2 (exchange rates) — the flagged monetization-related work; needs settings + admin UI +
    propertyAlerts.
 3. Gap 3 (plan editor) — finishing touch for the paid model already enforced server-side.
+
+---
+
+## ✅ Update — all three gaps completed (2026-09-03, same day, each commit-tested)
+
+| Gap | Commit | Status / verification |
+|---|---|---|
+| 1 — 🛒 Wanted form | `ad41d37` | SiteContact.jsx wanted section + lang-en keys · live E2E (row + auto Client-CRM lead) · tests 46/46 |
+| 2 — 💱 Exchange rates | `d268d7f` | settings default + DB seed · AdminPanel editor · propertyAlerts currency-aware (`priceToKyat`/`priceTextFor`) · functional test USD 100 → 111,100 kyat |
+| 3 — 👤 Plan editor | `9a26ffd` | admin users GET/PUT plan fields · AdminPanel badge + Plan dialog · monetization gating wired |
+
+Re-checked 2026-09-03 17:xx — file-level diff still shows **0 files only in newapp**;
+monetization.js / exchangeRates.js still byte-identical; `isEffectivelyPaid()` used in the same
+route files on both sides. Nothing remains open from this analysis.
