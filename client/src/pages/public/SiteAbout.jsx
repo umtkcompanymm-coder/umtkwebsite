@@ -4,6 +4,7 @@ import { useLang } from '../../context/LangContext.jsx';
 import SocialLinks from '../../components/SocialLinks.jsx';
 import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
+import { testimonialSchema, parseOr400 } from '../../../../shared/schemas.js';
 
 export default function SiteAbout() {
   const { settings } = useSettings() || {};
@@ -24,8 +25,9 @@ export default function SiteAbout() {
 
   const submitReview = async (e) => {
     e.preventDefault();
-    if (!form.name.trim()) return;
-    if (!form.content.trim()) return;
+    // ပုံစံ မပြည့်စုံပါက silent return (server ကလည်း ထပ်စစ်သည် — zod) — UI က မလိုအပ်ဘဲ မပြောင်း
+    const check = parseOr400(testimonialSchema, form);
+    if (check.error) return;
     setBusy(true);
     try {
       await api.post('/api/public/testimonials', { name: form.name, rating: form.rating, content: form.content, hp: form.hp });

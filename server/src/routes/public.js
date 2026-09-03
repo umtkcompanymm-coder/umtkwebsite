@@ -11,6 +11,13 @@ import { shortCache } from '../lib/publicCache.js';
 import { countPropertyView, countKnowledgeView } from '../lib/views.js';
 import { getContactInfo, buildPhotoDownloadComposites } from '../lib/images.js';
 import { getMonetizationConfig, isEffectivelyPaid } from '../lib/monetization.js';
+import {
+  inquirySchema,
+  wantedSchema,
+  alertSchema,
+  testimonialSchema,
+  parseOr400,
+} from '../../../shared/schemas.js';
 import sharp from 'sharp';
 import fs from 'fs';
 import path from 'path';
@@ -659,19 +666,15 @@ router.get('/agents/:id', async (req, res) => {
 // ---------------- WANTED (ဝယ်လိုသူ စာရင်းများ — Buyer များက လိုချင်သော အိမ်ခြံမြေ တင်နိုင်) ----------------
 const wantedLimit = rateLimit({ windowMs: 10 * 60 * 1000, max: 10, keyPrefix: 'wanted', message: 'တင်မှု များလွန်းနေပါသည် — ခဏအကြာတွင် ပြန်ကြိုးစားပါ' });
 router.post('/wanted', wantedLimit, async (req, res) => {
-  const b = req.body || {};
-  if (!b.name) return res.status(400).json({ error: 'အမည် ထည့်ရပါမည်' });
-  if (!b.phone && !b.email) return res.status(400).json({ error: 'ဖုန်းနံပါတ် သို့မဟုတ် အီးမေးလ် ထည့်ရပါမည်' });
-  const purpose = ['sale', 'rent', 'both'].includes(b.purpose) ? b.purpose : 'sale';
-  const currency = String(b.currency || 'MMK').toUpperCase().slice(0, 5) || 'MMK';
+  const parsed = parseOr400(wantedSchema, req.body);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const b = parsed.value;
   const row = await q1(
     `INSERT INTO wanted_listings (name, phone, email, property_type, purpose, region, township,
        budget_min, budget_max, currency, notes)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-    [b.name, b.phone || '', b.email || '', b.property_type || '', purpose, b.region || '', b.township || '',
-     b.budget_min != null && b.budget_min !== '' ? Number(b.budget_min) : null,
-     b.budget_max != null && b.budget_max !== '' ? Number(b.budget_max) : null,
-     currency, b.notes || '']
+    [b.name, b.phone, b.email, b.property_type, b.purpose, b.region, b.township,
+     b.budget_min ?? null, b.budget_max ?? null, b.currency, b.notes]
   );
 
   // CRM — တင်သူကို Client အဖြစ် အလိုအလျောက် မှတ်တမ်းတင်ခြင်း (lead_source = website · type က purpose အတိုင်း)
@@ -687,7 +690,7 @@ router.post('/wanted', wantedLimit, async (req, res) => {
       if (existing) {
         clientId = existing.id;
       } else {
-        const type = purpose === 'rent' ? 'renter' : purpose === 'both' ? 'both' : 'buyer';
+        const type = b.purpose === 'rent' ? 'renter' : b.purpose === 'both' ? 'both' : 'buyer';
         const created = await q1(
           `INSERT INTO clients (name, phone, email, type, status, lead_source, notes, created_by)
            VALUES ($1,$2,$3,$4,'new','website',$5,NULL) RETURNING id`,
@@ -874,27 +877,25 @@ router.post('/testimonials', testimonialLimit, async (req, res) => {
   const b = req.body || {};
   // Honeypot — bot များက ဝှက်ထားသော field ကို ဖြည့်တတ်သည် → အောင်မြင်သယောင် ပြန်ပြ၍ မသိမ်းပါ
   if (b.hp || b.website) return res.status(201).json({ ok: true });
-  const name = String(b.name || '').trim();
-  const content = String(b.content || '').trim();
-  if (!name) return res.status(400).json({ error: 'အမည် ထည့်ပါ' });
-  if (!content) return res.status(400).json({ error: 'ချီးကျူးစာ ထည့်ပါ' });
-  const rating = Math.max(1, Math.min(5, parseInt(b.rating, 10) || 5));
+  const parsed = parseOr400(testimonialSchema, b);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const { name, role, content, rating } = parsed.value;
   const row = await q1(
     `INSERT INTO testimonials (name, role, content, rating, approved, sort_order, created_by)
      VALUES ($1,$2,$3,$4,false,0,NULL) RETURNING id`,
-    [name.slice(0, 120), String(b.role || '').trim().slice(0, 120), content.slice(0, 2000), rating]
+    [name.slice(0, 120), role.slice(0, 120), content.slice(0, 2000), rating]
   );
   res.status(201).json({ ok: true, id: row.id, message: 'ချီးကျူးစာ ပေးပို့ပြီးပါပြီ — အတည်ပြုပြီးမှ ပြသပါမည်' });
 });
 
 // ---------------- INQUIRY ----------------
 router.post('/inquiries', inquiryLimit, async (req, res) => {
-  const b = req.body || {};
-  if (!b.name) return res.status(400).json({ error: 'အမည် ထည့်ရပါမည်' });
-  if (!b.phone && !b.email) return res.status(400).json({ error: 'ဖုန်းနံပါတ် သို့မဟုတ် အီးမေးလ် ထည့်ရပါမည်' });
+  const parsed = parseOr400(inquirySchema, req.body);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const b = parsed.value;
   const row = await q1(
     `INSERT INTO inquiries (property_id, name, phone, email, message) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-    [b.property_id ? parseInt(b.property_id, 10) : null, b.name, b.phone || '', b.email || '', b.message || '']
+    [b.property_id ?? null, b.name, b.phone, b.email, b.message]
   );
 
   // CRM — မေးမြန်းလာသူကို Client အဖြစ် အလိုအလျောက် မှတ်တမ်းတင်ခြင်း (lead_source = website)
@@ -948,13 +949,11 @@ router.post('/inquiries', inquiryLimit, async (req, res) => {
 const alertLimit = rateLimit({ windowMs: 10 * 60 * 1000, max: 10, keyPrefix: 'alert', message: 'အကြောင်းကြားချက် စာရင်းသွင်းမှု များလွန်းနေပါသည် — ခဏအကြာတွင် ပြန်ကြိုးစားပါ' });
 
 router.post('/alerts', alertLimit, async (req, res) => {
-  const b = req.body || {};
-  const email = String(b.email || '').trim();
-  const phone = String(b.phone || '').trim();
-  if (!email && !phone) return res.status(400).json({ error: 'အီးမေးလ် သို့မဟုတ် ဖုန်းနံပါတ် ထည့်ရပါမည်' });
-  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ error: 'အီးမေးလ် ပုံစံ မမှန်ပါ' });
+  const parsed = parseOr400(alertSchema, req.body);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const b = parsed.value;
   const row = await createAlert({
-    email, phone,
+    email: b.email, phone: b.phone,
     township: b.township, region: b.region, purpose: b.purpose, type: b.type,
     maxPriceLakh: b.max_price_lakh,
   });

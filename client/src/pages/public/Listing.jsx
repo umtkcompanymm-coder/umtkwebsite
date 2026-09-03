@@ -8,6 +8,7 @@ import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { SkGrid } from '../../components/Skeleton.jsx';
 import { LAND_TYPE_OPTIONS, DOC_TYPE_OPTIONS } from '../../components/Labels.jsx';
+import { alertSchema, parseOr400 } from '../../../../shared/schemas.js';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 
 // ဈေးနှုန်း filter — သိန်းဖြင့် ရိုက်သွင်းသည် (ကတ်ပြမှု နှင့် တူညီ) · server သို့ ကျပ် (×100000) အဖြစ် ပို့ရန်
@@ -23,7 +24,10 @@ function AlertBox({ townships, regions, type, purpose, township, region }) {
   const [busy, setBusy] = useState(false);
   const submit = async (e) => {
     e.preventDefault();
-    if (!email.trim()) { toast(t('အီးမေးလ် ထည့်ပါ'), 'warning'); return; }
+    const check = parseOr400(alertSchema, {
+      email, township, region, purpose, type, max_price_lakh: maxLakh || null,
+    });
+    if (check.error) { toast(t(check.error), 'warning'); return; }
     setBusy(true);
     try {
       await api.post('/api/public/alerts', {

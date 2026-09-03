@@ -1,10 +1,15 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'url';
 
 export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    fs: {
+      // repo-root shared/ (Zod schemas) ကို client dev server မှ ဖတ်ခွင့်ပြုရန်
+      allow: ['.', fileURLToPath(new URL('../shared', import.meta.url))],
+    },
     proxy: {
       '/api': 'http://localhost:3001',
       '/uploads': 'http://localhost:3001',

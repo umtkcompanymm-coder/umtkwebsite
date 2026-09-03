@@ -101,8 +101,12 @@ the DB schema and API behavior unless the change explicitly requires it.*
       now have retry. Legacy `.empty` sites untouched.)* — **Track A complete**
 
 ### Track B — Engineering (small, incremental)
-- B1. Adopt **Zod**: shared schemas used by both client forms and server routes (start
-      with inquiries/alerts/report/contact; retrofit only files we touch).
+- B1. Adopt **Zod** — shared schemas used by both client forms and server routes. ✅ first
+      wave: canonical schemas in repo-root `shared/schemas.js` (imported by server + client
+      via Vite `fs.allow`); enforced on `/inquiries`, `/wanted`, `/alerts`, `/testimonials`
+      with the same Burmese messages, and pre-validated in the contact, property-detail,
+      listing-alert and about-testimonial forms. Remaining: `/report` + any future forms
+      should reuse the module as they are touched.
 - B2. Icon audit — replace the worst OS-mismatched emoji with SVGs (Lucide) as touched.
 - B3. Optional later: TanStack Query on the hottest data pages (home/listing) only if
       stale/flash issues are observed.

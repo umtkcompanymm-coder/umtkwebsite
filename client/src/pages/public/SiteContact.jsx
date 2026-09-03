@@ -5,6 +5,7 @@ import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import SocialLinks from '../../components/SocialLinks.jsx';
 import { TYPE_LABELS, CURRENCIES } from '../../components/Labels.jsx';
+import { inquirySchema, wantedSchema, parseOr400 } from '../../../../shared/schemas.js';
 
 export default function SiteContact() {
   const { settings } = useSettings() || {};
@@ -19,8 +20,8 @@ export default function SiteContact() {
 
   const submitWanted = async (e) => {
     e.preventDefault();
-    if (!want.name.trim()) { toast(t('အမည် ထည့်ပါ'), 'warning'); return; }
-    if (!want.phone.trim() && !want.email.trim()) { toast(t('ဖုန်း သို့မဟုတ် အီးမေးလ် ထည့်ပါ'), 'warning'); return; }
+    const check = parseOr400(wantedSchema, want);
+    if (check.error) { toast(t(check.error), 'warning'); return; }
     setWantBusy(true);
     try {
       const res = await api.post('/api/public/wanted', want);
@@ -31,8 +32,8 @@ export default function SiteContact() {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!form.name.trim()) { toast(t('အမည် ထည့်ပါ'), 'warning'); return; }
-    if (!form.phone.trim() && !form.email.trim()) { toast(t('ဖုန်း သို့မဟုတ် အီးမေးလ် ထည့်ပါ'), 'warning'); return; }
+    const check = parseOr400(inquirySchema, form);
+    if (check.error) { toast(t(check.error), 'warning'); return; }
     setBusy(true);
     try {
       await api.post('/api/public/inquiries', form);

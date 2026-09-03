@@ -16,6 +16,7 @@ import Lightbox from '../../components/Lightbox.jsx';
 import Modal from '../../components/Modal.jsx';
 import ShareMenu from '../../components/ShareMenu.jsx';
 import { useFavorites } from '../../hooks/useFavorites.js';
+import { inquirySchema, parseOr400 } from '../../../../shared/schemas.js';
 
 const fileUrl = (m) => m?.url || (m?.kind && m?.filename ? `/uploads/${m.kind}/${m.filename}` : '');
 
@@ -223,8 +224,8 @@ export default function SitePropertyDetail() {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!form.name.trim()) { toast(t('အမည် ထည့်ပါ'), 'warning'); return; }
-    if (!form.phone.trim() && !form.email.trim()) { toast(t('ဖုန်း သို့မဟုတ် အီးမေးလ် ထည့်ပါ'), 'warning'); return; }
+    const check = parseOr400(inquirySchema, { ...form, property_id: p.id });
+    if (check.error) { toast(t(check.error), 'warning'); return; }
     setBusy(true);
     try {
       await api.post('/api/public/inquiries', { ...form, property_id: p.id });

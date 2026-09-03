@@ -1,0 +1,7 @@
+{
+  "name": "umtk-shared",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Canonical Zod schemas shared between the server (Express) and client (Vite) packages."
+}
