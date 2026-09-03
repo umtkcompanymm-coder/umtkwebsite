@@ -739,6 +739,26 @@ router.get('/properties/:id', async (req, res) => {
        COALESCE((SELECT full_name FROM users WHERE id = p.updated_by), (SELECT full_name FROM users WHERE id = p.created_by), '') AS last_editor_name
      FROM properties p WHERE p.id = $1 AND p.is_active = true`, [id]);
   if (!row) return res.status(404).json({ error: 'Property not found' });
+  // 🏪 စာရင်းတင်သူ (portal agent) — ပရိုဖိုင်နှင့် တွဲပေးသည် (verified/အဖွဲ့/ဆက်သွယ်ရန်) —
+  // direct contact (paid) ရမှသာ ဖုန်း/email ပြ · မရလျှင် ဗလာ (client က "UMTK မှ တဆင့်" ပြမည်)
+  if (row.owner_user_id) {
+    try {
+      const cfg = await getMonetizationConfig();
+      const ow = await q1(
+        `SELECT u.id, u.full_name, u.email, u.phone, u.agency_name, u.agent_verified, u.avatar,
+                u.plan_tier, u.plan_until
+         FROM users u WHERE u.id = $1 AND u.role = 'agent' AND u.active = true`,
+        [row.owner_user_id]
+      );
+      if (ow) {
+        ow.direct_contact = isEffectivelyPaid(ow, cfg);
+        ow.plan_paid = ow.plan_tier === 'paid' && (!ow.plan_until || new Date(ow.plan_until) > new Date());
+        if (!ow.direct_contact) { ow.phone = ''; ow.email = ''; }
+        delete ow.plan_tier; delete ow.plan_until;
+        row.owner = ow;
+      } else row.owner = null;
+    } catch (e) { row.owner = null; } // owner တွဲမအောင်လျှင် page ကို မထိခိုက်စေရ
+  }
   // media + related — parallel · views counter ကို fire-and-forget လုပ်သည် (page load ကို မထိခိုက်စေရ)
   const [media, related] = await Promise.all([
     query(`SELECT * FROM property_media WHERE property_id = $1 ORDER BY is_cover DESC, id`, [id]),

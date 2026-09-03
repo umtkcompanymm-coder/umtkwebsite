@@ -5,7 +5,7 @@ import { useToast } from '../../components/Toast.jsx';
 import MapDrawer from '../../components/MapDrawer.jsx';
 import PropCard from '../../components/PropCard.jsx';
 import SocialLinks from '../../components/SocialLinks.jsx';
-import ChatButtons from '../../components/ChatButtons.jsx';
+import ChatButtons, { intlPhone, chatMessage } from '../../components/ChatButtons.jsx';
 import PropertySocialLinks from '../../components/PropertySocialLinks.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
 import { TYPE_LABELS, priceText, areaText, docMeta } from '../../components/Labels.jsx';
@@ -407,6 +407,43 @@ export default function SitePropertyDetail() {
         </div>
 
         <div className="site-side">
+          {/* 🏪 စာရင်းတင်သူ အကျိုးဆောင် — portal agent စာရင်းများတွင် ပရိုဖိုင် + ဆက်သွယ်ရန်
+              (direct contact ရမှသာ ဖုန်း/WhatsApp — မရလျှင် UMTK မှ တဆင့် စာသား) */}
+          {p.owner_user_id && p.owner && (
+            <div className="card card-pad mb-4">
+              <div className="card-title">
+                🏪 {t('စာရင်းတင်သူ')}
+                {p.owner.agent_verified && <span title="Verified" style={{ color: '#1d4ed8' }}>✔️</span>}
+              </div>
+              <p className="text-sm" style={{ marginBottom: 8 }}>
+                <b>{p.owner.full_name}</b>
+                {p.owner.agency_name ? ` — ${p.owner.agency_name}` : ''}
+              </p>
+              {p.owner.direct_contact && p.owner.phone && (
+                <div className="chat-btns" style={{ marginBottom: 8 }}>
+                  <a className="chat-btn chat-call" href={`tel:${p.owner.phone}`}>📞 <span>{p.owner.phone}</span></a>
+                  <a
+                    className="chat-btn chat-whatsapp"
+                    href={`https://wa.me/${intlPhone(p.owner.phone)}?text=${encodeURIComponent(chatMessage(s, p))}`}
+                    target="_blank" rel="noreferrer"
+                  >
+                    <img className="chat-btn-img" src="/icons/whatsapp.png" alt="WhatsApp" /><span>WhatsApp</span>
+                  </a>
+                </div>
+              )}
+              {p.owner.direct_contact && p.owner.email && (
+                <p className="text-sm muted" style={{ marginBottom: 8 }}>✉️ {p.owner.email}</p>
+              )}
+              {!p.owner.direct_contact && (
+                <p className="text-sm muted" style={{ marginBottom: 8 }}>
+                  🛡️ {t('ဤစာရင်းကို UMTK အဖွဲ့မှ တဆင့် ဆက်သွယ်ပေးပါမည် — အကျိုးဆောင်၏ တိုက်ရိုက် ဆက်သွယ်ရန် မရရှိနိုင်သေးပါ')}
+                </p>
+              )}
+              <Link to={`/agent/${p.owner_user_id}`} className="btn btn-outline btn-block">
+                {t('အကျိုးဆောင် ပရိုဖိုင် ကြည့်ရန်')} →
+              </Link>
+            </div>
+          )}
           <div className="site-inquiry">
             {/* h2 — page h1 နောက် heading ဆက်ရန် (h1→h3 skip ကို ရှောင် — Lighthouse heading-order) */}
             <h2>{t('စိတ်ဝင်စားပါသလား?')}</h2>
