@@ -1565,3 +1565,38 @@ pre { max-width: 100%; overflow-x: auto; }
   .pl-back { margin-top: 14px; }
   .pl-form { padding: 24px 20px 20px; }
 }
+
+/* ================================================================
+   ✨ Modern glass layer (project-wide) — 2026-09-03
+   Portal login (.pl-*) design language → app-wide: frosted logo
+   chips (မဟုတ် လုံးဝအဖြူ၊ မဟုတ် လုံးဝ transparent — glass), translucent
+   form surfaces + softer radius. Theme tokens ကိုသာ သုံး၍ brand
+   color setting / light-dark-glass modes အားလုံး ဆက်အလုပ်လုပ်သည်။
+   ================================================================ */
+/* Logo chip — login pages (ပုံထဲက frosted glass chip ပုံစံ) */
+.login-logo,
+.pl-logo {
+  background: linear-gradient(145deg, rgba(255,255,255,0.46), rgba(255,255,255,0.14)) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(1.2);
+  backdrop-filter: blur(8px) saturate(1.2);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.6),
+    0 0 0 1px color-mix(in srgb, var(--border-2) 75%, transparent),
+    0 10px 24px -12px rgba(2,6,23,0.45) !important;
+}
+/* Form controls — translucent surface + 12px radius (focus/hover မူရင်းအတိုင်း) */
+.input, .select, .textarea, .ss-trigger {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 55%, transparent);
+}
+.dark-mode .input, .dark-mode .select, .dark-mode .textarea, .dark-mode .ss-trigger {
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.05);
+}
+/* Cards — softer ring + depth (token ကို မထိ — layout အတွက်) */
+.card {
+  box-shadow: 0 14px 34px -24px rgba(2,6,23,0.35), inset 0 1px 0 color-mix(in srgb, #fff 45%, transparent);
+}
+.dark-mode .card {
+  box-shadow: 0 18px 40px -28px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.07);
+}

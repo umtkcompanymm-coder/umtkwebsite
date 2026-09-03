@@ -2002,3 +2002,261 @@
   white-space: nowrap;
 }
 .site-foot .ft-item:hover { border-color: rgba(255,255,255,0.30); background: rgba(255,255,255,0.09); }
+/* Footer အောက်ဆုံး — discreet staff/admin ဝင်ပေါက် (header/mobile မှာ မပြ) */
+.site-foot .foot-admin {
+  margin-top: 6px;
+  padding-top: 9px;
+  border-top: 1px dashed rgba(255,255,255,0.14);
+  font-size: calc(12px * var(--font-scale));
+  color: rgba(255,255,255,0.45);
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.site-foot .foot-admin:hover { color: rgba(255,255,255,0.9); }
+
+/* ================================================================
+   ✨ Modern glass layer — public site (2026-09-03)
+   Nav bar frosted glass · logo chip glass (ပုံထဲကအတိုင်း) · footer
+   deep-brand panel (trust chips + grid အပေါ်မှာ) · SSR-safe (CSS only)
+   ================================================================ */
+.site-nav {
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow: 0 8px 22px -20px rgba(2,6,23,0.4);
+}
+.dark-mode .site-nav {
+  background: color-mix(in srgb, #0d1524 78%, transparent);
+  border-bottom-color: rgba(255,255,255,0.08);
+}
+/* Logo chip — header / footer / brand hero · glass (အဖြူရောင် သို့မဟုတ် transparent မဟုတ်) */
+.site-logo img,
+.foot-brand img,
+.brand-hero-logo {
+  background: linear-gradient(145deg, rgba(255,255,255,0.44), rgba(255,255,255,0.13)) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(1.2);
+  backdrop-filter: blur(8px) saturate(1.2);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.6),
+    0 0 0 1px color-mix(in srgb, var(--border-2) 75%, transparent),
+    0 8px 18px -10px rgba(2,6,23,0.4) !important;
+}
+/* Footer — deep brand panel (ပုံထဲက dark-green tone) */
+.site-foot {
+  background-image:
+    linear-gradient(rgba(255,255,255,0.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.028) 1px, transparent 1px),
+    radial-gradient(900px 420px at 92% -18%, color-mix(in srgb, var(--brand) 30%, transparent), transparent 60%),
+    linear-gradient(165deg, var(--brand-800) 0%, color-mix(in srgb, var(--brand-800) 55%, #020617) 62%, #03140b 100%);
+  background-size: 44px 44px, 44px 44px, auto, auto;
+}
+.dark-mode .site-foot {
+  background-image:
+    linear-gradient(rgba(255,255,255,0.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.028) 1px, transparent 1px),
+    radial-gradient(900px 420px at 92% -18%, color-mix(in srgb, var(--brand) 34%, transparent), transparent 60%),
+    linear-gradient(165deg, var(--brand-800) 0%, color-mix(in srgb, var(--brand-800) 45%, #020617) 62%, #02140b 100%);
+  background-size: 44px 44px, 44px 44px, auto, auto;
+}
+
+/* ================================================================
+   ✨ Glass modernization — property cards · listing filters ·
+   property detail sections (2026-09-03)
+   Hero/footer ၏ frosted + depth look ကို cards / filter toolbar /
+   detail panel များပေါ်သို့ ချဲ့ခြင်း — ring + inset highlight +
+   soft depth shadow · DOM မပြောင်း (SSR/home-shell မထိ) ·
+   `.site-page` scope သာ (admin.css ၏ .doc-item/.gallery-item
+   စသည်တို့ မထိ) · theme tokens ကိုသာသုံး
+   ================================================================ */
+/* Public page canvas — flat surface အစား ambient brand glows အနည်းငယ်
+   (ပွင့်လင်းသော card surfaces များအတွက် နောက်ခံ) · မူရင်းအရောင်ကို မပြောင်း */
+.site-page {
+  background:
+    radial-gradient(1000px 420px at 92% -10%, color-mix(in srgb, var(--brand-500) 8%, transparent), transparent 60%),
+    radial-gradient(860px 460px at -8% 30%, color-mix(in srgb, var(--brand-600) 6%, transparent), transparent 62%),
+    var(--surface);
+  background-repeat: no-repeat;
+}
+.dark-mode .site-page {
+  background:
+    radial-gradient(1000px 420px at 92% -10%, color-mix(in srgb, var(--brand) 15%, transparent), transparent 60%),
+    radial-gradient(860px 460px at -8% 30%, color-mix(in srgb, var(--brand-600) 11%, transparent), transparent 62%),
+    var(--surface);
+  background-repeat: no-repeat;
+}
+
+/* Property cards — frosted surface + hairline ring + depth */
+.site-page .prop-card {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface) 84%, transparent) 0%,
+    color-mix(in srgb, var(--surface) 97%, transparent) 55%,
+    color-mix(in srgb, var(--surface-2) 86%, transparent) 100%
+  );
+  border-color: color-mix(in srgb, var(--border) 72%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 65%, transparent),
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 20px 44px -32px rgba(2, 6, 23, 0.4);
+}
+.site-page .prop-card:hover {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 75%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--brand) 28%, transparent),
+    0 24px 50px -22px color-mix(in srgb, var(--brand) 16%, rgba(2, 6, 23, 0.28));
+  border-color: color-mix(in srgb, var(--brand) 30%, var(--border));
+}
+.dark-mode .site-page .prop-card {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface) 78%, transparent) 0%,
+    color-mix(in srgb, var(--surface) 88%, transparent) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 24px 50px -34px rgba(0, 0, 0, 0.7);
+}
+.dark-mode .site-page .prop-card:hover {
+  border-color: color-mix(in srgb, var(--brand) 55%, rgba(255, 255, 255, 0.12));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 0 0 1px color-mix(in srgb, var(--brand) 35%, transparent),
+    0 26px 54px -24px rgba(0, 0, 0, 0.75);
+}
+
+/* Listing filters — တစ်ခုတည်းသော frosted toolbar (glass card) */
+.site-page .site-filters {
+  padding: 12px;
+  margin-bottom: 24px;
+  gap: 10px;
+  border: 1px solid color-mix(in srgb, var(--border-2) 42%, transparent);
+  border-radius: 18px;
+  background:
+    radial-gradient(560px 170px at 100% -30%, color-mix(in srgb, var(--brand-400) 13%, transparent), transparent 62%),
+    linear-gradient(180deg, color-mix(in srgb, var(--bg) 62%, #fff) 0%, color-mix(in srgb, var(--bg) 84%, #fff) 100%);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--border) 55%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #fff 85%, transparent),
+    0 20px 44px -32px rgba(2, 6, 23, 0.4);
+}
+.site-page .site-filters .input,
+.site-page .site-filters .select,
+.site-page .site-filters .searchable-select .ss-trigger {
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border-color: color-mix(in srgb, var(--border-2) 55%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 60%, transparent);
+}
+.dark-mode .site-page .site-filters {
+  border-color: rgba(255, 255, 255, 0.10);
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 24px 52px -36px rgba(0, 0, 0, 0.8);
+}
+.dark-mode .site-page .site-filters .input,
+.dark-mode .site-page .site-filters .select,
+.dark-mode .site-page .site-filters .searchable-select .ss-trigger {
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Property detail — hero frame ring */
+.site-page .site-detail-hero {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--border-2) 50%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #fff 35%, transparent),
+    0 30px 70px -34px rgba(2, 6, 23, 0.45);
+}
+
+/* Spec cards (ဧရိယာ/အခန်း/… အတိုများ) — glass tiles */
+.site-page .spec-card {
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  border-color: color-mix(in srgb, var(--border) 72%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 55%, transparent);
+}
+.dark-mode .site-page .spec-card {
+  background: color-mix(in srgb, var(--surface) 66%, transparent);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Doc cards — glass rows */
+.site-page .doc-item {
+  background: color-mix(in srgb, var(--surface-2) 78%, transparent);
+  border-color: color-mix(in srgb, var(--border) 74%, transparent);
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 55%, transparent);
+}
+.site-page .doc-item:hover {
+  border-color: color-mix(in srgb, var(--brand) 55%, var(--border));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--brand) 22%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #fff 60%, transparent),
+    0 12px 26px -18px rgba(2, 6, 23, 0.35);
+}
+.dark-mode .site-page .doc-item {
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.dark-mode .site-page .doc-item:hover {
+  border-color: color-mix(in srgb, var(--brand) 60%, rgba(255, 255, 255, 0.12));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--brand) 32%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 14px 30px -20px rgba(0, 0, 0, 0.6);
+}
+
+/* Inquiry panel (sidebar) — frosted form card */
+.site-page .site-inquiry {
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  border-color: color-mix(in srgb, var(--border) 74%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 60%, transparent),
+    0 26px 54px -36px rgba(2, 6, 23, 0.45);
+}
+.dark-mode .site-page .site-inquiry {
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 28px 58px -38px rgba(0, 0, 0, 0.8);
+}
+
+/* Map card — hairline ring frame (leaflet ကို မထိ) */
+.site-page .site-map-card {
+  border-color: color-mix(in srgb, var(--border) 78%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--border-2) 35%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #fff 50%, transparent),
+    0 20px 44px -34px rgba(2, 6, 23, 0.4);
+}
+.dark-mode .site-page .site-map-card {
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 24px 50px -38px rgba(0, 0, 0, 0.8);
+}
+
+/* Gallery tiles — subtle ring (ပုံပေါ်တွင် glass tint မလုပ်) */
+.site-page .site-gallery .gallery-item {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--border-2) 42%, transparent),
+    0 14px 34px -26px rgba(2, 6, 23, 0.35);
+}
+.dark-mode .site-page .site-gallery .gallery-item {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 16px 38px -28px rgba(0, 0, 0, 0.7);
+}
+
+/* Mobile — toolbar padding ကျဉ်းသည် (flex-basis များကို မထိ) */
+@media (max-width: 640px) {
+  .site-page .site-filters { padding: 10px; }
+}
