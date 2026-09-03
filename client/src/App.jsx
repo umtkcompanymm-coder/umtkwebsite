@@ -48,6 +48,7 @@ const Announcements = lazy(() => import('./pages/admin/Announcements.jsx'));
 const Listing = lazy(() => import('./pages/public/Listing.jsx'));
 const SitePropertyDetail = lazy(() => import('./pages/public/SitePropertyDetail.jsx'));
 const FavoritesPage = lazy(() => import('./pages/public/FavoritesPage.jsx'));
+const AccountPage = lazy(() => import('./pages/public/AccountPage.jsx'));
 const SiteContact = lazy(() => import('./pages/public/SiteContact.jsx'));
 const SiteAbout = lazy(() => import('./pages/public/SiteAbout.jsx'));
 const PlacementPage = lazy(() => import('./pages/public/PlacementPage.jsx'));
@@ -152,6 +153,7 @@ export default function App() {
         <Route path="properties" element={<Page variant="listing"><Listing /></Page>} />
         <Route path="properties/:id" element={<Page variant="detail"><SitePropertyDetail /></Page>} />
         <Route path="favorites" element={<Page><FavoritesPage /></Page>} />
+        <Route path="account" element={<Page><AccountPage /></Page>} />
         <Route path="contact" element={<Page><SiteContact /></Page>} />
         <Route path="about" element={<Page><SiteAbout /></Page>} />
         <Route path="knowledge" element={<Page><SiteKnowledge /></Page>} />

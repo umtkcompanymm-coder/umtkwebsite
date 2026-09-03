@@ -196,21 +196,24 @@ router.post('/verify-otp', otpFailTracker, async (req, res) => {
 const registerLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 10, keyPrefix: 'register', message: 'အကောင့်ဖွင့်မှု များလွန်းသည် — ၁ နာရီအကြာတွင် ပြန်ကြိုးစားပါ' });
 
 router.post('/register', registerLimit, async (req, res) => {
-  const { full_name, email, phone, password, agency_name } = req.body || {};
+  const { full_name, email, phone, password, agency_name, account_type } = req.body || {};
+  // account_type — 'agent' (default, ယခင် အပြုအမူ) | 'customer' (public website ဝယ်သူ/ငှားသူ)
+  const isCustomer = account_type === 'customer';
   if (!full_name || !String(full_name).trim()) return res.status(400).json({ error: 'အမည် ထည့်ပါ' });
   const mail = String(email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return res.status(400).json({ error: 'Email မှန်ကန်စွာ ထည့်ပါ' });
-  if (!phone || !String(phone).trim()) return res.status(400).json({ error: 'ဖုန်းနံပါတ် ထည့်ပါ' });
+  if (!isCustomer && (!phone || !String(phone).trim())) return res.status(400).json({ error: 'ဖုန်းနံပါတ် ထည့်ပါ' });
   if (!password || password.length < 8) return res.status(400).json({ error: 'စကားဝှက် အနည်းဆုံး 8 လုံး ထည့်ပါ' });
   const dup = await q1('SELECT id FROM users WHERE LOWER(username) = $1 OR LOWER(email) = $1', [mail]);
   if (dup) return res.status(409).json({ error: 'ဤ email ဖြင့် အကောင့် ရှိပြီးသားပါ — login လုပ်ပါ' });
   const hash = await bcrypt.hash(password, 10);
+  // customer — listing_limit 0 (portal listing မလို) · agent — agency_name/listing_limit သတ်မှတ်
   const row = await q1(
     `INSERT INTO users (username, password_hash, full_name, email, phone, role, agency_name, active, listing_limit)
-     VALUES ($1,$2,$3,$4,$5,'agent',$6,true,999999) RETURNING *`,
-    [mail, hash, String(full_name).trim(), mail, String(phone).trim(), String(agency_name || '').trim()]
+     VALUES ($1,$2,$3,$4,$5,${isCustomer ? "'customer'" : "'agent'"},$6,true,${isCustomer ? 0 : 999999}) RETURNING *`,
+    [mail, hash, String(full_name).trim(), mail, String(phone || '').trim(), isCustomer ? '' : String(agency_name || '').trim()]
   );
-  await logActivity({ id: row.id, username: row.username }, 'agent_register', 'user', row.id, { via: 'public' });
+  await logActivity({ id: row.id, username: row.username }, isCustomer ? 'customer_register' : 'agent_register', 'user', row.id, { via: 'public' });
   // ချက်ချင်း login (auto-login) — session cookie + CSRF token
   const token = signToken(row);
   const payload = jwt.decode(token);

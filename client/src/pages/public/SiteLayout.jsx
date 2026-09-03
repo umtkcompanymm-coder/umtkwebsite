@@ -81,8 +81,12 @@ export default function SiteLayout() {
             <NavLink to="/favorites" className={({ isActive }) => `nav-fav${isActive ? ' active' : ''}`} title={t('သိမ်းထားသော စာရင်းများ')}>
               <IconHeart aria-hidden="true" />{favIds.length > 0 ? <span className="fav-count">{favIds.length}</span> : null}
             </NavLink>
-            {/* ဝင်ရန် → Agent/Company Portal login ကို တိုက်ရိုက် (staff/admin — /login ကို တိုက်ရိုက် သုံးသည်) */}
-            <Link to="/portal/login" className="admin-link" title="Login"><IconUser /> {t('ဝင်ရန်')}</Link>
+            {/* ဝင်ရန် — customer ဝင်ထားလျှင် အကောင့်လင့် · မဟုတ်လျှင် Agent/Company Portal login (staff/admin — /login ကို တိုက်ရိုက် သုံးသည်) */}
+            {user && user.role === 'customer' ? (
+              <Link to="/account" className="admin-link" title={t('အကောင့်')}><IconUser /> {user.full_name || user.username}</Link>
+            ) : (
+              <Link to="/portal/login" className="admin-link" title="Login"><IconUser /> {t('ဝင်ရန်')}</Link>
+            )}
           </div>
           <ThemeBar topbar />
           <button type="button" ref={menuBtnRef}
@@ -100,7 +104,11 @@ export default function SiteLayout() {
           <NavLink to="/about" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('အကြောင်း')}</NavLink>
           <NavLink to="/contact" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('ဆက်သွယ်ရန်')}</NavLink>
           <NavLink to="/favorites" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}><IconHeart aria-hidden="true" /> {t('သိမ်းထားသော စာရင်းများ')}{favIds.length > 0 ? ` (${favIds.length})` : ''}</NavLink>
-          <Link to="/portal/login" className="admin-link" onClick={() => setMenuOpen(false)}><IconUser /> {t('ဝင်ရန်')}</Link>
+          {user && user.role === 'customer' ? (
+            <Link to="/account" className="admin-link" onClick={() => setMenuOpen(false)}><IconUser /> {user.full_name || user.username}</Link>
+          ) : (
+            <Link to="/portal/login" className="admin-link" onClick={() => setMenuOpen(false)}><IconUser /> {t('ဝင်ရန်')}</Link>
+          )}
           {/* ဘာသာစကား ပြောင်းရန် — footer မသွားရဘဲ ချက်ချင်း */}
           <div className="mobile-lang">
             {/* text node တစ်ခုတည်း — server prerender (home-shell-parts.js) နှင့် hydration ယှဉ်ရန် */}

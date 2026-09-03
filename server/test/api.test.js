@@ -1380,3 +1380,123 @@ describe('Public Knowledge — category filter', () => {
     }
   });
 });
+
+// ============================================================
+// 👤 Track C1 — Public customer account + favorites sync
+// ============================================================
+describe('Customer account + favorites (Track C1)', () => {
+  let customerCookie;
+  let propId;
+  const CUST_EMAIL = 'buyer.c1@example.com';
+
+  it('register customer → 201 with role=customer + auto-login session', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        full_name: 'ဦးဝယ်', email: CUST_EMAIL, password: 'buyer12345',
+        account_type: 'customer',
+      },
+    });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.user.role, 'customer');
+    assert.equal(r.body.user.username, CUST_EMAIL);
+    assert.ok(r.cookie, 'auto-login session cookie should be set');
+    customerCookie = r.cookie;
+  });
+
+  it('register agent (default) still works — role=agent', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        full_name: 'Agency One', email: 'agency.c1@example.com', phone: '09123456789',
+        password: 'agency12345', agency_name: 'Agency One Co',
+      },
+    });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.user.role, 'agent');
+  });
+
+  it('duplicate customer email → 409', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        full_name: 'Duplicate', email: CUST_EMAIL, password: 'buyer12345',
+        account_type: 'customer',
+      },
+    });
+    assert.equal(r.status, 409);
+  });
+
+  it('customer login works with the same /api/auth/login', async () => {
+    const r = await login(port, CUST_EMAIL, 'buyer12345');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.user.role, 'customer');
+  });
+
+  it('customer cannot reach agent portal route (role guard)', async () => {
+    const r = await request(port, '/api/agent/me', { cookie: customerCookie });
+    assert.ok(r.status === 401 || r.status === 403, 'agent-only route must reject customer');
+  });
+
+  it('favorites require auth → 401 anonymous', async () => {
+    const r = await request(port, '/api/favorites');
+    assert.equal(r.status, 401);
+  });
+
+  it('favorites add / list / delete round-trip', async () => {
+    // admin ဖြင့် property တစ်ခု ဖန်တီး
+    const p = await request(port, '/api/properties', {
+      method: 'POST', cookie: adminCookie,
+      body: { title: 'Fav Test House', type: 'house', price: 50000000, currency: 'MMK' },
+    });
+    assert.equal(p.status, 201);
+    propId = p.body.property.id;
+
+    // add — idempotent
+    let r = await request(port, '/api/favorites', { method: 'POST', cookie: customerCookie, body: { property_id: propId } });
+    assert.equal(r.status, 200);
+    r = await request(port, '/api/favorites', { method: 'POST', cookie: customerCookie, body: { property_id: propId } });
+    assert.equal(r.status, 200);
+
+    // list
+    r = await request(port, '/api/favorites', { cookie: customerCookie });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.ids, [propId], 'no duplicates after double add');
+
+    // delete one
+    r = await request(port, `/api/favorites/${propId}`, { method: 'DELETE', cookie: customerCookie });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.ids, []);
+  });
+
+  it('favorites add with missing property → 404 / bad id → 400', async () => {
+    let r = await request(port, '/api/favorites', { method: 'POST', cookie: customerCookie, body: { property_id: 999999999 } });
+    assert.equal(r.status, 404);
+    r = await request(port, '/api/favorites', { method: 'POST', cookie: customerCookie, body: { property_id: 'abc' } });
+    assert.equal(r.status, 400);
+  });
+
+  it('merge — localStorage ids ကို server နှင့် ပေါင်း (stale ids လျစ်လျူရှု)', async () => {
+    // ရှိသော property + မရှိတော့သော id ရောထည့်
+    const r = await request(port, '/api/favorites/merge', {
+      method: 'POST', cookie: customerCookie,
+      body: { ids: [propId, 999999999, 'not-a-number'] },
+    });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.ids, [propId], 'only existing property merged');
+  });
+
+  it('clear — DELETE /api/favorites အားလုံး ရှင်း', async () => {
+    const r = await request(port, '/api/favorites', { method: 'DELETE', cookie: customerCookie });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.ids, []);
+  });
+
+  it('favorites are per-user (isolation)', async () => {
+    await request(port, '/api/favorites', { method: 'POST', cookie: customerCookie, body: { property_id: propId } });
+    const staff = await login(port, 'staff', 'staff123');
+    const r = await request(port, '/api/favorites', { cookie: staff.cookie });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.ids, [], 'other users must not see customer favorites');
+  });
+});

@@ -135,7 +135,11 @@ the DB schema and API behavior unless the change explicitly requires it.*
 
 ### Track C — Features (only after product confirmation)
 - C1. Public customer account: users table extension (public role), login,
-      favorites sync, saved searches, inquiry history.
+      favorites sync, saved searches, inquiry history. **DONE (2026-09-04)**: migration
+      004 (customer role + `customer_favorites`), `/register` account_type=customer,
+      `/api/favorites` CRUD, FavoritesContext server sync (localStorage when logged
+      out), `/account` page (login/register/logout), nav greeting.
+      _Remaining C1 sub-items: saved searches + inquiry history._
 - C2. Publishing model: publish/draft/featured states if the business wants moderation.
 - C3. GIS page (full-screen map, draw-polygon search) if UMTK grows into a GIS platform.
 

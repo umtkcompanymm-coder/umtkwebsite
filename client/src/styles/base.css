@@ -1491,6 +1491,23 @@ pre { max-width: 100%; overflow-x: auto; }
   border-radius: 11px; padding: 10px 14px;
   font-size: 13px; margin-bottom: 14px;
 }
+.pl-ok {
+  background: color-mix(in srgb, var(--success, #16a34a) 10%, transparent); color: var(--success, #16a34a);
+  border: 1px solid color-mix(in srgb, var(--success, #16a34a) 35%, transparent);
+  border-radius: 11px; padding: 10px 14px;
+  font-size: 13px; margin-bottom: 14px;
+}
+
+/* Customer account (Track C1) — အကောင့် အသေးစိတ် rows */
+.acct-rows { display: flex; flex-direction: column; gap: 4px; margin-bottom: 18px; }
+.acct-row {
+  display: flex; justify-content: space-between; gap: 14px;
+  padding: 11px 14px; border-radius: 10px;
+  background: color-mix(in srgb, var(--brand) 5%, transparent);
+  border: 1px solid var(--border);
+  font-size: 13.5px;
+}
+.acct-row-lb { color: var(--text-3); }
 
 /* icon inputs */
 .pl-input { position: relative; }

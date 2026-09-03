@@ -50,6 +50,9 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_method TEXT NOT NULL DEFAULT 'ema
 ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_chat_id TEXT DEFAULT '';  -- Telegram Bot OTP အတွက် chat ID
 -- profile picture (Account Settings)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT DEFAULT '';
+-- agent portal (003) — ပြင်ပ အကျိုးဆောင်/ကုမ္ပဏီ ကိုယ်တိုင် စာရင်းဖွင့်
+ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_name TEXT DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS listing_limit INTEGER NOT NULL DEFAULT 999999;
 
 -- Activity log (user actions)
 CREATE TABLE IF NOT EXISTS activity_logs (
@@ -196,6 +199,16 @@ CREATE TABLE IF NOT EXISTS property_history (
   changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_property_history_prop ON property_history (property_id, changed_at DESC);
+
+-- Customer favorites — public website ဝယ်သူ/ငှားသူ (role='customer') အကောင့်၏ စိတ်ကြိုက် အိမ်ခြံမြေစာရင်း
+-- (localStorage မဟုတ်ဘဲ server တွင် သိမ်း — device အားလုံးတွင် အတူတူ ပေါ်ရန် · Track C1)
+CREATE TABLE IF NOT EXISTS customer_favorites (
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  property_id INTEGER NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, property_id)
+);
+CREATE INDEX IF NOT EXISTS idx_customer_favorites_user ON customer_favorites (user_id);
 
 -- Clients (CRM)
 CREATE TABLE IF NOT EXISTS clients (
