@@ -87,10 +87,13 @@ the DB schema and API behavior unless the change explicitly requires it.*
 ## 4. Phased plan (locked)
 
 ### Track A — UI/UX (visual, preview each phase)
-- A1. Public detail + listing polish ✅ *(largely done via glass pass — verify)*
-- A2. **Agent/Company Portal** dashboard → glass/modern (sidebar, cards, forms)
-- A3. **Admin dashboard** (`/app`) → glass/modern (tables, filters, panels)
-- A4. Knowledge / About / Contact / Agents directory consistency sweep
+- A1. Public detail + listing polish ✅ *(glass pass + footer Admin link, committed)*
+- A2. **Agent/Company Portal** dashboard → glass/modern ✅ *(09c9e51 — also styled the portal
+      dashboard stat cards + tables that previously had NO CSS rules — a merge gap)*
+- A3. **Admin dashboard** (`/app`) → glass/modern ✅ *(9f72da6 stat/chart/table surfaces,
+      6d912dd `.filter-bar` trays — both committed & pushed)*
+- A4. Knowledge / About / Contact / Agents directory consistency sweep (public pages share the
+      site.css glass layer — verify remaining pages visually, then close out Track A)
 - A5. Empty / loading / error state components (shared `Skeleton`/`EmptyState`)
 
 ### Track B — Engineering (small, incremental)
