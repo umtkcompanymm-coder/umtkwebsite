@@ -182,7 +182,7 @@ export default function AdminLayout() {
 
   return (
     <ToastProvider>
-      <div className="admin-shell">
+      <div className="admin-shell admin">
         <div className={`sidebar-backdrop ${open ? 'show' : ''}`} onClick={() => setOpen(false)} />
         <aside className={`sidebar ${open ? 'open' : ''}`} style={drawerH ? { height: drawerH } : undefined}>
           <div className={`sidebar-brand${settings?.brand_align === 'center' ? ' brand-center' : ''}`}>
