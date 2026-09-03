@@ -52,6 +52,9 @@ const DEFAULTS = {
   code_prefix: 'PR',
   currency: 'MMK',
   money_unit: 'lakh',  // ငွေပမာဏ ပြသယူနစ် — lakh (သိန်း) / million (သန်း) / crore (ကုဋေ)
+  // ငွေလဲနှုန်း (MMK per 1 unit) — Website ဈေးစစ်ထုတ်မှု (အကြောင်းကြားချက် max သိန်း) ကို
+  // USD/THB/CNY/SGD/EUR/JPY စာရင်းများနှင့် နှိုင်းယှဉ်ရန် (lib/exchangeRates.js DEFAULT_EXCHANGE_RATES နှင့် ကိုညီ)
+  exchange_rates: '{"USD":2900,"THB":85,"CNY":400,"SGD":2200,"EUR":3200,"JPY":20}',
   phone: '',
   phone2: '',
   phone3: '',

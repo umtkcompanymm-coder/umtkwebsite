@@ -1200,6 +1200,12 @@ export function SettingsTab() {
   const { settings, form, set, save, saveMarkerColors, applyMoneyUnit, applySiteWidth, applyGlassEffect, applyGlassBlur, applyDarkMode } = h;
   const [tab, setTab] = useState('brand');
   if (!isFullSettings(settings)) return <PageSkeleton variant="form" />;
+  // ငွေလဲနှုန်း — settings တွင် JSON string အဖြစ် သိမ်း · ဖောင်ထဲ ပြန်ခွဲပြ (မပြောင်းလျှင် form သိမ်းချိန်တွင် မပျက်စေရန်)
+  const rates = (() => { try { return JSON.parse(form.exchange_rates || '{}') || {}; } catch { return {}; } })();
+  const setRate = (cur, v) => {
+    const r = { ...rates, [cur]: v === '' ? '' : String(Number(v)) };
+    set('exchange_rates', JSON.stringify(r));
+  };
 
   const switchTab = (k) => { setTab(k); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
@@ -1245,6 +1251,19 @@ export function SettingsTab() {
               <input className="input" type="number" min="1" max="100" value={form.price_alert_pct || 10}
                 onChange={(e) => set('price_alert_pct', e.target.value)} />
               <div className="hint">{t('ကြော်ငြာမှတ်တမ်း (Market Watch) တွင် — ယခင်ကြော်ငြာဈေးနှင့် နှိုင်းယှဉ်၍ ဤ % ထက် ကျော်လွန်ပြောင်းလဲပါက')}<b>{t('▲/▼ သတိပေးချက်')}</b>{t('ပြမည်။ ဥပမာ 10 ထားလျှင် ±10% ပြောင်းလဲမှုကို အလံပြမည်')}</div>
+            </div>
+            <div className="field" style={{ gridColumn: '1 / -1' }}>
+              <label>💰 {t('ငွေလဲနှုန်း (1 ယူနစ် = ကျပ်) — Exchange Rates')}</label>
+              <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+                {['USD', 'THB', 'CNY', 'SGD', 'EUR', 'JPY'].map((c) => (
+                  <div key={c} className="field" style={{ minWidth: 110, margin: 0 }}>
+                    <label style={{ fontSize: 12 }}>{c}</label>
+                    <input className="input mono" type="number" min="0" step="any" value={rates[c] ?? ''}
+                      onChange={(e) => setRate(c, e.target.value)} placeholder="0" aria-label={`${c} rate`} />
+                  </div>
+                ))}
+              </div>
+              <div className="hint">{t('Website မှ ဈေးစစ်ထုတ်မှု — "ဈေးအများဆုံး (သိန်း)" အကြောင်းကြားချက်နှင့် စာရင်းရှာဖွေမှုများ — ကို USD/THB/CNY/SGD/EUR/JPY ဖြင့် သွင်းထားသော စာရင်းများနှင့် မှန်မှန် နှိုင်းယှဉ်ရန် ဤနှုန်းများ သုံးသည် (ဥပမာ 1 USD = 2,900 ကျပ် → 2900 ထည့်ပါ) — "💾 သိမ်းမည်" နှိပ်မှ သက်ရောက်သည်')}</div>
             </div>
             <div className="field" style={{ gridColumn: '1 / -1' }}>
               <label className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'center' }}>

@@ -2020,6 +2020,7 @@ const EN = {
   'ဝယ်လိုသည့် စာရင်း တင်ပြီးပါပြီ — မကြာမီ ဆက်သွယ်ပါမည်': 'Wanted listing posted — we will contact you soon',
   '🛒 ဝယ်လိုသည့် စာရင်း တင်မည်': '🛒 Post wanted listing',
   'ဥပမာ — အိပ်ခန်း ၂ ခန်း၊ ကားပါကင် ပါသော တိုက်ခန်း လိုပါသည်': 'e.g. — looking for a 2-bedroom condo with parking',
+  'ငွေလဲနှုန်း (1 ယူနစ် = ကျပ်) — Exchange Rates': 'Exchange rates (per 1 unit = MMK)',
   'လင့်ကို ကူးယူပြီးပါပြီ': 'Link copied',
   'လင့် ကူးယူ': 'Copy link',
   'ကဏ္ဍ': 'Category',
