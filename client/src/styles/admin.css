@@ -2072,4 +2072,27 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
     inset 0 1px 0 rgba(255, 255, 255, 0.06),
     0 24px 54px -38px rgba(0, 0, 0, 0.8);
 }
+/* Track A4 — admin list/filter trays (Properties · Inquiries · Reports · Sales … )
+   `.filter-bar` ကို site listing tray နှင့် ညီအောင် frosted glass ဖြစ်စေသည်။
+   Agents.jsx ကဲ့သို့ inline dashed hint bar များကို မထိပါ (inline style က အနိုင်ရသည်) */
+.admin .filter-bar {
+  background:
+    radial-gradient(900px 220px at 100% -30%, color-mix(in srgb, var(--brand) 7%, transparent), transparent 60%),
+    linear-gradient(color-mix(in srgb, #ffffff 88%, transparent) 0%, color-mix(in srgb, #f4f7fa 92%, transparent) 100%);
+  border-color: color-mix(in srgb, var(--border) 78%, transparent);
+  border-radius: 16px;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #ffffff 65%, transparent),
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 18px 42px -32px rgba(2, 6, 23, 0.35);
+}
+.dark-mode .admin .filter-bar {
+  background:
+    radial-gradient(900px 220px at 100% -30%, color-mix(in srgb, var(--brand) 10%, transparent), transparent 60%),
+    color-mix(in srgb, var(--surface) 68%, transparent);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 22px 48px -36px rgba(0, 0, 0, 0.7);
+}
 
