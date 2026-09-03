@@ -1,0 +1,124 @@
+# UMTK Real Estate — Current-State Audit & Phased Upgrade Roadmap
+
+Date: 2026-09-03 · Status: **Decision locked — no stack rewrite**. Written after a full
+repo review (client + server + schema). Code was **not** modified to produce this document.
+
+---
+
+## 1. Decision (what we will NOT do)
+
+| Proposal | Verdict | Why |
+|---|---|---|
+| Rewrite to Next.js + TypeScript | ❌ No | App is in production on React 18 + Vite + Express; SEO/SSR needs are already met via the Express home-shell + og/meta/sitemap/robots. A rewrite = months of regression risk for zero UX gain. |
+| Tailwind + shadcn/ui everywhere | ❌ No | The project already has a token-based design system (`base.css` + `site.css` + `admin.css`, `--brand` ladder, light/dark/glass modes). Tailwind would discard a working, brand-color-aware system. |
+| Framer Motion / Zustand / RHF | ❌ No (for now) | Not required by any concrete pain point. Adopt only when a specific need appears. |
+| Keep existing architecture | ✅ Yes | Preserve PostgreSQL schema, API routes, auth, and all existing functions. Improve in place, phase by phase. |
+
+Guardrail for every future task: *do not rewrite or remove existing functionality; preserve
+the DB schema and API behavior unless the change explicitly requires it.*
+
+---
+
+## 2. What already exists (audited)
+
+### Frontend — `client/`
+- **Stack**: React 18 + Vite + react-router-dom 6 · JS (no TypeScript) · Vitest + Testing
+  Library + MSW (47 client tests passing).
+- **Design system**: custom token CSS (`--brand` #007a2d ladder, `--accent`, `--surface`,
+  `--text` tiers, radii, layered shadows) with **light / dark / glass** modes driven by
+  `SettingsContext`; public pages in `site.css`, admin/portal in `admin.css`, shared in `base.css`.
+- **Public site** (`/`): hero search, banners, metrics, listings, news, map, features,
+  SSR home-shell with byte-exact hydration (`server/src/home-shell-parts.js`).
+- **Public pages**: `/properties` (listing + filters + alerts + map), `/properties/:id`
+  (detail: gallery/lightbox, spec cards, docs, inquiry, price comparison, reports),
+  `/knowledge`, `/about`, `/contact`, `/agents`, `/agent/:id`, favorites, loan calculator.
+- **Auth/portals**: staff `/login` + admin `/app`; agent/company portal `/portal/login`;
+  roles `admin | manager | staff | viewer`, groups + per-user permissions.
+- **GIS**: Leaflet + leaflet-draw + **Turf.js** (`@turf/area`, `point-on-feature`) —
+  property maps, area calc, boundary overlays.
+- **Charts**: Recharts (market analytics on home/admin).
+- **State/data**: React Context (settings/lang/auth) + manual `fetch` + `useEffect`
+  (no query cache layer); forms are hand-rolled with server-side validation.
+
+### Backend — `server/`
+- **Stack**: Express 4 · **PostgreSQL** via `pg` Pool (DATABASE_URL, optional SSL) ·
+  `schema.sql` (26 tables) + `migrations/` + `setup.js`/`seed.js`.
+- **Security**: helmet, bcryptjs, JWT, per-route authz middleware, sessions table,
+  activity logs, OTP (email/authenticator/telegram), TOTP backup codes, rate limits.
+- **Routes** (`src/routes/`, 22 modules): admin, agents, properties, public, media,
+  maps, boundaries, salesstats, transactions, knowledge, chatbot, alerts, reports,
+  backup, ads, inquiries, testimonials, help, locations, sessions, settings, auth.
+- **SEO/SSR**: `index.js` injects per-route `<title>`/meta/og + `robots.txt` +
+  `sitemap.xml`; home shell is server-prerendered.
+- **Infra deps**: multer + sharp (images/watermark), pdf-lib/pdfkit, exceljs, qrcode,
+  nodemailer, megajs, puppeteer, compression, brotli-static, ioredis.
+
+### Testing / QA
+- Client: vitest suite (47) incl. `SiteLayout` hydration-ish regression tests.
+- Server: route-level tests; Playwright + @axe-core/playwright present (Lighthouse/axe
+  checks run on push).
+
+---
+
+## 3. Gap analysis (what ChatGPT's phase list would redo vs. real gaps)
+
+| Suggested phase | Reality in repo |
+|---|---|
+| Search/filter (price/type/location/area/sale-rent/sort) | ✅ already in `/properties` |
+| Map linking + polygon/area + QGIS boundaries | ✅ Leaflet-draw + Turf + `/api/maps`, `/api/boundaries` |
+| Admin (property/media/agent/user/analytics, publish/featured) | ✅ `/app` |
+| Image optimization, lazy loading, metadata/sitemap/structured data | ✅ WebP thumbs, lazy routes, per-page og/JSON-LD, sitemap |
+| Dark/Light mode | ✅ plus glass mode |
+
+**Real gaps (worth doing):**
+1. **Public customer account** — today favorites/alerts live in localStorage/email only;
+   no public login, saved-search sync, or inquiry history.
+2. **Shared validation** — forms hand-rolled on both sides; a shared Zod layer would stop
+   client/server drift.
+3. **Server-state layer** — manual fetch + Context everywhere; TanStack Query would unify
+   caching/retry/refetch when the need bites (watch for stale-data/flash bugs first).
+4. **Icon consistency** — emoji render differently per OS (Windows vs Android vs iOS);
+   Lucide-style SVGs would normalize cross-platform appearance (optional).
+5. **Empty/loading/error state polish** across remaining pages (partially done).
+6. **Full-screen map / polygon-search page** (only if GIS is a product goal).
+
+---
+
+## 4. Phased plan (locked)
+
+### Track A — UI/UX (visual, preview each phase)
+- A1. Public detail + listing polish ✅ *(largely done via glass pass — verify)*
+- A2. **Agent/Company Portal** dashboard → glass/modern (sidebar, cards, forms)
+- A3. **Admin dashboard** (`/app`) → glass/modern (tables, filters, panels)
+- A4. Knowledge / About / Contact / Agents directory consistency sweep
+- A5. Empty / loading / error state components (shared `Skeleton`/`EmptyState`)
+
+### Track B — Engineering (small, incremental)
+- B1. Adopt **Zod**: shared schemas used by both client forms and server routes (start
+      with inquiries/alerts/report/contact; retrofit only files we touch).
+- B2. Icon audit — replace the worst OS-mismatched emoji with SVGs (Lucide) as touched.
+- B3. Optional later: TanStack Query on the hottest data pages (home/listing) only if
+      stale/flash issues are observed.
+
+### Track C — Features (only after product confirmation)
+- C1. Public customer account: users table extension (public role), login,
+      favorites sync, saved searches, inquiry history.
+- C2. Publishing model: publish/draft/featured states if the business wants moderation.
+- C3. GIS page (full-screen map, draw-polygon search) if UMTK grows into a GIS platform.
+
+### Sequencing rule
+1. Commit all in-flight UI work before starting a phase.
+2. One phase at a time → preview → explicit approval → next.
+3. Any DOM change on public pages must be mirrored byte-exact in
+   `server/src/home-shell-parts.js` (SSR hydration).
+4. CSS-only changes are hydration-safe; prefer them where possible.
+5. Run client tests + relevant server tests + a Lighthouse/axe spot check per phase.
+
+---
+
+## 5. Maintenance conventions (from repo history)
+- Burmese UI copy lives in translation files (`lang-en.js` EN side mirrors `LangContext`);
+  keep both dictionaries in sync when adding a label.
+- Docs (this file, SESSION-LOG, MERGE-GAP-ANALYSIS) updated at the end of each working
+  session so the merge story stays traceable.
+- Never use `sudo`/destructive commands; never touch `merge-main` unless asked.

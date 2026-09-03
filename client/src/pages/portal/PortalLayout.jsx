@@ -38,7 +38,7 @@ export default function PortalLayout() {
   const used = me?.stats?.total ?? 0;
 
   return (
-    <div className="admin-shell">
+    <div className="admin-shell portal">
       {openMobile && <div className="sidebar-backdrop show" onClick={() => setOpenMobile(false)} />}
       <aside className={`sidebar ${openMobile ? 'open' : ''}`}>
         <div className="sidebar-brand">
