@@ -60,7 +60,7 @@ router.delete('/groups/:id', requirePerm('groups.manage'), async (req, res) => {
 router.get('/users', requirePerm('users.manage'), async (req, res) => {
   const rows = await query(
     `SELECT u.id, u.username, u.full_name, u.email, u.phone, u.role, u.group_id,
-            u.permissions, u.active, u.last_login, u.created_at, g.name AS group_name
+            u.permissions, u.active, u.last_login, u.created_at, u.plan_tier, u.plan_until, g.name AS group_name
      FROM users u LEFT JOIN user_groups g ON g.id = u.group_id
      ORDER BY u.id`);
   res.json({ items: rows.rows });
@@ -94,6 +94,15 @@ router.put('/users/:id', requirePerm('users.manage'), async (req, res) => {
   }
   if (b.group_id !== undefined) { params.push(b.group_id ? parseInt(b.group_id, 10) : null); sets.push(`group_id = $${params.length}`); }
   if (Array.isArray(b.permissions)) { params.push(b.permissions); sets.push(`permissions = $${params.length}`); }
+  if (b.plan_tier !== undefined) {
+    if (!['free', 'paid'].includes(b.plan_tier)) return res.status(400).json({ error: 'Invalid plan_tier' });
+    params.push(b.plan_tier); sets.push(`plan_tier = $${params.length}`);
+  }
+  if (b.plan_until !== undefined) {
+    const until = b.plan_until ? new Date(b.plan_until) : null;
+    if (until && isNaN(until.getTime())) return res.status(400).json({ error: 'Invalid plan_until' });
+    params.push(until); sets.push(`plan_until = $${params.length}`);
+  }
   if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
   params.push(parseInt(req.params.id, 10));
   const row = await q1(`UPDATE users SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING id, username, full_name, role, group_id, permissions, active`, params);

@@ -133,6 +133,7 @@ function UsersTab() {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState(null);
   const [resetUser, setResetUser] = useState(null);
+  const [planUser, setPlanUser] = useState(null); // 💳 Agent plan (paid/free) သတ်မှတ်ရန်
 
   const load = useCallback(async () => {
     try {
@@ -189,13 +190,23 @@ function UsersTab() {
                       </div>
                     </div>
                   </td>
-                  <td><span className={`badge badge-${u.role}`}>{ROLE_LABELS[u.role] || u.role}</span></td>
+                  <td>
+                    <div className="col" style={{ gap: 3, alignItems: 'flex-start' }}>
+                      <span className={`badge badge-${u.role}`}>{ROLE_LABELS[u.role] || u.role}</span>
+                      {u.role === 'agent' && (
+                        u.plan_tier === 'paid' && (!u.plan_until || new Date(u.plan_until) > new Date())
+                          ? <span className="badge" style={{ background: '#fef3c7', color: '#92400e' }}>⭐ Paid{u.plan_until ? ` · ${String(u.plan_until).slice(0, 10)}` : ''}</span>
+                          : <span className="badge" style={{ background: 'var(--surface-2)', color: 'var(--text-2)' }}>Free</span>
+                      )}
+                    </div>
+                  </td>
                   <td>{u.group_name ? <span className="badge" style={{ background: 'var(--brand-50)', color: 'var(--brand-700)' }}>{u.group_name}</span> : <span className="text-xs muted">—</span>}</td>
                   <td className="text-sm">{u.email || '—'}{u.phone ? ` · ${u.phone}` : ''}</td>
                   <td className="text-sm muted">{u.last_login ? fmtDateTime(u.last_login) : '—'}</td>
                   <td><span className={`badge ${u.active ? 'badge-available' : 'badge-cancelled'}`}>{u.active ? t('ဖွင့်ထား') : t('ပိတ်ထား')}</span></td>
                   <td>
                     <div className="row" style={{ gap: 5 }}>
+                      {u.role === 'agent' && <button className="btn btn-sm btn-outline" onClick={() => setPlanUser(u)}>💳 Plan</button>}
                       <button className="btn btn-sm btn-outline" onClick={() => setResetUser(u)}>{t('စကားဝှက်ပြန်')}</button>
                       <button className="icon-btn" onClick={() => { setEditing(u); setShowForm(true); }}><IconEdit /></button>
                       <button className="icon-btn danger" onClick={() => del(u)} disabled={me?.id === u.id}><IconTrash /></button>
@@ -210,7 +221,47 @@ function UsersTab() {
 
       <UserFormModal open={showForm} onClose={() => setShowForm(false)} editing={editing} groups={groups} onSaved={() => { setShowForm(false); load(); }} />
       <ResetModal user={resetUser} onClose={() => setResetUser(null)} />
+      <PlanModal user={planUser} onClose={() => setPlanUser(null)} onSaved={() => { setPlanUser(null); load(); }} />
     </>
+  );
+}
+
+// Monetization — Agent အကောင့်၏ လစဉ်ကြေးအစီအစဉ်ကို Admin မှ သတ်မှတ်ရန်
+// (ငွေပေးချေမှု gateway မချိတ်ရသေးခင်အထိ — paid ဖြစ်ရန် ဤနေရာမှ သတ်မှတ်ပေးသည်)
+function PlanModal({ user, onClose, onSaved }) {
+  const { t } = useLang();
+  const { toast } = useToast();
+  const [form, setForm] = useState({ plan_tier: 'free', plan_until: '' });
+  useEffect(() => {
+    if (user) {
+      const until = user.plan_until ? String(user.plan_until).slice(0, 10) : '';
+      setForm({ plan_tier: user.plan_tier || 'free', plan_until: until });
+    }
+  }, [user]);
+  if (!user) return null;
+  const submit = async () => {
+    try {
+      await api.put(`/api/admin/users/${user.id}`, { plan_tier: form.plan_tier, plan_until: form.plan_until || null });
+      toast(t('Plan သိမ်းပြီးပါပြီ'));
+      onSaved();
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  return (
+    <Modal open={!!user} onClose={onClose} title={`💳 Plan — ${user.full_name || user.username}`}
+      footer={<div className="row"><button className="btn btn-ghost" onClick={onClose}>{t('ပိတ်မည်')}</button><button className="btn btn-primary" onClick={submit}>{t('သိမ်းမည်')}</button></div>}>
+      <div className="field">
+        <label>{t('Plan အဆင့်')}</label>
+        <select className="select" value={form.plan_tier} onChange={(e) => setForm({ ...form, plan_tier: e.target.value })}>
+          <option value="free">Free — {t('Company မှတဆင့်သာ ဆက်သွယ်နိုင်')}</option>
+          <option value="paid">⭐ Paid — {t('ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်')}</option>
+        </select>
+      </div>
+      <div className="field">
+        <label>{t('သက်တမ်း ဆုံးမည့်ရက် (ဗလာထားလျှင် အကန့်အသတ်မဲ့)')}</label>
+        <input className="input" type="date" value={form.plan_until} onChange={(e) => setForm({ ...form, plan_until: e.target.value })} />
+      </div>
+      <div className="hint">{t('ဤရက်ကျော်လွန်ပါက agent သည် Free သို့ ပြန်ကျပြီး မေးမြန်းချက်များကို Company မှတဆင့်သာ လက်ခံရတော့မည် — သက်တမ်းတိုးရန် ဤနေရာမှ ရက်အသစ် သတ်မှတ်ပါ')}</div>
+    </Modal>
   );
 }
 
