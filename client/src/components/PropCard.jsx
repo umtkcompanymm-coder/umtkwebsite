@@ -8,6 +8,15 @@ import { useLang } from '../context/LangContext.jsx';
 import ImgFallback from './ImgFallback.jsx';
 import { useFavorites } from '../hooks/useFavorites.js';
 import ShareMenu from './ShareMenu.jsx';
+import { IconPin, IconRuler, IconNav, IconBed, IconBath, IconDoc, IconClock } from './Icons.jsx';
+
+// Meta icon + စာသား — emoji အစား crisp SVG (OS ပေါ်မူတည်၍ ပုံစံမပြောင်း)
+const Meta = ({ Icon: MetaIcon, title, children }) => (
+  <span title={title}>
+    <MetaIcon width={13} height={13} aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: 3 }} />
+    {children}
+  </span>
+);
 
 function PropCard({ p }) {
   const { settings } = useSettings() || {};
@@ -79,24 +88,26 @@ function PropCard({ p }) {
       <div className="pc-body">
         <Link to={`/properties/${p.id}`} className="pc-title">{p.title}</Link>
         <div className="pc-loc">
-          <span>📍 {[p.township, p.ward_village, p.region].filter(Boolean).join(', ') || t('နေရာမဖော်ပြရသေး')}</span>
+          <Meta Icon={IconPin} title={t('နေရာ')}>{[p.township, p.ward_village, p.region].filter(Boolean).join(', ') || t('နေရာမဖော်ပြရသေး')}</Meta>
           {p.latitude && p.longitude && (
             <a className="pc-nav" href={`https://www.google.com/maps/dir/?api=1&destination=${Number(p.latitude)},${Number(p.longitude)}`}
               target="_blank" rel="noreferrer" title={t('Google Maps လမ်းကြောင်းပြ (Navigate)')}
               aria-label={t('Google Maps လမ်းကြောင်းပြ')}
               onClick={(e) => e.stopPropagation()}>
-              🧭
+              <IconNav width={15} height={15} aria-hidden="true" />
             </a>
           )}
         </div>
         <div className="pc-price">{priceText(p)}</div>
-        <div className="pc-area">📐 {areaText(p)}</div>
+        <div className="pc-area"><Meta Icon={IconRuler} title={t('ဧရိယာ')}>{areaText(p)}</Meta></div>
         <div className="pc-feats">
-          {p.bedrooms ? <span>🛏 {p.bedrooms}</span> : null}
-          {p.bathrooms ? <span>🛁 {p.bathrooms}</span> : null}
-          {p.facing ? <span>🧭 {p.facing}</span> : null}
-          {p.doc_type ? <span title={t('စာရွက်စာတမ်း')}>📄 {p.doc_type}</span> : null}
-          <span style={{ marginLeft: 'auto', color: 'var(--text-3)' }} title="Last Update">🕒 {timeAgoShort(p.updated_at)}</span>
+          {p.bedrooms ? <Meta Icon={IconBed} title={t('အိပ်ခန်း')}>{p.bedrooms}</Meta> : null}
+          {p.bathrooms ? <Meta Icon={IconBath} title={t('ရေချိုးခန်း')}>{p.bathrooms}</Meta> : null}
+          {p.facing ? <Meta Icon={IconNav} title={t('မျက်နှာစာ')}>{p.facing}</Meta> : null}
+          {p.doc_type ? <Meta Icon={IconDoc} title={t('စာရွက်စာတမ်း')}>{p.doc_type}</Meta> : null}
+          <span style={{ marginLeft: 'auto', color: 'var(--text-3)', whiteSpace: 'nowrap' }} title="Last Update">
+            <IconClock width={13} height={13} aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: 3 }} />{timeAgoShort(p.updated_at)}
+          </span>
         </div>
       </div>
     </div>
