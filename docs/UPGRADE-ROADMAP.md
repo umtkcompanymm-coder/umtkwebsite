@@ -118,9 +118,14 @@ the DB schema and API behavior unless the change explicitly requires it.*
       `IconWidth`, `IconSparkle`). ✅ third wave: footer trust strip (✅📍🤝⏱️ →
       IconShield/IconPin/IconMoney/IconClock) — updated in BOTH `SiteLayout.jsx` and the
       `home-shell-parts.js` SSR mirror (constants + `.ft-ico svg` sizing), verified clean
-      hydration on the prerendered home page. Remaining: inline contact rows
-      (📞✉️🕐📍 in SocialLinks + SSR `contactRows`), link glyphs (🏪/⚙️/🌐), chat FAB 🤖
-      (all SSR-mirrored).
+      hydration on the prerendered home page. ✅ fourth wave: footer contact rows
+      (📞✉️🕐📍 → IconPhone/IconMail/IconClock/IconPin in SocialLinks.jsx + SSR
+      `contactRows`); added a permanent `ssrParity.test.js` locking
+      `renderToStaticMarkup(SocialLinks)` === the server mirror so footer hydration
+      can't silently drift. Remaining glyphs (nav ❤️, footer 🏪/⚙️/🌐, chat FAB 🤖)
+      are OS-consistent emoji inside SSR text nodes — kept deliberately to avoid
+      hydration-churn risk on the LCP-critical prerender; revisit only if a glyph
+      renders badly on a target OS.
 - B3. Optional later: TanStack Query on the hottest data pages (home/listing) only if
       stale/flash issues are observed.
 
