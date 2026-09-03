@@ -95,6 +95,7 @@ const EN_SITE = {
   'အကြောင်း': 'About',
   'ဆက်သွယ်ရန် အချက်အလက် မထည့်ရသေးပါ — Admin → Administration → အမှတ်တံဆိပ် & ဆက်တင် မှာ ထည့်နိုင်သည်': 'No contact details set yet — add them in Admin → Administration → Brand & Settings',
   'ပင်မ': 'Home',
+  'ဝင်ရန်': 'Login',
   'အိမ်ခြံမြေများ': 'Properties',
   'မီနူး': 'Menu',
   'ဘာသာစကား': 'Language',

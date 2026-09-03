@@ -3,6 +3,7 @@
 // so the homepage critical JS does not carry the ~240KB dict.
 const EN = {
   'ပင်မ': 'Home',
+  'ဝင်ရန်': 'Login',
   'အိမ်ခြံမြေများ': 'Properties',
   'သိမ်းထားမည်': 'Save',
   'သိမ်းပြီး': 'Saved',

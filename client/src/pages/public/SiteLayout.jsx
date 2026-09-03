@@ -6,7 +6,7 @@ import { useLang } from '../../context/LangContext.jsx';
 import SocialLinks from '../../components/SocialLinks.jsx';
 import ThemeBar from '../../components/ThemeBar.jsx';
 import AIChatWidget from '../../components/AIChatWidget.jsx';
-import { IconSettings, IconMenu, IconX } from '../../components/Icons.jsx';
+import { IconUser, IconMenu, IconX } from '../../components/Icons.jsx';
 import { useFavorites } from '../../hooks/useFavorites.js';
 
 // Website အကြောင်းအရာ အကျယ် — Administration → ဆက်တင်မှ ရွေးနိုင်သည် (site_width)
@@ -81,7 +81,8 @@ export default function SiteLayout() {
             <NavLink to="/favorites" className={({ isActive }) => `nav-fav${isActive ? ' active' : ''}`} title={t('သိမ်းထားသော စာရင်းများ')}>
               ❤️{favIds.length > 0 ? <span className="fav-count">{favIds.length}</span> : null}
             </NavLink>
-            <Link to="/login" className="admin-link" title="Admin"><IconSettings /> Admin</Link>
+            {/* ဝင်ရန် → Agent/Company Portal login ကို တိုက်ရိုက် (staff/admin — /login ကို တိုက်ရိုက် သုံးသည်) */}
+            <Link to="/portal/login" className="admin-link" title="Login"><IconUser /> {t('ဝင်ရန်')}</Link>
           </div>
           <ThemeBar topbar />
           <button type="button" ref={menuBtnRef}
@@ -99,7 +100,7 @@ export default function SiteLayout() {
           <NavLink to="/about" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('အကြောင်း')}</NavLink>
           <NavLink to="/contact" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('ဆက်သွယ်ရန်')}</NavLink>
           <NavLink to="/favorites" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>❤️ {t('သိမ်းထားသော စာရင်းများ')}{favIds.length > 0 ? ` (${favIds.length})` : ''}</NavLink>
-          <Link to="/login" className="admin-link" onClick={() => setMenuOpen(false)}><IconSettings /> Admin</Link>
+          <Link to="/portal/login" className="admin-link" onClick={() => setMenuOpen(false)}><IconUser /> {t('ဝင်ရန်')}</Link>
           {/* ဘာသာစကား ပြောင်းရန် — footer မသွားရဘဲ ချက်ချင်း */}
           <div className="mobile-lang">
             {/* text node တစ်ခုတည်း — server prerender (home-shell-parts.js) နှင့် hydration ယှဉ်ရန် */}
@@ -149,7 +150,7 @@ export default function SiteLayout() {
             <Link to="/knowledge">{t('အသိပညာ')}</Link>
             <Link to="/about">{t('အကြောင်း')}</Link>
             <Link to="/contact">{t('ဆက်သွယ်ရန်')}</Link>
-            <Link to="/login">⚙️ Admin</Link>
+            <Link to="/portal/login">🏪 Agent Portal</Link>
             {/* ဆိုရှယ်မီဒီယာ — Links ကော်လံအောက်တွင် (သီးခြားကော်လံ မဟုတ်) */}
             <div className="foot-social-block">
               <h2>{t('ဆိုရှယ်မီဒီယာ')}</h2>

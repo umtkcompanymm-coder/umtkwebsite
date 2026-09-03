@@ -8,7 +8,7 @@ const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt
 
 export const HERO_H1 = "သင်လိုချင်သော အိမ်၊ ခြံ၊ မြေ — ဤနေရာတွင် ရှာဖွေပါ";
 const SVG_ATTRS = "viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"";
-const GEAR_SVG = `<svg ${SVG_ATTRS}><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.2a1.7 1.7 0 00-1-1.5 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.2a1.7 1.7 0 001.5-1 1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3h.1a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.2a1.7 1.7 0 001 1.5h.1a1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9v.1a1.7 1.7 0 001.5 1h.2a2 2 0 110 4h-.2a1.7 1.7 0 00-1.5 1z"></path></svg>`;
+const USER_SVG = `<svg ${SVG_ATTRS}><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>`;
 const MENU_SVG = `<svg ${SVG_ATTRS}><path d="M3 6h18M3 12h18M3 18h18"></path></svg>`;
 const CHEV_SVG = `<svg ${SVG_ATTRS}><path d="M6 9l6 6 6-6"></path></svg>`;
 // ThemeBar (topbar အတွင်း) — IconMoon/IconSun (client/src/components/Icons.jsx နှင့် တူညီ)
@@ -78,11 +78,11 @@ const themeTopbarBtn = (dark) => {
 // React SSR ကဲ့သို့ <!-- --> comment separator များကို ထည့်ထားသည် (mobile favorites စသည်)
 const nav = (s, dark) => `<nav class="site-nav"><div class="site-nav-inner">` +
   `<a class="site-logo" href="/"><img src="${escHtml(s.logo || '/icons/umtk-logo.png')}" alt="" aria-hidden="true"/><span>${escHtml(s.name)}</span></a>` +
-  `<div class="site-links"><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/about">အကြောင်း</a><a class="" href="/contact">ဆက်သွယ်ရန်</a><a title="သိမ်းထားသော စာရင်းများ" class="nav-fav" href="/favorites">❤️</a><a class="admin-link" title="Admin" href="/login">${GEAR_SVG} Admin</a></div>` +
+  `<div class="site-links"><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/about">အကြောင်း</a><a class="" href="/contact">ဆက်သွယ်ရန်</a><a title="သိမ်းထားသော စာရင်းများ" class="nav-fav" href="/favorites">❤️</a><a class="admin-link" title="Login" href="/portal/login">${USER_SVG} <!-- -->ဝင်ရန်</a></div>` +
   themeTopbarBtn(dark) +
   `<button type="button" class="site-menu-btn " aria-label="မီနူး" aria-expanded="false">${MENU_SVG}</button>` +
   `</div>` +
-  `<div class="site-mobile-menu "><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/about">အကြောင်း</a><a class="" href="/contact">ဆက်သွယ်ရန်</a><a class="" href="/favorites">❤️ <!-- -->သိမ်းထားသော စာရင်းများ</a><a class="admin-link" href="/login">${GEAR_SVG} Admin</a><div class="mobile-lang"><span class="mobile-lang-label">🌐 ဘာသာစကား</span><div class="mobile-lang-toggle" role="group" aria-label="ဘာသာစကား"><button type="button" class="on" aria-pressed="true">မြန်မာ</button><button type="button" class="" aria-pressed="false">English</button></div></div></div>` +
+  `<div class="site-mobile-menu "><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/about">အကြောင်း</a><a class="" href="/contact">ဆက်သွယ်ရန်</a><a class="" href="/favorites">❤️ <!-- -->သိမ်းထားသော စာရင်းများ</a><a class="admin-link" href="/portal/login">${USER_SVG} <!-- -->ဝင်ရန်</a><div class="mobile-lang"><span class="mobile-lang-label">🌐 ဘာသာစကား</span><div class="mobile-lang-toggle" role="group" aria-label="ဘာသာစကား"><button type="button" class="on" aria-pressed="true">မြန်မာ</button><button type="button" class="" aria-pressed="false">English</button></div></div></div>` +
   `</nav>`;
 
 // Footer — SiteLayout.jsx အတိုင်း: trust strip + site-foot-inner ၄ ကော်လံ + copy
@@ -139,7 +139,7 @@ const footer = (s, year) => {
     '</div>' +
     '<div>' +
     '<h2>လင့်များ</h2>' +
-    '<a href="/">ပင်မ</a><a href="/properties">အိမ်ခြံမြေများ</a><a href="/knowledge">အသိပညာ</a><a href="/about">အကြောင်း</a><a href="/contact">ဆက်သွယ်ရန်</a><a href="/login">⚙️ Admin</a>' +
+    '<a href="/">ပင်မ</a><a href="/properties">အိမ်ခြံမြေများ</a><a href="/knowledge">အသိပညာ</a><a href="/about">အကြောင်း</a><a href="/contact">ဆက်သွယ်ရန်</a><a href="/portal/login">🏪 Agent Portal</a>' +
     `<div class="foot-social-block"><h2>ဆိုရှယ်မီဒီယာ</h2>${social}</div>` +
     '</div>' +
     '<div>' +
