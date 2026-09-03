@@ -45,6 +45,9 @@ export const IconTrend = () => <I><path d="M3 17l6-6 4 4 8-8" /><path d="M14 7h7
 export const IconAlert = () => <I><path d="M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" /><path d="M12 9v4M12 17h.01" /></I>;
 export const IconRuler = (p) => <I {...p}><path d="M3 17l14-14 4 4L7 21z" /><path d="M9 11l2 2M12 8l2 2M6 14l2 2" /></I>;
 export const IconNav = (p) => <I {...p}><path d="M12 2L19 21l-7-4-7 4z" /></I>;
+export const IconBuilding = (p) => <I {...p}><rect x="4" y="3" width="16" height="18" rx="1" /><path d="M9 21v-3h6v3M8 7h.01M16 7h.01M12 7h.01M8 11h.01M16 11h.01M12 11h.01M8 15h.01M16 15h.01M12 15h.01" /></I>;
+export const IconWidth = (p) => <I {...p}><path d="M4 12h16M9 7l-5 5 5 5M15 7l5 5-5 5" /></I>;
+export const IconSparkle = (p) => <I {...p}><path d="M12 3l1.8 5.7L19.5 12l-5.7 3.3L12 21l-1.8-5.7L4.5 12l5.7-3.3z" /></I>;
 export const IconGlobe = () => <I><circle cx="12" cy="12" r="10" /><path d="M2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z" /></I>;
 export const IconStar = () => <I><path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z" /></I>;
 export const IconMoon = () => <I><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z" /></I>;

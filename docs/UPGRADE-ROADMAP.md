@@ -112,8 +112,11 @@ the DB schema and API behavior unless the change explicitly requires it.*
 - B2. Icon audit — replace OS-mismatched emoji with crisp SVGs as touched. ✅ first wave:
       property-card meta rows (location/area/bed/bath/facing/doc/updated) now use the
       repo's own `Icons.jsx` stroke icons (extended with `IconNav`; existing icons made
-      sizeable) instead of 📍🧭📐🛏🛁📄🕒 emoji. Next waves: detail page, hero trust rows,
-      footer chrome (needs the SSR mirror).
+      sizeable) instead of 📍🧭📐🛏🛁📄🕒 emoji. ✅ second wave: property-detail
+      quick-fact cards (bed/bath/floors/facing/dims/frontage/land-type/doc/sqft-price/
+      features) now render the same stroke icons (extended with `IconBuilding`,
+      `IconWidth`, `IconSparkle`). Remaining waves: hero trust rows, footer chrome
+      (needs the SSR mirror).
 - B3. Optional later: TanStack Query on the hottest data pages (home/listing) only if
       stale/flash issues are observed.
 

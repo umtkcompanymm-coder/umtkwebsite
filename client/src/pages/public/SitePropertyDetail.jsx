@@ -17,6 +17,7 @@ import Modal from '../../components/Modal.jsx';
 import ShareMenu from '../../components/ShareMenu.jsx';
 import { useFavorites } from '../../hooks/useFavorites.js';
 import { inquirySchema, reportSchema, parseOr400 } from '../../../../shared/schemas.js';
+import { IconBed, IconBath, IconBuilding, IconNav, IconRuler, IconWidth, IconTag, IconDoc, IconMoney, IconSparkle } from '../../components/Icons.jsx';
 
 const fileUrl = (m) => m?.url || (m?.kind && m?.filename ? `/uploads/${m.kind}/${m.filename}` : '');
 
@@ -316,19 +317,19 @@ export default function SitePropertyDetail() {
             {/* အသေးစိတ် — Modern Card Grid (same card) */}
             <div className="spec-card-grid" style={{ marginTop: 14 }}>
               {[
-                p.bedrooms && { icon: '🛏', color: '#818cf8', label: t('အိပ်ခန်း'), value: p.bedrooms },
-                p.bathrooms && { icon: '🛁', color: '#38bdf8', label: t('ရေချိုးခန်း'), value: p.bathrooms },
-                p.floors && { icon: '🏢', color: '#a78bfa', label: t('အထပ်'), value: p.floors },
-                p.facing && { icon: '🧭', color: '#fbbf24', label: t('မျက်နှာမူ'), value: p.facing },
-                (p.dim_length && p.dim_width) && { icon: '📐', color: '#34d399', label: t('အလျားအနံ'), value: `${Number(p.dim_length)}×${Number(p.dim_width)} ${t('ပေ')}` },
-                p.frontage_ft && { icon: '📏', color: '#fb923c', label: t('မျက်နှာစာ'), value: `${Number(p.frontage_ft)} ${t('ပေ')}` },
-                p.land_type && { icon: '🗂', color: '#818cf8', label: t('မြေအမျိုးအစား'), value: p.land_type },
-                p.doc_type && { icon: '📄', color: '#f87171', label: t('စာရွက်စာတမ်း'), value: p.doc_type },
-                p.price_per_sqft && Number(p.price_per_sqft) > 0 && { icon: '💰', color: '#007a2d', label: t('1 sqft ဈေး'), value: `${(Number(p.price_per_sqft) / 100000).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${t('သိန်း')}` },
-                p.features && typeof p.features === 'object' && Object.keys(p.features).length > 0 && { icon: '✨', color: '#f59e0b', label: t('Features'), value: Object.entries(p.features).filter(([,v]) => v).map(([k]) => k).join(', ') },
+                p.bedrooms && { Icon: IconBed, color: '#818cf8', label: t('အိပ်ခန်း'), value: p.bedrooms },
+                p.bathrooms && { Icon: IconBath, color: '#38bdf8', label: t('ရေချိုးခန်း'), value: p.bathrooms },
+                p.floors && { Icon: IconBuilding, color: '#a78bfa', label: t('အထပ်'), value: p.floors },
+                p.facing && { Icon: IconNav, color: '#fbbf24', label: t('မျက်နှာမူ'), value: p.facing },
+                (p.dim_length && p.dim_width) && { Icon: IconRuler, color: '#34d399', label: t('အလျားအနံ'), value: `${Number(p.dim_length)}×${Number(p.dim_width)} ${t('ပေ')}` },
+                p.frontage_ft && { Icon: IconWidth, color: '#fb923c', label: t('မျက်နှာစာ'), value: `${Number(p.frontage_ft)} ${t('ပေ')}` },
+                p.land_type && { Icon: IconTag, color: '#818cf8', label: t('မြေအမျိုးအစား'), value: p.land_type },
+                p.doc_type && { Icon: IconDoc, color: '#f87171', label: t('စာရွက်စာတမ်း'), value: p.doc_type },
+                p.price_per_sqft && Number(p.price_per_sqft) > 0 && { Icon: IconMoney, color: '#007a2d', label: t('1 sqft ဈေး'), value: `${(Number(p.price_per_sqft) / 100000).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${t('သိန်း')}` },
+                p.features && typeof p.features === 'object' && Object.keys(p.features).length > 0 && { Icon: IconSparkle, color: '#f59e0b', label: t('Features'), value: Object.entries(p.features).filter(([,v]) => v).map(([k]) => k).join(', ') },
               ].filter(Boolean).map((s) => (
                 <div key={s.label} className="spec-card">
-                  <span className="spec-card-icon" style={{ color: s.color }}>{s.icon}</span>
+                  <span className="spec-card-icon" style={{ color: s.color }} aria-hidden="true"><s.Icon width={20} height={20} /></span>
                   <div>
                     <div className="spec-card-label">{s.label}</div>
                     <div className="spec-card-value">{s.value}</div>
