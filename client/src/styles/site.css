@@ -2260,3 +2260,82 @@
 @media (max-width: 640px) {
   .site-page .site-filters { padding: 10px; }
 }
+
+/* ============================================================
+   Track A close-out — Agent directory/profile + About cards
+   (public site only — `.site-page` scope, CSS-only, SSR-safe)
+   ============================================================ */
+/* Agent cards (directory tile + profile panel) — ယခင် CSS လုံးဝမရှိ */
+.site-page .agent-profile-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 16px;
+  background:
+    radial-gradient(340px 140px at 100% -20%, color-mix(in srgb, var(--brand) 9%, transparent), transparent 65%),
+    linear-gradient(color-mix(in srgb, #ffffff 92%, transparent) 0%, color-mix(in srgb, #f4f7fa 94%, transparent) 100%);
+  border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 65%, transparent),
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 18px 42px -32px rgba(2, 6, 23, 0.4);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.site-page a.agent-profile-card:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--border));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 70%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--brand) 18%, transparent),
+    0 22px 48px -30px color-mix(in srgb, var(--brand) 22%, rgba(2, 6, 23, 0.45));
+}
+.site-page .agent-profile-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+.site-page .agent-profile-head > div:last-child { min-width: 0; }
+.dark-mode .site-page .agent-profile-card {
+  background:
+    radial-gradient(340px 140px at 100% -20%, color-mix(in srgb, var(--brand) 13%, transparent), transparent 65%),
+    color-mix(in srgb, var(--surface) 74%, transparent);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 18px 46px -32px rgba(0, 0, 0, 0.65);
+}
+.dark-mode .site-page a.agent-profile-card:hover {
+  border-color: color-mix(in srgb, var(--brand) 50%, rgba(255, 255, 255, 0.12));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 1px color-mix(in srgb, var(--brand) 30%, transparent),
+    0 22px 52px -30px rgba(0, 0, 0, 0.8);
+}
+/* About page trust + testimonial tiles — glass (ယခင် flat var(--bg-2)) */
+.site-page .about-trust-card,
+.site-page .about-testimonial-card {
+  background:
+    radial-gradient(320px 130px at 100% -20%, color-mix(in srgb, var(--brand) 8%, transparent), transparent 65%),
+    linear-gradient(color-mix(in srgb, #ffffff 90%, transparent) 0%, color-mix(in srgb, #f4f7fa 93%, transparent) 100%);
+  border-color: color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 16px;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 60%, transparent),
+    0 14px 34px -28px rgba(2, 6, 23, 0.35);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.site-page .about-trust-card:hover,
+.site-page .about-testimonial-card:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--brand) 40%, var(--border));
+}
+.dark-mode .site-page .about-trust-card,
+.dark-mode .site-page .about-testimonial-card {
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 16px 40px -30px rgba(0, 0, 0, 0.6);
+}

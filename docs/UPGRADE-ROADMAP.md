@@ -92,9 +92,11 @@ the DB schema and API behavior unless the change explicitly requires it.*
       dashboard stat cards + tables that previously had NO CSS rules — a merge gap)*
 - A3. **Admin dashboard** (`/app`) → glass/modern ✅ *(9f72da6 stat/chart/table surfaces,
       6d912dd `.filter-bar` trays — both committed & pushed)*
-- A4. Knowledge / About / Contact / Agents directory consistency sweep (public pages share the
-      site.css glass layer — verify remaining pages visually, then close out Track A)
-- A5. Empty / loading / error state components (shared `Skeleton`/`EmptyState`)
+- A4. Knowledge / About / Contact / Agents directory consistency sweep ✅ *(agent
+      directory/profile cards were unstyled (markup/CSS gap) — now glass tiles; About trust &
+      testimonial cards glassed; Knowledge/About/Contact verified visually)*
+- A5. Empty / loading / error state components (shared `Skeleton`/`EmptyState`) — **next**
+      (partially done; bare loading spinners / raw error text remain on a few pages)
 
 ### Track B — Engineering (small, incremental)
 - B1. Adopt **Zod**: shared schemas used by both client forms and server routes (start
