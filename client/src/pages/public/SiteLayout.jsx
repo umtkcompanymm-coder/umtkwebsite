@@ -151,6 +151,7 @@ export default function SiteLayout() {
             <Link to="/about">{t('အကြောင်း')}</Link>
             <Link to="/contact">{t('ဆက်သွယ်ရန်')}</Link>
             <Link to="/portal/login">🏪 Agent Portal</Link>
+            <Link to="/login" className="foot-admin">⚙️ Admin</Link>
             {/* ဆိုရှယ်မီဒီယာ — Links ကော်လံအောက်တွင် (သီးခြားကော်လံ မဟုတ်) */}
             <div className="foot-social-block">
               <h2>{t('ဆိုရှယ်မီဒီယာ')}</h2>

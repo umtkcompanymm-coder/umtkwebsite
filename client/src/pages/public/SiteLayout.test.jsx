@@ -94,15 +94,15 @@ describe('isInsideRefs — detached-target click (the regression)', () => {
 });
 
 describe('SiteLayout — public sign-in links', () => {
-  it('sends the Login entry to the Agent Portal login and exposes no Admin button publicly', () => {
+  it('sends the Login entry to the Agent Portal and keeps only a discreet footer Admin link', () => {
     renderSite();
     const links = screen.getAllByRole('link');
-    const portalLinks = links.filter((l) => l.getAttribute('href') === '/portal/login');
     // Public site sign-in → Agent/Company Portal (not the staff login page)
-    expect(portalLinks.length).toBeGreaterThanOrEqual(1);
-    expect(portalLinks.some((l) => l.textContent.includes('ဝင်ရန်'))).toBe(true);
-    // No public Admin button — staff use /login directly
-    expect(links.some((l) => l.getAttribute('href') === '/login')).toBe(false);
+    expect(links.some((l) => l.getAttribute('href') === '/portal/login' && l.textContent.includes('ဝင်ရန်'))).toBe(true);
+    // Staff access: exactly one Admin link, in the footer only (not the header/mobile menu)
+    const admin = links.filter((l) => l.getAttribute('href') === '/login');
+    expect(admin.length).toBe(1);
+    expect(admin[0].closest('.site-foot')).toBeTruthy();
   });
 });
 

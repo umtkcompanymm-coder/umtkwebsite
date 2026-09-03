@@ -139,7 +139,7 @@ const footer = (s, year) => {
     '</div>' +
     '<div>' +
     '<h2>လင့်များ</h2>' +
-    '<a href="/">ပင်မ</a><a href="/properties">အိမ်ခြံမြေများ</a><a href="/knowledge">အသိပညာ</a><a href="/about">အကြောင်း</a><a href="/contact">ဆက်သွယ်ရန်</a><a href="/portal/login">🏪 Agent Portal</a>' +
+    '<a href="/">ပင်မ</a><a href="/properties">အိမ်ခြံမြေများ</a><a href="/knowledge">အသိပညာ</a><a href="/about">အကြောင်း</a><a href="/contact">ဆက်သွယ်ရန်</a><a href="/portal/login">🏪 Agent Portal</a><a class="foot-admin" href="/login">⚙️ Admin</a>' +
     `<div class="foot-social-block"><h2>ဆိုရှယ်မီဒီယာ</h2>${social}</div>` +
     '</div>' +
     '<div>' +
