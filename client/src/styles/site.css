@@ -1936,3 +1936,69 @@
 .ai-chip-view { display:inline-flex; align-items:center; gap:6px; padding:8px 16px; border-radius:20px; background:var(--accent,#22c55e); color:#fff; font-size:13px; font-weight:600; border:none; cursor:pointer; transition:all .15s; box-shadow:0 2px 8px rgba(34,197,94,.3); }
 .ai-chip-view:hover:not(:disabled) { background:#16a34a; transform:translateY(-1px); box-shadow:0 4px 12px rgba(34,197,94,.4); }
 .ai-chip-view:disabled { opacity:.6; cursor:not-allowed; }
+
+/* ==================================================================
+   ✨ "Split-panel / brand depth" look — public site
+   Portal login (.pl-*) ရဲ့ design language ကို public site ပေါ်သို့ ချဲ့ခြင်း:
+   layered radial glows + subtle grid + pill chips + depth shadows.
+   DOM မပြောင်းသော CSS-only ဖြစ်၍ SSR home-shell hydration နှင့် မထိခိုက်။
+   (Knowledge banner နှင့် တစ်ပြေးညီ — green banner အားလုံး တူညီသော tone ထား)
+   ================================================================== */
+.site-hero {
+  background:
+    radial-gradient(1100px 560px at 90% -18%, color-mix(in srgb, var(--accent) 40%, transparent), transparent 62%),
+    radial-gradient(900px 560px at -6% 118%, rgba(255,255,255,0.10), transparent 68%),
+    linear-gradient(135deg, var(--brand) 0%, var(--brand-600) 55%, var(--brand-800) 100%);
+}
+/* subtle grid pattern — pl-brand::after ကဲ့သို့ */
+.site-hero::after {
+  content: '';
+  position: absolute; inset: 0;
+  background-image: linear-gradient(rgba(255,255,255,0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.045) 1px, transparent 1px);
+  background-size: 34px 34px;
+  pointer-events: none;
+}
+.site-hero-inner { position: relative; z-index: 1; }
+/* Knowledge (.kn-hero) — ရောင်ခြည် (glow) များကို ထပ်တူထည့် (blob circles များမှာ ရှိပြီးသား) */
+.kn-hero {
+  background:
+    radial-gradient(760px 440px at 96% -20%, color-mix(in srgb, var(--accent) 32%, transparent), transparent 60%),
+    radial-gradient(560px 380px at -4% 116%, rgba(255,255,255,0.08), transparent 66%),
+    linear-gradient(135deg, var(--brand) 0%, var(--brand-600) 55%, var(--brand-800) 100%);
+}
+/* Hero ရှာဖွေရေး box — ပိုနက်သော glass card (backdrop-filter မသုံး — LCP စောင့်) */
+.hero-search {
+  background: rgba(255,255,255,0.12);
+  border-color: rgba(255,255,255,0.30);
+  border-radius: 18px;
+  box-shadow: 0 22px 46px -20px rgba(2,6,23,0.45), inset 0 1px 0 rgba(255,255,255,0.16);
+}
+.hero-search .input,
+.hero-search .select,
+.site-hero .searchable-select .ss-trigger { border-radius: 11px; }
+/* Public site ရှိ primary ခလုတ်များ — portal login (.pl-btn) ၏ ပုံစံ */
+.site-page .btn-primary {
+  background: linear-gradient(120deg, var(--brand), color-mix(in srgb, var(--brand) 55%, var(--accent)));
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 10px 26px -10px color-mix(in srgb, var(--brand) 70%, transparent);
+}
+.site-page .btn-primary:hover:not(:disabled) {
+  filter: brightness(1.05);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 14px 30px -10px color-mix(in srgb, var(--brand) 80%, transparent);
+}
+/* Footer trust strip — chip pills (portal login ရဲ့ ယုံကြည်စိတ်ချရမှု chips ကဲ့သို့) */
+.site-foot .foot-trust {
+  gap: 8px 14px;
+  padding: 18px 20px;
+  background: transparent;
+  border-bottom-color: rgba(255,255,255,0.08);
+}
+.site-foot .ft-item {
+  padding: 7px 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(255,255,255,0.05);
+  font-size: calc(12.5px * var(--font-scale));
+  white-space: nowrap;
+}
+.site-foot .ft-item:hover { border-color: rgba(255,255,255,0.30); background: rgba(255,255,255,0.09); }
