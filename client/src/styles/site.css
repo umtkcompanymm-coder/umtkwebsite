@@ -23,13 +23,14 @@
 /* Company name — ပိုထင်ရှားရန် ပိုထူ (Pyidaungsu max 800 ဖြစ်၍ 900 က browser က ပိုထူအောင် synthesize လုပ်သည်) ·
    header ရဲ့ ဘေးစာသားများနှင့် ခွဲထွက်မြင်ရအောင် အနည်းငယ် ပိုကြီးပြီး အစွန်းကွင်းများကို ကျဉ်းစေသည် */
 .site-logo span { letter-spacing: -0.01em; font-weight: 700; font-family: "Helvetica", sans-serif; }
-/* Logo — transparent ပုံက အဖြူ nav ပေါ်တွင် မပျောက်စေရန် အဖြူခံ + မြင်သာသော အစွန်း + ဖျော့ shadow ထည့်သည် */
+/* Logo — logo ကို background ဖြူဖြူကြီး box ထဲ မထည့်တော့ဘဲ နောက်ခံပေါ်တွင် တိုက်ရိုက် ပြသည်
+   (logo ပုံကိုယ်တိုင် ကိုယ်ပိုင် tile/ဒီဇိုင်း ပါလေ့ရှိ) — admin က logo_bg ထည့်ထားလျှင် ၎င်းကို သုံးသည် */
 .site-logo img {
   width: var(--logo-size, 48px); height: var(--logo-size, 48px);
   border-radius: var(--logo-radius, 22%);
-  padding: var(--logo-padding, 4px); box-sizing: border-box;
+  padding: var(--logo-padding, 0px); box-sizing: border-box;
   object-fit: contain;
-  background: var(--logo-bg, #fff);
+  background: var(--logo-bg, transparent);
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14), inset 0 0 0 1px color-mix(in srgb, var(--border-2) 60%, transparent);
   transition: width 0.2s ease, height 0.2s ease;
 }
@@ -196,7 +197,9 @@
 }
 
 .site-hero {
-  background: linear-gradient(125deg, var(--brand-800), var(--brand-600) 65%, var(--brand));
+  /* Knowledge (.kn-hero) နှင့် တစ်ပြေးညီ — green banner အားလုံး အရောင်/tone တူစေရန်
+     (အဆုံး stop က var(--brand-800) — dark mode တွင် --brand-700 သည် စာသားအတွက် ပေါ့သောအရောင် ပြောင်းသွား၍ gradient ထဲ မသုံးသင့်) */
+  background: linear-gradient(135deg, var(--brand) 0%, var(--brand-600) 55%, var(--brand-800) 100%);
   color: #fff;
   padding: 70px 20px 80px;
   position: relative;
@@ -713,7 +716,7 @@
 .kn-hero {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(135deg, var(--brand) 0%, var(--brand-600) 55%, var(--brand-700) 100%);
+  background: linear-gradient(135deg, var(--brand) 0%, var(--brand-600) 55%, var(--brand-800) 100%);
   color: #fff;
 }
 .kn-hero::before, .kn-hero::after {

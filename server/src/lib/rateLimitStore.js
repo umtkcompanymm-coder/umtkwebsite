@@ -147,6 +147,12 @@ const memory = {
   async clear(key) {
     memFails.delete(key);
   },
+  async failCount(key, windowMs) {
+    const e = memFails.get(key);
+    if (!e) return 0;
+    const now = Date.now();
+    return e.fails.filter((t) => now - t < windowMs).length;
+  },
 };
 
 // ---------------- Unified store API ----------------
@@ -189,5 +195,15 @@ export const store = {
     const r = await ensureRedis();
     if (!r) return memory.clear(key);
     try { await r.del(`fail:${key}`, `lock:${key}`); } catch (e) { logOpError(e); }
+  },
+
+  // လက်ရှိ window အတွင်း မအောင်မြင်မှု အရေအတွက် (UI — "ကျန် X ကြိမ်" ပြရန်)
+  async failCount(key, windowMs) {
+    const r = await ensureRedis();
+    if (!r) return memory.failCount(key, windowMs);
+    try {
+      await r.zremrangebyscore(`fail:${key}`, 0, Date.now() - windowMs);
+      return await r.zcard(`fail:${key}`);
+    } catch (e) { logOpError(e); return 0; }
   },
 };

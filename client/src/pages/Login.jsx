@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import AuthLimitNotice from '../components/AuthLimitNotice.jsx';
 import { useNavigate, Navigate, Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -56,30 +57,40 @@ export default function Login() {
   const [forgotEmail, setForgotEmail] = useState('');
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
+  // Login lock/attempts — server မှ attempts_left / retry_after_seconds ပါသော response ကို ပြသည်
+  const [lim, setLim] = useState(null);
   const [busy, setBusy] = useState(false);
 
   if (!loading && user) return <Navigate to={user.role === 'agent' ? '/portal' : '/app'} replace />;
 
+  const applyErr = (err) => {
+    setError(err.message);
+    const d = err.data || {};
+    if (d.locked && d.retry_after_seconds) setLim({ attempts: 0, lockUntil: Date.now() + d.retry_after_seconds * 1000 });
+    else if (typeof d.attempts_left === 'number') setLim({ attempts: Math.max(0, d.attempts_left), lockUntil: null });
+    else setLim(null);
+  };
+
   const submit = async (e) => {
     e.preventDefault();
-    setError(''); setMsg('');
+    setError(''); setMsg(''); setLim(null);
     setBusy(true);
     try {
       const res = await login(username.trim(), password);
       if (res && res.otp_required) { setMode('otp'); setOtpMethod(res.method || 'email'); setPassword(''); return; }
       navigate(res?.role === 'agent' ? '/portal' : '/app');
-    } catch (err) { setError(err.message); }
+    } catch (err) { applyErr(err); }
     finally { setBusy(false); }
   };
 
   const submitOtp = async (e) => {
     e.preventDefault();
-    setError(''); setMsg('');
+    setError(''); setMsg(''); setLim(null);
     setBusy(true);
     try {
       await completeOtp(username.trim(), otpCode.trim());
       navigate('/app');
-    } catch (err) { setError(err.message); setOtpCode(''); }
+    } catch (err) { applyErr(err); setOtpCode(''); }
     finally { setBusy(false); }
   };
 
@@ -91,7 +102,7 @@ export default function Login() {
       const res = await api.post('/api/auth/forgot-password', { email: forgotEmail.trim() });
       setMsg(res.message || t('Email ပို့ပြီးပါပြီ — inbox ကို စစ်ပါ'));
       setForgotEmail('');
-    } catch (err) { setError(err.message); }
+    } catch (err) { applyErr(err); }
     finally { setBusy(false); }
   };
 
@@ -148,6 +159,7 @@ export default function Login() {
           </h2>
 
           {error && <div className="pl-error">⚠️ {error}</div>}
+          <AuthLimitNotice lim={lim} onExpire={() => setLim(null)} />
           {msg && <div className="pl-error" style={{ color: 'var(--success, #16a34a)' }}>✅ {msg}</div>}
 
           <form onSubmit={mode === 'otp' ? submitOtp : mode === 'forgot' ? submitForgot : submit} noValidate>
@@ -167,7 +179,7 @@ export default function Login() {
                     </button>
                   </div>
                 </div>
-                <button className="pl-btn" disabled={busy || !username || !password} type="submit">
+                <button className="pl-btn" disabled={busy || !!lim?.lockUntil || !username || !password} type="submit">
                   {busy ? t('ဝင်ရောက်နေသည်…') : <>{t('ဝင်မည်')} {I.arrow}</>}
                 </button>
                 <div style={{ textAlign: 'center', marginTop: 14 }}>
@@ -190,7 +202,7 @@ export default function Login() {
                       setOtpCode(v);
                     }} autoFocus inputMode={otpMethod === 'authenticator' ? 'text' : 'numeric'} autoCapitalize="characters" />
                 </div>
-                <button className="pl-btn" disabled={busy || otpCode.length < 6} type="submit">
+                <button className="pl-btn" disabled={busy || !!lim?.lockUntil || otpCode.length < 6} type="submit">
                   {busy ? t('စစ်နေသည်…') : <>{t('✅ အတည်ပြုမည်')} {I.arrow}</>}
                 </button>
                 <div style={{ textAlign: 'center', marginTop: 12 }}>

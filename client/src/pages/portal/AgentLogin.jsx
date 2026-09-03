@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import AuthLimitNotice from '../../components/AuthLimitNotice.jsx';
 import { useNavigate, Navigate, Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -51,6 +52,8 @@ export default function AgentLogin() {
   const [tab, setTab] = useState('login');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Login lock/attempts — server မှ attempts_left / retry_after_seconds ပါသော response ကို ပြသည်
+  const [lim, setLim] = useState(null);
   const [showPw, setShowPw] = useState(false);
   const [form, setForm] = useState({ email: '', password: '' });
   const [reg, setReg] = useState({ full_name: '', email: '', phone: '', agency_name: '', password: '' });
@@ -60,11 +63,16 @@ export default function AgentLogin() {
 
   const submitLogin = async (e) => {
     e.preventDefault();
-    setError(''); setBusy(true);
+    setError(''); setLim(null); setBusy(true);
     try {
       const res = await login(form.email.trim(), form.password);
       navigate(res?.role === 'agent' ? '/portal' : '/app');
-    } catch (err) { setError(err.message); }
+    } catch (err) {
+      setError(err.message);
+      const d = err.data || {};
+      if (d.locked && d.retry_after_seconds) setLim({ attempts: 0, lockUntil: Date.now() + d.retry_after_seconds * 1000 });
+      else if (typeof d.attempts_left === 'number') setLim({ attempts: Math.max(0, d.attempts_left), lockUntil: null });
+    }
     finally { setBusy(false); }
   };
 
@@ -139,6 +147,7 @@ export default function AgentLogin() {
           </div>
 
           {error && <div className="pl-error">⚠️ {error}</div>}
+          <AuthLimitNotice lim={lim} onExpire={() => setLim(null)} />
 
           <form onSubmit={tab === 'login' ? submitLogin : submitRegister} noValidate>
             {tab === 'login' ? (
@@ -157,7 +166,7 @@ export default function AgentLogin() {
                     </button>
                   </div>
                 </div>
-                <button className="pl-btn" disabled={busy || !form.email || !form.password} type="submit">
+                <button className="pl-btn" disabled={busy || !!lim?.lockUntil || !form.email || !form.password} type="submit">
                   {busy ? '⏳ …' : <>{t('ဝင်မည်')} {I.arrow}</>}
                 </button>
               </>

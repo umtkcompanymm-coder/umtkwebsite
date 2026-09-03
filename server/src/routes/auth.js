@@ -61,14 +61,31 @@ function genOtp() {
   return String(crypto.randomInt(0, 1000000)).padStart(6, '0');
 }
 
+// failure တစ်ကြိမ် မှတ်ပြီး — UI အတွက် ကျန်ကြိုးစားခွင့် (သို့) lock စောင့်ချိန် ပါသော response ပြန်
+async function failResponse(req, res, tracker, baseError) {
+  const lock = await tracker.isLocked(req);
+  if (lock.locked) {
+    const wait = Math.max(1, Math.ceil(lock.waitMs / 1000));
+    res.set('Retry-After', String(wait));
+    return res.status(429).json({
+      error: 'ကြိုးစားမှု များလွန်းသည် — ခဏစောင့်ပြီး ပြန်ကြိုးစားပါ',
+      retry_after_seconds: wait,
+      attempts_left: 0,
+      locked: true,
+    });
+  }
+  const left = Math.max(0, tracker.maxFailures - (await tracker.failCount(req)));
+  return res.status(401).json({ error: baseError, attempts_left: left, locked: false });
+}
+
 router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
   const { username, password } = req.body || {};
   if (!username || !password) return res.status(400).json({ error: 'Username and password required' });
   const user = await q1('SELECT * FROM users WHERE username = $1', [username]);
-  if (!user) { loginFailTracker.noteFailure(req); return res.status(401).json({ error: 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ' }); }
-  if (!user.active) { loginFailTracker.noteFailure(req); return res.status(403).json({ error: 'အကောင့် ပိတ်ထားပါသည်' }); }
+  if (!user) { loginFailTracker.noteFailure(req); return failResponse(req, res, loginFailTracker, 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ'); }
+  if (!user.active) { loginFailTracker.noteFailure(req); return failResponse(req, res, loginFailTracker, 'အကောင့် ပိတ်ထားပါသည်'); }
   const ok = await bcrypt.compare(password, user.password_hash);
-  if (!ok) { loginFailTracker.noteFailure(req); return res.status(401).json({ error: 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ' }); }
+  if (!ok) { loginFailTracker.noteFailure(req); return failResponse(req, res, loginFailTracker, 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ'); }
   loginFailTracker.clearFailures(req);
 
   // Login OTP/2FA — ဆက်တင်တွင် ဖွင့်ထားလျှင် code ထည့်ရန် (email OTP သို့မဟုတ် Authenticator App)
@@ -126,7 +143,7 @@ router.post('/verify-otp', otpFailTracker, async (req, res) => {
   const { username, code } = req.body || {};
   if (!username || !code) return res.status(400).json({ error: 'Code ထည့်ပါ' });
   const user = await q1('SELECT * FROM users WHERE username = $1', [username]);
-  if (!user) { otpFailTracker.noteFailure(req); return res.status(401).json({ error: 'Code မမှန်ပါ — ပြန်စမ်းပါ' }); }
+  if (!user) { otpFailTracker.noteFailure(req); return failResponse(req, res, otpFailTracker, 'Code မမှန်ပါ — ပြန်စမ်းပါ'); }
 
   let valid = false;
   if (user.otp_method === 'authenticator' && user.totp_enabled && user.totp_secret) {
@@ -156,7 +173,7 @@ router.post('/verify-otp', otpFailTracker, async (req, res) => {
     }
   }
 
-  if (!valid) { otpFailTracker.noteFailure(req); return res.status(401).json({ error: 'Code မမှန်ပါ — ပြန်စမ်းပါ' }); }
+  if (!valid) { otpFailTracker.noteFailure(req); return failResponse(req, res, otpFailTracker, 'Code မမှန်ပါ — ပြန်စမ်းပါ'); }
   otpFailTracker.clearFailures(req);
   await q1("UPDATE users SET otp_code = NULL, otp_code_expires = NULL, last_login = now() WHERE id = $1", [user.id]);
   await logActivity({ id: user.id, username: user.username }, 'login_otp', 'user', user.id);

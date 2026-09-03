@@ -202,7 +202,7 @@ async function request(path, options = {}) {
         window.dispatchEvent(new CustomEvent('reauth'));
       }
     }
-    if (!res.ok) throw new Error(data.error || 'Request failed');
+    if (!res.ok) { const e = new Error(data.error || 'Request failed'); e.data = data; throw e; }
     return data;
   }
   if (!res.ok) throw new Error(`Request failed (${res.status})`);
@@ -247,7 +247,9 @@ export const api = {
             }
           }
           if (xhr.status >= 200 && xhr.status < 300) { resolve(data); return; }
-          reject(new Error((data && data.error) || `Request failed (${xhr.status})`));
+          const e = new Error((data && data.error) || `Request failed (${xhr.status})`);
+          e.data = data; // attempts_left / locked / retry_after_seconds တို့ကို UI မှ ဖတ်နိုင်ရန်
+          reject(e);
         };
         xhr.onerror = () => {
           clearTimeout(timer);

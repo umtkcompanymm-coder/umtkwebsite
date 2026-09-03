@@ -2028,6 +2028,8 @@ const EN = {
   'ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်': 'Customers can contact directly',
   'သက်တမ်း ဆုံးမည့်ရက် (ဗလာထားလျှင် အကန့်အသတ်မဲ့)': 'Expiry date (leave empty for unlimited)',
   'ဤရက်ကျော်လွန်ပါက agent သည် Free သို့ ပြန်ကျပြီး မေးမြန်းချက်များကို Company မှတဆင့်သာ လက်ခံရတော့မည် — သက်တမ်းတိုးရန် ဤနေရာမှ ရက်အသစ် သတ်မှတ်ပါ': 'After this date the agent drops back to Free and inquiries are routed via the company — extend by setting a new date here',
+  'ကြိုးစားခွင့် ကျန်': 'attempts left',
+  'ထပ်စမ်းရန် ကျန်': 'retry in',
   'လင့်ကို ကူးယူပြီးပါပြီ': 'Link copied',
   'လင့် ကူးယူ': 'Copy link',
   'ကဏ္ဍ': 'Category',

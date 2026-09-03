@@ -21,6 +21,7 @@ export function rateLimit({ windowMs = 10 * 60 * 1000, max = 6, keyPrefix = 'rl'
       res.set('Retry-After', String(retryAfter));
       return res.status(429).json({
         error: message || `လုပ်ဆောင်ချက် များလွန်းနေပါသည် — ${Math.ceil(retryAfter / 60)} မိနစ်အကြာတွင် ပြန်ကြိုးစားပါ`,
+        retry_after_seconds: retryAfter,
       });
     }
     next();
@@ -43,6 +44,9 @@ export function trackFailures({ windowMs = 15 * 60 * 1000, maxFailures = 5, lock
       res.set('Retry-After', String(wait));
       return res.status(429).json({
         error: message || `ကြိုးစားမှု များလွန်းသည် — ${Math.ceil(wait / 60)} မိနစ်အကြာတွင် ပြန်ကြိုးစားပါ`,
+        retry_after_seconds: wait,
+        attempts_left: 0,
+        locked: true,
       });
     }
     req._rateKey = key;
@@ -59,6 +63,11 @@ export function trackFailures({ windowMs = 15 * 60 * 1000, maxFailures = 5, lock
 
   // အောင်မြင်ပါက ရေတွက်ချက် ရှင်းပစ်
   middleware.clearFailures = (req) => store.clear(req._rateKey || keyFor(req));
+
+  // UI အတွက် — lock ရှိ/မရှိ + window အတွင်း မအောင်မြင်မှု အရေအတွက်
+  middleware.maxFailures = maxFailures;
+  middleware.isLocked = (req) => store.isLocked(req._rateKey || keyFor(req));
+  middleware.failCount = (req) => store.failCount(req._rateKey || keyFor(req), windowMs);
 
   return middleware;
 }
