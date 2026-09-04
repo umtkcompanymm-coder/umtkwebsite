@@ -142,7 +142,13 @@ the DB schema and API behavior unless the change explicitly requires it.*
       **Saved searches DONE (2026-09-04)**: migration 005 + `/api/saved-searches`
       CRUD (50/user cap, per-user isolation), listing page “ရှာဖွေမှု သိမ်းမည်” box
       (auto-named from filters, logged-in only), `/account` list with re-run + delete.
-      _Remaining C1 sub-item: inquiry history._
+      **Inquiry history DONE (2026-09-04)**: migration 006 (`inquiries.user_id`),
+      `optionalUser` middleware on public inquiries POST (logged-in customer မေးမြန်းမှု
+      အကောင့်နှင့် ချိတ်), `GET /api/customer/inquiries` (property title/photo + status),
+      `/account` “မေးမြန်းထားသော စာရင်းများ” section (status badges + property link),
+      detail-page inquiry form auto-prefill from profile.
+      **Track C1 COMPLETE.** Also hardened: `express-async-errors` patch so async route
+      rejections hit the error handler instead of silently killing the connection.
 - C2. Publishing model: publish/draft/featured states if the business wants moderation.
 - C3. GIS page (full-screen map, draw-polygon search) if UMTK grows into a GIS platform.
 

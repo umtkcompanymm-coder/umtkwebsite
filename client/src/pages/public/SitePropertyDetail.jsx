@@ -16,6 +16,7 @@ import Lightbox from '../../components/Lightbox.jsx';
 import Modal from '../../components/Modal.jsx';
 import ShareMenu from '../../components/ShareMenu.jsx';
 import { useFavorites } from '../../hooks/useFavorites.js';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { inquirySchema, reportSchema, parseOr400 } from '../../../../shared/schemas.js';
 import { IconBed, IconBath, IconBuilding, IconNav, IconRuler, IconWidth, IconTag, IconDoc, IconMoney, IconSparkle } from '../../components/Icons.jsx';
 
@@ -89,8 +90,20 @@ export default function SitePropertyDetail() {
   const { toast } = useToast();
   const { t } = useLang();
   const { has, toggle } = useFavorites();
+  const { user } = useAuth();
   const [data, setData] = useState(null);
   const [form, setForm] = useState({ name: '', phone: '', email: '', message: '' });
+  // Track C1 — အကောင့်ဝင်ထားလျှင် မေးမြန်းရေး form ကို အကောင့်မှ ကိုယ်ရေးအချက်အလက်ဖြင့် အလိုအလျောက် ဖြည့်ပေး
+  useEffect(() => {
+    if (user) {
+      setForm((f) => ({
+        ...f,
+        name: f.name || user.full_name || '',
+        phone: f.phone || user.phone || '',
+        email: f.email || user.email || '',
+      }));
+    }
+  }, [user]);
   const [busy, setBusy] = useState(false);
   const [lbIndex, setLbIndex] = useState(null);
   // Portrait ပုံ — hero (max-height 470 + cover crop) တွင် logo (အပေါ်ညာဘက်) နှင့် strip (အောက်) ဖြတ်ခံရမှု ရှောင်ရန်

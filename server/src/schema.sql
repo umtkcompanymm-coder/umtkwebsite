@@ -365,6 +365,9 @@ CREATE TABLE IF NOT EXISTS inquiries (
 CREATE INDEX IF NOT EXISTS idx_inquiries_created ON inquiries (created_at DESC);
 -- idempotent for databases created before this column existed
 ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL;
+-- Track C1 — inquiry history: logged-in customer မှ ပို့သော မေးမြန်းချက်ကို user နှင့် ချိတ် (/account တွင် ပြန်ကြည့်နိုင်)
+ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_inquiries_user ON inquiries (user_id, created_at DESC);
 
 -- Backups (metadata of created backups)
 CREATE TABLE IF NOT EXISTS backups (

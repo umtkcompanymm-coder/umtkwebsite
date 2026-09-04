@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import jwt from 'jsonwebtoken';
 import { query, q1 } from '../db.js';
-import { getTokenFromReq, getSecret } from '../middleware/auth.js';
+import { getTokenFromReq, getSecret, optionalUser } from '../middleware/auth.js';
 import { sendInquiryEmail, sendInquiryTelegram, SMTP_PRIVATE_KEYS } from '../lib/mail.js';
 import { createAlert, unsubscribeAlert } from '../lib/propertyAlerts.js';
 import { rateLimit } from '../lib/rateLimit.js';
@@ -889,13 +889,14 @@ router.post('/testimonials', testimonialLimit, async (req, res) => {
 });
 
 // ---------------- INQUIRY ----------------
-router.post('/inquiries', inquiryLimit, async (req, res) => {
+router.post('/inquiries', inquiryLimit, optionalUser, async (req, res) => {
   const parsed = parseOr400(inquirySchema, req.body);
   if (parsed.error) return res.status(400).json({ error: parsed.error });
   const b = parsed.value;
+  // Track C1 — အကောင့်ဝင်ထားသော customer ဆိုလျှင် user_id ချိတ် (/account မှ inquiry history ပြန်ကြည့်နိုင်)
   const row = await q1(
-    `INSERT INTO inquiries (property_id, name, phone, email, message) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-    [b.property_id ?? null, b.name, b.phone, b.email, b.message]
+    `INSERT INTO inquiries (property_id, name, phone, email, message, user_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+    [b.property_id ?? null, b.name, b.phone, b.email, b.message, req.user?.id ?? null]
   );
 
   // CRM — မေးမြန်းလာသူကို Client အဖြစ် အလိုအလျောက် မှတ်တမ်းတင်ခြင်း (lead_source = website)

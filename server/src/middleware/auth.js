@@ -132,6 +132,23 @@ export async function requireAuth(req, res, next) {
   }
 }
 
+// optionalUser — session cookie ရှိလျှင် req.user ဖြည့်ပေးသည် · မရှိ/မမှန်လျှင် 401 မပေးဘဲ
+// ရှေ့ဆက်သည် (public route များတွင် ဝင်ထားသော user ကို သိရန် — e.g. inquiry history ချိတ်ရန်)
+export async function optionalUser(req, res, next) {
+  try {
+    const token = getTokenFromReq(req);
+    if (!token) return next();
+    const payload = jwt.verify(token, getSecret());
+    const jti = payload.jti || '';
+    const row = await q1(
+      `SELECT id, username, role, full_name FROM users WHERE id = $1 AND active = true`,
+      [payload.id]
+    );
+    if (row) req.user = { id: row.id, username: row.username, role: row.role, full_name: row.full_name, jti };
+  } catch { /* invalid/expired token — anonymous ကဲ့သို့ သာ ဆက်လုပ်သည် */ }
+  next();
+}
+
 export function requireRole(...roles) {
   return (req, res, next) => {
     if (!req.user) return res.status(401).json({ error: 'Authentication required' });

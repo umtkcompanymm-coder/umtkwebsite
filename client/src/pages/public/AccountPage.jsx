@@ -7,7 +7,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { useFavorites } from '../../hooks/useFavorites.js';
-import { api } from '../../api.js';
+import { api, timeAgo } from '../../api.js';
 
 const Icon = ({ d, size = 18 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
@@ -59,14 +59,18 @@ export default function AccountPage() {
   const [regPw, setRegPw] = useState('');
   const [regPw2, setRegPw2] = useState('');
   const [searches, setSearches] = useState([]);
+  const [inquiries, setInquiries] = useState([]);
 
-  // သိမ်းထားသော ရှာဖွေမှုများ — အကောင့်ဝင်ထားချိန် တစ်ကြိမ် ဖတ်
+  // အကောင့်ဝင်ထားချိန် တစ်ကြိမ် — သိမ်းထားသော ရှာဖွေမှုများ + မေးမြန်းထားသော စာရင်းများ ဖတ်
   useEffect(() => {
     let cancelled = false;
     if (user) {
       api.get('/api/saved-searches')
         .then((r) => { if (!cancelled) setSearches(r.items || []); })
         .catch(() => { if (!cancelled) setSearches([]); });
+      api.get('/api/customer/inquiries')
+        .then((r) => { if (!cancelled) setInquiries(r.items || []); })
+        .catch(() => { if (!cancelled) setInquiries([]); });
     }
     return () => { cancelled = true; };
   }, [user]);
@@ -77,6 +81,13 @@ export default function AccountPage() {
       setSearches((cur) => cur.filter((s) => s.id !== id));
     } catch (err) { /* list ကို မပျက်စေရ — တိတ်တိတ်လေး လျစ်လျူရှု */ }
   };
+
+  // inquiry status → မြန်မာလို အညွှန်း + အရောင်
+  const inquiryStatus = (st) => ({
+    new: { label: t('အသစ်'), cls: 'inquiry-badge-new' },
+    contacted: { label: t('ဆက်သွယ်ပြီး'), cls: 'inquiry-badge-contact' },
+    closed: { label: t('ပိတ်ပြီး'), cls: 'inquiry-badge-closed' },
+  }[st] || { label: st, cls: '' });
 
   const onLogin = async (e) => {
     e.preventDefault();
@@ -182,7 +193,34 @@ export default function AccountPage() {
                 ))}
               </div>
             )}
-            <button type="button" className="btn btn-outline" style={{ width: '100%', marginTop: 10 }} onClick={onLogout}>
+            <h2 className="pl-form-h" style={{ marginTop: 22 }}>📩 {t('မေးမြန်းထားသော စာရင်းများ')}</h2>
+            {inquiries.length === 0 ? (
+              <p className="text-sm muted">{t('မေးမြန်းမှု မရှိသေးပါ — အိမ်ခြံမြေ တစ်ခုခုကို ဖွင့်ပြီး မေးမြန်းနိုင်သည်')}</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {inquiries.map((i) => {
+                  const st = inquiryStatus(i.status);
+                  return (
+                    <div key={i.id} className="acct-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 2 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        {i.property_id ? (
+                          <Link to={`/properties/${i.property_id}`} style={{ fontWeight: 600, minWidth: 0 }}>{i.property_title || t('အိမ်ခြံမြေ')}</Link>
+                        ) : (
+                          <b>{i.property_title || t('အိမ်ခြံမြေ')}</b>
+                        )}
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                          <span className={`inquiry-badge ${st.cls}`}>{st.label}</span>
+                          <span className="text-xs muted">{timeAgo(i.created_at)}</span>
+                        </span>
+                      </div>
+                      {i.message && <p className="text-sm muted" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{i.message}</p>}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <button type="button" className="btn btn-outline" style={{ width: '100%', marginTop: 12 }} onClick={onLogout}>
               {t('ထွက်ရန် (Logout)')}
             </button>
             <div className="pl-note">

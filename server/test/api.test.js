@@ -1585,3 +1585,79 @@ describe('Saved searches (Track C1)', () => {
     assert.equal(r.status, 400);
   });
 });
+
+// 👤 Track C1 — Inquiry history
+// ============================================================
+describe('Inquiry history (Track C1)', () => {
+  let customerCookie;
+  let inqPropId;
+
+  it('register customer → cookie ready', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        full_name: 'Inquiry Buyer', email: 'inquiry.c1@example.com',
+        password: 'inquiry12345', account_type: 'customer',
+      },
+    });
+    assert.equal(r.status, 201);
+    customerCookie = r.cookie;
+  });
+
+  it('inquiry history requires auth → 401 anonymous', async () => {
+    const r = await request(port, '/api/customer/inquiries');
+    assert.equal(r.status, 401);
+  });
+
+  it('logged-in customer inquiry gets linked to their account', async () => {
+    const p = await request(port, '/api/properties', {
+      method: 'POST', cookie: adminCookie,
+      body: { title: 'Inquiry Test House', type: 'house', price: 80000000, currency: 'MMK' },
+    });
+    assert.equal(p.status, 201);
+    inqPropId = p.body.property.id;
+
+    const r = await request(port, '/api/public/inquiries', {
+      method: 'POST', cookie: customerCookie,
+      body: { property_id: inqPropId, name: 'Inquiry Buyer', phone: '09111222333', email: 'inquiry.c1@example.com', message: 'ဈေးညှိနှိုင်းလို့ရလား' },
+    });
+    assert.equal(r.status, 201);
+    // user_id ချိတ်မှု အတည်ပြုချက်ကို နောက် test (history) တွင် စစ်သည်
+  });
+
+  it('history shows the inquiry with property title + status', async () => {
+    const r = await request(port, '/api/customer/inquiries', { cookie: customerCookie });
+    assert.equal(r.status, 200);
+    assert.ok(Array.isArray(r.body.items));
+    const mine = r.body.items.find((i) => i.property_id === inqPropId);
+    assert.ok(mine, 'customer inquiry appears in history');
+    assert.equal(mine.property_title, 'Inquiry Test House');
+    assert.equal(mine.status, 'new');
+    assert.equal(mine.message, 'ဈေးညှိနှိုင်းလို့ရလား');
+  });
+
+  it('anonymous inquiry still works and is not linked', async () => {
+    const r = await request(port, '/api/public/inquiries', {
+      method: 'POST',
+      body: { property_id: inqPropId, name: 'Anon', phone: '09000000000', message: 'hello' },
+    });
+    assert.equal(r.status, 201);
+    // anonymous → /api/customer/inquiries ဖြင့် မရ — session မရှိ
+    const hist = await request(port, '/api/customer/inquiries', { cookie: customerCookie });
+    assert.equal(hist.body.items.filter((i) => i.name === 'Anon').length, 0, 'anonymous inquiry not in customer history');
+  });
+
+  it('inquiry history is per-user (isolation)', async () => {
+    const other = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        full_name: 'Other Inquirer', email: 'inquiry.other@example.com',
+        password: 'inquiry12345', account_type: 'customer',
+      },
+    });
+    assert.equal(other.status, 201);
+    const r = await request(port, '/api/customer/inquiries', { cookie: other.cookie });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.items.length, 0, 'other customers see no one else\u2019s inquiries');
+  });
+});

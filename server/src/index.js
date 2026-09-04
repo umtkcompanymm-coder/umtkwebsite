@@ -1,3 +1,6 @@
+// Express 4 သည် async route rejection ကို error handler ဆီ မပို့ဘဲ connection ပျက်သွားသည် —
+// ဒီ patch ကို ပထမဆုံး import လုပ်ထားလျှင် async error အကုန် အောက်က error middleware ဆီ ရောက်သည်
+import 'express-async-errors';
 import express from 'express';
 import compression from 'compression';
 import cors from 'cors';
@@ -222,6 +225,7 @@ import salesStatsRoutes from './routes/salesstats.js';
 import publicRoutes from './routes/public.js';
 import favoriteRoutes from './routes/favorites.js';
 import savedSearchRoutes from './routes/savedSearches.js';
+import customerRoutes from './routes/customer.js';
 import helpRoutes from './routes/help.js';
 import mapRoutes from './routes/maps.js';
 import boundariesRoutes from './routes/boundaries.js';
@@ -230,6 +234,7 @@ import aiRoutes from './routes/ai.js';
 app.use('/api/auth', authRoutes);
 app.use('/api/favorites', favoriteRoutes);
 app.use('/api/saved-searches', savedSearchRoutes);
+app.use('/api/customer', customerRoutes);
 app.use('/api/properties', propertyRoutes);
 app.use('/api/ads', adRoutes);
 app.use('/api/media', mediaRoutes);
