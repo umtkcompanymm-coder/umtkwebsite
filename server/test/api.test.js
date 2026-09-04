@@ -1500,3 +1500,88 @@ describe('Customer account + favorites (Track C1)', () => {
     assert.deepEqual(r.body.ids, [], 'other users must not see customer favorites');
   });
 });
+
+// 💾 Track C1 — Saved searches
+// ============================================================
+describe('Saved searches (Track C1)', () => {
+  let customerCookie;
+  let savedId;
+
+  it('saved-searches require auth → 401 anonymous', async () => {
+    const r = await request(port, '/api/saved-searches');
+    assert.equal(r.status, 401);
+  });
+
+  it('register customer → cookie ready', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        full_name: 'Search Buyer', email: 'search.c1@example.com',
+        password: 'search12345', account_type: 'customer',
+      },
+    });
+    assert.equal(r.status, 201);
+    customerCookie = r.cookie;
+  });
+
+  it('create + list saved search', async () => {
+    let r = await request(port, '/api/saved-searches', {
+      method: 'POST', cookie: customerCookie,
+      body: { name: 'ကွန်ဒို ရန်ကုန်', query: 'type=condo&region=Yangon&sort=newest' },
+    });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.item.name, 'ကွန်ဒို ရန်ကုန်');
+    assert.equal(r.body.item.query, 'type=condo&region=Yangon&sort=newest');
+    savedId = r.body.item.id;
+
+    r = await request(port, '/api/saved-searches', { cookie: customerCookie });
+    assert.equal(r.status, 200);
+    assert.ok(Array.isArray(r.body.items));
+    assert.ok(r.body.items.some((s) => s.id === savedId), 'created search appears in list');
+  });
+
+  it('create with missing name/query → 400', async () => {
+    let r = await request(port, '/api/saved-searches', {
+      method: 'POST', cookie: customerCookie, body: { name: '', query: 'type=land' },
+    });
+    assert.equal(r.status, 400);
+    r = await request(port, '/api/saved-searches', {
+      method: 'POST', cookie: customerCookie, body: { name: 'No Query' },
+    });
+    assert.equal(r.status, 400);
+  });
+
+  it('delete own saved search → gone from list', async () => {
+    let r = await request(port, `/api/saved-searches/${savedId}`, { method: 'DELETE', cookie: customerCookie });
+    assert.equal(r.status, 200);
+    r = await request(port, '/api/saved-searches', { cookie: customerCookie });
+    assert.ok(!r.body.items.some((s) => s.id === savedId), 'deleted search removed');
+  });
+
+  it('delete someone else\u2019s search → 404 (isolation)', async () => {
+    const other = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        full_name: 'Other Buyer', email: 'search.other@example.com',
+        password: 'search12345', account_type: 'customer',
+      },
+    });
+    assert.equal(other.status, 201);
+
+    const created = await request(port, '/api/saved-searches', {
+      method: 'POST', cookie: customerCookie,
+      body: { name: 'Mine', query: 'purpose=sale' },
+    });
+    assert.equal(created.status, 201);
+
+    const r = await request(port, `/api/saved-searches/${created.body.item.id}`, {
+      method: 'DELETE', cookie: other.cookie,
+    });
+    assert.equal(r.status, 404, 'other users must not delete my searches');
+  });
+
+  it('bad id → 400', async () => {
+    const r = await request(port, '/api/saved-searches/abc', { method: 'DELETE', cookie: customerCookie });
+    assert.equal(r.status, 400);
+  });
+});

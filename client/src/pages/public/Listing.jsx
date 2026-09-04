@@ -5,6 +5,7 @@ import PropCard from '../../components/PropCard.jsx';
 import SiteMap from '../../components/SiteMap.jsx';
 import { EmptyState } from '../../components/EmptyState.jsx';
 import { useLang } from '../../context/LangContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { SkGrid } from '../../components/Skeleton.jsx';
 import { LAND_TYPE_OPTIONS, DOC_TYPE_OPTIONS } from '../../components/Labels.jsx';
@@ -13,6 +14,66 @@ import SearchableSelect from '../../components/SearchableSelect.jsx';
 
 // ဈေးနှုန်း filter — သိန်းဖြင့် ရိုက်သွင်းသည် (ကတ်ပြမှု နှင့် တူညီ) · server သို့ ကျပ် (×100000) အဖြစ် ပို့ရန်
 const lakhToKyat = (v) => (v === '' || v === null || v === undefined ? '' : String(Math.round(Number(v) * 100000)));
+
+// ရှာဖွေမှု အမည်ကို filter များမှ အလိုအလျောက် ဖွဲ့ပေးသည် (e.g. “ရောင်းရန် · ကွန်ဒို · Yangon · Bahan”)
+const describeSearch = (t, { purpose, type, region, township }) => {
+  const TYPE_LABELS = { house: t('အိမ်'), land: t('မြေကွက်'), condo: t('ကွန်ဒို'), farm: t('ခြံ/လယ်မြေ'), shop: t('ဆိုင်'), office: t('ရုံး') };
+  const parts = [];
+  if (purpose) parts.push(purpose === 'sale' ? t('ရောင်းရန်') : purpose === 'rent' ? t('ငှားရန်') : purpose);
+  if (type) parts.push(TYPE_LABELS[type] || type);
+  if (region) parts.push(region);
+  if (township) parts.push(township);
+  return parts.length ? parts.join(' · ') : t('အားလုံး');
+};
+
+// 💾 ရှာဖွေမှု သိမ်းရန် (Saved Search) — လက်ရှိ filter state (URL query) ကို အကောင့်ထဲ သိမ်း · /account တွင် ပြန်ဖွင့်နိုင်
+function SaveSearchBox({ params }) {
+  const { t } = useLang();
+  const { toast } = useToast();
+  const { user } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const query = params.toString();
+  const current = describeSearch(t, {
+    purpose: params.get('purpose'), type: params.get('type'),
+    region: params.get('region'), township: params.get('township'),
+  });
+  // filter ပြောင်းလျှင် ဖွင့်ထားသော ပုံစံကို ပိတ်ပြီး အမည်အသစ် ပြန်ဖြည့်
+  useEffect(() => { setOpen(false); setName(current); }, [query]);
+  if (!user) return null; // အကောင့်ဝင်ထားမှသာ သိမ်းနိုင်
+  const save = async (e) => {
+    e.preventDefault();
+    if (!name.trim()) { toast(t('ရှာဖွေမှု အမည် ထည့်ပါ'), 'warning'); return; }
+    setBusy(true);
+    try {
+      await api.post('/api/saved-searches', { name: name.trim(), query });
+      toast(t('ရှာဖွေမှု သိမ်းပြီးပါပြီ — /account တွင် ပြန်ကြည့်နိုင်သည်'));
+      setOpen(false);
+    } catch (err) { toast(err.data?.error || err.message, 'error'); } finally { setBusy(false); }
+  };
+  return (
+    <div className="card card-pad mb-4">
+      <button type="button" className="card-title" style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '1.05em', textAlign: 'left' }}
+        onClick={() => { setOpen((o) => !o); if (!open) setName(current); }} aria-expanded={open}>
+        💾 {t('ရှာဖွေမှု သိမ်းမည်')} {open ? '▴' : '▾'}
+      </button>
+      {open && (
+        <form onSubmit={save} className="mt-3">
+          <p className="text-sm muted" style={{ marginTop: 0 }}>{t('လက်ရှိ စစ်ထုတ်မှုများကို သိမ်းပြီး — /account တွင် တစ်ချက်နှိပ်ရုံဖြင့် ပြန်ရှာနိုင်သည်')}</p>
+          <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+            <div className="field" style={{ flex: '1 1 260px' }}>
+              <label htmlFor="ss-name">{t('ရှာဖွေမှု အမည် *')}</label>
+              <input id="ss-name" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={current} maxLength={80} />
+            </div>
+          </div>
+          <div className="text-xs muted mt-2">{t('ရွေးချယ်ထားသော')}: {current}</div>
+          <button className="btn btn-primary mt-2" disabled={busy}>{busy ? t('သိမ်းနေသည်…') : t('သိမ်းမည်')}</button>
+        </form>
+      )}
+    </div>
+  );
+}
 
 // 🔔 စာရင်းအသစ် အကြောင်းကြားချက် (Property Alert) — ကိုက်ညီသော စာရင်းအသစ် ပေါ်တိုင်း email ပို့
 function AlertBox({ townships, regions, type, purpose, township, region }) {
@@ -203,6 +264,7 @@ export default function Listing() {
         <div className="sec-sub">{t('ရရှိနိုင်သော အိမ်ခြံမြေ')} {total} {t('ခု')}</div>
 
         <AlertBox townships={townships} regions={regions} type={type} purpose={purpose} township={township} region={region} />
+        <SaveSearchBox params={params} />
 
         <div className="site-filters">
           <input className="input" style={{ flex: '2 1 220px' }} placeholder={t('ရှာရန်… (မြို့နယ်/ရပ်ကွက် အပါအဝင်)')} aria-label={t('ရှာရန်')} value={qInput}

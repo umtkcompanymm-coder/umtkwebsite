@@ -139,7 +139,10 @@ the DB schema and API behavior unless the change explicitly requires it.*
       004 (customer role + `customer_favorites`), `/register` account_type=customer,
       `/api/favorites` CRUD, FavoritesContext server sync (localStorage when logged
       out), `/account` page (login/register/logout), nav greeting.
-      _Remaining C1 sub-items: saved searches + inquiry history._
+      **Saved searches DONE (2026-09-04)**: migration 005 + `/api/saved-searches`
+      CRUD (50/user cap, per-user isolation), listing page “ရှာဖွေမှု သိမ်းမည်” box
+      (auto-named from filters, logged-in only), `/account` list with re-run + delete.
+      _Remaining C1 sub-item: inquiry history._
 - C2. Publishing model: publish/draft/featured states if the business wants moderation.
 - C3. GIS page (full-screen map, draw-polygon search) if UMTK grows into a GIS platform.
 

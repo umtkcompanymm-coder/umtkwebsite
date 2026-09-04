@@ -2,7 +2,7 @@
 // Website မှာ ဝယ်သူ/ငှားသူ အကောင့်ဖွင့် · login · logout · သိမ်းထားစာရင်း (favorites)
 // · အကောင့်ဖွင့်ခြင်း — role='customer' (Agent Portal နှင့် သီးခြား) · session httpOnly cookie
 // · Login ဝင်ထားလျှင် နှလုံးသား သိမ်းထားစာရင်းများကို device အားလုံးတွင် အတူတူ မြင်ရသည်
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
@@ -58,6 +58,25 @@ export default function AccountPage() {
   const [regPhone, setRegPhone] = useState('');
   const [regPw, setRegPw] = useState('');
   const [regPw2, setRegPw2] = useState('');
+  const [searches, setSearches] = useState([]);
+
+  // သိမ်းထားသော ရှာဖွေမှုများ — အကောင့်ဝင်ထားချိန် တစ်ကြိမ် ဖတ်
+  useEffect(() => {
+    let cancelled = false;
+    if (user) {
+      api.get('/api/saved-searches')
+        .then((r) => { if (!cancelled) setSearches(r.items || []); })
+        .catch(() => { if (!cancelled) setSearches([]); });
+    }
+    return () => { cancelled = true; };
+  }, [user]);
+
+  const deleteSearch = async (id) => {
+    try {
+      await api.del(`/api/saved-searches/${id}`);
+      setSearches((cur) => cur.filter((s) => s.id !== id));
+    } catch (err) { /* list ကို မပျက်စေရ — တိတ်တိတ်လေး လျစ်လျူရှု */ }
+  };
 
   const onLogin = async (e) => {
     e.preventDefault();
@@ -144,6 +163,25 @@ export default function AccountPage() {
               <span className="pl-input-icon" style={{ position: 'static' }}>{I.heart}</span>
               {t('သိမ်းထားသော စာရင်းများ ကြည့်ရန်')} ({favIds.length})
             </Link>
+
+            <h2 className="pl-form-h" style={{ marginTop: 22 }}>💾 {t('သိမ်းထားသော ရှာဖွေမှုများ')}</h2>
+            {searches.length === 0 ? (
+              <p className="text-sm muted">{t('ရှာဖွေမှု မသိမ်းရသေးပါ — စာရင်းစာမျက်နှာတွင် “ရှာဖွေမှု သိမ်းမည်” မှ သိမ်းနိုင်သည်')}</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {searches.map((s) => (
+                  <div key={s.id} className="acct-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Link to={`/properties?${s.query}`} style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }} title={s.query}>
+                      💾 {s.name}
+                    </Link>
+                    <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
+                      <Link to={`/properties?${s.query}`} className="btn btn-outline" style={{ padding: '4px 10px', fontSize: 13 }}>{t('ရှာမည်')}</Link>
+                      <button type="button" className="btn btn-danger" style={{ padding: '4px 10px', fontSize: 13 }} title={t('ဖျက်မည်')} onClick={() => deleteSearch(s.id)}>{t('ဖျက်')}</button>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
             <button type="button" className="btn btn-outline" style={{ width: '100%', marginTop: 10 }} onClick={onLogout}>
               {t('ထွက်ရန် (Logout)')}
             </button>

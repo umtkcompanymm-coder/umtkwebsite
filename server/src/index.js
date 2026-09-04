@@ -221,6 +221,7 @@ import sessionsRoutes from './routes/sessions.js';
 import salesStatsRoutes from './routes/salesstats.js';
 import publicRoutes from './routes/public.js';
 import favoriteRoutes from './routes/favorites.js';
+import savedSearchRoutes from './routes/savedSearches.js';
 import helpRoutes from './routes/help.js';
 import mapRoutes from './routes/maps.js';
 import boundariesRoutes from './routes/boundaries.js';
@@ -228,6 +229,7 @@ import aiRoutes from './routes/ai.js';
 
 app.use('/api/auth', authRoutes);
 app.use('/api/favorites', favoriteRoutes);
+app.use('/api/saved-searches', savedSearchRoutes);
 app.use('/api/properties', propertyRoutes);
 app.use('/api/ads', adRoutes);
 app.use('/api/media', mediaRoutes);

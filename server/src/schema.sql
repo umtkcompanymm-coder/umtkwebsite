@@ -210,6 +210,16 @@ CREATE TABLE IF NOT EXISTS customer_favorites (
 );
 CREATE INDEX IF NOT EXISTS idx_customer_favorites_user ON customer_favorites (user_id);
 
+-- Customer saved searches — filter state (URL query string) ကို သိမ်း · /account တွင် ပြန်ဖွင့်နိုင် (Track C1)
+CREATE TABLE IF NOT EXISTS customer_saved_searches (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL DEFAULT 'My search',
+  query TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_saved_searches_user ON customer_saved_searches (user_id);
+
 -- Clients (CRM)
 CREATE TABLE IF NOT EXISTS clients (
   id SERIAL PRIMARY KEY,
