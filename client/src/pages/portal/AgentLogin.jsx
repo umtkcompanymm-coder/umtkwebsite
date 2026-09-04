@@ -45,7 +45,7 @@ const FEATURES = [
 ];
 
 export default function AgentLogin() {
-  const { user, loading, login } = useAuth();
+  const { user, loading, login, refreshUser } = useAuth();
   const { settings } = useSettings();
   const { t } = useLang();
   const navigate = useNavigate();
@@ -57,8 +57,14 @@ export default function AgentLogin() {
   const [showPw, setShowPw] = useState(false);
   const [form, setForm] = useState({ email: '', password: '' });
   const [reg, setReg] = useState({ full_name: '', email: '', phone: '', agency_name: '', password: '' });
+  // register wizard — Step 1: အကောင့် · Step 2: ကုမ္ပဏီ/အေဂျင်စီ + အတည်ပြု
+  const [regStep, setRegStep] = useState(1);
 
   if (!loading && user) return <Navigate to={user.role === 'agent' ? '/portal' : '/app'} replace />;
+  const step1Valid = !!(reg.full_name.trim()
+    && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim())
+    && reg.phone.trim()
+    && reg.password.length >= 8);
   const set = (fn) => (k) => (e) => fn((f) => ({ ...f, [k]: e.target.value }));
 
   const submitLogin = async (e) => {
@@ -84,7 +90,8 @@ export default function AgentLogin() {
         full_name: reg.full_name.trim(), email: reg.email.trim(), phone: reg.phone.trim(),
         agency_name: reg.agency_name.trim(), password: reg.password,
       });
-      await login(reg.email.trim(), reg.password).catch(() => {});
+      // register က auto-login session cookie ထားပြီးသား — user state ကို /me မှ ပြန်ဖတ် (stale redirect ရှောင်)
+      await refreshUser();
       navigate('/portal');
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
@@ -141,7 +148,7 @@ export default function AgentLogin() {
             <button type="button" role="tab" aria-selected={tab === 'login'} className={`pl-tab${tab === 'login' ? ' active' : ''}`} onClick={() => { setTab('login'); setError(''); }}>
               {I.lock} {t('ဝင်မည်')}
             </button>
-            <button type="button" role="tab" aria-selected={tab === 'register'} className={`pl-tab${tab === 'register' ? ' active' : ''}`} onClick={() => { setTab('register'); setError(''); }}>
+            <button type="button" role="tab" aria-selected={tab === 'register'} className={`pl-tab${tab === 'register' ? ' active' : ''}`} onClick={() => { setTab('register'); setError(''); setRegStep(1); }}>
               {I.building} {t('အကောင့်အသစ်')}
             </button>
           </div>
@@ -172,38 +179,78 @@ export default function AgentLogin() {
               </>
             ) : (
               <>
-                <div className="field">
-                  <label htmlFor="pl-r-name">{t('အမည် (အပြည့်အစုံ)')} *</label>
-                  <FIELD icon={I.user} id="pl-r-name" className="input" value={reg.full_name} onChange={set(setReg)('full_name')} autoFocus autoComplete="name" placeholder={t('ဥပမာ — ဦးမောင်မောင်')} />
+                {/* Step indicator */}
+                <div className="pl-steps">
+                  <button type="button" aria-current={regStep === 1 ? 'step' : undefined}
+                    className={`pl-step${regStep === 1 ? ' active' : ''}${regStep > 1 ? ' done' : ''}`}
+                    onClick={() => { if (regStep > 1) setRegStep(1); }}>
+                    <span className="pl-step-num">{regStep > 1 ? I.check : '1'}</span>
+                    {t('အကောင့် အချက်အလက်')}
+                  </button>
+                  <span className={`pl-step-bar${regStep > 1 ? ' on' : ''}`} />
+                  <button type="button" aria-current={regStep === 2 ? 'step' : undefined}
+                    className={`pl-step${regStep === 2 ? ' active' : ''}`}
+                    onClick={() => { if (step1Valid) setRegStep(2); }}>
+                    <span className="pl-step-num">2</span>
+                    {t('ကုမ္ပဏီ & အတည်ပြု')}
+                  </button>
                 </div>
-                <div className="field">
-                  <label htmlFor="pl-r-agency">{t('ကုမ္ပဏီ/အေဂျင်စီ အမည်')}</label>
-                  <FIELD icon={I.building} id="pl-r-agency" className="input" value={reg.agency_name} onChange={set(setReg)('agency_name')} autoComplete="organization" placeholder="Myanmar Golden Realty" />
-                </div>
-                <div className="field">
-                  <label htmlFor="pl-r-email">{t('Email')} *</label>
-                  <FIELD icon={I.mail} id="pl-r-email" className="input" type="email" value={reg.email} onChange={set(setReg)('email')} autoComplete="email" placeholder="you@company.com" />
-                </div>
-                <div className="field">
-                  <label htmlFor="pl-r-phone">{t('ဖုန်းနံပါတ်')} *</label>
-                  <FIELD icon={I.phone} id="pl-r-phone" className="input" value={reg.phone} onChange={set(setReg)('phone')} autoComplete="tel" placeholder="09xxxxxxxxx" />
-                </div>
-                <div className="field">
-                  <label htmlFor="pl-r-password">{t('စကားဝှက် (အနည်းဆုံး 8 လုံး)')} *</label>
-                  <div className="pl-input">
-                    <span className="pl-input-icon">{I.lock}</span>
-                    <input id="pl-r-password" type={showPw ? 'text' : 'password'} value={reg.password} onChange={set(setReg)('password')} autoComplete="new-password" placeholder="••••••••" />
-                    <button type="button" className="pl-eye" onClick={() => setShowPw(!showPw)} aria-label={showPw ? t('စကားဝှက် ဖွက်ရန်') : t('စကားဝှက် ပြရန်')}>
-                      {showPw ? I.eyeOff : I.eye}
+
+                {regStep === 1 ? (
+                  <>
+                    <div className="field">
+                      <label htmlFor="pl-r-name">{t('အမည် (အပြည့်အစုံ)')} *</label>
+                      <FIELD icon={I.user} id="pl-r-name" className="input" value={reg.full_name} onChange={set(setReg)('full_name')} autoFocus autoComplete="name" placeholder={t('ဥပမာ — ဦးမောင်မောင်')} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="pl-r-email">{t('Email')} *</label>
+                      <FIELD icon={I.mail} id="pl-r-email" className="input" type="email" value={reg.email} onChange={set(setReg)('email')} autoComplete="email" placeholder="you@company.com" />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="pl-r-phone">{t('ဖုန်းနံပါတ်')} *</label>
+                      <FIELD icon={I.phone} id="pl-r-phone" className="input" value={reg.phone} onChange={set(setReg)('phone')} autoComplete="tel" placeholder="09xxxxxxxxx" />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="pl-r-password">{t('စကားဝှက် (အနည်းဆုံး 8 လုံး)')} *</label>
+                      <div className="pl-input">
+                        <span className="pl-input-icon">{I.lock}</span>
+                        <input id="pl-r-password" type={showPw ? 'text' : 'password'} value={reg.password} onChange={set(setReg)('password')} autoComplete="new-password" placeholder="••••••••" />
+                        <button type="button" className="pl-eye" onClick={() => setShowPw(!showPw)} aria-label={showPw ? t('စကားဝှက် ဖွက်ရန်') : t('စကားဝှက် ပြရန်')}>
+                          {showPw ? I.eyeOff : I.eye}
+                        </button>
+                      </div>
+                    </div>
+                    <button type="button" className="pl-btn" disabled={!step1Valid} onClick={() => setRegStep(2)}>
+                      {t('ဆက်မည် — ကုမ္ပဏီ/အေဂျင်စီ')} {I.arrow}
                     </button>
-                  </div>
-                </div>
-                <button className="pl-btn" disabled={busy || !reg.full_name || !reg.email || !reg.phone || reg.password.length < 8} type="submit">
-                  {busy ? '⏳ …' : <>{t('📝 အကောင့်ဖွင့်ပြီး ဝင်မည်')} {I.arrow}</>}
-                </button>
-                <div className="pl-terms">
-                  {I.check} {t('အကောင့်ဖွင့်ပြီးသည်နှင့် ချက်ချင်း စာရင်းတင်နိုင်သည် — စာရင်းတင်ခြင်း လုံးဝ အခမဲ့ (အကန့်အသတ်မဲ့)')}
-                </div>
+                    <div className="pl-terms">
+                      {I.check} {t('စာရင်းတင်ခြင်း လုံးဝ အခမဲ့ (အကန့်အသတ်မဲ့)')}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm muted" style={{ marginTop: 0 }}>{t('သင့်အချက်အလက်များ မှန်ကန်ကြောင်း ပြန်စစ်ပြီး အကောင့်ဖွင့်ပါ')}</p>
+                    <div className="acct-rows" style={{ marginBottom: 14 }}>
+                      <div className="acct-row"><span className="acct-row-lb">{t('အမည်')}</span><b>{reg.full_name}</b></div>
+                      <div className="acct-row"><span className="acct-row-lb">Email</span><b>{reg.email}</b></div>
+                      <div className="acct-row"><span className="acct-row-lb">{t('ဖုန်း')}</span><b>{reg.phone}</b></div>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="pl-r-agency">{t('ကုမ္ပဏီ/အေဂျင်စီ အမည် (မဖြစ်မနေ မလို)')}</label>
+                      <FIELD icon={I.building} id="pl-r-agency" className="input" value={reg.agency_name} onChange={set(setReg)('agency_name')} autoComplete="organization" placeholder="Myanmar Golden Realty" />
+                      <div className="hint text-xs muted" style={{ marginTop: 4 }}>{t('မထည့်ပါကလည်း ရသည် — နောက်မှ Portal Settings တွင် ပြင်နိုင်သည်')}</div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button type="button" className="btn btn-outline" style={{ flex: '1 1 110px' }} onClick={() => setRegStep(1)}>{t('← နောက်သို့')}</button>
+                      <button className="pl-btn" style={{ flex: '2 1 auto' }} disabled={busy} type="submit">
+                        {busy ? '⏳ …' : <>{t('📝 အကောင့်ဖွင့်ပြီး ဝင်မည်')} {I.arrow}</>}
+                      </button>
+                    </div>
+                    <div className="pl-terms">
+                      {I.check} {t('အကောင့်ဖွင့်ပြီးသည်နှင့် ချက်ချင်း စာရင်းတင်နိုင်သည်')}
+                    </div>
+                  </>
+                )}
               </>
             )}
 

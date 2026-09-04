@@ -90,6 +90,10 @@ the DB schema and API behavior unless the change explicitly requires it.*
 - A1. Public detail + listing polish ✅ *(glass pass + footer Admin link, committed)*
 - A2. **Agent/Company Portal** dashboard → glass/modern ✅ *(09c9e51 — also styled the portal
       dashboard stat cards + tables that previously had NO CSS rules — a merge gap)*
+- A2b. Portal register → **2-step wizard** ✅ *(2026-09-04 — Step 1 အကောင့် → Step 2
+      ကုမ္ပဏီ/အေဂျင်စီ + အတည်ပြု; step indicator + validation gating + back; also fixed
+      stale-nav bug: register ပြီး refreshUser() မခေါ်လို့ /portal ကို မရောက်ဘဲ login page မှာ
+      ပိတ်နေတာ — customer AccountPage မှာ ပြင်ခဲ့သလိုပဲ ဒီမှာပါ ပြန်)*
 - A3. **Admin dashboard** (`/app`) → glass/modern ✅ *(9f72da6 stat/chart/table surfaces,
       6d912dd `.filter-bar` trays — both committed & pushed)*
 - A4. Knowledge / About / Contact / Agents directory consistency sweep ✅ *(agent
