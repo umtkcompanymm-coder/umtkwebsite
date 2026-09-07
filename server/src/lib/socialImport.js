@@ -209,14 +209,23 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [] 
   }
 
   // ---------- အကျိုးဆောင်/ကုမ္ပဏီ အမည် (agent_name) — township တွက်ပြီးမှ (မြို့နယ်အမည် ဖြတ်ရန်) ----------
+  // ဖုန်းနံပါတ် + ☎️/📞 + (Viber) စသည့် contact labels များ ဖယ်ရင်း — ဖုန်းအကြွင်း "420002133"
+  // အကျိုးဆောင်အမည်ထဲ မရောစေရန် (☎️ 09420002133 (Viber) — ရွှေအိမ်တော် ...)
+  const agencySource = q
+    .replace(PHONE_RE, ' ')
+    .replace(/\(\s*(?:Viber|Ph|Phone|ဖုန်း|Tel)\s*\)/gi, ' ')
+    .replace(/[☎️📞📱]/gu, ' ');
   let agent_name = '';
-  const agencyMatch = q.match(/([^\n:：]{2,40}?)\s*(?:အိမ်ခြံမြေ|ခြံမြေ)?\s*(?:အကျိုးတော်ဆောင်|အကျိုးဆောင်|ကုမ္ပဏီ(?:လီမီးတက်|လိမိတက်|Limited)?|အေဂျင်စီ|Agency)\s*(?:မှ|မှာ)?/u);
+  // capture ထဲ — dash / colon / ကွင်းပိတ် မပါစေရန် (one-line post တွင် "ဈေး... (ညှိနှိုင်း) —" အကြွင်း မဖမ်းစေရ)
+  const agencyMatch = agencySource.match(/([^—–\n:：(]{2,40}?)\s*(?:အိမ်ခြံမြေ|ခြံမြေ)?\s*(?:အကျိုးတော်ဆောင်|အကျိုးဆောင်|ကုမ္ပဏီ(?:လီမီးတက်|လိမိတက်|Limited)?|အေဂျင်စီ|Agency)\s*(?:မှ|မှာ)?/u);
   if (agencyMatch) {
     agent_name = agencyMatch[1].trim();
     // မြို့နယ်နာမည် ရှေ့ဆုံးက ပါနေလျှင် ဖြတ် (ဥပမာ "ရွှေအိမ်တော် သန်လျင်" → "ရွှေအိမ်တော်")
     if (township && agent_name.includes(township)) agent_name = agent_name.split(township)[0].trim();
     // နောက်ဆုံး သုဒ္ဓစာလုံးများ ဖြတ် (char class မသုံးရ — ် စာလုံးပျက်နိုင်လို့)
     agent_name = agent_name.replace(/\s*(?:ပါမည်|ဖြစ်ပါသည်|ပါသည်|မှ|မှာ)+\s*$/u, '').replace(/\s{2,}/g, ' ').trim();
+    // ရှေ့/နောက်က မျဉ်းခံ အကြွင်းများ ဖြတ် ("— ရွှေအိမ်တော်" → "ရွှေအိမ်တော်")
+    agent_name = agent_name.replace(/^[\s—–-]+|[\s—–-]+$/g, '').trim();
   }
 
   // ---------- ခေါင်းစဉ် — Auto Generate (သန့်ရှင်းတဲ့ တစ်ကြောင်းသွင်းခေါင်းစဉ်) ----------
