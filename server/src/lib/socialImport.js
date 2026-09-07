@@ -78,24 +78,47 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [] 
 
   // ---------- ဈေးနှုန်း ----------
   // ပုံစံများ: "1500 သိန်း", "သိန်း 1500", "1.5 သန်း", "75 ကုဋေ", "7,500 သိန်း"
-  // ⚠️ ရပ်ကွက်နာမည်ထဲပါ "သိန်း ၄၀ သွင်းရပ်ကွက်" မျိုးကို မှားမယူနိုင်ရန် —
-  // ဈေး keyword (ဈေး/စျေး/ညှိနှိုင်း) ပါတဲ့ line ကို ဦးစားပေး — မရှိလျှင် စာသားတစ်ခုလုံးမှ ပထမ match
+  // ⚠️ ရပ်ကွက်နာမည် "သိန်း ၄၀ သွင်းရပ်ကွက်" နှင့် တိုင်းတာမှု "၄၀x၆၀ ပေ" တို့ကို
+  //    ဈေး မမှားယူနိုင်ရန် — candidate အကုန် ရှာပြီး (၁) ဈေး keyword ပါ line (၂) ဈေး keyword အနီး
+  //    (၃) အစေဆုံး အစီစဉ်လိုက် ရွေးသည်။ unit-first match နောက်မှာ သွင်း/ရပ်ကွက် ဆက်လာရင်
+  //    ရပ်ကွက်နာမည်သာဖြစ်သည် — ပယ်စွန့်သည်။
   const toNum = (s) => parseFloat(String(s).replace(/,/g, ''));
-  const parsePriceIn = (text) => {
-    const lakhFull = text.match(/([\d,]+(?:\.[\d]+)?)\s*သိန်းအစု|သိန်းအစု\s*([\d,]+(?:\.[\d]+)?)/);
-    const lakh = text.match(/([\d,]+(?:\.[\d]+)?)\s*သိန်း|သိန်း\s*([\d,]+(?:\.[\d]+)?)/);
-    const million = text.match(/([\d,]+(?:\.[\d]+)?)\s*သန်း|သန်း\s*([\d,]+(?:\.[\d]+)?)/);
-    const crore = text.match(/([\d,]+(?:\.[\d]+)?)\s*ကုဋေ|ကုဋေ\s*([\d,]+(?:\.[\d]+)?)/);
-    if (lakhFull) return toNum(lakhFull[1] || lakhFull[2]) * 100000;
-    if (lakh) return toNum(lakh[1] || lakh[2]) * 100000;
-    if (million) return toNum(million[1] || million[2]) * 1000000;
-    if (crore) return toNum(crore[1] || crore[2]) * 10000000;
-    return null;
+  const PRICE_MULT = { 'သိန်းအစု': 100000, 'သိန်း': 100000, 'သန်း': 1000000, 'ကုဋေ': 10000000 };
+  const UNIT_ALT = 'သိန်းအစု|သိန်း|သန်း|ကုဋေ';
+  const isWardNameFalsePositive = (text, endIdx) =>
+    /^\s*(?:သွင်း|ရပ်ကွက်|ကျေးရွာ|ဂရန်|လမ်း)/.test(text.slice(endIdx));
+  const collectPrices = (text) => {
+    const out = [];
+    // number-first — "3500 သိန်း", "7,500 သိန်း", "1.5 သန်း"
+    const reNumFirst = new RegExp(`([\\d,]+(?:\\.\\d+)?)\\s*(${UNIT_ALT})`, 'g');
+    for (const m of text.matchAll(reNumFirst)) {
+      if (isWardNameFalsePositive(text, m.index + m[0].length)) continue;
+      out.push({ value: toNum(m[1]) * PRICE_MULT[m[2]], idx: m.index });
+    }
+    // unit-first — "သိန်း 3500"
+    const reUnitFirst = new RegExp(`(${UNIT_ALT})\\s*([\\d,]+(?:\\.\\d+)?)`, 'g');
+    for (const m of text.matchAll(reUnitFirst)) {
+      if (isWardNameFalsePositive(text, m.index + m[0].length)) continue;
+      out.push({ value: toNum(m[2]) * PRICE_MULT[m[1]], idx: m.index });
+    }
+    return out.sort((a, b) => a.idx - b.idx);
   };
+  const lines = original.split(/\r?\n/).map((l) => normDigits(l));
+  const priceKeyword = /ဈေး|စျေး|ညှိနှိုင်း/;
   let price = null;
-  const priceLine = original.split(/\r?\n/).map((l) => normDigits(l)).find((l) => /ဈေး|စျေး|ညှိနှိုင်း/.test(l) && /သိန်း|သန်း|ကုဋေ/.test(l));
-  if (priceLine) price = parsePriceIn(priceLine);
-  if (price == null) price = parsePriceIn(q);
+  // (၁) ဈေး keyword (ဈေး/စျေး/ညှိနှိုင်း) ပါတဲ့ line မှ — အစေဆုံး candidate
+  for (const line of lines) {
+    if (!priceKeyword.test(line)) continue;
+    const c = collectPrices(line)[0];
+    if (c) { price = c.value; break; }
+  }
+  // (၂) line ခွဲ၍ မရသေးလျှင် (one-line post) — ဈေး keyword အနီးဆုံး candidate၊
+  //     မရှိလျှင် အစေဆုံး candidate
+  if (price == null) {
+    const cands = collectPrices(q);
+    const nearKw = cands.find((c) => priceKeyword.test(q.slice(Math.max(0, c.idx - 15), c.idx)));
+    price = (nearKw ?? cands[0])?.value ?? null;
+  }
 
   // ---------- ဖုန်းနံပါတ် ----------
   const phonesRaw = q.match(PHONE_RE) || [];

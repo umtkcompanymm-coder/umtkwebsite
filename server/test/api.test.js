@@ -1745,6 +1745,21 @@ describe('Social Post Import (agent portal)', () => {
     assert.ok(p.title.includes('3,500') || p.title.includes('3500'), 'title includes price');
   });
 
+  it('parse: ONE-LINE post — ward name "သိန်း ၄၀ သွင်း" နှင့် ၄၀x၆၀ ပေ က ဈေး မရောရ', async () => {
+    // user တွေ့ခဲ့တဲ့ bug — one-line post တွင် fallback က "သိန်း ၄၀ သွင်းရပ်ကွက်" ကို 40 သိန်း လို့ မှားယူခဲ့သည်
+    const text = 'သန်လျင်မြို့၊ အောင်ချမ်းသာတိုးချဲ့ ၂ ၊ သိန်း ၄၀ သွင်းရပ်ကွက်မှာ ရှိတဲ့ တစ်ထပ်တိုက်လေးရောင်းပါမည်။ မြေအကျယ် ၄၀ x ၆၀ ပေ။ စျေးနှုန်း = ၃၅၀၀ သိန်း (ညှိနှိုင်း) ☎️ 09420002133';
+    const r = await request(port, '/api/agent/social-import/parse', {
+      method: 'POST', cookie: agentCookie, body: { text },
+    });
+    assert.equal(r.status, 200);
+    const p = r.body.parsed;
+    assert.equal(p.is_property, true);
+    assert.equal(p.price, 350000000, 'ဈေး = 3500 သိန်း — ward name/dimensions မှ မရောရ');
+    assert.equal(p.dim_length, 40);
+    assert.equal(p.dim_width, 60);
+    assert.equal(p.agent_phone, '09420002133');
+  });
+
   it('parse rejects non-property text (is_property=false)', async () => {
     const r = await request(port, '/api/agent/social-import/parse', {
       method: 'POST', cookie: agentCookie, body: { text: 'မနက်ဖြန် မိတ်ဆွေတွေရဲ့ မွေးနေ့ စားပွဲ အကြောင်း' },
