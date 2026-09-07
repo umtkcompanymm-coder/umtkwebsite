@@ -55,6 +55,7 @@ export default function Login() {
   const [otpCode, setOtpCode] = useState('');
   const [otpMethod, setOtpMethod] = useState('email'); // email | authenticator
   const [forgotEmail, setForgotEmail] = useState('');
+  const [remember, setRemember] = useState(true); // 🔖 Remember Device — OTP ပြီးရင် 30 ရက် မမေးရန် (default ဖွင့်)
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
   // Login lock/attempts — server မှ attempts_left / retry_after_seconds ပါသော response ကို ပြသည်
@@ -88,7 +89,7 @@ export default function Login() {
     setError(''); setMsg(''); setLim(null);
     setBusy(true);
     try {
-      await completeOtp(username.trim(), otpCode.trim());
+      await completeOtp(username.trim(), otpCode.trim(), true);
       navigate('/app');
     } catch (err) { applyErr(err); setOtpCode(''); }
     finally { setBusy(false); }
@@ -180,7 +181,7 @@ export default function Login() {
                   </div>
                 </div>
                 <button className="pl-btn" disabled={busy || !!lim?.lockUntil || !username || !password} type="submit">
-                  {busy ? t('ဝင်ရောက်နေသည်…') : <>{t('ဝင်မည်')} {I.arrow}</>}
+                  {busy ? t('ဝင်ရောက်နေသည်…') : t('ဝင်မည်')}
                 </button>
                 <div style={{ textAlign: 'center', marginTop: 14 }}>
                   <button type="button" className="btn-link" onClick={() => { setMode('forgot'); setError(''); setMsg(''); }}>{t('🔑 စကားဝှက် မေ့နေပါသလား?')}</button>
@@ -203,8 +204,12 @@ export default function Login() {
                     }} autoFocus inputMode={otpMethod === 'authenticator' ? 'text' : 'numeric'} autoCapitalize="characters" />
                 </div>
                 <button className="pl-btn" disabled={busy || !!lim?.lockUntil || otpCode.length < 6} type="submit">
-                  {busy ? t('စစ်နေသည်…') : <>{t('✅ အတည်ပြုမည်')} {I.arrow}</>}
+                  {busy ? t('စစ်နေသည်…') : t('✅ အတည်ပြုမည်')}
                 </button>
+                <label className="login-hint" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', marginTop: 12 }}>
+                  <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} style={{ width: 16, height: 16, accentColor: 'var(--brand)' }} />
+                  <span>{t('🔖 ကိရိယာကို မှတ်မည် — နောက်တစ်ကြိမ် OTP မမေးတော့ပါ (30 ရက်)')}</span>
+                </label>
                 <div style={{ textAlign: 'center', marginTop: 12 }}>
                   <button type="button" className="btn-link" onClick={() => { setMode('login'); setError(''); setMsg(''); }}>{t('← ပြန်ဝင်ရန်')}</button>
                 </div>
@@ -225,7 +230,7 @@ export default function Login() {
                   <FIELD icon={I.mail} id="login-forgot" className="input" type="email" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} placeholder="you@example.com" autoFocus />
                 </div>
                 <button className="pl-btn" disabled={busy || !forgotEmail} type="submit">
-                  {busy ? t('ပို့နေသည်…') : <>{t('📧 Reset Link ပို့မည်')} {I.arrow}</>}
+                  {busy ? t('ပို့နေသည်…') : t('📧 Reset Link ပို့မည်')}
                 </button>
                 <div style={{ textAlign: 'center', marginTop: 12 }}>
                   <button type="button" className="btn-link" onClick={() => { setMode('login'); setError(''); setMsg(''); }}>{t('← ဝင်ရန်')}</button>

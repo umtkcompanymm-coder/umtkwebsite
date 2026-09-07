@@ -6,7 +6,7 @@ import fs from 'fs';
 import path from 'path';
 import { query, q1 } from '../db.js';
 import { requireAuth, signToken, getTokenFromReq, getSecret } from '../middleware/auth.js';
-import { setSessionCookie, clearSessionCookie, clearCsrfCookie } from '../lib/cookies.js';
+import { setSessionCookie, clearSessionCookie, clearCsrfCookie, isSecureReq } from '../lib/cookies.js';
 import { rotateCsrf } from '../middleware/csrf.js';
 import { getEffectivePermissions } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
@@ -19,6 +19,11 @@ import {
   genSecret, verifyTotp, otpauthUri, genHashedBackupCodes, consumeBackupCode,
 } from '../lib/totp.js';
 import { isTelegramEnabled, sendOtp as tgSendOtp } from '../lib/telegram.js';
+import {
+  DEVICE_COOKIE, DEVICE_REMEMBER_MS, DEVICE_REMEMBER_DAYS,
+  newDeviceToken, hashDeviceToken, saveDeviceToken, findDeviceToken,
+} from '../lib/deviceTokens.js';
+import { parseCookies } from '../lib/cookies.js';
 
 const router = Router();
 
@@ -90,6 +95,22 @@ router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
 
   // Login OTP/2FA — ဆက်တင်တွင် ဖွင့်ထားလျှင် code ထည့်ရန် (email OTP သို့မဟုတ် Authenticator App)
   if ((await getSetting('otp_enabled')) === '1') {
+    // 🔖 Remember Device — အရင် verify-otp မှာ "ကိရိယာ မှတ်မည်" နှိပ်ထားပါက ကိရိယာ token မှန်လျှင် OTP ကျော်
+    const devTok = parseCookies(req.headers.cookie || '')[DEVICE_COOKIE];
+    if (devTok && (await findDeviceToken(hashDeviceToken(devTok))) === user.id) {
+      await q1('UPDATE users SET last_login = now() WHERE id = $1', [user.id]);
+      await logActivity({ id: user.id, username: user.username }, 'login', 'user', user.id, { via: 'remembered_device' });
+      const permissions2 = await getEffectivePermissions(user.id);
+      const token2 = signToken(user);
+      const payload2 = jwt.decode(token2);
+      await q1(
+        `INSERT INTO user_sessions (user_id, token_jti, user_agent, ip) VALUES ($1,$2,$3,$4)`,
+        [user.id, payload2.jti, req.headers['user-agent'] || '', req.ip || req.socket?.remoteAddress || '']
+      );
+      setSessionCookie(res, req, token2);
+      rotateCsrf(res, req);
+      return res.json({ user: { ...(await safeUser(user)), permissions: permissions2 }, remembered_device: true });
+    }
     // Authenticator (TOTP) ဖွင့်ထားသူ — email မလို၊ ဖုန်းထဲက App code ဖြင့် ဝင်သည်
     if (user.otp_method === 'authenticator' && user.totp_enabled && user.totp_secret) {
       return res.json({ otp_required: true, method: 'authenticator', username: user.username });
@@ -140,7 +161,7 @@ router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
 
 // OTP code အတည်ပြု → token ထုတ်ပေး (email OTP / Authenticator TOTP / backup code)
 router.post('/verify-otp', otpFailTracker, async (req, res) => {
-  const { username, code } = req.body || {};
+  const { username, code, remember } = req.body || {};
   if (!username || !code) return res.status(400).json({ error: 'Code ထည့်ပါ' });
   const user = await q1('SELECT * FROM users WHERE username = $1', [username]);
   if (!user) { otpFailTracker.noteFailure(req); return failResponse(req, res, otpFailTracker, 'Code မမှန်ပါ — ပြန်စမ်းပါ'); }
@@ -188,7 +209,18 @@ router.post('/verify-otp', otpFailTracker, async (req, res) => {
   // httpOnly session cookie ထားပေးသည် (login ကဲ့သို့) — token ကို body ထဲ မထည့်တော့ပါ
   setSessionCookie(res, req, token);
   rotateCsrf(res, req);
-  res.json({ user: { ...(await safeUser(user)), permissions } });
+  // 🔖 Remember Device — checkbox အဖွင့်ဆို 30 ရက် device token ထုတ်ပြီး httpOnly cookie ချထားသည်
+  // (နောက် login များတွင် ဤကိရိယာအတွက် OTP မမေးတော့ပါ — password တစ်ခါတည်းနဲ့ ဝင်ရသည်)
+  let remembered = false;
+  if (remember) {
+    try {
+      const raw = newDeviceToken();
+      await saveDeviceToken(user.id, hashDeviceToken(raw), req.headers['user-agent'], req.ip || req.socket?.remoteAddress || '', DEVICE_REMEMBER_DAYS);
+      res.cookie(DEVICE_COOKIE, raw, { path: '/', sameSite: 'lax', secure: isSecureReq(req), httpOnly: true, maxAge: DEVICE_REMEMBER_MS });
+      remembered = true;
+    } catch (e) { console.error('device token save failed:', e.message); }
+  }
+  res.json({ user: { ...(await safeUser(user)), permissions }, remembered_device: remembered });
 });
 
 // 🏪 ပြင်ပ အကျိုးဆောင်/ကုမ္ပဏီ/အေဂျင်စီများ ကိုယ်တိုင် စာရင်းဖွင့်နိုင်သည် (role='agent') —

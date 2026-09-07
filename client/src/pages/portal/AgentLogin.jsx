@@ -45,11 +45,16 @@ const FEATURES = [
 ];
 
 export default function AgentLogin() {
-  const { user, loading, login, refreshUser } = useAuth();
+  const { user, loading, login, completeOtp, refreshUser } = useAuth();
   const { settings } = useSettings();
   const { t } = useLang();
   const navigate = useNavigate();
   const [tab, setTab] = useState('login');
+  // OTP/2FA — server မှ otp_required ပြန်လျှင် code ထည့်ရန် step ပြသည် (remember device ပါ)
+  const [otpStep, setOtpStep] = useState(false);
+  const [otpMethod, setOtpMethod] = useState('email');
+  const [otpCode, setOtpCode] = useState('');
+  const [remember, setRemember] = useState(true); // 🔖 OTP ပြီးရင် ကိရိယာ 30 ရက် မှတ်မည် (default ဖွင့်)
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // Login lock/attempts — server မှ attempts_left / retry_after_seconds ပါသော response ကို ပြသည်
@@ -72,12 +77,30 @@ export default function AgentLogin() {
     setError(''); setLim(null); setBusy(true);
     try {
       const res = await login(form.email.trim(), form.password);
+      if (res && res.otp_required) { setOtpStep(true); setOtpMethod(res.method || 'email'); setTab('login'); setError(''); return; }
       navigate(res?.role === 'agent' ? '/portal' : '/app');
     } catch (err) {
       setError(err.message);
       const d = err.data || {};
       if (d.locked && d.retry_after_seconds) setLim({ attempts: 0, lockUntil: Date.now() + d.retry_after_seconds * 1000 });
       else if (typeof d.attempts_left === 'number') setLim({ attempts: Math.max(0, d.attempts_left), lockUntil: null });
+    }
+    finally { setBusy(false); }
+  };
+
+  // OTP/2FA — code အတည်ပြုပြီး agent ဆိုလျှင် /portal ကို ပြန်ညွှန်း
+  const submitOtp = async (e) => {
+    e.preventDefault();
+    setError(''); setLim(null); setBusy(true);
+    try {
+      const u = await completeOtp(form.email.trim(), otpCode.trim(), remember);
+      navigate(u?.role === 'agent' ? '/portal' : '/app');
+    } catch (err) {
+      setError(err.message);
+      const d = err.data || {};
+      if (d.locked && d.retry_after_seconds) setLim({ attempts: 0, lockUntil: Date.now() + d.retry_after_seconds * 1000 });
+      else if (typeof d.attempts_left === 'number') setLim({ attempts: Math.max(0, d.attempts_left), lockUntil: null });
+      setOtpCode('');
     }
     finally { setBusy(false); }
   };
@@ -156,8 +179,30 @@ export default function AgentLogin() {
           {error && <div className="pl-error">⚠️ {error}</div>}
           <AuthLimitNotice lim={lim} onExpire={() => setLim(null)} />
 
-          <form onSubmit={tab === 'login' ? submitLogin : submitRegister} noValidate>
-            {tab === 'login' ? (
+          <form onSubmit={otpStep ? submitOtp : tab === 'login' ? submitLogin : submitRegister} noValidate>
+            {tab === 'login' && otpStep ? (
+              <>
+                <div className="field">
+                  <label htmlFor="pl-otp">{otpMethod === 'authenticator' ? t('🔐 Authenticator App မှ Code (6 လုံး)') : t('🔐 Email သို့ ပို့ထားသော Code (6 လုံး)')}</label>
+                  <input id="pl-otp" className="input mono" style={{ letterSpacing: 5, textAlign: 'center', fontSize: 22 }} value={otpCode}
+                    onChange={(e) => setOtpCode(otpMethod === 'authenticator'
+                      ? e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10)
+                      : e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                    autoFocus inputMode={otpMethod === 'authenticator' ? 'text' : 'numeric'} />
+                </div>
+                <button className="pl-btn" disabled={busy || !!lim?.lockUntil || otpCode.length < 6} type="submit">
+                  {busy ? t('စစ်နေသည်…') : t('✅ အတည်ပြုမည်')}
+                </button>
+                <label className="login-hint" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', marginTop: 12 }}>
+                  <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} style={{ width: 16, height: 16, accentColor: 'var(--brand)' }} />
+                  <span>{t('🔖 ကိရိယာကို မှတ်မည် — နောက်တစ်ကြိမ် OTP မမေးတော့ပါ (30 ရက်)')}</span>
+                </label>
+                <div style={{ textAlign: 'center', marginTop: 12 }}>
+                  <button type="button" className="btn-link" onClick={() => { setOtpStep(false); setOtpCode(''); setError(''); }}>{t('← ပြန်ဝင်ရန်')}</button>
+                </div>
+                <div className="login-hint">{otpMethod === 'authenticator' ? t('ဖုန်းထဲက Authenticator App ကို ဖွင့်ပြီး လက်ရှိ code ကို ရိုက်ပါ') : t('Code မရောက်ရင် inbox / spam ကို စစ်ပါ · ၅ မိနစ်အတွင်း သုံးပါ')}</div>
+              </>
+            ) : tab === 'login' ? (
               <>
                 <div className="field">
                   <label htmlFor="pl-email">{t('Email (သို့မဟုတ်) Username')}</label>

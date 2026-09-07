@@ -32,9 +32,9 @@ export function AuthProvider({ children }) {
     return res.user;
   };
 
-  // OTP/2FA — email code အတည်ပြုပြီး session cookie ရယူ
-  const completeOtp = async (username, code) => {
-    const res = await api.post('/api/auth/verify-otp', { username, code });
+  // OTP/2FA — email code အတည်ပြုပြီး session cookie ရယူ (remember=true — ကိရိယာ 30 ရက် မှတ်မည်)
+  const completeOtp = async (username, code, remember = true) => {
+    const res = await api.post('/api/auth/verify-otp', { username, code, remember });
     setUser(res.user);
     return res.user;
   };

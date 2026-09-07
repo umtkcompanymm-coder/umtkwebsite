@@ -52,7 +52,12 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_chat_id TEXT DEFAULT '';  --
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT DEFAULT '';
 -- agent portal (003) — ပြင်ပ အကျိုးဆောင်/ကုမ္ပဏီ ကိုယ်တိုင် စာရင်းဖွင့်
 ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_name TEXT DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS agent_verified BOOLEAN NOT NULL DEFAULT false;  -- verified badge (admin မှ ပေး)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS listing_limit INTEGER NOT NULL DEFAULT 999999;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_tier TEXT NOT NULL DEFAULT 'free';  -- 'free' | 'paid'
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_until TIMESTAMPTZ;          -- paid သက်တမ်း (NULL = အကန့်အသတ်မဲ့)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data TEXT DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_mime TEXT DEFAULT '';
 
 -- Activity log (user actions)
 CREATE TABLE IF NOT EXISTS activity_logs (
@@ -127,9 +132,14 @@ CREATE TABLE IF NOT EXISTS properties (
   is_active BOOLEAN NOT NULL DEFAULT true,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  -- agent portal (003) — ပိုင်ရှင် agent + featured ကြော်ငြာ
+  owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  featured_until TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE INDEX IF NOT EXISTS idx_properties_owner_user ON properties (owner_user_id);
+CREATE INDEX IF NOT EXISTS idx_properties_featured ON properties (featured_until DESC) WHERE featured_until IS NOT NULL;
 -- idempotent for databases created before this column existed
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS building_name TEXT DEFAULT '';
@@ -561,6 +571,44 @@ CREATE TABLE IF NOT EXISTS user_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions (user_id, created_at DESC);
 
+-- Website 🚩 Listing reports (scam/spam သတင်းပို့ချက်များ — admin /app/property-reports) (003)
+CREATE TABLE IF NOT EXISTS property_reports (
+  id SERIAL PRIMARY KEY,
+  property_id INTEGER REFERENCES properties(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL DEFAULT '',
+  details TEXT DEFAULT '',
+  reporter_name TEXT DEFAULT '',
+  reporter_phone TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open',   -- open | resolved
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  resolved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  resolved_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_property_reports_status ON property_reports(status);
+CREATE INDEX IF NOT EXISTS idx_property_reports_property ON property_reports(property_id);
+
+-- Website ဝယ်လိုသူ စာရင်းများ (Wanted — admin /app/wanted) (003)
+CREATE TABLE IF NOT EXISTS wanted_listings (
+  id SERIAL PRIMARY KEY,
+  client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+  name TEXT NOT NULL DEFAULT '',
+  phone TEXT DEFAULT '',
+  email TEXT DEFAULT '',
+  property_type TEXT DEFAULT '',
+  purpose TEXT NOT NULL DEFAULT 'sale',        -- sale | rent | both
+  region TEXT DEFAULT '',
+  township TEXT DEFAULT '',
+  budget_min NUMERIC,
+  budget_max NUMERIC,
+  currency TEXT NOT NULL DEFAULT 'MMK',
+  notes TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'new',          -- new | contacted | matched | closed
+  matched_property_id INTEGER REFERENCES properties(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_wanted_created ON wanted_listings (created_at DESC);
+
 -- Customer testimonials — ဖောက်သည် ချီးကျူးစာများ (Admin က ထည့်/အတည်ပြု → About page မှာ ပြသည်)
 CREATE TABLE IF NOT EXISTS testimonials (
   id SERIAL PRIMARY KEY,
@@ -622,3 +670,19 @@ CREATE TABLE IF NOT EXISTS chatbot_faqs (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_chatbot_faqs_active ON chatbot_faqs (active, sort_order, id);
+
+-- ============================================================
+-- 005 — Remember Device (OTP/2FA ခဏခဏ မမေးရအောင်)
+-- verify-otp အောင်မြင်လျှင် ထုတ်ပေးသော 30 ရက် ကိရိယာ token များ (hashed)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS device_tokens (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash VARCHAR(64) NOT NULL UNIQUE,
+  user_agent VARCHAR(300) DEFAULT '',
+  ip VARCHAR(100) DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON device_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_device_tokens_expiry ON device_tokens(expires_at);
