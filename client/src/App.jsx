@@ -64,6 +64,7 @@ const PortalListings = lazy(() => import('./pages/portal/PortalListings.jsx'));
 const PortalListingForm = lazy(() => import('./pages/portal/PortalListingForm.jsx'));
 const PortalInquiries = lazy(() => import('./pages/portal/PortalInquiries.jsx'));
 const PortalSettings = lazy(() => import('./pages/portal/PortalSettings.jsx'));
+const PortalSocialImport = lazy(() => import('./pages/portal/PortalSocialImport.jsx'));
 // Admin — ပြင်ပ စာရင်း/လိုအပ်ချက် စီမံမှု (public marketplace)
 const ReportsPage = lazy(() => import('./pages/admin/ReportsPage.jsx'));
 const WantedPage = lazy(() => import('./pages/admin/WantedPage.jsx'));
@@ -141,6 +142,7 @@ export default function App() {
         <Route path="properties" element={<Page variant="table"><PortalListings /></Page>} />
         <Route path="properties/new" element={<Page variant="form"><PortalListingForm /></Page>} />
         <Route path="properties/:id/edit" element={<Page variant="form"><PortalListingForm /></Page>} />
+        <Route path="import" element={<Page variant="form"><PortalSocialImport /></Page>} />
         <Route path="inquiries" element={<Page variant="table"><PortalInquiries /></Page>} />
         <Route path="settings" element={<Page variant="form"><PortalSettings /></Page>} />
       </Route>

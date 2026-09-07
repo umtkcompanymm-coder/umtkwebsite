@@ -17,6 +17,7 @@ import { ZipReader, BlobReader, Uint8ArrayWriter } from '@zip.js/zip.js/index-na
 let port;
 let adminCookie;
 let adminCsrf;
+let agentCsrf; // social-import agent ၏ re_csrf (register response မှ)
 let staffCookie;
 let staffDeleteCookie;
 let nopermCookie;
@@ -1659,5 +1660,106 @@ describe('Inquiry history (Track C1)', () => {
     const r = await request(port, '/api/customer/inquiries', { cookie: other.cookie });
     assert.equal(r.status, 200);
     assert.equal(r.body.items.length, 0, 'other customers see no one else\u2019s inquiries');
+  });
+});
+
+// 📥 Track SI — Social Post Import (Agent Portal, copy-paste → draft listing)
+describe('Social Post Import (agent portal)', () => {
+  let agentCookie = null;
+
+  it('register + login agent for social import', async () => {
+    const reg = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'SI Agent', email: 'si.agent@example.com', phone: '09111111111', password: 'siagent12345', agency_name: 'SI Agency' },
+    });
+    assert.equal(reg.status, 201);
+    assert.equal(reg.body.user.role, 'agent');
+    agentCookie = reg.cookie;
+    agentCsrf = reg.csrf; // register က rotate လုပ်ပြီးသား re_csrf — mutating request များတွင် echo ပြန်ပို့
+    assert.ok(agentCookie, 'agent session cookie set');
+  });
+
+  it('parse requires auth (anonymous → 401)', async () => {
+    const r = await request(port, '/api/agent/social-import/parse', {
+      method: 'POST',
+      body: { text: 'အရှေ့ဒဂုံ မြေကွက်အရောင်း 27,000 သိန်း' },
+    });
+    assert.equal(r.status, 401);
+  });
+
+  it('parse extracts price/location/type/phone from Myanmar post text', async () => {
+    const text = [
+      'အရှေ့ဒဂုံ (၂)ရပ်ကွက် ကျန်စစ်သားလမ်းမပေါ် မြေကွက်အရောင်း',
+      'အကျယ် 2,400 စတုရန်းပေ',
+      'အရောင်းဈေး 27,000 သိန်း',
+      'ဖုန်း 09761899991',
+    ].join('\n');
+    const r = await request(port, '/api/agent/social-import/parse', {
+      method: 'POST', cookie: agentCookie, csrfCookie: agentCsrf, csrfHeader: agentCsrf, body: { text },
+    });
+    assert.equal(r.status, 200);
+    const p = r.body.parsed;
+    assert.equal(p.is_property, true);
+    assert.equal(p.type, 'land');
+    assert.equal(p.purpose, 'sale');
+    assert.equal(p.price, 2700000000);
+    assert.equal(p.township, 'အရှေ့ဒဂုံ');
+    assert.ok(p.agent_phone.includes('09761899991'), `phone extracted, got ${p.agent_phone}`);
+    assert.equal(p.area_value, 2400);
+    assert.equal(p.area_unit, 'sqft');
+    assert.ok(p.title.length >= 10, 'title auto-extracted');
+  });
+
+  it('parse rejects non-property text (is_property=false)', async () => {
+    const r = await request(port, '/api/agent/social-import/parse', {
+      method: 'POST', cookie: agentCookie, body: { text: 'မနက်ဖြန် မိတ်ဆွေတွေရဲ့ မွေးနေ့ စားပွဲ အကြောင်း' },
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.parsed.is_property, false);
+  });
+
+  it('parse rejects empty text → 400', async () => {
+    const r = await request(port, '/api/agent/social-import/parse', {
+      method: 'POST', cookie: agentCookie, body: { text: '   ' },
+    });
+    assert.equal(r.status, 400);
+  });
+
+  it('create makes a DRAFT listing (is_active=false) owned by the agent', async () => {
+    const text = 'ဒဂုံဆိပ်ကမ်း (၇၇)ရပ်ကွက် မြနန္ဒာလမ်းတည့်ပေါက် မြေသီးသန့်အရောင်း\n8000 သိန်း\n09-765432100';
+    const r = await request(port, '/api/agent/social-import/create', {
+      method: 'POST', cookie: agentCookie, csrfCookie: agentCsrf, csrfHeader: agentCsrf, body: { text },
+    });
+    assert.equal(r.status, 201);
+    const prop = r.body.property;
+    assert.ok(prop.id, 'property id returned');
+    assert.equal(prop.is_active, false, 'import lands as draft, never auto-publish');
+    assert.equal(prop.owner_user_id != null, true, 'owned by the importing agent');
+    assert.ok(prop.code, 'code auto-generated');
+    assert.equal(parseFloat(prop.price), 800000000); // NUMERIC → string အနေနဲ့ ပြန်လာနိုင်
+    assert.equal(prop.township, 'ဒဂုံဆိပ်ကမ်း');
+    // agent portal listings ထဲ ပေါ်ရမည်
+    const list = await request(port, '/api/agent/properties?per_page=50', { cookie: agentCookie });
+    assert.equal(list.status, 200);
+    assert.ok((list.body.items || []).some((i) => i.id === prop.id), 'draft appears in own listings');
+  });
+
+  it('duplicate import → 409', async () => {
+    const text = 'ဒဂုံဆိပ်ကမ်း (၇၇)ရပ်ကွက် မြနန္ဒာလမ်းတည့်ပေါက် မြေသီးသန့်အရောင်း\n8000 သိန်း\n09-765432100';
+    const r = await request(port, '/api/agent/social-import/create', {
+      method: 'POST', cookie: agentCookie, csrfCookie: agentCsrf, csrfHeader: agentCsrf, body: { text },
+    });
+    assert.equal(r.status, 409);
+  });
+
+  it('another agent cannot see or own the imported draft (isolation)', async () => {
+    const reg = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'SI Agent 2', email: 'si.agent2@example.com', phone: '09222222222', password: 'siagent212345' },
+    });
+    assert.equal(reg.status, 201);
+    const list = await request(port, '/api/agent/properties?per_page=50', { cookie: reg.cookie });
+    assert.equal(list.status, 200);
+    assert.equal((list.body.items || []).length, 0, 'other agent sees no listings of first agent');
   });
 });

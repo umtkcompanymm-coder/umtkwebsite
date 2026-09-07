@@ -26,6 +26,7 @@ export default function PortalLayout() {
     { to: '/portal', end: true, label: '📊 Dashboard' },
     { to: '/portal/properties', label: '🏠 ကျွန်ုပ်၏ စာရင်းများ' },
     { to: '/portal/properties/new', label: '➕ စာရင်းအသစ် တင်ရန်' },
+    { to: '/portal/import', label: '📥 Social Post Import' },
     { to: '/portal/inquiries', label: '📩 မေးမြန်းချက်များ' },
     { to: '/portal/settings', label: '⚙️ ပရိုဖိုင်/ဆက်တင်' },
   ];

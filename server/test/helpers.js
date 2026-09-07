@@ -76,6 +76,24 @@ export async function setupTestDb() {
     `INSERT INTO settings (key, value) VALUES ('otp_enabled','0'),('code_prefix','TEST'),('company_name','Test Co') ON CONFLICT (key) DO NOTHING`
   );
 
+  // Yangon မြို့နယ်/ရပ်ကွက် နမူနာ — social-import parser ရဲ့ နေရာ ကိုက်စစ်မှု အတွက်
+  // (locations ဇယားက အလွတ် ဖြစ်နေလျှင် parser က township/ward ထုတ်ပေးနိုင်စွမ်း စမ်းမရ)
+  const locs = [
+    ['ရန်ကုန်', 'တောင်ဒဂုံ', ''],
+    ['ရန်ကုန်', 'ဒဂုံဆိပ်ကမ်း', ''],
+    ['ရန်ကုန်', 'မြောက်ဒဂုံ', ''],
+    ['ရန်ကုန်', 'အရှေ့ဒဂုံ', ''],
+    ['ရန်ကုန်', 'အရှေ့ဒဂုံ', '(၂) ရပ်ကွက်'],
+    ['ရန်ကုန်', 'ဒဂုံဆိပ်ကမ်း', '(၇၇) ရပ်ကွက်'],
+    ['ရန်ကုန်', 'အရှေ့ဒဂုံ', '၁၃ ရပ်ကွက်'],
+  ];
+  for (const [region, township, ward] of locs) {
+    await db.query(
+      `INSERT INTO locations (region, township, ward) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+      [region, township, ward]
+    );
+  }
+
   // Test users:
   //  - admin          — role admin (အကုန်ခွင့်ပြု)
   //  - staff          — view/create/edit (ဖျက်ခွင့် မပါ)
