@@ -77,6 +77,8 @@ const DEFAULTS = {
   default_township: '',
   require_password_on_save: '0',  // ဒေတာပြောင်းလဲမှုတိုင်း password ပြန်အတည်ပြုရန် (ဝန်ထမ်း tracking)
   otp_enabled: '0',  // Login OTP/2FA — password ပြီးနောက် email code
+  register_otp_enabled: '0',  // Agent အကောင့်ဖွင့်ခြင်း → email OTP အတည်ပြုမှု (SMTP ဖွင့်ထားမှသာ အလုပ်လုပ်သည်)
+  otp_sms_enabled: '0',  // OTP via SMS (ဖုန်းနံပါတ်) — groundwork: server .env တွင် SMS_HTTP_URL ချိတ်ပြီးမှ အလုပ်လုပ်သည် (docs/PHONE-OTP-PLAN.md)
   site_url: 'http://localhost:5173',  // reset link စသည် website base URL (production တွင် ပြောင်းရန်)
   smtp_enabled: '0',
   smtp_host: 'smtp.gmail.com',

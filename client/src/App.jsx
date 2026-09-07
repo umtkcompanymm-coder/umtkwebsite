@@ -25,6 +25,8 @@ const PropertyForm = lazy(() => import('./pages/admin/PropertyForm.jsx'));
 const PropertyDetail = lazy(() => import('./pages/admin/PropertyDetail.jsx'));
 const MapPage = lazy(() => import('./pages/admin/MapPage.jsx'));
 const AiPage = lazy(() => import('./pages/admin/AiPage.jsx'));
+const AdminSocialImport = lazy(() => import('./pages/admin/AdminSocialImport.jsx'));
+const PropertyFormAdmin = lazy(() => import('./pages/admin/PropertyForm.jsx'));
 const Transactions = lazy(() => import('./pages/admin/Transactions.jsx'));
 const Agents = lazy(() => import('./pages/admin/Agents.jsx'));
 const AgentDetail = lazy(() => import('./pages/admin/AgentDetail.jsx'));
@@ -57,11 +59,9 @@ const LoanCalculator = lazy(() => import('./pages/public/LoanCalculator.jsx'));
 const AgentProfile = lazy(() => import('./pages/public/AgentProfile.jsx'));
 const AgentsDirectory = lazy(() => import('./pages/public/AgentsDirectory.jsx'));
 // 🏪 Public Marketplace — Agent/Company Portal (ပြင်ပ အကျိုးဆောင်များအတွက်)
-const AgentLogin = lazy(() => import('./pages/portal/AgentLogin.jsx'));
 const PortalLayout = lazy(() => import('./pages/portal/PortalLayout.jsx'));
 const PortalDashboard = lazy(() => import('./pages/portal/PortalDashboard.jsx'));
 const PortalListings = lazy(() => import('./pages/portal/PortalListings.jsx'));
-const PortalListingForm = lazy(() => import('./pages/portal/PortalListingForm.jsx'));
 const PortalInquiries = lazy(() => import('./pages/portal/PortalInquiries.jsx'));
 const PortalSettings = lazy(() => import('./pages/portal/PortalSettings.jsx'));
 const PortalSocialImport = lazy(() => import('./pages/portal/PortalSocialImport.jsx'));
@@ -80,11 +80,11 @@ function RequireAuth({ children }) {
   return children;
 }
 
-// 🏪 Agent Portal — agent role ရှိမှသာ ဝင်နိုင်သည် (staff/admin → /app · မဝင်ရသေးလျှင် /portal/login)
+// 🏪 Agent Portal — agent role ရှိမှသာ ဝင်နိုင်သည် (staff/admin → /app · မဝင်ရသေးလျှင် /login — unified)
 function RequireAgent({ children }) {
   const { user, loading } = useAuth();
   if (loading) return <PageSkeleton variant="generic" />;
-  if (!user) return <Navigate to="/portal/login" replace />;
+  if (!user) return <Navigate to="/login" replace />;
   if (user.role !== 'agent') return <Navigate to="/app" replace />;
   return children;
 }
@@ -126,8 +126,8 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/reset-password" element={<ResetPassword />} />
 
-      {/* 🏪 Agent / Company Portal — Public Marketplace */}
-      <Route path="/portal/login" element={<AgentLogin />} />
+      {/* 🔐 Unified login — /portal/login သည် /login ဆီ ပြန်ညွှန် (form တစ်ခုတည်း) */}
+      <Route path="/portal/login" element={<Navigate to="/login" replace />} />
       <Route
         path="/portal"
         element={
@@ -140,8 +140,8 @@ export default function App() {
       >
         <Route index element={<Page variant="dashboard"><PortalDashboard /></Page>} />
         <Route path="properties" element={<Page variant="table"><PortalListings /></Page>} />
-        <Route path="properties/new" element={<Page variant="form"><PortalListingForm /></Page>} />
-        <Route path="properties/:id/edit" element={<Page variant="form"><PortalListingForm /></Page>} />
+        <Route path="properties/new" element={<Page variant="form"><PropertyFormAdmin /></Page>} />
+        <Route path="properties/:id/edit" element={<Page variant="form"><PropertyFormAdmin /></Page>} />
         <Route path="import" element={<Page variant="form"><PortalSocialImport /></Page>} />
         <Route path="inquiries" element={<Page variant="table"><PortalInquiries /></Page>} />
         <Route path="settings" element={<Page variant="form"><PortalSettings /></Page>} />
@@ -179,6 +179,7 @@ export default function App() {
         <Route index element={<RequirePerm perm="dashboard"><Page variant="dashboard"><Dashboard /></Page></RequirePerm>} />
         <Route path="properties" element={<RequirePerm perm="properties.view"><Page variant="table"><Properties /></Page></RequirePerm>} />
         <Route path="properties/new" element={<RequirePerm perm="properties.create"><Page variant="form"><PropertyForm /></Page></RequirePerm>} />
+        <Route path="social-import" element={<RequirePerm perm="properties.create"><Page variant="form"><AdminSocialImport /></Page></RequirePerm>} />
         <Route path="properties/:id" element={<RequirePerm perm="properties.view"><Page variant="detail"><PropertyDetail /></Page></RequirePerm>} />
         <Route path="properties/:id/edit" element={<RequirePerm perm="properties.edit"><Page variant="form"><PropertyForm /></Page></RequirePerm>} />
         <Route path="map" element={<RequirePerm perm="map.view"><Page variant="map"><MapPage /></Page></RequirePerm>} />

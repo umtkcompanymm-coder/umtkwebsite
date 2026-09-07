@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { NavLink, Outlet, useNavigate, Link } from 'react-router-dom';
+import { NavLink, Outlet, useNavigate, Link, useLocation } from 'react-router-dom';
 import '../../styles/admin.css';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
@@ -7,7 +7,7 @@ import { useLang } from '../../context/LangContext.jsx';
 import { ToastProvider } from '../../components/Toast.jsx';
 import { api } from '../../api.js';
 
-// 🏪 Agent / Company Portal — sidebar layout (Public Marketplace)
+// 🏪 Company/Agent Portal — sidebar layout (Public Marketplace)
 // ပြင်ပ Agent များအတွက် ကိုယ်ပိုင် dashboard — ကိုယ့်စာရင်းများကိုသာ စီမံနိုင်
 export default function PortalLayout() {
   const { user, logout } = useAuth();
@@ -31,9 +31,21 @@ export default function PortalLayout() {
     { to: '/portal/settings', label: '⚙️ ပရိုဖိုင်/ဆက်တင်' },
   ];
 
+  // Active nav တစ်ခုထဲ ဖြစ်ရန် — အရှည်ဆုံး prefix match က အနိုင်ယူသည်
+  // (ဥပမာ — /portal/properties/new တွင် 'စာရင်းအသစ်' ကပဲ active ဖြစ်ပြီး
+  //  'ကျွန်ုပ်၏ စာရင်းများ' လည်း အတူ active မဖြစ်စေရ)
+  const { pathname } = useLocation();
+  const prefixMatches = nav.filter((n) =>
+    n.end ? pathname === n.to : pathname === n.to || pathname.startsWith(n.to + '/')
+  );
+  const activeTo = prefixMatches.reduce(
+    (best, n) => (!best || n.to.length > best.length ? n.to : best),
+    null
+  );
+
   const doLogout = async () => {
     await logout();
-    navigate('/portal/login');
+    navigate('/login'); // unified login (form တစ်ခုတည်း)
   };
 
   const used = me?.stats?.total ?? 0;
@@ -44,9 +56,11 @@ export default function PortalLayout() {
       <aside className={`sidebar ${openMobile ? 'open' : ''}`}>
         <div className="sidebar-brand">
           <div className="sidebar-logo">
-            {settings?.logo ? <img src={settings.logo} alt="logo" /> : <span>🏪</span>}
+            {me?.user?.agency_logo
+              ? <img src={me.user.agency_logo} alt="logo" style={{ objectFit: 'contain' }} />
+              : settings?.logo ? <img src={settings.logo} alt="logo" /> : <span>🏪</span>}
           </div>
-          <div className="name">{t('Agent Portal')}</div>
+          <div className="name">{t('ကုမ္ပဏီ/အကျိုးဆောင် Portal')}</div>
           <div className="sub">{me?.user?.agency_name || me?.user?.full_name || settings?.tagline || ''}</div>
           {me && (
             <div className="portal-quota" style={{ marginTop: 8 }}>
@@ -57,7 +71,8 @@ export default function PortalLayout() {
         <nav className="sidebar-nav">
           {nav.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end}
-              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+              // function form — v6 က string ပေးလျှင် auto 'active' ထပ်ထည့်တာ ကာကွယ်ရန်
+              className={() => `nav-item ${activeTo === item.to ? 'active' : ''}`}
               onClick={() => setOpenMobile(false)}>
               {item.label}
             </NavLink>
@@ -74,7 +89,7 @@ export default function PortalLayout() {
       <div className="admin-main">
         <header className="admin-topbar">
           <button className="btn btn-ghost burger" onClick={() => setOpenMobile(!openMobile)}>☰</button>
-          <div className="page-title">{t('🏪 Agent / Company Portal')}</div>
+          <div className="page-title">{t('🏪 ကုမ္ပဏီ/အကျိုးဆောင် Portal')}</div>
           <div className="topbar-user">
             <span className="badge" style={{ background: 'var(--primary,#14532d)', color: '#fff' }}>🎫 {t('စာရင်းတင်ခြင်း အခမဲ့')}</span>
             <Link to="/portal/settings" className="btn-link">{me?.user?.full_name || user?.full_name || ''}</Link>

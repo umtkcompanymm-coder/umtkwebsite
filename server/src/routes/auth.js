@@ -19,6 +19,7 @@ import {
   genSecret, verifyTotp, otpauthUri, genHashedBackupCodes, consumeBackupCode,
 } from '../lib/totp.js';
 import { isTelegramEnabled, sendOtp as tgSendOtp } from '../lib/telegram.js';
+import { isSmsEnabled, sendOtpSms, normalizeMyanmarPhone } from '../lib/sms.js';
 import {
   DEVICE_COOKIE, DEVICE_REMEMBER_MS, DEVICE_REMEMBER_DAYS,
   newDeviceToken, hashDeviceToken, saveDeviceToken, findDeviceToken,
@@ -26,6 +27,17 @@ import {
 import { parseCookies } from '../lib/cookies.js';
 
 const router = Router();
+
+// Login identifier — username · email · phone ဘယ်တစ်ခုမဆို (normalize လုပ်ပြီး အတူတူ သုံးသည်)
+// phone — digit-only · +959/959 prefix → 0 prefix (09775541222 · +959775541222 · 09-775 541 222 → တစ်ဖြစ်လေစ်)
+export function normalizeIdentifier(raw) {
+  const id = String(raw || '').trim();
+  const digits = id.replace(/\D/g, '');
+  // +959 775541222 → 09 775541222 (Myanmar ဖုန်း 0-prefix ပြန်ထည့်) · 09… / 959… နှစ်မျိုးလုံး
+  let phone = digits;
+  if (digits.startsWith('959') && digits.length > 9) phone = `0${digits.slice(2)}`;
+  return { id, phone: phone.length >= 9 ? phone : null };
+}
 
 // ---------------- လုံခြုံရေး: brute-force ကာကွယ်မှု ----------------
 // IP တစ်ခုမှ username အမျိုးမျိုး စမ်းနေတာကို ကန့်သတ်
@@ -42,7 +54,7 @@ const loginFailTracker = trackFailures({
     if (failures === 6) return 60 * 60 * 1000;
     return 24 * 60 * 60 * 1000;
   },
-  keyFn: (req) => `login:${req.ip || req.socket?.remoteAddress || '?'}:${String(req.body?.username || '').trim().toLowerCase()}`,
+  keyFn: (req) => `login:${req.ip || req.socket?.remoteAddress || '?'}:${normalizeIdentifier(req.body?.username).id.toLowerCase() || normalizeIdentifier(req.body?.username).phone || ''}`,
   message: 'စကားဝှက် မှားယွင်းမှု များလွန်းသည် — ခဏအကြာတွင် ပြန်ကြိုးစားပါ',
 });
 // OTP code မှားယွင်းမှု ၅ ကြိမ် → ၁၅ မိနစ် lock
@@ -86,7 +98,14 @@ async function failResponse(req, res, tracker, baseError) {
 router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
   const { username, password } = req.body || {};
   if (!username || !password) return res.status(400).json({ error: 'Username and password required' });
-  const user = await q1('SELECT * FROM users WHERE username = $1', [username]);
+  // Identifier lookup — username · email · phone ဘယ်တစ်ခုမဆို ဝင်နိုင်သည်
+  const { id: idTrim, phone: phoneNorm } = normalizeIdentifier(username);
+  const user = await q1(
+    `SELECT * FROM users
+      WHERE username = $1 OR LOWER(email) = LOWER($1) OR phone = $2
+      LIMIT 1`,
+    [idTrim, phoneNorm || '—none—']
+  );
   if (!user) { loginFailTracker.noteFailure(req); return failResponse(req, res, loginFailTracker, 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ'); }
   if (!user.active) { loginFailTracker.noteFailure(req); return failResponse(req, res, loginFailTracker, 'အကောင့် ပိတ်ထားပါသည်'); }
   const ok = await bcrypt.compare(password, user.password_hash);
@@ -123,6 +142,16 @@ router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
       const sent = await tgSendOtp(user.telegram_chat_id, code, companyName);
       if (!sent) return res.status(400).json({ error: 'Telegram ဖြင့် code ပို့၍မရပါ — Bot ကို စစ်ပါ' });
       return res.json({ otp_required: true, method: 'telegram', username: user.username });
+    }
+    // SMS OTP — ဖုန်းနံပါတ်ဖြင့် code ပို့သည် (groundwork — SMS provider env ချိတ်ပြီးမှ အလုပ်လုပ်သည် — PHONE-OTP-PLAN.md)
+    // SMS မဖွင့်ရသေးလျှင် ဒီ branch မှ ကျော်သွားပြီး email OTP က အလိုအလျောက် အလုပ်လုပ်မည် — အကောင့် မပျက်
+    if (user.otp_method === 'sms' && user.phone && (await isSmsEnabled())) {
+      const code = genOtp();
+      await q1("UPDATE users SET otp_code = $1, otp_code_expires = now() + interval '5 minutes' WHERE id = $2", [code, user.id]);
+      const companyName = (await getSetting('company_name')) || '';
+      const sent = await sendOtpSms(user.phone, code, companyName);
+      if (!sent) return res.status(400).json({ error: 'SMS ဖြင့် code ပို့၍မရပါ — SMS ဆက်တင် စစ်ပါ' });
+      return res.json({ otp_required: true, method: 'sms', username: user.username });
     }
     // ပုံမှန် Email OTP
     if (!user.email) return res.status(400).json({ error: 'ဤအကောင့်တွင် email မရှိပါ — OTP မပို့နိုင်။ Admin ကို ဆက်သွယ်ပါ' });
@@ -225,7 +254,7 @@ router.post('/verify-otp', otpFailTracker, async (req, res) => {
 
 // 🏪 ပြင်ပ အကျိုးဆောင်/ကုမ္ပဏီ/အေဂျင်စီများ ကိုယ်တိုင် စာရင်းဖွင့်နိုင်သည် (role='agent') —
 // Admin ခွင့်ပြုချက် မလို · စာရင်းတင်ခြင်း အခမဲ့ · အောင်သည်နှင့် အလိုအလျောက် ဝင်ပြီးသား (auto-login)
-const registerLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 10, keyPrefix: 'register', message: 'အကောင့်ဖွင့်မှု များလွန်းသည် — ၁ နာရီအကြာတွင် ပြန်ကြိုးစားပါ' });
+const registerLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 30, keyPrefix: 'register', message: 'အကောင့်ဖွင့်မှု များလွန်းသည် — ၁ နာရီအကြာတွင် ပြန်ကြိုးစားပါ' });
 
 router.post('/register', registerLimit, async (req, res) => {
   const { full_name, email, phone, password, agency_name, account_type } = req.body || {};
@@ -240,12 +269,43 @@ router.post('/register', registerLimit, async (req, res) => {
   if (dup) return res.status(409).json({ error: 'ဤ email ဖြင့် အကောင့် ရှိပြီးသားပါ — login လုပ်ပါ' });
   const hash = await bcrypt.hash(password, 10);
   // customer — listing_limit 0 (portal listing မလို) · agent — agency_name/listing_limit သတ်မှတ်
+  // ဖုန်းနံပါတ် — normalized (09...) အဖြစ် သိမ်းသည် — ဖုန်းဖြင့် login/OTP (နောက်ပိုင်း) အတွက် တစ်ဖြစ်လေစ်
+  const phoneNorm = normalizeMyanmarPhone(phone) || String(phone || '').trim();
   const row = await q1(
     `INSERT INTO users (username, password_hash, full_name, email, phone, role, agency_name, active, listing_limit)
      VALUES ($1,$2,$3,$4,$5,${isCustomer ? "'customer'" : "'agent'"},$6,true,${isCustomer ? 0 : 999999}) RETURNING *`,
-    [mail, hash, String(full_name).trim(), mail, String(phone || '').trim(), isCustomer ? '' : String(agency_name || '').trim()]
+    [mail, hash, String(full_name).trim(), mail, phoneNorm, isCustomer ? '' : String(agency_name || '').trim()]
   );
   await logActivity({ id: row.id, username: row.username }, isCustomer ? 'customer_register' : 'agent_register', 'user', row.id, { via: 'public' });
+
+  // 🔐 Agent register → OTP အတည်ပြုမှု (ဆက်တင်တွင် ဖွင့်ထားပါက) —
+  // email ရှင်သန်မှု အတည်ပြုရန် code ပို့ပြီး session မထုတ်တော့ပါ (verify-otp မှ ဝင်ရမည်)
+  if (!isCustomer && (await getSetting('register_otp_enabled')) === '1') {
+    const devMail = process.env.MAIL_DEV_CONSOLE === '1';
+    const cfg = devMail ? { kind: 'dev' } : await getSmtpConfig();
+    if (!cfg) {
+      // SMTP မဖွင့်ရသေးလျှင် — အကောင့် ပိတ်မထားဘဲ auto-login ဆက်လုပ်သည် (OTP မလိုတော့)
+      await logActivity({ id: row.id, username: row.username }, 'register_otp_skipped_no_smtp', 'user', row.id);
+    } else {
+      const code = genOtp();
+      await q1("UPDATE users SET otp_code = $1, otp_code_expires = now() + interval '5 minutes' WHERE id = $2", [code, row.id]);
+      try {
+        await sendMail(cfg, {
+          to: row.email,
+          subject: `🔐 အကောင့်ဖွင့်ရန် အတည်ပြုချက် — ${(await getSetting('company_name')) || 'အိမ်ခြံမြေစနစ်'}`,
+          html: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden"><div style="background:#14532d;color:#fff;padding:14px 20px"><b>🏪 အကျိုးဆောင် အကောင့် အတည်ပြုချက်</b></div><div style="padding:20px"><p>မင်္ဂလာပါ <b>${escapeHtml(row.full_name || row.username)}</b>၊</p><p>သင့် အကောင့်ဖွင့်ရန် အတည်ပြု code မှာ:</p><p style="font-size:28px;letter-spacing:8px;font-weight:800;color:#14532d">${code}</p><p style="color:#64748b;font-size:13px">Code သည် ၅ မိနစ်အတွင်း သက်တမ်းကုန်မည်။</p></div></div>`,
+        });
+      } catch (e) {
+        // email မပို့နိုင် — account ကို ပိတ်ထားလိုက်ပြီး admin သတိပြုနိုင်ရန် log
+        await q1('UPDATE users SET active = false WHERE id = $1', [row.id]);
+        await logActivity({ id: row.id, username: row.username }, 'register_otp_send_failed', 'user', row.id, { error: e.message });
+        return res.status(400).json({ error: `အတည်ပြု code ပို့၍မရပါ: ${e.message} — နောက်မှ ပြန်ကြိုးစားပါ` });
+      }
+      // otp_required — ဤ response တွင် session cookie မပါ (OTP အတည်ပြုမှသာ ရမည်)
+      return res.status(202).json({ otp_required: true, method: 'email', username: row.username, register_otp: true });
+    }
+  }
+
   // ချက်ချင်း login (auto-login) — session cookie + CSRF token
   const token = signToken(row);
   const payload = jwt.decode(token);
@@ -339,13 +399,17 @@ router.post('/totp/confirm', requireAuth, async (req, res) => {
 // 3) Method ပြောင်း — 'email' | 'authenticator' (authenticator ဆိုရင် totp_enabled ရှိမှ)
 router.post('/totp/method', requireAuth, async (req, res) => {
   const { method } = req.body || {};
-  if (method !== 'email' && method !== 'authenticator' && method !== 'telegram') return res.status(400).json({ error: 'နည်းလမ်း မမှန်ပါ' });
+  if (method !== 'email' && method !== 'authenticator' && method !== 'telegram' && method !== 'sms') return res.status(400).json({ error: 'နည်းလမ်း မမှန်ပါ' });
   const user = await q1('SELECT * FROM users WHERE id = $1', [req.user.id]);
   if (method === 'authenticator' && !(user.totp_enabled && user.totp_secret)) {
     return res.status(400).json({ error: 'Authenticator ဦးစွာ setup + confirm လုပ်ပါ' });
   }
   if (method === 'telegram' && !(user.telegram_chat_id && (await isTelegramEnabled()))) {
     return res.status(400).json({ error: 'Telegram ဦးစွာ link ချိတ်ပါ' });
+  }
+  // SMS — ဖုန်းနံပါတ်ရှိရမည် + provider ချိတ်ပြီးဖြစ်ရမည် (groundwork — မချိတ်ရသေးလျှင် ပယ်သည်)
+  if (method === 'sms' && !(user.phone && (await isSmsEnabled()))) {
+    return res.status(400).json({ error: 'SMS OTP မဖွင့်ရသေးပါ — SMS provider ဆက်တင် လိုအပ်သည် (docs/PHONE-OTP-PLAN.md)' });
   }
   await q1('UPDATE users SET otp_method = $1 WHERE id = $2', [method, req.user.id]);
   await logActivity(req.user, 'totp_method', 'user', req.user.id, { method });

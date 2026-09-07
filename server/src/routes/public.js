@@ -803,6 +803,21 @@ router.get('/stats', shortCache(60 * 1000, 'stats'), async (req, res) => {
   res.json({ year, items: rows.rows, totals, years: years.rows.map((r) => r.y) });
 });
 
+// ---------------- PUBLIC SUMMARY (login panel — live platform stats) ----------------
+// login page ဘယ်ဘက် panel တွင် ပြသမည့် အချက်အလက် — active စာရင်း · မြို့နယ် · အကျိုးဆောင် အရေအတွက်
+router.get('/summary', shortCache(60 * 1000, 'summary'), async (req, res) => {
+  const [props, towns, agents] = await Promise.all([
+    query(`SELECT COUNT(*)::int AS n FROM properties WHERE is_active = true`),
+    query(`SELECT COUNT(DISTINCT township)::int AS n FROM properties WHERE is_active = true AND township IS NOT NULL AND township <> ''`),
+    query(`SELECT COUNT(*)::int AS n FROM users WHERE role = 'agent' AND active = true`),
+  ]);
+  res.json({
+    properties: props.rows[0]?.n || 0,
+    townships: towns.rows[0]?.n || 0,
+    agents: agents.rows[0]?.n || 0,
+  });
+});
+
 // ---------------- PUBLIC REGIONS LIST (website chart dropdown) ----------------
 // စာရင်းများ (properties) + လက်စွဲ/နှစ်ဟောင်းစာရင်း (sales_stats) နှစ်ခုလုံးမှ စုသည် —
 // ဈေးကွက်စာရင်းမှာသာ ထည့်ထားသော ဒေသကိုပါ ဇယားမှာ ရွေးလို့ရရန်

@@ -4,6 +4,11 @@
 const EN = {
   'ပင်မ': 'Home',
   'ဝင်ရန်': 'Login',
+  // Company/Agent Portal (ကုမ္ပဏီ/အကျိုးဆောင် Portal)
+  'ကုမ္ပဏီ/အကျိုးဆောင် Portal': 'Company/Agent Portal',
+  '🏪 ကုမ္ပဏီ/အကျိုးဆောင် Portal': '🏪 Company/Agent Portal',
+  '🏪 ကုမ္ပဏီ/အကျိုးဆောင် အတွက်': '🏪 For Companies/Agents',
+  '🏪 ကုမ္ပဏီ/အကျိုးဆောင် အကောင့်': '🏪 Company/Agent Account',
   'အိမ်ခြံမြေများ': 'Properties',
   'သိမ်းထားမည်': 'Save',
   'သိမ်းပြီး': 'Saved',
@@ -299,6 +304,8 @@ const EN = {
   'မြေပုံပေါ်ကြည့်ရန်': 'View on Map',
   'ရောင်း/ငှား မှတ်တမ်း': 'Transactions',
   'အကျိုးဆောင်များ': 'Agents',
+  'မြို့နယ်များ': 'Townships',
+  'လုပ်ဆောင်နေသော စာရင်း': 'Active listings',
   'အစီရင်ခံစာ': 'Reports',
   'ဈေးကွက် စာရင်းများ': 'Market Listings',
   'AI လက်ထောက်': 'AI Assistant',

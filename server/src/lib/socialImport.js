@@ -20,7 +20,7 @@ export function toMyanmarDigits(s) {
 const TYPE_KEYWORDS = [
   ['condo', ['တိုက်ခန်း', 'ကွန်ဒို', 'condo', 'apartment']],
   ['land', ['မြေကွက်', 'မြေသီးသန့်', 'မြေလွတ်', 'မြေ', 'land']],
-  ['house', ['နေအိမ်ခြံမြေ', 'နေအိမ်', 'အိမ်', 'house']],
+  ['house', ['နေအိမ်ခြံမြေ', 'အိမ်ခြံမြေ', 'နေအိမ်', 'အိမ်', 'house']],
   ['farm', ['ခြံမြေ', 'စိုက်ခင်း', 'ခြံလုပ်', 'farm']],
   ['shop', ['ဆိုင်ခန်း', 'ဆိုင်', 'shop', 'စတိုး']],
   ['office', ['ရုံးခန်း', 'ရုံး', 'office']],
@@ -28,6 +28,15 @@ const TYPE_KEYWORDS = [
 
 // ရပ်ကွက် အမှတ် — "၁၃ ရပ်ကွက်", "(၇၇) ရပ်ကွက်", "ရပ်ကွက် (၂)"
 const WARD_RE = /\(?\s*([၀-၉\d]+)\s*\)?\s*ရပ်ကွက်|ရပ်ကွက်\s*\(?\s*([၀-၉\d]+)\s*\)?/u;
+
+// မြေအမျိုးအစား — "အိုးအိမ်ပါမစ်မြေ", "ဂရန်မြေ", "အနီးစပ်", "ဘုန်းတော်ကြီးမြေ" …
+const LAND_TYPES = ['အိုးအိမ်ပါမစ်မြေ', 'အိုးအိမ်ပါမစ်', 'ပါမစ်မြေ', 'ပါမစ်', 'ဂရန်မြေ', 'ဂရန်', 'အနီးစပ်မြေ', 'အနီးစပ်', 'ဘုန်းတော်ကြီးမြေ', 'ဘာသာရေးမြေ', 'ဝါးတို့မြေ', 'အလွတ်ပါမစ်', 'စာရွက်စာတမ်းပါမစ်'];
+
+// မျက်နှာလှည့် — "အနောက်ဘက်လှည့်", "အရှေ့မျက်နှာ", "တောင်ဖက်လှည့်"
+const FACING_RE = /(အရှေ့|အနောက်|တောင်|မြောက်)(?:ဘက်|ဖက်)?\s*(?:မျက်နှာ|လှည့်|အလှည့်)/u;
+
+// အဆောက်အအုံ ထပ် — "တစ်ထပ်တိုက်", "နှစ်ထပ်", "5 ထပ်", "ငါးထပ်တိုက်"
+const FLOOR_MM = { 'တစ်': 1, 'နှစ်': 2, 'သုံး': 3, 'လေး': 4, 'ငါး': 5, 'ခြောက်': 6, 'ခုနစ်': 7, 'ရှစ်': 8 };
 
 // ဖုန်းနံပါတ် — 09..., 01..., +959... (alt formats)
 const PHONE_RE = /(?:\+?959|09)\s*[\d\s-]{7,13}|\b01\s*[\d\s-]{6,10}/g;
@@ -69,16 +78,24 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [] 
 
   // ---------- ဈေးနှုန်း ----------
   // ပုံစံများ: "1500 သိန်း", "သိန်း 1500", "1.5 သန်း", "75 ကုဋေ", "7,500 သိန်း"
-  let price = null;
-  const lakh = q.match(/([\d,]+(?:\.[\d]+)?)\s*သိန်း|သိန်း\s*([\d,]+(?:\.[\d]+)?)/);
-  const lakhFull = q.match(/([\d,]+(?:\.[\d]+)?)\s*သိန်းအစု|သိန်းအစု\s*([\d,]+(?:\.[\d]+)?)/);
-  const million = q.match(/([\d,]+(?:\.[\d]+)?)\s*သန်း|သန်း\s*([\d,]+(?:\.[\d]+)?)/);
-  const crore = q.match(/([\d,]+(?:\.[\d]+)?)\s*ကုဋေ|ကုဋေ\s*([\d,]+(?:\.[\d]+)?)/);
+  // ⚠️ ရပ်ကွက်နာမည်ထဲပါ "သိန်း ၄၀ သွင်းရပ်ကွက်" မျိုးကို မှားမယူနိုင်ရန် —
+  // ဈေး keyword (ဈေး/စျေး/ညှိနှိုင်း) ပါတဲ့ line ကို ဦးစားပေး — မရှိလျှင် စာသားတစ်ခုလုံးမှ ပထမ match
   const toNum = (s) => parseFloat(String(s).replace(/,/g, ''));
-  if (lakhFull) price = toNum(lakhFull[1] || lakhFull[2]) * 100000;
-  else if (lakh) price = toNum(lakh[1] || lakh[2]) * 100000;
-  else if (million) price = toNum(million[1] || million[2]) * 1000000;
-  else if (crore) price = toNum(crore[1] || crore[2]) * 10000000;
+  const parsePriceIn = (text) => {
+    const lakhFull = text.match(/([\d,]+(?:\.[\d]+)?)\s*သိန်းအစု|သိန်းအစု\s*([\d,]+(?:\.[\d]+)?)/);
+    const lakh = text.match(/([\d,]+(?:\.[\d]+)?)\s*သိန်း|သိန်း\s*([\d,]+(?:\.[\d]+)?)/);
+    const million = text.match(/([\d,]+(?:\.[\d]+)?)\s*သန်း|သန်း\s*([\d,]+(?:\.[\d]+)?)/);
+    const crore = text.match(/([\d,]+(?:\.[\d]+)?)\s*ကုဋေ|ကုဋေ\s*([\d,]+(?:\.[\d]+)?)/);
+    if (lakhFull) return toNum(lakhFull[1] || lakhFull[2]) * 100000;
+    if (lakh) return toNum(lakh[1] || lakh[2]) * 100000;
+    if (million) return toNum(million[1] || million[2]) * 1000000;
+    if (crore) return toNum(crore[1] || crore[2]) * 10000000;
+    return null;
+  };
+  let price = null;
+  const priceLine = original.split(/\r?\n/).map((l) => normDigits(l)).find((l) => /ဈေး|စျေး|ညှိနှိုင်း/.test(l) && /သိန်း|သန်း|ကုဋေ/.test(l));
+  if (priceLine) price = parsePriceIn(priceLine);
+  if (price == null) price = parsePriceIn(q);
 
   // ---------- ဖုန်းနံပါတ် ----------
   const phonesRaw = q.match(PHONE_RE) || [];
@@ -101,6 +118,40 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [] 
     dim_length = toNum(dims[1]);
     dim_width = toNum(dims[2]);
     if (!area_value) { area_value = dim_length * dim_width; area_unit = 'sqft'; }
+  }
+
+  // ---------- မြေအမျိုးအစား (land_type) ----------
+  let land_type = '';
+  for (const lt of LAND_TYPES) {
+    if (q.includes(lt)) { land_type = lt; break; }
+  }
+
+  // ---------- မျက်နှာလှည့် (facing) ----------
+  const facingMatch = q.match(FACING_RE);
+  const facing = facingMatch ? facingMatch[1] : '';
+
+  // ---------- အဆောက်အအုံ ထပ်အရေအတွက် (floors) ----------
+  let floors = null;
+  const floorMm = q.match(/(တစ်|နှစ်|သုံး|လေး|ငါး|ခြောက်|ခုနစ်|ရှစ်)\s*ထပ်/);
+  const floorNum = q.match(/(\d+)\s*ထပ်/);
+  if (floorMm) floors = FLOOR_MM[floorMm[1]];
+  else if (floorNum) floors = parseInt(floorNum[1], 10) || null;
+
+  // ---------- အိပ်ခန်း (bedrooms) — "Master တစ်ခန်း Single နှစ်ခန်း" → 3 · "အိပ်ခန်း ၃ ခန်း" → 3 ----------
+  // post ထဲ အတူတူ ထပ်နေတာများရှိလျှင် (စာအုပ်စာ + bullet list) — label တစ်ခုချင်းစီ အများဆုံးတန်ဖိုးကိုသာ ရေတွက်
+  let bedrooms = null;
+  const roomWord = { 'တစ်': 1, 'နှစ်': 2, 'သုံး': 3, 'လေး': 4, 'ငါး': 5 };
+  const roomMax = { master: 0, single: 0, common: 0 };
+  for (const m of q.matchAll(/(Master|Single|Common)[^,၊\n]{0,12}?(\d+|တစ်|နှစ်|သုံး|လေး|ငါး)\s*ခန်း/gi)) {
+    const n = parseInt(m[2], 10) || roomWord[m[2]] || 0;
+    const key = m[1].toLowerCase();
+    if (n > roomMax[key]) roomMax[key] = n;
+  }
+  const labeled = roomMax.master + roomMax.single + roomMax.common;
+  if (labeled > 0) bedrooms = labeled;
+  if (!bedrooms) {
+    const bed = q.match(/အိပ်ခန်း\s*(\d+)\s*ခန်း|အိပ်ခန်း\s*(တစ်|နှစ်|သုံး|လေး|ငါး)\s*ခန်း|(\d+)\s*အိပ်ခန်း/);
+    if (bed) bedrooms = parseInt(bed[1] || bed[3], 10) || roomWord[bed[2]] || null;
   }
 
   // ---------- နေရာ ----------
@@ -128,16 +179,45 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [] 
     });
     ward_village = hit || `(${toMyanmarDigits(n)}) ရပ်ကွက်`;
   }
-
-  // ---------- ခေါင်းစဉ် / ဖော်ပြချက် ----------
-  const lines = original.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  // ဖုန်း/ဈေး/နေရာ tags မပါတဲ့ အရှည်ဆုံး line ကို title လောက်အဖြစ် ရွေး
-  let title = '';
-  for (const l of lines) {
-    if (PHONE_RE.test(l)) continue;
-    if (l.length >= 10 && l.length > title.length) title = l;
+  // နာမည်ချည်းပါတဲ့ ရပ်ကွက် (ဥပမာ "အေးမေတ္တာရပ်ကွက်") — DB ward စာရင်းနှင့် တိုက်စစ်
+  if (!ward_village) {
+    const w = bestMatch(wards);
+    if (w) ward_village = w;
   }
-  if (!title && lines.length) title = lines[0];
+
+  // ---------- အကျိုးဆောင်/ကုမ္ပဏီ အမည် (agent_name) — township တွက်ပြီးမှ (မြို့နယ်အမည် ဖြတ်ရန်) ----------
+  let agent_name = '';
+  const agencyMatch = q.match(/([^\n:：]{2,40}?)\s*(?:အိမ်ခြံမြေ|ခြံမြေ)?\s*(?:အကျိုးတော်ဆောင်|အကျိုးဆောင်|ကုမ္ပဏီ(?:လီမီးတက်|လိမိတက်|Limited)?|အေဂျင်စီ|Agency)\s*(?:မှ|မှာ)?/u);
+  if (agencyMatch) {
+    agent_name = agencyMatch[1].trim();
+    // မြို့နယ်နာမည် ရှေ့ဆုံးက ပါနေလျှင် ဖြတ် (ဥပမာ "ရွှေအိမ်တော် သန်လျင်" → "ရွှေအိမ်တော်")
+    if (township && agent_name.includes(township)) agent_name = agent_name.split(township)[0].trim();
+    // နောက်ဆုံး သုဒ္ဓစာလုံးများ ဖြတ် (char class မသုံးရ — ် စာလုံးပျက်နိုင်လို့)
+    agent_name = agent_name.replace(/\s*(?:ပါမည်|ဖြစ်ပါသည်|ပါသည်|မှ|မှာ)+\s*$/u, '').replace(/\s{2,}/g, ' ').trim();
+  }
+
+  // ---------- ခေါင်းစဉ် — Auto Generate (သန့်ရှင်းတဲ့ တစ်ကြောင်းသွင်းခေါင်းစဉ်) ----------
+  // ပုံစံ: "သန်လျင် · အေးမေတ္တာရပ်ကွက် — အိမ် ရောင်းရန် — အိုးအိမ်ပါမစ်မြေ 40×60 ပေ — 3,500 သိန်း"
+  const TYPE_TITLE = { house: 'အိမ်', condo: 'တိုက်ခန်း', land: 'မြေကွက်', farm: 'ခြံမြေ', shop: 'ဆိုင်', office: 'ရုံးခန်း', other: 'အိမ်ခြံမြေ' };
+  const locParts = [township || region, ward_village].filter(Boolean).join(' · ');
+  const mainPart = [TYPE_TITLE[type] || 'အိမ်ခြံမြေ', purpose === 'rent' ? 'အငှား' : purpose === 'sale' ? 'ရောင်းရန်' : ''].filter(Boolean).join(' ');
+  const extraParts = [
+    land_type || '',
+    dim_length && dim_width ? `${dim_length}×${dim_width} ပေ` : '',
+    floors ? `${floors} ထပ်` : '',
+    bedrooms ? `${bedrooms} အိပ်ခန်း` : '',
+  ].filter(Boolean).join(' ');
+  const pricePart = price != null ? `${Math.round(price / 100000).toLocaleString()} သိန်း` : '';
+  let title = [locParts, mainPart, extraParts || '', pricePart].filter(Boolean).join(' — ');
+  if (!title) {
+    // ကိုက်စစ်မှု မရှိလျှင် — ဖုန်း/ဈေး မပါတဲ့ အရှည်ဆုံး line ကို title အဖြစ် ရွေး (မူလစည်းမျဉ်း)
+    const lines2 = original.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    for (const l of lines2) {
+      if (PHONE_RE.test(l)) continue;
+      if (l.length >= 10 && l.length > title.length) title = l;
+    }
+    if (!title && lines2.length) title = lines2[0];
+  }
   title = title.slice(0, 120);
 
   const description = original.trim().slice(0, 2000);
@@ -155,6 +235,11 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [] 
     area_unit,
     dim_length,
     dim_width,
+    land_type,
+    facing,
+    floors,
+    bedrooms,
+    agent_name,
     township,
     region,
     ward_village,

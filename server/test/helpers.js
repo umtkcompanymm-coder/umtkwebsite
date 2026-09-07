@@ -156,6 +156,10 @@ export async function startTestServer(env = {}) {
       PORT: String(port),
       JWT_SECRET: 'test-jwt-secret-0123456789abcdef0123456789abcdef',
       DB_SSL: process.env.DB_SSL || 'false',
+      // test ထဲ rate limit / brute-force lock မဖြစ်စေရန် (request အရေအတွက် များသည်)
+      SKIP_RATE_LIMITS: '1',
+      // test ထဲ email မပို့ — console သို့ ရေးသည် (register OTP အတည်ပြုမှု စမ်းသပ်နိုင်ရန်)
+      MAIL_DEV_CONSOLE: '1',
       ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],

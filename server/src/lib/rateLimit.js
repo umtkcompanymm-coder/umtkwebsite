@@ -13,6 +13,8 @@ function clientIp(req) {
 
 // ---------------- အရေအတွက် ကန့်သတ် (per-IP/per-key) ----------------
 export function rateLimit({ windowMs = 10 * 60 * 1000, max = 6, keyPrefix = 'rl', message } = {}) {
+  // test-only hook — globalThis.__resetRateLimits ရှိလျှင် middleware မစစ်ဘဲ ကျော်သည် (test ထဲ rate limit ပိတ်ရန်)
+  if (typeof globalThis !== 'undefined' && globalThis.__skipRateLimits) return (req, res, next) => next();
   return async (req, res, next) => {
     const key = `${keyPrefix}:${clientIp(req)}`;
     const r = await store.hit(key, windowMs, max);
@@ -37,6 +39,8 @@ export function trackFailures({ windowMs = 15 * 60 * 1000, maxFailures = 5, lock
   const keyFor = (req) => (keyFn ? keyFn(req) : clientIp(req));
 
   const middleware = async (req, res, next) => {
+    // test-only hook — globalThis.__skipRateLimits ရှိလျှင် မစစ်ဘဲ ကျော်သည်
+    if (typeof globalThis !== 'undefined' && globalThis.__skipRateLimits) return next();
     const key = keyFor(req);
     const lock = await store.isLocked(key);
     if (lock.locked) {

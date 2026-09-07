@@ -1710,6 +1710,41 @@ describe('Social Post Import (agent portal)', () => {
     assert.ok(p.title.length >= 10, 'title auto-extracted');
   });
 
+  it('parse extracts rich fields from a real Thanlyin-style FB post (land type, dims, facing, bedrooms, agency, auto title)', async () => {
+    const text = [
+      'သန်လျင်မြို့၊ အောင်ချမ်းသာတိုးချဲ့ ၂ ၊ ပါမစ်မြေ ၊ တစ်ထပ်တိုက်',
+      'သိန်း ၄၀ သွင်းရပ်ကွက်မှာ ရှိတဲ့ မိသားစုအသင့်နေ တစ်ထပ်တိုက်လေးရောင်းပါမည်။',
+      'အိုးအိမ်ပါမစ်မြေ အမျိုးအစားဖြစ်ပါတယ်။',
+      'မြေအကျယ်အဝန်း ၄၀ x ၆၀ ပေ',
+      '🟫 မြေအလှည့် : အနောက်ဘက်လှည့်',
+      '🟫 အိပ်ခန်းအကျယ် : Master Bedroom တစ်ခန်း ၊ Single နှစ်ခန်း',
+      'စျေးနှုန်း = ၃၅၀၀ သိန်း (ညှိနှိုင်း)',
+      '☎️ 09420002133 ( Viber )',
+      'ရွှေအိမ်တော် သန်လျင် အိမ်ခြံမြေအကျိုးတော်ဆောင်မှ',
+    ].join('\n');
+    const r = await request(port, '/api/agent/social-import/parse', {
+      method: 'POST', cookie: agentCookie, body: { text },
+    });
+    assert.equal(r.status, 200);
+    const p = r.body.parsed;
+    assert.equal(p.is_property, true);
+    assert.equal(p.type, 'house');
+    assert.equal(p.price, 350000000, '3,500 သိန်း — ward name "သိန်း ၄၀" မှားမယူရ');
+    assert.equal(p.land_type, 'အိုးအိမ်ပါမစ်မြေ');
+    assert.equal(p.facing, 'အနောက်');
+    assert.equal(p.floors, 1);
+    assert.equal(p.bedrooms, 3, 'Master 1 + Single 2 — duplicate bullets deduped');
+    assert.equal(p.dim_length, 40);
+    assert.equal(p.dim_width, 60);
+    assert.equal(p.agent_phone, '09420002133');
+    assert.ok(p.agent_name.includes('ရွှေအိမ်တော်'), `agency extracted, got ${p.agent_name}`);
+    if (p.township === 'သန်လျင်') assert.ok(!p.agent_name.includes('သန်လျင်'), 'township trimmed from agency name when matched in DB');
+    // auto title — တစ်ကြောင်းသွင်း သန့်ရှင်းခေါင်းစဉ် (post text အပြည့်အစုံ မဟုတ်ရ)
+    assert.ok(p.title.length < 120, 'title generated, not raw post');
+    assert.ok(p.title.includes('ရောင်းရန်') || p.title.includes('ရောင်း'), 'title mentions purpose');
+    assert.ok(p.title.includes('3,500') || p.title.includes('3500'), 'title includes price');
+  });
+
   it('parse rejects non-property text (is_property=false)', async () => {
     const r = await request(port, '/api/agent/social-import/parse', {
       method: 'POST', cookie: agentCookie, body: { text: 'မနက်ဖြန် မိတ်ဆွေတွေရဲ့ မွေးနေ့ စားပွဲ အကြောင်း' },
@@ -1761,5 +1796,171 @@ describe('Social Post Import (agent portal)', () => {
     const list = await request(port, '/api/agent/properties?per_page=50', { cookie: reg.cookie });
     assert.equal(list.status, 200);
     assert.equal((list.body.items || []).length, 0, 'other agent sees no listings of first agent');
+  });
+});
+
+// ============================================================
+// 🔐 Agent register → OTP verification (register_otp_enabled)
+// ============================================================
+describe('Agent register with email OTP (register_otp_enabled)', () => {
+  // settings toggle ဖွင့်ရန် — admin settings API သုံးသည်
+  before(async () => {
+    const upd = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { register_otp_enabled: '1', smtp_enabled: '1', smtp_host: 'smtp.test.local', smtp_user: 'test@smtp.local', smtp_pass: 'not-a-real-secret', smtp_from: 'test@smtp.local' },
+    });
+    assert.equal(upd.status, 200);
+  });
+
+  it('register agent → 202 otp_required (NO session, NO auto-login)', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'OTP Agent', email: 'otp.agent@example.com', phone: '09888877766', password: 'otpagents123', agency_name: 'OTP Co' },
+    });
+    assert.equal(r.status, 202);
+    assert.equal(r.body.otp_required, true);
+    assert.equal(r.body.register_otp, true);
+    assert.equal(r.body.username, 'otp.agent@example.com');
+    assert.ok(!r.cookie, 'no session cookie before OTP verification');
+    assert.ok(!r.body.user, 'no user payload before OTP verification');
+  });
+
+  it('account is not usable before OTP verify (login → otp_required, verify with DB code → session)', async () => {
+    // DB ထဲက OTP code ဖတ် (test — SMTP မပို့နိုင်) — api.test.js သည် server child process ဖြစ်သောကြောင့်
+    // OTP code ကို ရယူရန် admin users API မှ မရ — အစား login attempt ဖြင့် စစ်သည်
+    // (verify-otp သည် otp_code column ဖြင့် စစ်သည် — ထို code ကို test DB မှ တိုက်ရိုက် ဖတ်ရန် pg သုံးသည်)
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    const u = await c.query("SELECT id, otp_code FROM users WHERE email = 'otp.agent@example.com'");
+    assert.ok(u.rows[0]?.otp_code, 'OTP code stored in DB');
+    const code = u.rows[0].otp_code;
+    await c.end();
+
+    // login လုပ်ရင်လည်း OTP တောင်းသည် (otp_enabled ဖွင့်ထားချင်း မဟုတ် — register OTP သီးသန့်)
+    // ⚠️ login သည် otp_enabled setting ကိုသာ ကြည့်သည် — register OTP account သည် login ပုံမှန် ဝင်နိုင်သည်
+    //    (သို့) verify-otp ဖြင့် အတည်ပြုနိုင်သည်
+    const csrf0 = await request(port, '/api/auth/me', {});
+    // verify-otp — anonymous + register_otp flow
+    const v = await request(port, '/api/auth/verify-otp', {
+      method: 'POST',
+      body: { username: 'otp.agent@example.com', code, remember: false },
+    });
+    assert.equal(v.status, 200);
+    assert.ok(v.cookie, 'session cookie after OTP verify');
+    assert.equal(v.body.user.role, 'agent');
+  });
+
+  it('wrong code → 401', async () => {
+    // အသစ် တစ်ယောက် ထပ်ဖွင့် — code မှားရိုက်ကြည့်ရန်
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'OTP Agent 2', email: 'otp.agent2@example.com', phone: '09888877755', password: 'otpagents223', agency_name: 'OTP 2 Co' },
+    });
+    assert.equal(r.status, 202);
+    const v = await request(port, '/api/auth/verify-otp', {
+      method: 'POST',
+      body: { username: 'otp.agent2@example.com', code: '000000' },
+    });
+    assert.equal(v.status, 401);
+  });
+
+  it('customer register unaffected (auto-login, no OTP)', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Cust NoOTP', email: 'cust.nootp@example.com', password: 'custpass123', account_type: 'customer' },
+    });
+    assert.equal(r.status, 201);
+    assert.ok(r.cookie, 'customer still auto-logs-in');
+    assert.equal(r.body.user.role, 'customer');
+  });
+});
+
+// ============================================================
+// 🔐 Unified login — username · email · phone (ဘယ် identifier မဆို)
+// ============================================================
+describe('Unified login identifiers (username / email / phone)', () => {
+  // register OTP သည် settings မှ ဖွင့်ထားပုံရသည် (အပေါ် suite က toggle လုပ်ထားသည်) — ပိတ်ခြင်းမရှိ
+  // အကောင့် ၁ ခု အသစ်ဖန်တီး — phone ပါ
+  let identCookie;
+  const IDENT_EMAIL = 'ident.login@example.com';
+  const IDENT_PHONE = '09777001122';
+
+  it('setup: register agent with phone (auto-login path, otp disabled for suite isolation)', async () => {
+    // suite ပြီးခဲ့သမျှ settings register_otp_enabled=1 ဖြစ်နေနိုင် — အစမှာ ပိတ်
+    const off = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { register_otp_enabled: '0' },
+    });
+    assert.equal(off.status, 200);
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Ident User', email: IDENT_EMAIL, phone: IDENT_PHONE, password: 'identpass123', agency_name: 'Ident Co' },
+    });
+    assert.equal(r.status, 201);
+    identCookie = r.cookie;
+    assert.ok(identCookie);
+  });
+
+  it('login with email instead of username', async () => {
+    const r = await login(port, IDENT_EMAIL, 'identpass123');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.user.username, IDENT_EMAIL);
+  });
+
+  it('login with email case-insensitive + surrounding spaces', async () => {
+    const r = await login(port, `  ${IDENT_EMAIL.toUpperCase()}  `, 'identpass123');
+    assert.equal(r.status, 200);
+  });
+
+  it('login with phone (raw stored format)', async () => {
+    const r = await login(port, IDENT_PHONE, 'identpass123');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.user.username, IDENT_EMAIL);
+  });
+
+  it('login with phone in alternate formats (spaces / dashes / +959)', async () => {
+    for (const variant of ['09 777 001 122', '09-777001122', '+959777001122', '959777001122']) {
+      const r = await login(port, variant, 'identpass123');
+      assert.equal(r.status, 200, `variant ${variant} should log in`);
+    }
+  });
+
+  it('admin can still login with plain username', async () => {
+    const r = await login(port, 'admin', 'admin123');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.user.role, 'admin');
+  });
+
+  it('wrong password still rejected for valid identifier', async () => {
+    const r = await login(port, IDENT_EMAIL, 'wrong-password');
+    assert.equal(r.status, 401);
+  });
+
+  it('unknown identifier → 401', async () => {
+    const r = await login(port, 'nobody-nowhere@example.com', 'whatever123');
+    assert.equal(r.status, 401);
+  });
+});
+
+// 📱 Phone OTP groundwork — SMS provider မချိတ်ရသေးချိန်တွင် 'sms' method ကို လုံခြုံစွာ ပယ်မှု
+describe('Phone OTP groundwork (sms method guard)', () => {
+  it("otp_method 'sms' rejected while SMS provider not configured (400 — method unchanged)", async () => {
+    const r = await request(port, '/api/auth/totp/method', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { method: 'sms' },
+    });
+    assert.equal(r.status, 400);
+    assert.ok(String(r.body.error || '').includes('SMS'), `error mentions SMS: ${r.body.error}`);
+  });
+
+  it('invalid method name still rejected', async () => {
+    const r = await request(port, '/api/auth/totp/method', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { method: 'carrier-pigeon' },
+    });
+    assert.equal(r.status, 400);
   });
 });

@@ -273,7 +273,9 @@ router.get('/', requirePerm('properties.view'), async (req, res) => {
 
 // ---------------- LOCATIONS (existing values for datalists) ----------------
 // အိမ်ခြံမြေဒေတာမှ ရသော စာရင်း + Administration မှ စီမံထားသော locations စာရင်း နှစ်မျိုးလုံး ပေါင်းပြသည်
-router.get('/locations', requirePerm('properties.view'), async (req, res) => {
+// ⭐ Agent (Portal) များလည်း ဒီ list ကို ရယူနိုင် (PropertyForm တစ်ခုတည်း သုံးစေရန်) — staff များမှာ properties.view လို
+const locationsGuard = (req, res, next) => (req.user?.role === 'agent' ? next() : requirePerm('properties.view')(req, res, next));
+router.get('/locations', locationsGuard, async (req, res) => {
   const rows = await query(
     `SELECT DISTINCT region, township, ward_village FROM properties
      WHERE (region IS NOT NULL AND region <> '')

@@ -55,6 +55,7 @@ router.get('/me', async (req, res) => {
     user: {
       id: me.id, username: me.username, full_name: me.full_name, email: me.email,
       phone: me.phone, role: me.role, avatar: me.avatar || '', agency_name: me.agency_name || '',
+      agency_logo: me.agency_logo || '',
       agent_verified: !!me.agent_verified, plan_tier: me.plan_tier || 'free',
       plan_until: me.plan_until || null,
       listing_limit: me.listing_limit ?? 999999, created_at: me.created_at,
@@ -77,7 +78,41 @@ router.put('/me', async (req, res) => {
   params.push(req.user.id);
   const row = await q1(`UPDATE users SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING *`, params);
   await logActivity(req.user, 'agent_update_profile', 'user', req.user.id, { fields: ['full_name', 'phone', 'email', 'agency_name'].filter((f) => b[f] !== undefined) });
-  res.json({ user: { id: row.id, full_name: row.full_name, email: row.email, phone: row.phone, agency_name: row.agency_name || '', avatar: row.avatar || '' } });
+  res.json({ user: { id: row.id, full_name: row.full_name, email: row.email, phone: row.phone, agency_name: row.agency_name || '', agency_logo: row.agency_logo || '', avatar: row.avatar || '' } });
+});
+
+// 🏪 ကုမ္ပဏီ/အေဂျင်စီ Logo တင်ခြင်း — ပုံဖိုင်သာ (personal avatar နှင့် သီးသန့်)
+router.post('/me/logo', requireAgent, upload.single('file'), verifyUploadContent, async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'ပုံဖိုင် လိုအပ်ပါသည်' });
+  if (!String(req.file.mimetype || '').startsWith('image/')) {
+    return res.status(400).json({ error: 'ပုံဖိုင် (JPG/PNG/WebP) သာ တင်နိုင်ပါသည်' });
+  }
+  const logo = `/uploads/photo/${req.file.filename}`;
+  const { data, mime } = imageToDbPayload(req.file);
+  // အဟောင်း logo ဖိုင် ဖျက် (best-effort) — orphan မကျန်စေရန်
+  const old = (await q1('SELECT agency_logo FROM users WHERE id = $1', [req.user.id]))?.agency_logo;
+  await q1('UPDATE users SET agency_logo = $1, agency_logo_data = $2, agency_logo_mime = $3 WHERE id = $4', [logo, data, mime, req.user.id]);
+  if (old && old !== logo) {
+    const m = /^\/uploads\/photo\/([^/]+)$/.exec(old);
+    if (m) { try { fs.unlinkSync(path.join(UPLOAD_DIR, 'photo', m[1])); } catch { /* ဖိုင် မရှိလျှင် ဒုက္ခမရှိ */ } }
+  }
+  await logActivity(req.user, 'update_agency_logo', 'user', req.user.id);
+  res.json({ logo });
+});
+
+// 🏪 ကုမ္ပဏီ/အေဂျင်စီ Logo ဖျက်ခြင်း
+router.delete('/me/logo', requireAgent, async (req, res) => {
+  const me = await q1('SELECT agency_logo FROM users WHERE id = $1', [req.user.id]);
+  if (!me) return res.status(404).json({ error: 'User not found' });
+  if (me.agency_logo) {
+    const m = /^\/uploads\/photo\/([^/]+)$/.exec(me.agency_logo);
+    if (m) {
+      try { fs.unlinkSync(path.join(UPLOAD_DIR, 'photo', m[1])); } catch { /* ဖိုင် မရှိလျှင် ဒုက္ခမရှိ */ }
+    }
+  }
+  await q1(`UPDATE users SET agency_logo = '', agency_logo_data = '', agency_logo_mime = '' WHERE id = $1`, [req.user.id]);
+  await logActivity(req.user, 'remove_agency_logo', 'user', req.user.id);
+  res.json({ ok: true });
 });
 
 // ---------------- Own properties ----------------

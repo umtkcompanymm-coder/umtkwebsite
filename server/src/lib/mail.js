@@ -174,6 +174,13 @@ export async function sendMail(cfg, { to, subject, html, text = '', attachments 
     text: text || 'Please view this email in HTML format',
     ...(attachments && attachments.length ? { attachments } : {}),
   };
+  // Dev/test transport — SMTP မရှိသော local/dev environment အတွက် email အစား console သို့ ရေးသည်
+  // ( MAIL_DEV_CONSOLE=1 — OTP code / link များ server log တွင် မြင်ရသည် )
+  if (process.env.MAIL_DEV_CONSOLE === '1') {
+    const plain = String(msg.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    console.log(`[mail:dev] → ${to} · ${subject}\n[mail:dev] ${plain.slice(0, 400)}`);
+    return { dev: true, messageId: 'dev-console' };
+  }
   // Mail API mode (Brevo/SendGrid/Resend) — SMTP ပိတ်ထားသော hosting အတွက် HTTPS ဖြင့် ပို့သည်
   if (cfg.kind === 'api') return sendViaApi(cfg, msg);
   // SMTP mode

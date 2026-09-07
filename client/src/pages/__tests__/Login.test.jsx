@@ -32,7 +32,7 @@ describe('Login page — integration', () => {
     );
     renderLogin();
     await waitFor(() => {
-      expect(screen.getByLabelText(/အသုံးပြုသူအမည်/i)).toBeTruthy();
+      expect(screen.getByLabelText(/Email · ဖုန်းနံပါတ် · Username/i)).toBeTruthy();
     });
   });
 
@@ -44,10 +44,10 @@ describe('Login page — integration', () => {
     renderLogin();
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/အသုံးပြုသူအမည်/i)).toBeTruthy();
+      expect(screen.getByLabelText(/Email · ဖုန်းနံပါတ် · Username/i)).toBeTruthy();
     });
 
-    await user.type(screen.getByLabelText(/အသုံးပြုသူအမည်/i), 'admin');
+    await user.type(screen.getByLabelText(/Email · ဖုန်းနံပါတ် · Username/i), 'admin');
     await user.type(screen.getByLabelText('စကားဝှက်'), 'admin123');
     await user.click(screen.getByRole('button', { name: /ဝင်မည်/i }));
 
@@ -65,10 +65,10 @@ describe('Login page — integration', () => {
     renderLogin();
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/အသုံးပြုသူအမည်/i)).toBeTruthy();
+      expect(screen.getByLabelText(/Email · ဖုန်းနံပါတ် · Username/i)).toBeTruthy();
     });
 
-    await user.type(screen.getByLabelText(/အသုံးပြုသူအမည်/i), 'admin');
+    await user.type(screen.getByLabelText(/Email · ဖုန်းနံပါတ် · Username/i), 'admin');
     await user.type(screen.getByLabelText('စကားဝှက်'), 'wrongpassword');
     await user.click(screen.getByRole('button', { name: /ဝင်မည်/i }));
 
@@ -86,10 +86,10 @@ describe('Login page — integration', () => {
     renderLogin();
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/အသုံးပြုသူအမည်/i)).toBeTruthy();
+      expect(screen.getByLabelText(/Email · ဖုန်းနံပါတ် · Username/i)).toBeTruthy();
     });
 
-    await user.type(screen.getByLabelText(/အသုံးပြုသူအမည်/i), 'admin');
+    await user.type(screen.getByLabelText(/Email · ဖုန်းနံပါတ် · Username/i), 'admin');
     await user.type(screen.getByLabelText('စကားဝှက်'), 'admin123');
     await user.click(screen.getByRole('button', { name: /ဝင်မည်/i }));
 

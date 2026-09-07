@@ -81,11 +81,11 @@ export default function SiteLayout() {
             <NavLink to="/favorites" className={({ isActive }) => `nav-fav${isActive ? ' active' : ''}`} title={t('သိမ်းထားသော စာရင်းများ')}>
               <IconHeart aria-hidden="true" />{favIds.length > 0 ? <span className="fav-count">{favIds.length}</span> : null}
             </NavLink>
-            {/* ဝင်ရန် — customer ဝင်ထားလျှင် အကောင့်လင့် · မဟုတ်လျှင် Agent/Company Portal login (staff/admin — /login ကို တိုက်ရိုက် သုံးသည်) */}
+            {/* ဝင်ရန် — customer ဝင်ထားလျှင် အကောင့်လင့် · မဟုတ်လျှင် ကုမ္ပဏီ/အကျိုးဆောင် Portal login (staff/admin — /login ကို တိုက်ရိုက် သုံးသည်) */}
             {user && user.role === 'customer' ? (
               <Link to="/account" className="admin-link" title={t('အကောင့်')}><IconUser /> {user.full_name || user.username}</Link>
             ) : (
-              <Link to="/portal/login" className="admin-link" title="Login"><IconUser /> {t('ဝင်ရန်')}</Link>
+              <Link to="/login" className="admin-link" title="Login"><IconUser /> {t('ဝင်ရန်')}</Link>
             )}
           </div>
           <ThemeBar topbar />
@@ -107,7 +107,7 @@ export default function SiteLayout() {
           {user && user.role === 'customer' ? (
             <Link to="/account" className="admin-link" onClick={() => setMenuOpen(false)}><IconUser /> {user.full_name || user.username}</Link>
           ) : (
-            <Link to="/portal/login" className="admin-link" onClick={() => setMenuOpen(false)}><IconUser /> {t('ဝင်ရန်')}</Link>
+            <Link to="/login" className="admin-link" onClick={() => setMenuOpen(false)}><IconUser /> {t('ဝင်ရန်')}</Link>
           )}
           {/* ဘာသာစကား ပြောင်းရန် — footer မသွားရဘဲ ချက်ချင်း */}
           <div className="mobile-lang">
@@ -158,7 +158,7 @@ export default function SiteLayout() {
             <Link to="/knowledge">{t('အသိပညာ')}</Link>
             <Link to="/about">{t('အကြောင်း')}</Link>
             <Link to="/contact">{t('ဆက်သွယ်ရန်')}</Link>
-            <Link to="/portal/login"><IconAgent aria-hidden="true" /> Agent Portal</Link>
+            <Link to="/login"><IconAgent aria-hidden="true" /> ကုမ္ပဏီ/အကျိုးဆောင် Portal</Link>
             <Link to="/login" className="foot-admin"><IconSettings aria-hidden="true" /> Admin</Link>
             {/* ဆိုရှယ်မီဒီယာ — Links ကော်လံအောက်တွင် (သီးခြားကော်လံ မဟုတ်) */}
             <div className="foot-social-block">

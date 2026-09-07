@@ -94,6 +94,11 @@ the DB schema and API behavior unless the change explicitly requires it.*
       ကုမ္ပဏီ/အေဂျင်စီ + အတည်ပြု; step indicator + validation gating + back; also fixed
       stale-nav bug: register ပြီး refreshUser() မခေါ်လို့ /portal ကို မရောက်ဘဲ login page မှာ
       ပိတ်နေတာ — customer AccountPage မှာ ပြင်ခဲ့သလိုပဲ ဒီမှာပါ ပြန်)*
+- A2c. Portal register → **email OTP verification** ✅ *(2026-09-07 —
+      `register_otp_enabled` setting ဖွင့်ထားပါက agent register ပြီးလျှင် session မထုတ်ဘဲ
+      6-digit code ကို email ပို့ပြီး OTP step ပြသည် — verify မှ /portal ရောက်သည်; customer
+      register မပါ (auto-login အတိုင်း); SMTP မဖွင့်ရသေးလျှင် OTP ကျော် (auto-login) ·
+      MAIL_DEV_CONSOLE=1 ဖြင့် dev/test တွင် email အစား server log)*
 - A3. **Admin dashboard** (`/app`) → glass/modern ✅ *(9f72da6 stat/chart/table surfaces,
       6d912dd `.filter-bar` trays — both committed & pushed)*
 - A4. Knowledge / About / Contact / Agents directory consistency sweep ✅ *(agent

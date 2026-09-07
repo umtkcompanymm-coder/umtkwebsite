@@ -67,8 +67,8 @@ describe('SSR footer parity', () => {
       [MOBILE_LANG_LABEL, React.createElement('span', { className: 'mobile-lang-label' },
         globe, ' ', t('ဘာသာစကား'))],
       // footer Agent Portal link
-      [PORTAL_LINK, React.createElement('a', { href: '/portal/login' },
-        agent, ' Agent Portal')],
+      [PORTAL_LINK, React.createElement('a', { href: '/login' },
+        agent, ' ကုမ္ပဏီ/အကျိုးဆောင် Portal')],
       // footer Admin link
       [ADMIN_LINK, React.createElement('a', { className: 'foot-admin', href: '/login' },
         settings, ' Admin')],

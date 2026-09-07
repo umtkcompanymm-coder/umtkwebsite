@@ -216,7 +216,7 @@ import { runFollowUpReminders } from './lib/followUpReminders.js';
 import locationRoutes from './routes/locations.js';
 import agentRoutes from './routes/agents.js';
 import agentPortalRoutes from './routes/agent.js';
-import socialImportRoutes from './routes/socialImport.js';
+import socialImportRoutes, { adminRouter as adminSocialImportRoutes } from './routes/socialImport.js';
 import announcementRoutes from './routes/announcements.js';
 import knowledgeRoutes from './routes/knowledge.js';
 import chatbotFaqRoutes from './routes/chatbotFaqs.js';
@@ -248,6 +248,7 @@ app.use('/api/locations', locationRoutes);
 app.use('/api/agents', agentRoutes);
 app.use('/api/agent', agentPortalRoutes);
 app.use('/api/agent/social-import', socialImportRoutes);
+app.use('/api/admin/social-import', adminSocialImportRoutes);
 app.use('/api/announcements', announcementRoutes);
 app.use('/api/knowledge', knowledgeRoutes);
 app.use('/api/chatbot-faqs', chatbotFaqRoutes);
@@ -483,6 +484,8 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = parseInt(process.env.PORT || '3001', 10);
+// test-only — SKIP_RATE_LIMITS=1 ဖြင့် rate limit / brute-force lock အားလုံး ကျော်သည်
+if (process.env.SKIP_RATE_LIMITS === '1') globalThis.__skipRateLimits = true;
 
 
 

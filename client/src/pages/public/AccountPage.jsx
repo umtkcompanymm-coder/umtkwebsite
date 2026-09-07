@@ -260,7 +260,7 @@ export default function AccountPage() {
             ))}
           </div>
           <div className="pl-note" style={{ marginTop: 'auto' }}>
-            <Link to="/portal/login" className="pl-note-link">{t('🏪 Agent/Company အတွက်')}</Link>
+            <Link to="/login" className="pl-note-link">{t('🏪 ကုမ္ပဏီ/အကျိုးဆောင် အတွက်')}</Link>
           </div>
         </aside>
 
@@ -285,7 +285,7 @@ export default function AccountPage() {
                 <input id="acct-otp" className="input mono" style={{ letterSpacing: 5, textAlign: 'center', fontSize: 22 }} value={otpCode} onChange={(e) => setOtpCode(e.target.value)} autoFocus autoComplete="one-time-code" />
               </div>
               <button className="pl-btn" disabled={busy || otpCode.length < 6} type="submit">
-                {busy ? '…' : t('အတည်ပြုမည်')} {I.arrow}
+                {busy ? '…' : t('အတည်ပြုမည်')}
               </button>
               <div className="pl-note">
                 <button type="button" className="btn-link" onClick={() => { setMode('login'); setError(''); setOtpCode(''); }}>{t('← ပြန်ဝင်ရန်')}</button>
@@ -318,7 +318,7 @@ export default function AccountPage() {
                 <input type="checkbox" checked={showPw} onChange={(e) => setShowPw(e.target.checked)} /> {t('စကားဝှက် ပြရန်')}
               </label>
               <button className="pl-btn" disabled={busy} type="submit">
-                {busy ? '…' : t('အကောင့် ဖွင့်မည်')} {I.arrow}
+                {busy ? '…' : t('အကောင့် ဖွင့်မည်')}
               </button>
               <div className="pl-note">
                 <span>{t('အကောင့်ရှိပြီးသားလား?')}</span>
@@ -340,7 +340,7 @@ export default function AccountPage() {
                 <input type="checkbox" checked={showPw} onChange={(e) => setShowPw(e.target.checked)} /> {t('စကားဝှက် ပြရန်')}
               </label>
               <button className="pl-btn" disabled={busy || !username || !password} type="submit">
-                {busy ? '…' : t('ဝင်မည်')} {I.arrow}
+                {busy ? '…' : t('ဝင်မည်')}
               </button>
               <div className="pl-note">
                 <Link to="/login" className="pl-note-link">{t('စကားဝှက် မေ့နေပါသလား?')}</Link>

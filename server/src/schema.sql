@@ -37,6 +37,9 @@ CREATE TABLE IF NOT EXISTS users (
 -- idempotent for databases created before these columns existed
 ALTER TABLE users ADD COLUMN IF NOT EXISTS group_id INTEGER REFERENCES user_groups(id) ON DELETE SET NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions TEXT[] DEFAULT '{}';
+-- phone OTP / phone registration groundwork — ဖုန်း အတည်ပြုမှု flag + login lookup index (docs/PHONE-OTP-PLAN.md)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_verified_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone) WHERE phone <> '';
 -- password reset + login OTP (email) — feature: password reset email & 2FA
 ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token_expires TIMESTAMPTZ;
@@ -686,3 +689,8 @@ CREATE TABLE IF NOT EXISTS device_tokens (
 );
 CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON device_tokens(user_id);
 CREATE INDEX IF NOT EXISTS idx_device_tokens_expiry ON device_tokens(expires_at);
+
+-- 006 — Company/Agent Logo (Portal Profile Settings — personal avatar နှင့် သီးသန့်)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_logo TEXT DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_logo_data TEXT DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_logo_mime TEXT DEFAULT '';

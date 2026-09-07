@@ -1362,6 +1362,15 @@ export function SettingsTab() {
 
               </div>
             )}
+            {form.otp_enabled === '1' && (
+              <div className="field" style={{ gridColumn: '1 / -1' }}>
+                <label className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'center' }}>
+                  <input type="checkbox" checked={form.otp_sms_enabled === '1'} onChange={(e) => set('otp_sms_enabled', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
+                  <b>{t('📱 OTP via SMS (ဖုန်းနံပါတ်) — groundwork')}</b>
+                </label>
+                <div className="hint" style={{ marginTop: 6 }}>{t('SMS provider ချိတ်ဆက်ရန် ကျန်သေးသည် — server .env တွင် SMS_HTTP_URL (+ SMS_API_KEY · SMS_SENDER) ထည့်ပြီးမှ အလုပ်လုပ်မည်။ မချိတ်ရသေးလျှင် ဖွင့်ထားသော်လည်း email OTP သာ သုံးမည်။ အသေးစိတ် — docs/PHONE-OTP-PLAN.md')}</div>
+              </div>
+            )}
           </div>
           <button className="btn btn-primary btn-block" onClick={save}>{t('💾 စနစ်ဆက်တင်များ သိမ်းမည်')}</button>
         </div>

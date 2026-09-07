@@ -13,7 +13,7 @@ import NotificationsBell from './NotificationsBell.jsx';import UserAvatar from '
 import {
   IconDashboard, IconHome, IconMap, IconChart, IconUsers, IconHistory, IconShield,
   IconBackup, IconMenu, IconLogout, IconSettings, IconDoc, IconHelp, IconGlobe, IconMail, IconAgent, IconTag, IconTrend, IconPie, IconTrendUp, IconBulb,
-  IconWanted, IconFlag,
+  IconWanted, IconFlag, IconDownload,
 } from './Icons.jsx';
 import { api } from '../api.js';
 
@@ -24,6 +24,7 @@ const NAV = [
   // နေ့စဉ် လုပ်ငန်း (Client & စာရင်း) — မကြာခဏ သုံးသူ အပေါ်ဆုံးတွင် တိုက်ရိုက် မြင်ရန်
   { label: 'လုပ်ငန်း (CRM)', items: [
     { to: '/app/properties', icon: <IconHome />, label: 'အိမ်ခြံမြေစာရင်း', perm: 'properties.view' },
+    { to: '/app/social-import', icon: <IconDownload />, label: '📥 Social Post Import', perm: 'properties.create' },
     { to: '/app/clients', icon: <IconUsers />, label: 'Client CRM', perm: 'clients.view', badge: 'followups' },
     { to: '/app/transactions', icon: <IconChart />, label: 'ရောင်း/ငှား မှတ်တမ်း', perm: 'transactions.view' },
     { to: '/app/map', icon: <IconMap />, label: 'မြေပုံကြည့်ရန်', perm: 'map.view' },

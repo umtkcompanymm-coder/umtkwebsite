@@ -33,7 +33,7 @@ const BOT_EMOJI = `<span class="ai-chat-fab-emoji" aria-hidden="true">🤖</span
 export const NAV_FAV = `<a title="သိမ်းထားသော စာရင်းများ" class="nav-fav" href="/favorites">${HEART_SVG}</a>`;
 export const MOBILE_FAV = `<a class="" href="/favorites">${HEART_SVG} <!-- -->သိမ်းထားသော စာရင်းများ</a>`;
 export const MOBILE_LANG_LABEL = `<span class="mobile-lang-label">${GLOBE_SVG} <!-- -->ဘာသာစကား</span>`;
-export const PORTAL_LINK = `<a href="/portal/login">${AGENT_SVG} Agent Portal</a>`;
+export const PORTAL_LINK = `<a href="/login">${AGENT_SVG} ကုမ္ပဏီ/အကျိုးဆောင် Portal</a>`;
 export const ADMIN_LINK = `<a class="foot-admin" href="/login">${SETTINGS_SVG} Admin</a>`;
 export const LANG_H2 = `<h2>${GLOBE_SVG} <!-- -->Language</h2>`;
 export const CHAT_FAB = `<button type="button" class="ai-chat-fab " aria-label="AI Chat Bot">${BOT_EMOJI}<span class="ai-chat-fab-pulse"></span></button>`;
