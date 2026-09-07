@@ -1630,8 +1630,11 @@ pre { max-width: 100%; overflow-x: auto; }
 .dark-mode .pl-tab.active { background: color-mix(in srgb, #fff 6%, transparent); color: #fff; }
 .dark-mode .pl-tab { color: var(--text-3); }
 
-/* glass mode */
-.glass-mode .pl-wrap { background: var(--glass-bg, rgba(255,255,255,0.72)); backdrop-filter: blur(18px); }
+/* glass mode — ⚠️ .pl-wrap တွင် backdrop-filter မထည့်ရ — Chromium တွင် backdrop-filter +
+   border-radius/overflow:hidden ပေါင်းလျှင် အတွင်းပိုင်း panel (bg · grid · chips) များ
+   ဘောင်အပြင်ဘက် သွန်ကျော်ပြနေတဲ့ clipping bug ဖြစ်စေသည်။ wrap အတွင်း ကိုယ်ပိုင်
+   opaque bg ရှိပြီးသား မို့ blur မလိုအပ်ပါ။ */
+.glass-mode .pl-wrap { background: var(--glass-bg, rgba(255,255,255,0.72)); }
 .glass-mode .pl-form .pl-tab.active { background: rgba(255,255,255,0.85); }
 /* dark + glass — glass rule က ပိုအသေးစိတ် (specificity) မြင့်၍ tab ကို ဖြူပေးနေသည်;
    dark-mode ၏ ဖြူသော စာသားနှင့် ပေါင်းမိလျှင် မမြင်ရ (white-on-white) — ဤတွင် မှောင်သော glass ဖြင့် ပြန်ပြင် */
