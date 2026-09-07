@@ -175,10 +175,10 @@ export default function Dashboard() {
             <StatCard to={canClients ? '/app/clients' : undefined} icon={<IconUsers />} label={t('Client စုစုပေါင်း')} value={data.clients.total} bg="#f3e8ff" color="#7e22ce" />
             {canInquiries && (
               <StatCard to="/app/inquiries" icon={<IconAlert />} label={t('မေးမြန်းချက် အသစ်')} value={newInquiries}
-                sub={newInquiries > 0 ? t('ကြည့်ရန် →') : t('အသစ် မရှိ')} bg="var(--danger-50)" color="var(--danger)" />
+                sub={newInquiries > 0 ? t('ကြည့်ရန် →') : t('အသစ် မရှိ')} bg="var(--danger-50)" color="var(--danger-readable)" />
             )}
             <StatCard to={canClients ? '/app/clients' : undefined} icon={<IconAlert />} label={t('Follow-up ကျန်ရှိ')} value={data.follow_ups.pending}
-              sub={`${t('နောက်ကျနေသည်')} ${data.follow_ups.overdue}`} bg="var(--danger-50)" color="var(--danger)" />
+              sub={`${t('နောက်ကျနေသည်')} ${data.follow_ups.overdue}`} bg="var(--danger-50)" color="var(--danger-readable)" />
           </>
         )}
       </div>

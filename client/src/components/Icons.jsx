@@ -59,7 +59,8 @@ export const IconBed = (p) => <I {...p}><path d="M2 4v16M2 8h18a2 2 0 012 2v10M2
 export const IconBath = (p) => <I {...p}><path d="M4 12h16a2 2 0 011.6 3.2l-1.5 2A2 2 0 0118.5 18H5.5a2 2 0 01-1.6-.8l-1.5-2A2 2 0 014 12z" /><path d="M6 12V5a2 2 0 012-2 2 2 0 012 2v1" /></I>;
 export const IconLayers = () => <I><path d="M12 2L2 7l10 5 10-5-10-5z" /><path d="M2 17l10 5 10-5M2 12l10 5 10-5" /></I>;
 export const IconHeart = (p) => <I {...p}><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.29 1.51 4.04 3 5.5l7 7Z" /></I>;
-export const IconBot = (p) => <I {...p}><rect x="4" y="9" width="16" height="12" rx="3" /><path d="M12 9V6M9 3.5h6M9 13.5h.01M15 13.5h.01M9.5 17h5" /></I>;
+// Bot — FAB တွင် ကြည်လင်ပြတ်သားစေရန် strokeWidth ထူ + မျက်လုံး/ပါးစပ် ထင်ရှားအောင် ချိန်ညှိ
+export const IconBot = (p) => <I strokeWidth="2.2" {...p}><rect x="3.5" y="8.5" width="17" height="12.5" rx="3.5" /><path d="M12 8.5V5.5M8.5 4h7" /><circle cx="9" cy="14" r="1.15" fill="currentColor" stroke="none" /><circle cx="15" cy="14" r="1.15" fill="currentColor" stroke="none" /><path d="M9.5 17.8h5" /></I>;
 export const IconHelp = () => <I><circle cx="12" cy="12" r="10" /><path d="M9.1 9a3 3 0 015.8 1c0 2-3 2.5-3 4.5" /><path d="M12 17.5h.01" /></I>;
 export const IconBulb = () => <I><path d="M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7c.6.5 1 1.3 1 2.1V17h6v-.2c0-.8.4-1.6 1-2.1A7 7 0 0012 2z" /></I>;
 export const IconBell = () => <I><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 01-3.4 0" /></I>;

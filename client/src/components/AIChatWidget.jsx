@@ -4,7 +4,6 @@ import { api, thumbUrl } from '../api.js';
 import { useLang } from '../context/LangContext.jsx';
 import { priceText } from './Labels.jsx';
 import ImgFallback from './ImgFallback.jsx';
-import { IconBot } from './Icons.jsx';
 
 const TYPE_L = { house: 'အိမ်', condo: 'တိုက်ခန်း/ကွန်ဒို', land: 'မြေကွက်', farm: 'ခြံ/လယ်မြေ', shop: 'ဆိုင်', office: 'ရုံး' };
 // "📞 ဆက်သွယ်ရန်" chip က အမြဲ ပထမဆုံး ပြသည် (Admin ဖျက်၍ မရ) — ကျန် chips များကို Admin (Chatbot FAQ page) မှ စီမံနိုင်သည်
@@ -194,7 +193,7 @@ export default function AIChatWidget() {
         aria-label="AI Chat Bot"
         onClick={() => setOpen((o) => !o)}
       >
-        {open ? <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2.4"><path d="M18 6L6 18M6 6l12 12" /></svg> : <IconBot aria-hidden="true" />}
+        {open ? <svg className="x-close" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2.4"><path d="M18 6L6 18M6 6l12 12" /></svg> : <span className="ai-chat-fab-emoji" aria-hidden="true">🤖</span>}
         {!open && <span className="ai-chat-fab-pulse" />}
       </button>
 

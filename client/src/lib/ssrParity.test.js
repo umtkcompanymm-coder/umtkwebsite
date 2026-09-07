@@ -9,7 +9,7 @@
 import React from 'react';
 import { renderToString } from 'react-dom/server';
 import SocialLinks from '../components/SocialLinks.jsx';
-import { IconHeart, IconAgent, IconSettings, IconGlobe, IconBot } from '../components/Icons.jsx';
+import { IconHeart, IconAgent, IconSettings, IconGlobe } from '../components/Icons.jsx';
 import {
   contactRows,
   NAV_FAV,
@@ -54,7 +54,7 @@ describe('SSR footer parity', () => {
     const globe = React.createElement(IconGlobe, { 'aria-hidden': 'true' });
     const agent = React.createElement(IconAgent, { 'aria-hidden': 'true' });
     const settings = React.createElement(IconSettings, { 'aria-hidden': 'true' });
-    const bot = React.createElement(IconBot, { 'aria-hidden': 'true' });
+    const bot = React.createElement('span', { className: 'ai-chat-fab-emoji', 'aria-hidden': 'true' }, '🤖');
     const cases = [
       // desktop nav favorites heart
       [NAV_FAV, React.createElement('a', { title: 'သိမ်းထားသော စာရင်းများ', className: 'nav-fav', href: '/favorites' },

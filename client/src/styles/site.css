@@ -1735,6 +1735,8 @@
   transition: transform .22s cubic-bezier(.2,.9,.3,1.2), background .2s ease, box-shadow .2s ease;
 }
 .ai-chat-fab svg { width: 26px; height: 26px; }
+/* 🤖 emoji — 56px circle ထဲ အတိုင်းအတာတကျ ပေါ်အောင် */
+.ai-chat-fab-emoji { font-size: 28px; line-height: 1; }
 .ai-chat-fab.open {
   background: #334155; transform: rotate(90deg);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand, #16a34a) 30%, transparent), 0 6px 18px rgba(0,0,0,.3);

@@ -39,6 +39,7 @@
   --text-3: #5b6c80;
   /* အနီစာသား — #dc2626 သည် danger-50 (#fef2f2) ပေါ်တွင် 4.41:1 သာရှိ → red-700 #b91c1c (5.97:1) */
   --danger: #b91c1c;
+  --danger-readable: var(--danger); /* စာသားအနီ — dark mode တွင် ပေါ့သောအနီ ပြောင်း (brand-readable အတိုင်း) */
   --danger-50: #fef2f2;
   --danger-readable: var(--danger); /* စာသားအနီ — dark mode တွင် ပေါ့သောအနီ ပြောင်း (brand-readable အတိုင်း) */
   --success: #007a2d;
@@ -619,7 +620,7 @@ pre { max-width: 100%; overflow-x: auto; }
   white-space: nowrap;
 }
 .agent-stat svg { width: 13px; height: 13px; }
-.badge-overdue { background: var(--danger-50); color: var(--danger); }
+.badge-overdue { background: var(--danger-50); color: var(--danger-readable); }
 .badge-new { background: var(--info-50); color: var(--info); }
 .badge-contacted { background: var(--brand-50); color: var(--brand-600); }
 .badge-closed { background: var(--bg); color: var(--text-3); }
@@ -1348,7 +1349,7 @@ pre { max-width: 100%; overflow-x: auto; }
 .login-card h1 { text-align: center; font-size: 1.5em; }
 .login-card .sub { text-align: center; color: var(--text-3); font-size: calc(14px * var(--font-scale)); margin-bottom: 24px; }
 .login-error {
-  background: var(--danger-50); color: var(--danger);
+  background: var(--danger-50); color: var(--danger-readable);
   border: 1px solid #fecaca;
   border-radius: 9px;
   padding: 10px 14px;
@@ -1530,13 +1531,13 @@ pre { max-width: 100%; overflow-x: auto; }
 }
 .pl-tab.active svg { opacity: 1; }
 .pl-error {
-  background: var(--danger-50); color: var(--danger);
+  background: var(--danger-50); color: var(--danger-readable);
   border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
   border-radius: 11px; padding: 10px 14px;
   font-size: 13px; margin-bottom: 14px;
 }
 .pl-ok {
-  background: color-mix(in srgb, var(--success, #16a34a) 10%, transparent); color: var(--success, #16a34a);
+  background: color-mix(in srgb, var(--success, #16a34a) 10%, transparent); color: var(--success-readable, #16a34a);
   border: 1px solid color-mix(in srgb, var(--success, #16a34a) 35%, transparent);
   border-radius: 11px; padding: 10px 14px;
   font-size: 13px; margin-bottom: 14px;
