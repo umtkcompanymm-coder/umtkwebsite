@@ -378,7 +378,7 @@ export default function BackupPage() {
                 </span>
               )}
               {botInfo && botInfo.ok === false && (
-                <span className="text-xs" style={{ marginLeft: 4, color: 'var(--danger)' }}>
+                <span className="text-xs" style={{ marginLeft: 4, color: 'var(--danger-readable)' }}>
                   ⚠️ {botInfo.error === 'invalid-token' ? t('သိမ်းထားသော token မမှန်ပါ — BotFather မှ အသစ်စစ်ပါ') : botInfo.message || t('Bot အချက်အလက် ရယူ၍ မရပါ')}
                 </span>
               )}

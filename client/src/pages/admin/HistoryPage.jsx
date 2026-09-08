@@ -165,7 +165,7 @@ export default function HistoryPage() {
                     <td style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(c.changed_at)}</td>
                     <td><span className="mono text-sm">{c.property_code}</span> <span className="text-sm">{c.property_title}</span></td>
                     <td><span className="badge badge-pending">{c.field}</span></td>
-                    <td className="text-sm" style={{ color: 'var(--danger)', maxWidth: 220, wordBreak: 'break-word' }}>{formatVal(c.field, c.old_value)}</td>
+                    <td className="text-sm" style={{ color: 'var(--danger-readable)', maxWidth: 220, wordBreak: 'break-word' }}>{formatVal(c.field, c.old_value)}</td>
                     <td className="text-sm bold" style={{ color: 'var(--success-readable)', maxWidth: 220, wordBreak: 'break-word' }}>{formatVal(c.field, c.new_value)}</td>
                     <td>{c.username || '—'}</td>
                   </tr>

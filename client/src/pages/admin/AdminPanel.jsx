@@ -843,7 +843,7 @@ function BrandTab() {
           <form onSubmit={confirmPwSubmit}>
             <input className="input mono" type="password" autoFocus placeholder={t("စကားဝှက်")}
               value={pwVal} onChange={(e) => setPwVal(e.target.value)} autoComplete="current-password" />
-            {pwErr && <div className="text-sm" style={{ color: 'var(--danger)', marginTop: 8 }}>⚠️ {pwErr}</div>}
+            {pwErr && <div className="text-sm" style={{ color: 'var(--danger-readable)', marginTop: 8 }}>⚠️ {pwErr}</div>}
             <div className="row" style={{ gap: 8, marginTop: 16, justifyContent: 'flex-end' }}>
               <button type="button" className="btn btn-ghost" onClick={confirmPwCancel}>{t('မလုပ်တော့ပါ')}</button>
               <button type="submit" className="btn btn-primary" disabled={pwBusy}>{pwBusy ? t('စစ်နေသည်…') : t('✅ အတည်ပြုပြီး သိမ်းမည်')}</button>
@@ -1354,6 +1354,13 @@ export function SettingsTab() {
               </label>
               <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — ဝန်ထမ်းတစ်ဦးဦး စကားဝှက်ဖြင့် ဝင်ပြီးနောက် ၎င်းတို့၏ email သို့ ပို့ပေးသော 6 လုံးကုဒ်ကို ထပ်ထည့်ရမည် (အီးမေးလ်ဆက်တင်များ ဖွင့်ထားရန် လိုအပ်သည်)')}</div>
             </div>
+            <div className="field" style={{ gridColumn: '1 / -1' }}>
+              <label className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'center' }}>
+                <input type="checkbox" checked={form.register_otp_enabled === '1'} onChange={(e) => set('register_otp_enabled', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
+                <b>{t('📝 အကောင့်အသစ်ဖွင့်ချိန် OTP (Email Code)')}</b>
+              </label>
+              <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — Portal/Company Agent အကောင့်အသစ် ဖွင့်လိုက်လျှင် email သို့ ပို့ပေးသော 6 လုံးကုဒ် အတည်ပြုပြီးမှသာ အကောင့် အပြည့်အဝ အလုပ်လုပ်မည် (OTP မအတည်ပြုမချင်း session မရပါ — အီးမေးလ်ဆက်တင်များ ဖွင့်ထားရန် လိုအပ်သည်)')}</div>
+            </div>
             {form.otp_enabled === '1' && (
               <div className="field" style={{ gridColumn: '1 / -1' }}>
                 <label>🤖 Telegram Bot Name (optional — OTP ပို့ရန်)</label>
@@ -1551,12 +1558,7 @@ function EmailSettingsTab() {
             <div className="field">
               <label>SMTP Host</label>
               <input className="input mono" value={form.smtp_host || ''} onChange={(e) => set('smtp_host', e.target.value)} placeholder="smtp.gmail.com" />
-              <div className="hint">{t('Gmail အတွက် smtp.gmail.com (SMTP mode အတွက်သာ)')}</div>
-            </div>
-            <div className="field">
-              <label>SMTP Host</label>
-              <input className="input mono" value={form.smtp_host || ''} onChange={(e) => set('smtp_host', e.target.value)} placeholder="smtp.gmail.com" />
-              <div className="hint">{t('Gmail အတွက် smtp.gmail.com (မူလအတိုင်း ထားနိုင်သည်)')}</div>
+              <div className="hint">{t('Gmail အတွက် smtp.gmail.com (SMTP mode အတွက်သာ — အခြားဆာဗာများ မူလအတိုင်း ထားနိုင်သည်)')}</div>
             </div>
             <div className="field">
               <label>SMTP Port</label>

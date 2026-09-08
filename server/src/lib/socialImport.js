@@ -254,6 +254,27 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [] 
 
   const description = original.trim().slice(0, 2000);
 
+  // ---------- သေချာမှုအဆင့် (confidence) ----------
+  // high = စာသားကနေ တိကျစွာ ဖမ်းမိ · medium = အနက်ဖော်ထုတ်/auto-generate · low = မှားရှေ့နေ/ဗလာမှားဖြစ်နိုင်
+  function cv(has, opt) {
+    if (!has) return 'low';
+    if (opt === 'med') return 'med';
+    return 'high';
+  }
+  const priceConf = price != null
+    ? (priceKeyword.test(q) || /ဈေး|စျေး|ညှိနှိုင်း/.test(lines.find(l => collectPrices(l)[0]?.value === price) || '')) ? 'high' : 'med'
+    : 'low';
+  const typeConf = type != null ? 'high' : 'low';
+  const purposeConf = purpose != null ? 'high' : 'low';
+  const phoneConf = agent_phone ? 'high' : 'low';
+  const areaConf = (area_value != null || dim_length != null) ? 'high' : 'low';
+  const locationConf = (township || region || ward_village) ? 'high' : 'low';
+  const landTypeConf = land_type ? 'high' : 'low';
+  const bedConf = bedrooms != null ? 'high' : 'low';
+  const floorConf = floors != null ? 'high' : 'low';
+  const facingConf = facing ? 'high' : 'low';
+  const agentNameConf = agent_name ? (township && agent_name.includes(township) ? 'med' : 'high') : 'low';
+
   return {
     is_property,
     score,
@@ -277,5 +298,20 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [] 
     ward_village,
     title,
     description,
+    confidence: {
+      price: priceConf,
+      type: typeConf,
+      purpose: purposeConf,
+      phone: phoneConf,
+      area: areaConf,
+      location: locationConf,
+      land_type: landTypeConf,
+      bedrooms: bedConf,
+      floors: floorConf,
+      facing: facingConf,
+      agent_name: agentNameConf,
+      title: 'med',
+      description: 'med',
+    },
   };
 }

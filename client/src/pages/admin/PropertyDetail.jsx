@@ -13,9 +13,10 @@ import { useSettings } from '../../context/SettingsContext.jsx';
 import Modal from '../../components/Modal.jsx';
 import MediaUploader from '../../components/MediaUploader.jsx';
 import MapDrawer from '../../components/MapDrawer.jsx';
-import { TYPE_LABELS, STATUS_LABELS, UNIT_LABELS, areaText, priceText, fmtNum, CLIENT_TYPE_LABELS, docMeta } from '../../components/Labels.jsx';
+import { TYPE_LABELS, STATUS_LABELS, PURPOSE_LABELS, UNIT_LABELS, areaText, priceText, fmtNum, CLIENT_TYPE_LABELS, docMeta } from '../../components/Labels.jsx';
 import { fmtDate, fmtDateTime, timeAgo, toYmd } from '../../api.js';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
+import MoneyInput from '../../components/MoneyInput.jsx';
 import ImgFallback from '../../components/ImgFallback.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
 import Lightbox from '../../components/Lightbox.jsx';
@@ -265,7 +266,7 @@ export default function PropertyDetail() {
           <div>
             <div className="row" style={{ gap: 8, marginBottom: 6 }}>
               <span className="badge badge-available" style={{ background: 'rgba(255,255,255,0.18)', color: '#fff' }}>{p.code}</span>
-              <span className={`badge badge-${p.status}`}>{STATUS_LABELS[p.status]}</span>
+              <span className={`badge badge-${p.status}`}>{p.status === 'available' ? (PURPOSE_LABELS[p.purpose] || STATUS_LABELS[p.status]) : STATUS_LABELS[p.status]}</span>
               <span className="badge" style={{ background: 'rgba(255,255,255,0.18)', color: '#fff' }}>{TYPE_LABELS[p.type]}</span>
               {!p.is_active && <span className="badge" style={{ background: 'rgba(220,38,38,0.75)', color: '#fff' }}>{t('🔒 အရောင်းပိတ်')}</span>}
             </div>
@@ -670,6 +671,7 @@ function AddTransactionModal({ open, onClose, property, clients, setClients, onS
   const { toast } = useToast();
   const { t: tr } = useLang();
   const [form, setForm] = useState({ kind: 'sale', client_id: '', price: property?.price ?? '', currency: 'MMK', commission: '', commission_pct: '', deal_date: new Date().toISOString().slice(0, 10), status: 'completed', notes: '' });
+  const [priceUnit, setPriceUnit] = useState('lakh'); // သိန်း (lakh) / ကျပ် (kyat) — MMK အတွက် ရွေးရန်
   const [busy, setBusy] = useState(false);
   const [showClientForm, setShowClientForm] = useState(false);
   const [clientForm, setClientForm] = useState({ name: '', phone: '', type: 'buyer' });
@@ -721,9 +723,24 @@ function AddTransactionModal({ open, onClose, property, clients, setClients, onS
             <SearchableSelect options={clients.map((c) => ({ value: String(c.id), label: `${c.name} (${CLIENT_TYPE_LABELS[c.type]})` }))} value={form.client_id} onChange={(v) => setForm({ ...form, client_id: v })} emptyLabel={tr('— ရွေးပါ —')} placeholder="Client"
               addLabel={tr('➕ Client အသစ်')} onAdd={openClientForm} />
           </div>
-          <div className="field"><label>{tr('ပမာဏ')}</label><input className="input" type="number" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} /></div>
+          <div className="field"><label>{tr('ပမာဏ')}</label>
+            <div className="row" style={{ gap: 8 }}>
+              <MoneyInput value={(() => { const k = form.price; if (k === '' || k === null || k === undefined) return ''; const n = Number(k); if (isNaN(n)) return ''; return String((form.currency === 'MMK' ? priceUnit : 'kyat') === 'lakh' ? n / 100000 : n); })()}
+                onChange={(d) => { const v = d === '' ? '' : parseFloat(d); const unit = form.currency === 'MMK' ? priceUnit : 'kyat'; const kyat = v === '' || isNaN(v) ? '' : unit === 'lakh' ? v * 100000 : v; setForm((f) => ({ ...f, price: kyat })); }}
+                placeholder={form.currency === 'MMK' ? (priceUnit === 'lakh' ? tr('ဥပမာ 1500') : tr('ဥပမာ 150000000')) : tr('ဥပမာ 50000')} />
+              {form.currency === 'MMK' ? (
+                <SearchableSelect style={{ width: 130 }} options={[{ value: 'lakh', label: tr('သိန်း') }, { value: 'kyat', label: tr('ကျပ်') }]}
+                  value={priceUnit} onChange={(v) => setPriceUnit(v)} placeholder={tr('ယူနစ်')} />
+              ) : (
+                <span className="price-unit-tag">{form.currency}</span>
+              )}
+            </div>
+            {form.currency === 'MMK' && form.price !== '' && form.price != null && !isNaN(Number(form.price)) && (
+              <div className="hint">= MMK {Number(form.price).toLocaleString()} {priceUnit === 'lakh' ? `(${(Number(form.price) / 100000).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${tr('သိန်း')})` : ''}</div>
+            )}
+          </div>
           <div className="field"><label>{tr('ငွေကြေး')}</label><SearchableSelect options={['MMK', 'USD', 'THB', 'SGD']} value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} placeholder={tr('ငွေကြေး')} /></div>
-          <div className="field"><label>{tr('ကော်မရှင်')}</label><input className="input" type="number" value={form.commission} onChange={(e) => setForm({ ...form, commission: e.target.value })} /></div>
+          <div className="field"><label>{tr('ကော်မရှင်')}</label><MoneyInput value={form.commission} onChange={(d) => setForm((f) => ({ ...f, commission: d }))} /></div>
           <div className="field"><label>{tr('ကော်မရှင် %')}</label><input className="input" type="number" value={form.commission_pct} onChange={(e) => setForm({ ...form, commission_pct: e.target.value })} /></div>
           <div className="field"><label>{tr('ရက်')}</label><input className="input" type="date" value={form.deal_date} onChange={(e) => setForm({ ...form, deal_date: e.target.value })} /></div>
           <div className="field"><label>{tr('အခြေအနေ')}</label>

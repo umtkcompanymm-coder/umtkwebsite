@@ -27,10 +27,21 @@ export default function SearchableSelect({
   const [pos, setPos] = useState(null);
   // hi = ကီးဘုတ်ဖြင့် အလင်းပြ ရွေးထားသော item အညွှန်း (menu အတွင်း Arrow/Enter သုံးရန်)
   const [hi, setHi] = useState(0);
+  // Enter နှိပ်၍ အသစ် ရိုက်ထည့်ပြီးသည် — ခေတ္တ စာသား (trigger တွင် ပြရန် — server မှ စာရင်းထဲ ရောက်မှ ပုံမှန်ပြန်)
+  const [justAdded, setJustAdded] = useState('');
   const ref = useRef(null);
   const menuRef = useRef(null);
 
   const close = () => setOpen(false);
+
+  // အသစ်ထည့်မည် — စာရိုက်ပြီး Enter နှိပ်ရုံနှင့် တိုက်ရိုက် သိမ်းသည် (add-box နှစ်ဆင့် မပြတော့ပါ —
+  // save ပြီးရင် server စာရင်းထဲ ပါသွားမည် · justAdded က မြင်ရစေရန် ခေတ္တ ပြထားသည်)
+  const addNew = (name) => {
+    if (!onAdd || !name) return;
+    onAdd(name);
+    setJustAdded(name);
+    close();
+  };
 
   const opts = options.map((o) => (o && typeof o === 'object' ? o : { value: String(o), label: String(o) }));
   // value နှိုင်းယှဉ်ရာတွင် String-coerce — id (number) ကဲ့သို့ မတူညီသော type များလည်း ကိုက်ညီစေရန်
@@ -101,11 +112,10 @@ export default function SearchableSelect({
     else if (e.key === 'End') { e.preventDefault(); setHi(items.length - 1); }
     else if (e.key === 'Enter') {
       e.preventDefault();
-      // ရှာမတွေ့ပါက + ထည့်မည် — Enter နှိပ်ရုံနှင့် အသစ်ထည့်ပေးရန်
+      // ရှာမတွေ့ပါက — ရိုက်ထားသော စာကို အသစ်အဖြစ် တစ်ခါတည်း သိမ်း (Enter နှိပ်ရုံနှင့် — add-box နှစ်ဆင့် မပြတော့ပါ)
       const qTrimmed = q.trim();
       if (addLabel && qTrimmed && filtered.length === 0) {
-        onAdd && onAdd(qTrimmed);
-        close();
+        addNew(qTrimmed);
       } else {
         selectAt(hiSafe);
       }
@@ -136,9 +146,15 @@ export default function SearchableSelect({
             );
           }
           if (it.kind === 'add') {
+            // ရိုက်ထားသော စာနှင့် တိုက်ဆိုင်ရင် — ထိုစာကို တိုက်ရိုက် သိမ်းရန် ပြသည် (Enter နှိပ်ရုံနှင့်)
+            const qTrimmed = q.trim();
+            const directLabel = qTrimmed && !filtered.some((o) => String(o.label).toLowerCase() === qTrimmed.toLowerCase())
+              ? `➕ "${qTrimmed}" ကို အသစ် ထည့်မည်`
+              : addLabel;
             return (
               <button key="__add__" type="button" className={`ss-opt ss-add ${i === hiSafe ? 'hi' : ''}`}
-                onClick={() => selectAt(i)} onMouseEnter={() => setHi(i)}>{addLabel}</button>
+                onClick={() => (qTrimmed && !filtered.some((o) => String(o.label).toLowerCase() === qTrimmed.toLowerCase()) ? addNew(qTrimmed) : selectAt(i))}
+                onMouseEnter={() => setHi(i)}>{directLabel}</button>
             );
           }
           return (
@@ -158,7 +174,7 @@ export default function SearchableSelect({
         aria-haspopup="listbox" aria-expanded={open}
         onClick={() => { if (!disabled) toggle(); }}
         onKeyDown={onTriggerKey}>
-        <span className={`ss-value ${current || value ? '' : 'muted'}`}>{current ? t(current.label) : value || t(placeholder)}</span>
+        <span className={`ss-value ${current || value || justAdded ? '' : 'muted'}`}>{current ? t(current.label) : (justAdded || value) || t(placeholder)}</span>
         <IconChevronDown />
       </div>
       {open && pos && createPortal(menu, document.body)}

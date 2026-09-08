@@ -31,7 +31,9 @@ export default function AccountSettings() {
 
   // Login Devices — ကိုယ့် session များ (ဤ browser က `current: true`)
   const [sessions, setSessions] = useState([]);
+  const [devices, setDevices] = useState([]); // OTP remember-device tokens
   const [sessBusy, setSessBusy] = useState(false);
+  const [devBusy, setDevBusy] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -46,7 +48,14 @@ export default function AccountSettings() {
       setSessions(r.sessions || []);
     } catch (e) { /* optional */ }
   };
-  useEffect(() => { loadSessions(); }, []);
+  // OTP "ကိရိယာ မှတ်မည်" (remember device) tokens — ၃၀ ရက် မှတ်ထားသော ကိရိယာများ
+  const loadDevices = async () => {
+    try {
+      const r = await api.get('/api/sessions/mine/devices');
+      setDevices(r.devices || []);
+    } catch (e) { /* optional */ }
+  };
+  useEffect(() => { loadSessions(); loadDevices(); }, []);
 
   // ဘရောင်ဇာ/OS ဖတ်ရန် — raw user-agent ကို မပြဘဲ ဖတ်ရလွယ်သော ပုံစံ
   const deviceLabel = (s) => {
@@ -99,6 +108,18 @@ export default function AccountSettings() {
       loadSessions();
     } catch (e) { toast(e.message, 'error'); }
     finally { setSessBusy(false); }
+  };
+
+  // OTP remember-device token ဖျက်ခြင်း — လက်ရှိ ကိရိယာဆိုလျှင် နောက်တစ်ခါ login OTP ပြန်မေးမည်
+  const revokeDevice = async (d) => {
+    if (!(await confirm({ title: t('Device ထုတ်မည်'), message: `${t('ဤ device မှ မှတ်ထားသော အကောင့်ကို ဖျက်မည်လား?')} (${deviceLabel(d)})${d.current ? ` — ${t('ဤစက်ပစ္စည်း')}` : ''}`, danger: true, okText: t('ထုတ်မည်') }))) return;
+    setDevBusy(true);
+    try {
+      await api.del(`/api/sessions/mine/devices/${d.id}`);
+      toast(t('ထုတ်ပြီးပါပြီ'));
+      loadDevices();
+    } catch (e) { toast(e.message, 'error'); }
+    finally { setDevBusy(false); }
   };
 
   const saveProfile = async () => {
@@ -394,6 +415,35 @@ export default function AccountSettings() {
                 <button className="btn btn-sm btn-outline" disabled={sessBusy} onClick={revokeAllOthers}>{t('အခြား devices အားလုံး Log out')}</button>
               </div>
             )}
+          </div>
+        )}
+      </div>
+
+      {/* OTP Remember Devices — "ကိရိယာ မှတ်မည်" နှိပ်ထားသော ၃၀ ရက် tokens */}
+      <div className="card card-pad">
+        <div className="card-title"><IconShield />{t('🗝️ မှတ်ထားသော ကိရိယာများ (OTP ကျော်ရန်)')}</div>
+        <div className="muted text-sm" style={{ marginBottom: 12 }}>{t('"ကိရိယာ မှတ်မည်" နှိပ်ထားသော browser/ဖုန်းများ — ဤကိရိယာများတွင် ၃၀ ရက်အထိ login OTP ထပ်မမေးပါ။ မလိုတော့သော ကိရိယာကို ထုတ်၍ ထိုကိရိယာတွင် OTP ပြန်မေးစေနိုင်သည်')}</div>
+        {devices.length === 0 ? (
+          <div className="text-sm muted" style={{ padding: '6px 0' }}>💻 {t('Device မှတ်တမ်း မရှိသေးပါ')}</div>
+        ) : (
+          <div className="col" style={{ gap: 8 }}>
+            {devices.map((d) => (
+              <div key={d.id} className="row-between" style={{ gap: 10, padding: '9px 12px', border: '1px solid var(--border-2)', borderRadius: 10, background: 'var(--surface-2)' }}>
+                <div className="row" style={{ gap: 10, minWidth: 0 }}>
+                  <span style={{ fontSize: 20 }}>🔑</span>
+                  <div className="col" style={{ gap: 1, minWidth: 0 }}>
+                    <div className="row" style={{ gap: 8 }}>
+                      <span className="bold text-sm">{deviceLabel(d)}</span>
+                      {d.current && <span className="badge badge-available">{t('ဤစက်ပစ္စည်း')}</span>}
+                    </div>
+                    <div className="text-xs muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {d.ip ? `IP ${d.ip} · ` : ''}{t('သက်တမ်း')}: {d.expires_at ? new Date(d.expires_at).toLocaleDateString() : ''}
+                    </div>
+                  </div>
+                </div>
+                <button className="btn btn-sm btn-danger-outline" disabled={devBusy} onClick={() => revokeDevice(d)}>{t('ထုတ်မည်')}</button>
+              </div>
+            ))}
           </div>
         )}
       </div>

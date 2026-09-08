@@ -987,7 +987,7 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 }
 .loc-ward-x {
   background: none; border: none; cursor: pointer;
-  color: var(--danger, #dc2626); font-size: 14px; line-height: 1;
+  color: var(--danger-readable, #dc2626); font-size: 14px; line-height: 1;
   padding: 0 2px; border-radius: 50%;
   transition: transform 0.15s, background 0.15s;
 }

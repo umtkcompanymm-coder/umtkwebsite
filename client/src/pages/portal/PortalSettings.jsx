@@ -113,7 +113,7 @@ export default function PortalSettings() {
                   {logoBusy ? '⏳ …' : me?.user?.agency_logo ? `🔁 ${t('ပြောင်းမည်')}` : `📤 ${t('Logo တင်မည်')}`}
                 </button>
                 {me?.user?.agency_logo && (
-                  <button type="button" className="btn btn-outline btn-sm" style={{ color: 'var(--danger, #b91c1c)' }} disabled={logoBusy} onClick={removeLogo}>
+                  <button type="button" className="btn btn-outline btn-sm" style={{ color: 'var(--danger-readable, #b91c1c)' }} disabled={logoBusy} onClick={removeLogo}>
                     🗑️ {t('ဖျက်မည်')}
                   </button>
                 )}

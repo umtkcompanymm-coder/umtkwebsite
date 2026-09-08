@@ -65,7 +65,7 @@ export default function PortalListings() {
         <input className="input" style={{ maxWidth: 260 }} placeholder={t('🔍 ရှာရန်…')} value={q} onChange={(e) => setQ(e.target.value)} />
         <select className="input" style={{ maxWidth: 170 }} value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">{t('အခြေအနေ အားလုံး')}</option>
-          <option value="available">{t('ရောင်း/ငှားရန်')}</option>
+          <option value="available">{t('ရောင်းရန်/ငှားရန်')}</option>
           <option value="sold">{t('ရောင်းပြီး')}</option>
           <option value="rented">{t('ငှားပြီး')}</option>
           <option value="withdrawn">{t('ရုပ်သိမ်း')}</option>
@@ -107,7 +107,7 @@ export default function PortalListings() {
                   <td>{[p.region, p.township].filter(Boolean).join('၊ ') || '—'}</td>
                   <td>
                     <span className={`badge ${p.is_active ? 'badge-available' : 'badge-inactive'}`}>{p.is_active ? t('ဖွင့်ထား') : t('ပိတ်ထား')}</span>
-                    <div className="muted text-xs">{p.status === 'available' ? t('ရောင်း/ငှားရန်') : p.status === 'sold' ? t('ရောင်းပြီး') : p.status === 'rented' ? t('ငှားပြီး') : t('ရုပ်သိမ်း')}</div>
+                    <div className="muted text-xs">{p.status === 'available' ? (p.purpose === 'rent' ? t('ငှားရန်') : t('ရောင်းရန်')) : p.status === 'sold' ? t('ရောင်းပြီး') : p.status === 'rented' ? t('ငှားပြီး') : t('ရုပ်သိမ်း')}</div>
                   </td>
                   <td>{p.views ?? 0}</td>
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -115,7 +115,7 @@ export default function PortalListings() {
                       {p.is_active ? t('ပိတ်ရန်') : t('ဖွင့်ရန်')}
                     </button>{' '}
                     <Link to={`/portal/properties/${p.id}/edit`} className="btn btn-sm btn-outline">✏️</Link>{' '}
-                    <button className="btn btn-sm btn-outline" style={{ color: 'var(--danger,#dc2626)' }} onClick={() => del(p)}>🗑</button>
+                    <button className="btn btn-sm btn-outline" style={{ color: 'var(--danger-readable,#dc2626)' }} onClick={() => del(p)}>🗑</button>
                   </td>
                 </tr>
               ))}

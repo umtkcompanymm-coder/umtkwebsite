@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
+import ImportConfidence from '../../components/ImportConfidence.jsx';
 import PropertyForm from '../admin/PropertyForm.jsx';
 
 // ============================================================
@@ -31,6 +32,22 @@ export default function PortalSocialImport() {
     } catch (err) { toast(err.message, 'error'); }
     finally { setBusy(false); }
   };
+
+  const LAKH = 100000;
+  // parser ဖမ်းမိသော field များအတွက် confidence items
+  const confItems = parsed?.confidence ? [
+    { label: `${t('ဈေး')}${parsed.price != null ? ` — ${Math.round(parsed.price / LAKH).toLocaleString()} ${t('သိန်း')}` : ''}`, level: parsed.confidence.price || 'med', value: parsed.price != null },
+    { label: t('အမျိုးအစား'), level: parsed.confidence.type || 'med', value: !!parsed.type },
+    { label: t('ရောင်း/ငှား'), level: parsed.confidence.purpose || 'med', value: !!parsed.purpose },
+    { label: `${t('မြေအမျိုးအစား')}${parsed.land_type ? ` — ${parsed.land_type}` : ''}`, level: parsed.confidence.land_type || 'med', value: !!parsed.land_type },
+    { label: `${t('ဧရိယာ')}${parsed.area_value != null ? ` — ${parsed.area_value} ${parsed.area_unit || ''}` : parsed.dim_length ? ` — ${parsed.dim_length}×${parsed.dim_width} ${t('ပေ')}` : ''}`, level: parsed.confidence.area || 'med', value: parsed.area_value != null || !!parsed.dim_length },
+    { label: `${t('မျက်နှာမူ')}${parsed.facing ? ` — ${parsed.facing}` : ''}`, level: parsed.confidence.facing || 'med', value: !!parsed.facing },
+    { label: `${t('အထပ်')}${parsed.floors ? ` — ${parsed.floors}` : ''}`, level: parsed.confidence.floors || 'med', value: parsed.floors != null },
+    { label: `${t('အိပ်ခန်း')}${parsed.bedrooms ? ` — ${parsed.bedrooms}` : ''}`, level: parsed.confidence.bedrooms || 'med', value: parsed.bedrooms != null },
+    { label: t('နေရာ (တိုင်း/မြို့နယ်/ရပ်ကွက်)'), level: parsed.confidence.location || 'med', value: !!(parsed.region || parsed.township || parsed.ward_village) },
+    { label: `${t('အကျိုးဆောင်')}${parsed.agent_name ? ` — ${parsed.agent_name}` : ''}`, level: parsed.confidence.agent_name || 'med', value: !!parsed.agent_name },
+    { label: `${t('ဖုန်း')}${parsed.agent_phone ? ` — ${parsed.agent_phone}` : ''}`, level: parsed.confidence.phone || 'med', value: !!parsed.agent_phone },
+  ] : null;
 
   return (
     <div>
@@ -65,6 +82,7 @@ export default function PortalSocialImport() {
 
       {parsed?.is_property && (
         <div className="mt-4">
+          {confItems && <ImportConfidence items={confItems} />}
           <PropertyForm
             key={formKey}
             importMode

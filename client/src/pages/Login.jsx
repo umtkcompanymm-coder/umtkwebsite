@@ -325,7 +325,7 @@ export default function Login() {
                     <div className="field">
                       <label htmlFor="pl-r-phone">{t('ဖုန်းနံပါတ်')} *</label>
                       <FIELD icon={I.phone} id="pl-r-phone" className="input" value={reg.phone} onChange={set(setReg)('phone')} autoComplete="tel" placeholder="09xxxxxxxxx" />
-                      {reg.phone && !myanmarPhoneOk(reg.phone) && <div className="hint" style={{ color: 'var(--danger, #ef4444)' }}>{t('ဖုန်းနံပါတ် မှန်ကန်စွာ ထည့်ပါ — 09xxxxxxxxx သို့မဟုတ် +959xxxxxxxxx')}</div>}
+                      {reg.phone && !myanmarPhoneOk(reg.phone) && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('ဖုန်းနံပါတ် မှန်ကန်စွာ ထည့်ပါ — 09xxxxxxxxx သို့မဟုတ် +959xxxxxxxxx')}</div>}
                     </div>
                     <div className="field">
                       <label htmlFor="pl-r-password">{t('စကားဝှက် (အနည်းဆုံး 8 လုံး)')} *</label>

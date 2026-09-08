@@ -439,7 +439,7 @@ export default function SalesStats() {
               <div className="mt-2">
                 <div className="bold text-sm text-2 mb-2">အမှားများ ({importResult.errors.length}):</div>
                 {importResult.errors.slice(0, 10).map((e, i) => (
-                  <div key={i} className="text-sm" style={{ color: 'var(--danger)' }}>Row {e.row}: {e.message}</div>
+                  <div key={i} className="text-sm" style={{ color: 'var(--danger-readable)' }}>Row {e.row}: {e.message}</div>
                 ))}
               </div>
             )}

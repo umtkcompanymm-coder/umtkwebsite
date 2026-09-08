@@ -72,7 +72,7 @@ export default function PasswordConfirm() {
               onChange={(e) => setPw(e.target.value)}
               autoComplete="current-password"
             />
-            {err && <div className="text-sm" style={{ color: 'var(--danger)', marginTop: 8 }}>⚠️ {err}</div>}
+            {err && <div className="text-sm" style={{ color: 'var(--danger-readable)', marginTop: 8 }}>⚠️ {err}</div>}
             <div className="row" style={{ gap: 8, marginTop: 16, justifyContent: 'flex-end' }}>
               <button type="button" className="btn btn-ghost" onClick={cancel}>{t('မလုပ်တော့ပါ')}</button>
               <button type="submit" className="btn btn-primary" disabled={!pw || busy}>{busy ? t('စစ်နေသည်…') : t('✅ အတည်ပြုမည်')}</button>
