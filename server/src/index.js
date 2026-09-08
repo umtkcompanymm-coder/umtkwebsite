@@ -169,6 +169,54 @@ app.get('/uploads/photo/t/:file', (req, res, next) => {
   return res.redirect(302, '/uploads/photo/' + encodeURIComponent(file));
 });
 
+// 🛟 DB base64 fallback — /uploads/photo/:file ကို disk မှာ မတွေ့ရင် (backup restore ပြီးနောက်
+// ဒါမှမဟုတ် ဖိုင် sync လွဲခြင်း) DB ထဲမှ သိမ်းထားသော base64 (property_media.data · avatar_data ·
+// agency_logo_data · logo_data) မှ ပြန်ကျွေးသည် — schema.sql က ကတိပြုထားသော အပြုအမူ။
+// (static က disk မှာ ရှိသော ဖိုင်ကို အရင်ကျွေးပြီးမှ next() → ဤ route ရောက်သည်)
+const IMG_MIME_RE = /^image\/(jpeg|png|gif|webp|bmp|avif)$/;
+async function serveDbPhoto(req, res, next) {
+  try {
+    const file = String(req.params.file || '').replace(/[^A-Za-z0-9._-]/g, ''); // path traversal ကာကွယ်
+    if (!file || file.startsWith('thumb-')) return next();
+    const url = '/uploads/photo/' + file;
+    // 1) property photos — data column (base64)
+    let row = (await query(
+      `SELECT data, mime FROM property_media WHERE filename = $1 AND kind = 'photo' AND COALESCE(data, '') <> '' LIMIT 1`, [file]
+    )).rows[0];
+    // 2) user avatar / agency logo · agent avatar · client avatar
+    if (!row) row = (await query(
+      `SELECT COALESCE(avatar_data, agency_logo_data) AS data, COALESCE(avatar_mime, agency_logo_mime) AS mime
+         FROM users WHERE avatar = $1 OR agency_logo = $1 LIMIT 1`, [url]
+    )).rows[0];
+    if (!row) row = (await query(
+      `SELECT avatar_data AS data, avatar_mime AS mime FROM agents WHERE avatar = $1 LIMIT 1`, [url]
+    )).rows[0];
+    if (!row) row = (await query(
+      `SELECT avatar_data AS data, avatar_mime AS mime FROM clients WHERE avatar = $1 LIMIT 1`, [url]
+    )).rows[0];
+    // 3) brand logo (settings key-value)
+    if (!row) {
+      const kv = (await query(
+        `SELECT key, value FROM settings WHERE key = ANY($1::text[])`, [['logo', 'logo_data']]
+      )).rows;
+      const m = {};
+      for (const r of kv) m[r.key] = r.value;
+      if (m.logo_data && m.logo === url) row = { data: m.logo_data, mime: 'image/webp' };
+    }
+    if (!row || !row.data) return next(); // တကယ့် 404 — SPA catch-all က uploads/ ကို ကျော်နေမို့ default 404
+    const mime = IMG_MIME_RE.test(String(row.mime || '')) ? row.mime : 'application/octet-stream';
+    res.set('Content-Type', mime);
+    res.set('Cache-Control', 'public, max-age=604800');
+    res.set('X-Content-Type-Options', 'nosniff');
+    if (mime === 'application/octet-stream') res.setHeader('Content-Disposition', 'attachment');
+    return res.send(Buffer.from(row.data, 'base64'));
+  } catch (e) {
+    console.error('[uploads-db-fallback]', e.message);
+    return next();
+  }
+}
+app.get('/uploads/photo/:file', serveDbPhoto);
+
 
 
 
