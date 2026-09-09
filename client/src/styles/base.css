@@ -1618,6 +1618,28 @@ pre { max-width: 100%; overflow-x: auto; }
   border: 1px dashed color-mix(in srgb, var(--success) 45%, transparent);
   border-radius: 11px;
 }
+
+/* text-link / ghost button — ယခင် မသတ်မှတ်ထားသောကြောင့် browser default box ပေါ်နေခဲ့သည် */
+.btn-link {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 10px; margin: -2px -4px;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  color: var(--brand);
+  font-size: 13px; font-weight: 600;
+  font-family: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+.btn-link:hover {
+  background: color-mix(in srgb, var(--brand) 8%, transparent);
+  color: var(--brand-600, var(--brand));
+}
+.btn-link:active { transform: translateY(0.5px); }
+.btn-link:disabled { opacity: 0.5; cursor: not-allowed; }
 .pl-terms svg { flex: 0 0 auto; margin-top: 1px; color: var(--success); }
 
 .pl-note { display: flex; justify-content: center; gap: 10px; margin-top: 18px; font-size: 12.5px; }
