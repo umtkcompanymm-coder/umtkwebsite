@@ -428,14 +428,14 @@
      lightbox → ~108px — watermark သေးသင့်တင့်စွာ မြင်ရပြီး ပုံကို မလွှမ်းမိုး)
      !important — .pc-img img / .site-detail-hero img ကဲ့သို့ width:100% / min-height:300px ကဲ့သို့
      ဆွဲဆန့်သော rule များကို အနိုင်ရရန် */
-  width: 12% !important;
+  width: 14% !important;
   height: auto !important;
   aspect-ratio: 1 / 1;
-  max-width: 120px;
-  max-height: 120px;
+  max-width: 150px;
+  max-height: 150px;
   /* min — ပုံသေးများတွင် (gallery ဘေးပုံ ~200px) ပင် logo ရှင်းရှင်း မြင်ရရန် */
-  min-width: 44px !important;
-  min-height: 44px !important;
+  min-width: 48px !important;
+  min-height: 48px !important;
   object-fit: contain;
   /* background chip မပါ — logo ပွင့်လင်းမြင်သာစွာ photo ပေါ်တွင် တိုက်ရိုက် */
   opacity: 0.92; /* ပုံကို မလွှမ်းမိုးရန် အနည်းငယ် ဖျော့ */
@@ -444,20 +444,20 @@
 }
 .wm-logo.tr { top: 12px; right: 12px; }
 .wm-logo.tl { top: 14px; left: 14px; }
-/* cards — အနည်းငယ် သေး + ပိုဖျော့ (hero/lightbox/gallery တို့က မူလ အတိုင်း) */
+/* cards — base ထက် အနည်းငယ် သေး (hero/lightbox/gallery တို့က base အတိုင်း) */
 .prop-card .wm-logo {
-  width: 11% !important;
-  min-width: 38px !important;
-  min-height: 38px !important;
+  width: 13% !important;
+  min-width: 46px !important;
+  min-height: 46px !important;
   opacity: 0.9;
 }
 /* mobile — ကတ်များ ပိုသေးလာ၍ watermark ထပ်ကျုံ့ · အသေးဆုံး ဖုန်း (≤480px) တွင် ကတ်ပေါ် watermark ဖျောက်
    (hero/lightbox/gallery မှာ ပုံကြီးမို့ ဆက်ပြမည်) */
 @media (max-width: 640px) {
   .prop-card .wm-logo {
-    width: 10% !important;
-    min-width: 32px !important;
-    min-height: 32px !important;
+    width: 12% !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
     opacity: 0.85;
   }
 }
