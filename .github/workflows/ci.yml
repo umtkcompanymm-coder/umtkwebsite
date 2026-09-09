@@ -24,7 +24,12 @@ jobs:
           # jsdom 30 / undici 8 (client devDeps) require Node >= 22 — Node 20 crashes vitest workers
           node-version: 24
           cache: npm
-          cache-dependency-path: client/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+
+      - name: Install repo-root deps (zod for shared/schemas.js)
+        run: npm ci
 
       - name: Install client deps
         working-directory: client

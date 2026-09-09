@@ -79,9 +79,10 @@ git clone https://github.com/heinzawkomhzk-glitch/umtkrealestate.git
 cd umtkrealestate
 ```
 
-### အဆင့် ၂ — Server setup
+### အဆင့် ၂ — Repo-root + Server setup
 
 ```bash
+npm install          # repo-root ရှိ shared/ (Zod schemas) အတွက် zod — မဖြစ်မနေ (client/server tests + build လိုအပ်)
 cd server
 cp .env.example .env
 # .env ဖိုင် ဖွင့်ပြီး သင့် PostgreSQL password ထည့်ပါ:
@@ -279,7 +280,7 @@ Deploy ဘက်တွင် ပြင်သင့်သည်:
 
 ဒီ project ကို တခြားသူ (Programmer / AI) ယူသွားပြီး ဆက်လုပ်ရန် — ၅ မိနစ်အတွင်း စတင်နိုင်သည်:
 
-1. **Clone + setup:** `git clone <repo> && cd server && cp .env.example .env` → `.env` ထဲ PostgreSQL password ထည့်ပါ
+1. **Clone + setup:** `git clone <repo> && npm install && cd server && cp .env.example .env` → `.env` ထဲ PostgreSQL password ထည့်ပါ
 2. **DB:** `npm install && npx puppeteer browsers install chrome && npm run setup && npm run seed`
 3. **Server:** `npm start` (http://localhost:3001) · **Client:** `cd ../client && npm install && npm run dev` (http://localhost:5173)
 4. **Login:** `admin` / `admin123` (ပထမဆုံး login ပြီး password ချက်ချင်း ပြောင်းပါ)
