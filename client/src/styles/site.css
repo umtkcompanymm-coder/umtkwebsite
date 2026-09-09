@@ -342,7 +342,10 @@
   display: flex;
   gap: 16px;
   overflow-x: auto;
-  padding: 4px 2px 14px;
+  /* padding-top 20px — overflow-x:auto က vertical ပါ clip လုပ်သောကြောင့် neon ring ၏ drop-shadow glow
+     (blur ~15px) ကို ထိပ်နားတွင် မဖြတ်ရန် နေရာလွတ် ပေးရသည် · ကတ်၏ translateY(-3px) ပါ ထည့်တွက်ထား
+     (အရင် 4px ဆိုလျှင် glow ပြုတ်ပြီး comet က ထိပ်ကို ဖြတ်ချိန် "ပျောက်သွားသလို" ဖြစ်သည်) */
+  padding: 20px 2px 14px;
   scroll-snap-type: x mandatory;
   -webkit-overflow-scrolling: touch;
 }
@@ -385,15 +388,12 @@
   background: linear-gradient(180deg, #fffbeb 0%, #ffffff 55%);
   border-radius: 0 0 16px 16px;
 }
-/* ⭐ Featured strip — neon border: ရွှေရောင် gold head (အရှေ့ဆုံး) + နောက်ဘက် တစ်ဖက်တည်းသာ ဖျော့သော
-   light tail (Head---------------------tail) · **element ကို လှည့်မထားပါ** — ဘောင်ပုံစံ (rounded-rect ring)
-   က သော့ခတ်ထားပြီး conic-gradient ရဲ့ angle (--feat-neon-a) ကိုသာ @property ဖြင့် Clockwise လှည့်သည်
-   (element rotate() နည်းက ဘောင်တစ်ခုလုံး လည်နေသလို ထင်ရသည် — မသုံးတော့) · tail က 55° တိုချုပ်ထား
-   (comet တစ်ခုတည်းလို ရှင်းရှင်း မြင်ရအောင်) · ကျန်ဘောင်တစ်လျှောက် ဖျော့သော gold base line (0.07)
-   · @property မပံ့ပိုးသော browser တွင် solid gold line သာ ကျန် — graceful fallback */
-@property --feat-neon-a {
+/* ⭐ Featured strip — gold neon tracing ring (မူလပုံစံ — ဥပမာပုံအတိုင်း ဘောင်တစ်လျှောက် အလင်းရောင်
+   လိုက်ပြေးသည်) · `from var(--feat-a)` ဖြင့် လှည့်သောကြောင့် stops များ static — seam (ပတ်ပြီး ပြန်စ)
+   မှာ လုံးဝ ချောမွေ့ · @property မပံ့ပိုးသော browser တွင် static gold border သာ ကျန်ရစ်သည် (graceful) */
+@property --feat-a {
   syntax: '<angle>';
-  initial-value: 60deg;
+  initial-value: 0deg;
   inherits: false;
 }
 .site-page .feat-strip .prop-card {
@@ -404,39 +404,22 @@
   position: absolute; inset: 0;
   border-radius: inherit;
   padding: 1.5px;
-  /* from 0deg — angle 0 = ထိပ် (12 o'clock), clockwise · head (gold #f59e0b → #ffc933) က var(--feat-neon-a)
-     (0° → 360° တစ်ပတ်လုံး — leading edge) · tail က head နောက်မှ 55° အတွင်း pale light (#fff6da) ဖျော့ဖျော့
-     မှိန်သွားသည် · head ရှေ့ 12° အတွင်း base သို့ ချက်ချင်း ပြန် (tail မရှိ) */
-  background: conic-gradient(from 0deg,
-    rgba(255, 190, 80, 0.07) 0deg,
-    rgba(255, 190, 80, 0.07) calc(var(--feat-neon-a) - 60deg),
-    rgba(255, 248, 225, 0.25) calc(var(--feat-neon-a) - 45deg),
-    rgba(255, 250, 230, 0.50) calc(var(--feat-neon-a) - 28deg),
-    #fff6da calc(var(--feat-neon-a) - 14deg),
-    #ffe9b0 calc(var(--feat-neon-a) - 7deg),
-    #ffd35e calc(var(--feat-neon-a) - 3deg),
-    #f59e0b var(--feat-neon-a),
-    #ffc933 calc(var(--feat-neon-a) + 4deg),
-    rgba(255, 211, 94, 0.5) calc(var(--feat-neon-a) + 8deg),
-    rgba(255, 190, 80, 0.07) calc(var(--feat-neon-a) + 12deg),
-    rgba(255, 190, 80, 0.07) 360deg);
-  /* glow — ရွှေရောင် bloom — ပါးလွှာ (repaint မြန်စေရန် တစ်ထပ်တည်း) */
-  filter: drop-shadow(0 0 3px rgba(255, 200, 100, 0.8));
+  background: conic-gradient(from var(--feat-a),
+    transparent 0deg 250deg,
+    rgba(251, 191, 36, 0.5) 285deg,
+    #fbbf24 305deg,
+    #fde68a 322deg,
+    #f59e0b 336deg,
+    transparent 360deg);
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask-composite: exclude;
-  animation: featNeonSweep 3.5s linear infinite;
+  animation: feat-trace 3.2s linear infinite;
   pointer-events: none;
   z-index: 2;
 }
-@keyframes featNeonSweep {
-  /* 0°→360° မဟုတ်ဘဲ 60°→420° — ပတ်ပြီး ပြန်ကျသည့် seam မှာ tail stops များ negative ဖြစ်၍
-     clamp (tail ပျောက်ပြီး ထိပ်အလယ်တွင် ပြန်ထွက်သလို ဖြစ်ခြင်း) ကို ရှောင်ရန် · 60° ≡ 420° ဖြစ်၍
-     head/tail နေရာ အတိအကျ တူညီ → ချောမွေ့သော ဆက်တိုက် ပတ်ခြင်း */
-  from { --feat-neon-a: 60deg; }
-  to { --feat-neon-a: 420deg; }
-}
+@keyframes feat-trace { to { --feat-a: 360deg; } }
 /* ⭐ Featured strip — star က bottom-left (logo watermark က top-right မူလနေရာ) · neon border ကပင် premium ကို ပြပြီးသား */
 .site-page .feat-strip .prop-card .pc-star {
   position: absolute; bottom: 10px; left: 10px; z-index: 3;
