@@ -48,9 +48,8 @@ function PropCard({ p }) {
             const el = e.currentTarget;
             if (el.naturalHeight > el.naturalWidth * 1.05) setPortrait(true);
           }} />
-        {featuredActive
-          ? <span className="pc-star" title={t('ထိပ်တန်း')} aria-hidden="true">⭐</span>
-          : (s.logo && wmOn && <img className="wm-logo tr" src={s.logo} alt="" aria-hidden="true" />)}
+        {s.logo && wmOn && <img className="wm-logo tr" src={s.logo} alt="" aria-hidden="true" />}
+        {featuredActive && <span className="pc-star" title={t('ထိပ်တန်း')} aria-hidden="true">⭐</span>}
         <span className={`pc-badge ${p.purpose === 'rent' ? 'rent' : ''}`}>
           {p.purpose === 'rent' ? t('ငှားရန်') : p.purpose === 'both' ? t('ရောင်း/ငှား') : t('ရောင်းရန်')}
         </span>

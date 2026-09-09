@@ -409,9 +409,9 @@
   z-index: 2;
 }
 @keyframes feat-trace { to { --feat-a: 360deg; } }
-/* ⭐ Featured strip — စာသားပါ badge အစား ထောင့်ရှိ star (neon border ကပင် premium ကို ပြပြီးသား) */
+/* ⭐ Featured strip — star က bottom-left (logo watermark က top-right မူလနေရာ) · neon border ကပင် premium ကို ပြပြီးသား */
 .site-page .feat-strip .prop-card .pc-star {
-  position: absolute; top: 12px; right: 12px; z-index: 3;
+  position: absolute; bottom: 10px; left: 10px; z-index: 3;
   width: 38px; height: 38px;
   display: flex; align-items: center; justify-content: center;
   font-size: 19px;
