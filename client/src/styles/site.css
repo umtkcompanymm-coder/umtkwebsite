@@ -393,7 +393,7 @@
    · @property မပံ့ပိုးသော browser တွင် solid gold line သာ ကျန် — graceful fallback */
 @property --feat-neon-a {
   syntax: '<angle>';
-  initial-value: 0deg;
+  initial-value: 60deg;
   inherits: false;
 }
 .site-page .feat-strip .prop-card {
@@ -431,8 +431,11 @@
   z-index: 2;
 }
 @keyframes featNeonSweep {
-  from { --feat-neon-a: 0deg; }
-  to { --feat-neon-a: 360deg; }
+  /* 0°→360° မဟုတ်ဘဲ 60°→420° — ပတ်ပြီး ပြန်ကျသည့် seam မှာ tail stops များ negative ဖြစ်၍
+     clamp (tail ပျောက်ပြီး ထိပ်အလယ်တွင် ပြန်ထွက်သလို ဖြစ်ခြင်း) ကို ရှောင်ရန် · 60° ≡ 420° ဖြစ်၍
+     head/tail နေရာ အတိအကျ တူညီ → ချောမွေ့သော ဆက်တိုက် ပတ်ခြင်း */
+  from { --feat-neon-a: 60deg; }
+  to { --feat-neon-a: 420deg; }
 }
 /* ⭐ Featured strip — star က bottom-left (logo watermark က top-right မူလနေရာ) · neon border ကပင် premium ကို ပြပြီးသား */
 .site-page .feat-strip .prop-card .pc-star {
