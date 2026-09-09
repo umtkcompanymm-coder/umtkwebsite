@@ -115,9 +115,11 @@ const DEFAULTS = {
 
 
 
-// Public settings (no auth needed) — SMTP လျှို့ဝှက်များကို ဝင်ထားသူ (admin) မှသာ ပြသည်
+// Public settings (no auth needed) — လျှို့ဝှက်ချက်များကို role='admin' မှသာ ပြသည်
+// (C-1 fix — ယခင်က ဝင်ထားသော user တိုင်း (customer/agent ပါ) SMTP/cloud/AI secrets ရသည်)
 function optionalAuth(req, res, next) {
-  // session cookie (httpOnly) သို့မဟုတ် Bearer token ဖြင့် ဝင်ထားသူကိုသာ SMTP secret ပြသည်
+  // session cookie (httpOnly) သို့မဟုတ် Bearer token ဖြင့် ဝင်ထားသူကို req.user ထဲ ထည့်သည် —
+  // role စစ်ခြင်းကို GET handler တွင် ပြုလုပ်သည် (admin မှသာ secrets)
   const token = getTokenFromReq(req);
   if (token) {
     try { req.user = jwt.verify(token, getSecret()); } catch {}
@@ -150,16 +152,26 @@ router.get('/', optionalAuth, shortCache(30 * 1000, 'settings'), async (req, res
   delete s.logo_mime;
   // 🔐 zip_password (admin စကားဝှက်) ကို API မှ ဘယ်တော့မှ မပြန် (လုံခြုံရေး — plaintext admin password)
   delete s.zip_password;
-  if (!req.user) {
-    for (const k of SMTP_PRIVATE_KEYS) s[k] = ''; // public — SMTP အကုန်ဖျောက်
-    for (const k of Object.keys(s)) {
-      if (!PUBLIC_SETTINGS.includes(k)) delete s[k]; // public — admin-သာ fields ဖယ် (payload သေးရန်)
+  // 🔐 Credential keys — SMTP_PRIVATE_KEYS ပြင်၍ admin မဟုတ်သူများအတွက် ထပ်မံ ဖျောက်ရန်
+  // (smtp_pass / mail_api_key များကို SMTP_PRIVATE_KEYS တွင် ပြီးသား — ဤဟာများမှာ
+  //  Telegram bot token · MEGA password · Gemini API key · Google Maps key)
+  const CREDENTIAL_KEYS = ['tg_token', 'mega_password', 'gemini_api_key', 'google_maps_api_key'];
+  const isAdmin = req.user?.role === 'admin';
+  if (!isAdmin) {
+    // C-1 fix — non-admin (anonymous + ဝင်ထားသော staff/agent/customer) အတွက်
+    // လျှို့ဝှက်ချက်အားလုံး ဖျောက်သည် (SMTP/cloud/AI credentials မပေါက်ကြားစေရန်)
+    for (const k of SMTP_PRIVATE_KEYS) s[k] = '';
+    for (const k of CREDENTIAL_KEYS) s[k] = '';
+    if (!req.user) {
+      for (const k of Object.keys(s)) {
+        if (!PUBLIC_SETTINGS.includes(k)) delete s[k]; // anonymous — payload သေး
+      }
     }
   }
-  // authenticated — SMTP secrets ပါသော full payload ကို browser cache (heuristic caching အပါအဝင်)
-  // တွင် မသိမ်းစေရန် — secret ပေါက်ခြင်း သို့မဟုတ် anonymous request သို့ ပြန်ကျွေးခြင်း ရှောင်။
-  // (anonymous cached response သည် shortCache မှ Vary: Cookie + public, max-age=30 ရပြီးသား)
-  if (req.user) res.set('Cache-Control', 'private, no-store');
+  // Secrets ပါသော full payload ကို admin မှသာ ရသည် — browser cache (heuristic caching
+  // အပါအဝင်) တွင် မသိမ်းစေရန် no-store။ (non-admin response သည် shortCache မှ
+  // Vary: Cookie + public, max-age=30 ရပြီးသား — secrets မပါသောကြောင့် ဘေးကင်း)
+  if (isAdmin) res.set('Cache-Control', 'private, no-store');
   res.json({ settings: s });
 });
 

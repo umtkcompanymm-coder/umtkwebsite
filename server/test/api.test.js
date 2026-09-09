@@ -935,6 +935,41 @@ describe('Security — all upload routes magic-byte coverage', () => {
     // client က logo_data (base64 47KB+) ကို မသုံး — settings page loading မြန်ရန် GET တွင် မပို့ရ
     assert.ok(!('logo_data' in r.body.settings), 'logo_data must NOT be sent to client');
     assert.ok(!('logo_mime' in r.body.settings), 'logo_mime must NOT be sent to client');
+    // 🔐 C-1 — admin သာ secrets အစစ်များကို မြင်ရမည် (test DB တွင် ထည့်ထားသော တန်ဖိုးများ)
+    assert.equal(r.body.settings.smtp_pass, 'smtp-secret-test', 'admin must see real smtp_pass');
+    assert.equal(r.body.settings.tg_token, 'tg-secret-test', 'admin must see real Telegram token');
+    assert.equal(r.body.settings.gemini_api_key, 'gemini-secret-test', 'admin must see real Gemini key');
+    assert.equal(r.body.settings.google_maps_api_key, 'maps-secret-test', 'admin must see real Maps key');
+  });
+
+  it('GET /api/settings (non-admin staff) — C-1 fix: SMTP/cloud/AI secrets အားလုံး ဖျောက်သည်', async () => {
+    const r = await request(port, '/api/settings', { cookie: staffCookie });
+    assert.equal(r.status, 200);
+    const s = r.body.settings;
+    assert.ok(s, 'settings object expected');
+    // secrets — key ရှိသော်လည်း value '' သာ (settings form က config အခြားနေရာ ဆက်မြင်နိုင်)
+    for (const k of ['smtp_enabled', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from',
+      'notify_email', 'mail_api', 'mail_api_key', 'mail_from_email', 'mail_from_name',
+      'tg_token', 'mega_password', 'gemini_api_key', 'google_maps_api_key']) {
+      assert.ok(k in s, `key ${k} present for authenticated non-admin`);
+      assert.equal(String(s[k]), '', `secret key ${k} must be blanked for non-admin`);
+    }
+    // non-secret config များ ဆက်မြင်ရမည် (admin settings page non-admin အတွက်)
+    assert.equal(s.company_name, 'Test Co');
+    assert.ok('monetization_mode' in s, 'non-secret config still visible');
+    assert.ok(!('logo_data' in s), 'logo_data must NOT be sent');
+  });
+
+  it('GET /api/settings (anonymous) — secrets keys လုံးဝ မပါ (public list သာ)', async () => {
+    const r = await request(port, '/api/settings');
+    assert.equal(r.status, 200);
+    const s = r.body.settings;
+    assert.ok(s, 'settings object expected');
+    for (const k of ['smtp_pass', 'smtp_host', 'smtp_user', 'tg_token', 'mega_password',
+      'gemini_api_key', 'google_maps_api_key', 'monetization_mode']) {
+      assert.ok(!(k in s), `anonymous must NOT receive key ${k}`);
+    }
+    assert.equal(s.company_name, 'Test Co', 'public settings still served');
   });
 
   it('POST /api/settings/logo — HTML disguised as image → 400', async () => {

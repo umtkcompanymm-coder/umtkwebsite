@@ -72,8 +72,15 @@ export async function setupTestDb() {
   await db.query(schema);
 
   // settings — OTP ပိတ် (login က token ချက်ချင်းပြန်) + code prefix တည်ငြိမ်စေရန်
+  // + 🔐 C-1 regression: secrets များကို test DB တွင် ထည့်ထား — admin သာ မြင်ရမည်
+  //   (non-admin က '' ဖြစ်နေလျှင်/ပျောက်နေလျှင် မှန်သည် · admin က တန်ဖိုးအစစ် ရမည်)
   await db.query(
-    `INSERT INTO settings (key, value) VALUES ('otp_enabled','0'),('code_prefix','TEST'),('company_name','Test Co') ON CONFLICT (key) DO NOTHING`
+    `INSERT INTO settings (key, value) VALUES
+       ('otp_enabled','0'),('code_prefix','TEST'),('company_name','Test Co'),
+       ('smtp_pass','smtp-secret-test'),('smtp_host','smtp.test.example'),('mail_api_key','mail-api-secret-test'),
+       ('tg_token','tg-secret-test'),('mega_password','mega-secret-test'),
+       ('gemini_api_key','gemini-secret-test'),('google_maps_api_key','maps-secret-test')
+     ON CONFLICT (key) DO NOTHING`
   );
 
   // Yangon မြို့နယ်/ရပ်ကွက် နမူနာ — social-import parser ရဲ့ နေရာ ကိုက်စစ်မှု အတွက်
