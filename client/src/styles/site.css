@@ -378,6 +378,37 @@
 .site-page .feat-strip .prop-card .pc-body {
   background: linear-gradient(180deg, #fffbeb 0%, #ffffff 55%);
 }
+/* ⭐ Featured strip — gold neon tracing ring (ဥပမာပုံအတိုင်း — ဘောင်တစ်လျှောက် အလင်းရောင် လိုက်ပြေးသည်) ·
+   @property မပံ့ပိုးသော browser တွင် static gold border သာ ကျန်ရစ်သည် (graceful) */
+@property --feat-a {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+.site-page .feat-strip .prop-card {
+  position: relative;
+}
+.site-page .feat-strip .prop-card::after {
+  content: '';
+  position: absolute; inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(from var(--feat-a),
+    transparent 0deg 250deg,
+    rgba(251, 191, 36, 0.5) 285deg,
+    #fbbf24 305deg,
+    #fde68a 322deg,
+    #f59e0b 336deg,
+    transparent 360deg);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  animation: feat-trace 3.2s linear infinite;
+  pointer-events: none;
+  z-index: 2;
+}
+@keyframes feat-trace { to { --feat-a: 360deg; } }
 /* Company Logo overlay — photo ပြချိန်တွင် ထောင့်မှာ ပြသည် (upload ချိန်တွင် ဖိုင်ထဲ မရိုက်တော့ပါ ·
    download ချိန်တွင် server /api/public/download-photo က ဖိုင်ထဲ ရိုက်သွင်းသည်) */
 .wm-logo {
