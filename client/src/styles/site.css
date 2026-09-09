@@ -406,11 +406,15 @@
   /* padding 2.5px — ring အထူ: 1.5px က zoom အောက်တွင် 1px အထိ snap ဖြစ်ပြီး ထောင့်များတွင်
      မီးက ပါး/မှိန် ဖြစ်နေသည် · 2.5px band က solid ပေါ်ပြီး neon tube လို ထင်ရှားသည် */
   padding: 2.5px;
+  /* Head---------------------tail: head ၁ ခုတည်း (ရွှေရောင် #f59e0b — အရှေ့ဆုံး) → နောက်ကို သွားရင်
+     ရွှေ (#ffd35e) → ဖျော့ရွှေ (#ffe9b0) → အဖြူ (#fff) → ဖျော့ဖျော့အဖြူ (0.45) → ပျောက် —
+     tail က တဖြည်းဖြည်း ဖြူသွားပြီး မှိန်သည် · head နောက် (336°–360°) မှာ ချက်ချင်း ပြတ် */
   background: conic-gradient(from var(--feat-a),
-    transparent 0deg 250deg,
-    rgba(251, 191, 36, 0.5) 285deg,
-    #fbbf24 305deg,
-    #fde68a 322deg,
+    transparent 0deg 265deg,
+    rgba(255, 250, 240, 0.45) 278deg,
+    #fff 292deg,
+    #ffe9b0 308deg,
+    #ffd35e 324deg,
     #f59e0b 336deg,
     transparent 360deg);
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
