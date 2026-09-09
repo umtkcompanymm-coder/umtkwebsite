@@ -61,7 +61,9 @@ export default function PortalLayout() {
           <div className="sidebar-logo">
             {me?.user?.agency_logo
               ? <img src={me.user.agency_logo} alt="logo" style={{ objectFit: 'contain' }} />
-              : settings?.logo ? <img src={settings.logo} alt="logo" /> : <span>🏪</span>}
+              : settings?.logo
+                ? <img src={settings.logo} alt="logo" />
+                : <img src="/icons/umtk-logo.png" alt={settings?.company_name || 'UMTK Real Estate'} />}
           </div>
           <div className="name">{t('ကုမ္ပဏီ/အကျိုးဆောင် Portal')}</div>
           <div className="sub">{me?.user?.agency_name || me?.user?.full_name || settings?.tagline || ''}</div>
