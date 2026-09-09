@@ -374,6 +374,8 @@ const EN = {
   'Free = ၃ ခု · ⭐ Paid = အကန့်အသတ်မဲ့ — ဂဏန်းထည့်ပါက ထိုအကောင့်အတွက် သီးသန့် သတ်မှတ်သည်': 'Free = 3 · ⭐ Paid = unlimited — enter a number to set a custom cap for this account.',
   'ထိပ်တန်း': 'Featured',
   'ထိပ်တန်း စာရင်းများ': 'Top Listings',
+  'မြေပုံ & ဧရိယာ': 'Map & Area',
+  'ခြံကွက်ဆွဲ၍ ဧက/စတုရန်းပေ တိကျစွာ တွက်ပေးသည်': 'Draw your plot on the map — acres & sq.ft calculated accurately',
   'ရက်အထိ': 'until',
   'ရက် ကျန်': 'days left',
   'ယနေ့ ကုန်ဆုံး': 'ends today',

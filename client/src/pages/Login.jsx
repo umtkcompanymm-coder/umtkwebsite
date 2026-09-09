@@ -45,7 +45,9 @@ const FEATURES = [
   { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>🏠</span>, title: 'Property CRM', desc: 'စာရင်း · ဓာတ်ပုံ · မြေပုံ အားလုံး တစ်နေရာတည်းတွင်' },
   { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>📊</span>, title: 'Dashboard & Reports', desc: 'ရောင်းဝယ်မှု · စာရင်းဇယားများ ချက်ချင်း ကြည့်ရန်' },
   { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>🏪</span>, title: 'ကုမ္ပဏီ/အကျိုးဆောင် Portal', desc: 'စာရင်းအသစ် တင်ခြင်း — လုံးဝ အခမဲ့' },
-  { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>🔐</span>, title: '2FA Security', desc: 'Authenticator / Email / Telegram နှစ်ဆင့် လုံခြုံရေး' },
+  { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>🗺️</span>, title: 'မြေပုံ & ဧရိယာ', desc: 'ခြံကွက်ဆွဲ၍ ဧက/စတုရန်းပေ တိကျစွာ တွက်ပေးသည်' },
+  // လုံခြုံရေး ကတ်များ (2FA/Authenticator/Telegram…) ကို public login မှာ မပြ —
+  // အကောင့်ဝင်ရန် နည်းလမ်းအသေးစိတ်ကို ပြင်ပလူ မသိစေရန် (phishing/social-engineering လျှော့)
 ];
 
 export default function Login() {
