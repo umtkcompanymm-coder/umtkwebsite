@@ -147,7 +147,8 @@ app.use('/uploads', (req, res, next) => {
 // ပြန်စစ်ပြီး (revalidate) ပြောင်းထားသော ဖိုင်ကို ချက်ချင်းမြင်ရသည်
 // 🔐 Sensitive document guard (H-2 fix) — /uploads/document/* ကို auth မလိုဘဲ ဒေါင်းလုဒ်လို့မရအောင်:
 //  · property_media (website property docs) + knowledge_files (public knowledge articles) → public အတိုင်း
-//  · client_media (ID card / စာချုပ်) → clients.view · transaction_media (contracts) → transactions.view
+//  · client_media (ID card / စာချုပ်) → staff (clients.view) သို့မဟုတ် ပိုင်ရှင် agent (clients.assigned_to)
+//  · transaction_media (contracts) → staff (transactions.view) သို့မဟုတ် ပိုင်ရှင် agent (t.created_by / client.assigned_to)
 //  · unknown file → 404 (filename မသိ၍ guess လုပ်လို့မရ — timestamp+random)
 // photo/video များကို public အတိုင်း ထား (website ပေါ်တွင် လိုအပ်) — audit H-2 အတိုင်း
 // ⚠️ express.static မတိုင်မီ မှတ်ပုံတင်ရမည် (static က ဖိုင်ရှိလျှင် guard ကို မရောက်ဘဲ ကျွေးသည်)
@@ -159,12 +160,33 @@ app.use('/uploads/document', async (req, res, next) => {
     // public by design — website ပေါ်မှာ တင်ပြသော property docs + knowledge attachments
     if (await q1('SELECT 1 FROM property_media WHERE filename = $1 AND kind = $2 LIMIT 1', [file, 'document'])) return next();
     if (await q1('SELECT 1 FROM knowledge_files WHERE filename = $1 LIMIT 1', [file])) return next();
-    // protected — client/transaction documents → login + permission
-    if (await q1('SELECT 1 FROM client_media WHERE filename = $1 AND kind = $2 LIMIT 1', [file, 'document'])) {
-      return requireAuth(req, res, (err) => (err ? next(err) : requirePerm('clients.view')(req, res, () => next())));
+    // protected — client documents: staff (clients.view) သို့မဟုတ် ပိုင်ရှင် agent (assigned_to)
+    const cm = await q1(
+      `SELECT c.assigned_to FROM client_media cm
+       JOIN clients c ON c.id = cm.client_id
+       WHERE cm.filename = $1 AND cm.kind = $2 LIMIT 1`, [file, 'document']
+    );
+    if (cm) {
+      // requireAuth က req.user ကို ဖြည့်ပေးသည် (uploads path မှာ global auth မရှိ)
+      return requireAuth(req, res, async (err) => {
+        if (err) return next(err);
+        if (req.user.role === 'agent' && cm.assigned_to === req.user.id) return next();
+        return requirePerm('clients.view')(req, res, () => next());
+      });
     }
-    if (await q1('SELECT 1 FROM transaction_media WHERE filename = $1 AND kind = $2 LIMIT 1', [file, 'document'])) {
-      return requireAuth(req, res, (err) => (err ? next(err) : requirePerm('transactions.view')(req, res, () => next())));
+    // protected — transaction contracts: staff (transactions.view) သို့မဟုတ် ပိုင်ရှင် agent (created_by / client.assigned_to)
+    const tm = await q1(
+      `SELECT t.created_by, c.assigned_to FROM transaction_media tm
+       JOIN transactions t ON t.id = tm.transaction_id
+       LEFT JOIN clients c ON c.id = t.client_id
+       WHERE tm.filename = $1 AND tm.kind = $2 LIMIT 1`, [file, 'document']
+    );
+    if (tm) {
+      return requireAuth(req, res, async (err) => {
+        if (err) return next(err);
+        if (req.user.role === 'agent' && (tm.created_by === req.user.id || tm.assigned_to === req.user.id)) return next();
+        return requirePerm('transactions.view')(req, res, () => next());
+      });
     }
     return res.status(404).json({ error: 'Not found' });
   } catch (e) {

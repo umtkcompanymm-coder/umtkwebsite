@@ -13,6 +13,7 @@ import {
   request, login, serverLogs,
 } from './helpers.js';
 import { matchesMagic } from '../src/middleware/upload.js';
+import bcrypt from 'bcryptjs';
 import { readSheet, xlsxBuffer } from '../src/lib/excel.js';
 import AdmZip from 'adm-zip';
 import { ZipReader, BlobReader, Uint8ArrayWriter } from '@zip.js/zip.js/index-native.js';
@@ -3570,6 +3571,8 @@ describe('H-2 — uploads/document auth guard', () => {
   const cliFile = `h2_cli_${Date.now()}.pdf`;
   const txFile = `h2_tx_${Date.now()}.pdf`;
   let dbc;
+  let ownerAgentCookie;
+  let otherAgentCookie;
 
   before(async () => {
     fs.mkdirSync(docDir, { recursive: true });
@@ -3581,17 +3584,40 @@ describe('H-2 — uploads/document auth guard', () => {
     dbc = new pg.Client({ connectionString: url.toString() });
     await dbc.connect();
 
+    // ပိုင်ရှင် agent + မပိုင်သော agent — clients.assigned_to / transactions.created_by ဖြင့် စစ်ရန်
+    const agents = [
+      ['h2owner', 'h2owner123', 'H2 Owner Agent', 'agent'],
+      ['h2other', 'h2other123', 'H2 Other Agent', 'agent'],
+    ];
+    for (const [uname, pass, full, role] of agents) {
+      await dbc.query(
+        `INSERT INTO users (username, password_hash, full_name, role, permissions) VALUES ($1,$2,$3,$4,'{}')`,
+        [uname, bcrypt.hashSync(pass, 10), full, role]
+      );
+    }
+    const [owner, other] = await Promise.all([
+      login(port, 'h2owner', 'h2owner123'),
+      login(port, 'h2other', 'h2other123'),
+    ]);
+    ownerAgentCookie = owner.cookie;
+    otherAgentCookie = other.cookie;
+    if (!ownerAgentCookie) throw new Error(`h2owner login failed: ${JSON.stringify(owner.body)}`);
+    if (!otherAgentCookie) throw new Error(`h2other login failed: ${JSON.stringify(other.body)}`);
+
+    const ownerId = (await dbc.query(`SELECT id FROM users WHERE username = 'h2owner'`)).rows[0].id;
+
     const prop = await dbc.query(
       `INSERT INTO properties (title, type, price, status) VALUES ('H2 prop','house',100000000,'available') RETURNING id`
     );
     const propId = prop.rows[0].id;
     const cli = await dbc.query(
-      `INSERT INTO clients (name, type, status) VALUES ('H2 client','buyer','new') RETURNING id`
+      `INSERT INTO clients (name, type, status, assigned_to) VALUES ('H2 client','buyer','new',$1) RETURNING id`,
+      [ownerId]
     );
     const clientId = cli.rows[0].id;
     const tx = await dbc.query(
-      `INSERT INTO transactions (property_id, client_id, kind, price) VALUES ($1,$2,'sale',50000000) RETURNING id`,
-      [propId, clientId]
+      `INSERT INTO transactions (property_id, client_id, kind, price, created_by) VALUES ($1,$2,'sale',50000000,$3) RETURNING id`,
+      [propId, clientId, ownerId]
     );
     const txId = tx.rows[0].id;
 
@@ -3646,5 +3672,27 @@ describe('H-2 — uploads/document auth guard', () => {
   it('unknown document filename → 404 (no existence disclosure)', async () => {
     const r = await request(port, `/uploads/document/no_such_${Date.now()}.pdf`);
     assert.equal(r.status, 404);
+  });
+
+  it('owning agent (clients.assigned_to) can download the client document (200)', async () => {
+    const r = await request(port, `/uploads/document/${cliFile}`, { cookie: ownerAgentCookie });
+    assert.equal(r.status, 200, 'owning agent gets their client doc');
+    assert.match(String(r.body ?? ''), /h2-test/);
+  });
+
+  it('owning agent (transactions.created_by) can download the transaction contract (200)', async () => {
+    const r = await request(port, `/uploads/document/${txFile}`, { cookie: ownerAgentCookie });
+    assert.equal(r.status, 200, 'owning agent gets their contract');
+    assert.match(String(r.body ?? ''), /h2-test/);
+  });
+
+  it('non-owning agent cannot download another agent\'s client document (403)', async () => {
+    const r = await request(port, `/uploads/document/${cliFile}`, { cookie: otherAgentCookie });
+    assert.equal(r.status, 403, 'other agent lacks clients.view + ownership');
+  });
+
+  it('non-owning agent cannot download another agent\'s transaction contract (403)', async () => {
+    const r = await request(port, `/uploads/document/${txFile}`, { cookie: otherAgentCookie });
+    assert.equal(r.status, 403, 'other agent lacks transactions.view + ownership');
   });
 });
