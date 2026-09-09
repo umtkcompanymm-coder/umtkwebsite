@@ -3452,3 +3452,106 @@ describe('Inquiry reply (company) (Track REPLY)', () => {
     assert.equal(r.status, 403);
   });
 });
+
+// ============================================================
+// 🔐 Telegram OTP link — C-2 webhook security (secret_token + one-time link token)
+//    dedicated server — TELEGRAM_WEBHOOK_SECRET / TELEGRAM_BOT_TOKEN env ဖြင့်
+// ============================================================
+describe('Telegram link — C-2 webhook security', () => {
+  const TG_SECRET = 'test-tg-webhook-secret-0123456789abcdef';
+  let tgPort;
+
+  before(async () => {
+    tgPort = await startTestServer({
+      TELEGRAM_WEBHOOK_SECRET: TG_SECRET,
+      TELEGRAM_BOT_TOKEN: '123456789:TESTBOTTOKEN',
+    });
+  });
+  after(async () => {
+    await stopNewestTestServer();
+  });
+
+  const webhook = (body, headers = {}) => request(tgPort, '/api/auth/telegram/webhook', {
+    method: 'POST', body, headers,
+  });
+
+  async function dbClient() {
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    return c;
+  }
+  const dbQ = async (sql, params = []) => {
+    const c = await dbClient();
+    try { return (await c.query(sql, params)).rows; } finally { await c.end(); }
+  };
+
+  it('webhook without secret header → 403', async () => {
+    const r = await webhook({ message: { chat: { id: '111' }, text: '/start link_1_x' } });
+    assert.equal(r.status, 403, 'missing X-Telegram-Bot-Api-Secret-Token must be rejected');
+  });
+
+  it('webhook with wrong secret header → 403', async () => {
+    const r = await webhook(
+      { message: { chat: { id: '111' }, text: '/start link_1_x' } },
+      { 'X-Telegram-Bot-Api-Secret-Token': 'totally-wrong-secret' }
+    );
+    assert.equal(r.status, 403, 'wrong secret must be rejected');
+  });
+
+  it('old-format /start link_<userId> (no one-time token) does NOT rebind chat', async () => {
+    await dbQ("UPDATE users SET telegram_chat_id = 'victim-chat' WHERE username = 'admin'");
+    const r = await webhook(
+      { message: { chat: { id: 'attacker-chat' }, text: '/start link_1' } },
+      { 'X-Telegram-Bot-Api-Secret-Token': TG_SECRET }
+    );
+    assert.equal(r.status, 200, 'valid secret + well-formed message → ok (ignored)');
+    const rows = await dbQ("SELECT telegram_chat_id FROM users WHERE username = 'admin'");
+    assert.equal(rows[0].telegram_chat_id, 'victim-chat', 'old format must NOT rebind');
+  });
+
+  it('link with random (unissued) token does NOT rebind chat', async () => {
+    const rows = await dbQ("SELECT id FROM users WHERE username = 'admin'");
+    const adminId = rows[0].id;
+    await dbQ("UPDATE users SET telegram_chat_id = 'victim-chat', telegram_link_token = '' WHERE username = 'admin'");
+    const r = await webhook(
+      { message: { chat: { id: 'attacker-chat' }, text: `/start link_${adminId}_${'f'.repeat(48)}` } },
+      { 'X-Telegram-Bot-Api-Secret-Token': TG_SECRET }
+    );
+    assert.equal(r.status, 200);
+    const after = await dbQ("SELECT telegram_chat_id FROM users WHERE username = 'admin'");
+    assert.equal(after[0].telegram_chat_id, 'victim-chat', 'unissued token must NOT rebind');
+  });
+
+  it('authenticated link issues one-time token → webhook binds chat → token consumed', async () => {
+    const rows = await dbQ("SELECT id FROM users WHERE username = 'admin'");
+    const adminId = rows[0].id;
+    await dbQ("UPDATE users SET telegram_chat_id = '' WHERE id = $1", [adminId]);
+    // 1) authenticated /telegram/link → one-time token ပါသော link
+    const link = await request(tgPort, '/api/auth/telegram/link', { cookie: adminCookie });
+    assert.equal(link.status, 200);
+    const m = /start=link_(\d+)_([A-Za-z0-9]+)/.exec(link.body.link);
+    assert.ok(m, 'link must contain user id + one-time token');
+    assert.equal(parseInt(m[1], 10), adminId, 'link user id matches');
+    // 2) webhook — correct secret + issued token → bind
+    const r = await webhook(
+      { message: { chat: { id: 'my-telegram-chat' }, text: `/start link_${m[1]}_${m[2]}` } },
+      { 'X-Telegram-Bot-Api-Secret-Token': TG_SECRET }
+    );
+    assert.equal(r.status, 200);
+    const bound = await dbQ("SELECT telegram_chat_id, telegram_link_token FROM users WHERE id = $1", [adminId]);
+    assert.equal(bound[0].telegram_chat_id, 'my-telegram-chat', 'chat bound after token verified');
+    assert.equal(bound[0].telegram_link_token, '', 'one-time token consumed');
+    // 3) replay (တူညီသော token ပြန်သုံး) → rebind မလုပ်နိုင်
+    await dbQ("UPDATE users SET telegram_chat_id = 'other-chat' WHERE id = $1", [adminId]);
+    const r2 = await webhook(
+      { message: { chat: { id: 'attacker-chat' }, text: `/start link_${m[1]}_${m[2]}` } },
+      { 'X-Telegram-Bot-Api-Secret-Token': TG_SECRET }
+    );
+    assert.equal(r2.status, 200);
+    const after = await dbQ("SELECT telegram_chat_id FROM users WHERE id = $1", [adminId]);
+    assert.equal(after[0].telegram_chat_id, 'other-chat', 'consumed token cannot rebind');
+  });
+});

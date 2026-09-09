@@ -176,8 +176,9 @@ export async function startTestServer(env = {}) {
   child.stdout.on('data', (d) => { logs.out += d; });
   child.stderr.on('data', (d) => { logs.err += d; });
 
-  // /api/health တုန့်ပြန်သည်အထိ စောင့် (max 20s)
-  const deadline = Date.now() + 20000;
+  // /api/health တုန့်ပြန်သည်အထိ စောင့် (max 45s) — boot တွင် brotli precompress (79 assets) +
+  // PDF Chrome warm-up ပါသောကြောင့် loaded machine တွင် 20s+ ကြာနိုင်သည်
+  const deadline = Date.now() + 45000;
   for (;;) {
     if (child.exitCode !== null) throw new Error(`Server exited early (${child.exitCode}): ${logs.err.slice(-500)}`);
     try {

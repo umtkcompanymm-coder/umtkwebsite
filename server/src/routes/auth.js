@@ -18,7 +18,7 @@ import QRCode from 'qrcode';
 import {
   genSecret, verifyTotp, otpauthUri, genHashedBackupCodes, consumeBackupCode,
 } from '../lib/totp.js';
-import { isTelegramEnabled, sendOtp as tgSendOtp } from '../lib/telegram.js';
+import { isTelegramEnabled, sendOtp as tgSendOtp, getWebhookSecret } from '../lib/telegram.js';
 import { isSmsEnabled, sendOtpSms, normalizeMyanmarPhone } from '../lib/sms.js';
 import {
   DEVICE_COOKIE, DEVICE_REMEMBER_MS, DEVICE_REMEMBER_DAYS,
@@ -68,6 +68,18 @@ const otpFailTracker = trackFailures({
 const forgotLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 5, keyPrefix: 'forgot', message: 'ပြန်လည်သတ်မှတ်ရန် တောင်းဆိုမှု များလွန်းသည် — ၁ နာရီအကြာတွင် ပြန်ကြိုးစားပါ' });
 // OTP resend — 30 စက္ကန့်တစ်ခါသာ ပြန်ပို့ခွင့် (SMS/email cost ကာကွယ် + spam မဖြစ်စေရန်)
 const resendOtpLimit = rateLimit({ windowMs: 30 * 1000, max: 1, keyPrefix: 'resend-otp', message: 'Code ပြန်ပို့ရန် ခဏစောင့်ပါ — 30 စက္ကန့်အကြာ ပြန်ကြိုးစားပါ' });
+
+// 🔐 Telegram webhook — Telegram မှ update များကို လက်ခံရန် (C-2 fix — secret_token စစ်ပြီး
+// rate-limit ထည့်ထား — attacker မှ အတု update ပို့၍ မရတော့)
+const telegramWebhookLimit = rateLimit({ windowMs: 60 * 1000, max: 30, keyPrefix: 'tg-webhook', message: 'Telegram webhook များလွန်းသည် — ခဏအကြာတွင် ပြန်ကြိုးစားပါ' });
+
+// timing-safe string နှိုင်းယှဉ်မှု (header secret ကို brute-force မလုပ်နိုင်ရန်)
+function safeEqual(a, b) {
+  const ba = Buffer.from(String(a || ''));
+  const bb = Buffer.from(String(b || ''));
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
 
 // OTP code အသစ် ဖန်တီး + သိမ်း + ပို့ (login / register OTP / resend / switch အားလုံး ပြန်သုံးသည်)
 // prefer === null — method ရွေးချယ်မှု login အရင်အအတိုင်း (authenticator/telegram ရွေးထားသူ မထိခိုက် ·
@@ -563,31 +575,54 @@ router.post('/totp/disable', requireAuth, async (req, res) => {
 // ---------------- Telegram OTP ----------------
 
 // Telegram Bot ဖြင့် link — /start link ဖွင့်ပြီး chat_id ရယူရန်
+// 🔐 C-2 fix — one-time link token (256-bit) ထုတ်ပေးသည် — webhook တွင် ဤ token ကို
+// verify ပြီးမှသာ chat ID ချိတ်မည် (attacker က သူ့ဘာသာ /start link_<userId> ပို့၍
+// အခြားသူ၏ OTP channel ကို ပြန်လွှဲ၍ မရတော့) · token သည် ၁၀ မိနစ်သာ သက်တမ်း
 router.get('/telegram/link', requireAuth, async (req, res) => {
   if (!(await isTelegramEnabled())) return res.status(400).json({ error: 'Telegram Bot မဖွင့်ရသေးပါ' });
   const botName = String((await getSetting('telegram_bot_name')) || 'YourBot').replace(/^@+/, '');
-  const link = `https://t.me/${botName}?start=link_${req.user.id}`;
-  res.json({ link, bot_name: botName });
+  const linkToken = crypto.randomBytes(24).toString('hex');
+  await q1(
+    "UPDATE users SET telegram_link_token = $1, telegram_link_token_expires = now() + interval '10 minutes' WHERE id = $2",
+    [linkToken, req.user.id]
+  );
+  const link = `https://t.me/${botName}?start=link_${req.user.id}_${linkToken}`;
+  res.json({ link, bot_name: botName, expires_in_minutes: 10 });
 });
 
-// Telegram Bot webhook — /start link မှ chat_id သိမ်းရန်
-router.post('/telegram/webhook', async (req, res) => {
+// Telegram Bot webhook — /start link_<userId>_<token> (one-time token) မှ chat_id သိမ်းရန်
+router.post('/telegram/webhook', telegramWebhookLimit, async (req, res) => {
+  // 🔐 C-2 fix (1/2) — Telegram မှ ပို့သော update ဖြစ်ကြောင်း secret_token header ဖြင့် စစ်သည်
+  // (setWebhook မှတ်ပုံတင်ချိန်တွင် ဤ secret ကို Telegram သို့ ပေးထားသည် —
+  //  attacker မှ endpoint သို့ အတု POST ပို့လျှင် 403)
+  const secret = await getWebhookSecret();
+  if (!secret || !safeEqual(req.headers['x-telegram-bot-api-secret-token'], secret)) {
+    return res.status(403).json({ error: 'Unauthorized webhook' });
+  }
   try {
     const msg = req.body?.message || req.body?.my_chat_member;
     if (!msg) return res.json({ ok: true });
     const chatId = String(msg.chat?.id || '');
     const text = msg.text || '';
-    // /start link_<userId> pattern — user တစ်ခုချင်းစီ ကိုယ်ပိုင် link
-    const m = /^\/start\s+link_(\d+)$/.exec(text);
+    // 🔐 C-2 fix (2/2) — token ပါမှသာ bind · /start link_<userId> (token မပါ) ဟောင်းပုံစံကို
+    // လက်မခံတော့ပါ — token ကိုလည်း DB ရှိ one-time token နှင့် ကိုက်ညီမှသာ
+    const m = /^\/start\s+link_(\d+)_([A-Za-z0-9]{16,})/.exec(text);
     if (m && chatId) {
       const userId = parseInt(m[1], 10);
+      const linkToken = m[2];
       if (userId) {
-        await q1('UPDATE users SET telegram_chat_id = $1 WHERE id = $2', [chatId, userId]);
-        const user = await q1('SELECT * FROM users WHERE id = $1', [userId]);
+        const user = await q1(
+          `SELECT * FROM users WHERE id = $1 AND telegram_link_token = $2 AND telegram_link_token_expires >= now()`,
+          [userId, linkToken]
+        );
         if (user) {
+          await q1(
+            "UPDATE users SET telegram_chat_id = $1, telegram_link_token = '', telegram_link_token_expires = NULL WHERE id = $2",
+            [chatId, userId]
+          );
           const { sendMessage } = await import('../lib/telegram.js');
           await sendMessage(chatId, `✅ <b>Telegram ချိတ်ဆက်ပြီးပါပြီ!</b>\n\n${user.full_name || user.username} အတွက် OTP code များကို ဤ Bot မှ ပို့ပေးမည်။`);
-          await logActivity({ id: user.id, username: user.username }, 'telegram_link', 'user', user.id);
+          await logActivity({ id: user.id, username: user.username }, 'telegram_link', 'user', user.id, { chat_id: chatId });
         }
       }
     }

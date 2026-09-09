@@ -55,6 +55,9 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_backup_codes TEXT[] DEFAULT '{}';  -- hashed backup codes (sha256)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_method TEXT NOT NULL DEFAULT 'email';  -- 'email' | 'authenticator' | 'telegram'
 ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_chat_id TEXT DEFAULT '';  -- Telegram Bot OTP အတွက် chat ID
+-- 🔐 C-2 fix — Telegram OTP link အတွက် one-time token (webhook တွင် verify ပြီးမှသာ chat ID ချိတ်သည်)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_link_token TEXT DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_link_token_expires TIMESTAMPTZ;
 -- profile picture (Account Settings)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT DEFAULT '';
 -- agent portal (003) — ပြင်ပ အကျိုးဆောင်/ကုမ္ပဏီ ကိုယ်တိုင် စာရင်းဖွင့်
