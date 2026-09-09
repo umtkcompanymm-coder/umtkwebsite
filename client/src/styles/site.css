@@ -403,7 +403,9 @@
   content: '';
   position: absolute; inset: 0;
   border-radius: inherit;
-  padding: 1.5px;
+  /* padding 2.5px — ring အထူ: 1.5px က zoom အောက်တွင် 1px အထိ snap ဖြစ်ပြီး ထောင့်များတွင်
+     မီးက ပါး/မှိန် ဖြစ်နေသည် · 2.5px band က solid ပေါ်ပြီး neon tube လို ထင်ရှားသည် */
+  padding: 2.5px;
   background: conic-gradient(from var(--feat-a),
     transparent 0deg 250deg,
     rgba(251, 191, 36, 0.5) 285deg,
