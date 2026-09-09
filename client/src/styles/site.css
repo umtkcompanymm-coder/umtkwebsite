@@ -386,31 +386,27 @@
   position: absolute; inset: 0;
   border-radius: inherit;
   padding: 1.5px;
-  /* neon ခေါင်း နှစ်ခု — မျက်နှာချင်းဆိုင် (180°) — core အဖြူစစ် အပူဆုံး (မီးတောက်) +
-     ဘောင်တစ်လျှောက် gold glow (drop-shadow နှစ်ထပ် — ပိုတောက်) · လှည့်နှုန်း 5s (နှေး) */
+  /* neon ခေါင်း နှစ်ခု — မျက်နှာချင်းဆိုင် (peak 80° နှင့် 260° = 180° အတိအကျ ခြား) —
+     gap များ လုံးဝ transparent (ring တစ်ခုလုံး မတောက်ဘဲ မီးတောက် ၂ ခုသာ ပေါ်လွင်ရန်) · 5s (နှေး) */
   background: conic-gradient(from var(--feat-a),
-    transparent 0deg 30deg,
-    rgba(255, 195, 40, 0.7) 45deg,
-    #ffc933 58deg,
-    #ffe45e 70deg,
-    #fffbe0 76deg,
+    transparent 0deg 45deg,
+    rgba(255, 200, 50, 0.8) 58deg,
+    #ffc933 66deg,
+    #ffe45e 74deg,
     #ffffff 80deg,
-    #fffbe0 84deg,
-    #ffe45e 90deg,
-    #ffc933 102deg,
-    rgba(255, 195, 40, 0.55) 114deg,
-    transparent 128deg 210deg,
-    rgba(255, 195, 40, 0.7) 225deg,
-    #ffc933 238deg,
-    #ffe45e 250deg,
-    #fffbe0 256deg,
+    #ffe45e 86deg,
+    #ffc933 94deg,
+    rgba(255, 200, 50, 0.8) 102deg,
+    transparent 115deg 225deg,
+    rgba(255, 200, 50, 0.8) 238deg,
+    #ffc933 246deg,
+    #ffe45e 254deg,
     #ffffff 260deg,
-    #fffbe0 264deg,
-    #ffe45e 270deg,
-    #ffc933 282deg,
-    rgba(255, 195, 40, 0.55) 294deg,
-    transparent 308deg 360deg);
-  filter: drop-shadow(0 0 6px rgba(255, 216, 100, 0.85)) drop-shadow(0 0 16px rgba(255, 195, 50, 0.55));
+    #ffe45e 266deg,
+    #ffc933 274deg,
+    rgba(255, 200, 50, 0.8) 282deg,
+    transparent 295deg 360deg);
+  filter: drop-shadow(0 0 6px rgba(255, 216, 100, 0.9)) drop-shadow(0 0 18px rgba(255, 195, 50, 0.6));
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
