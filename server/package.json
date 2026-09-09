@@ -15,7 +15,7 @@
     "migrate:rollback": "node src/migrations/cli.js rollback",
     "migrate:status": "node src/migrations/cli.js status",
     "migrate:stamp": "node src/migrations/cli.js stamp",
-    "test": "node --test test/api.test.js",
+    "test": "node --test test/api.test.js test/permissions-sync.test.js",
     "test:a11y": "playwright test",
     "lh:mobile": "lighthouse http://localhost:3001 --only-categories=performance,accessibility,best-practices,seo --output=html,json --output-path=../lighthouse/report-mobile --chrome-flags=\"--disable-gpu\"",
     "lh:desktop": "lighthouse http://localhost:3001 --preset=desktop --only-categories=performance,accessibility,best-practices,seo --output=html,json --output-path=../lighthouse/report-desktop --chrome-flags=\"--disable-gpu --disable-dev-shm-usage\"",
