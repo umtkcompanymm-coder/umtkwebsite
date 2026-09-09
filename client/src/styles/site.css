@@ -337,6 +337,21 @@
   color: #fff;
   box-shadow: 0 1px 4px rgba(217, 119, 6, 0.45);
 }
+/* ⭐ ထိပ်တန်း စာရင်းများ — public listing page ရှိ သီးခြား horizontal-scroll strip (ကျန်ရက် badge ပါ) */
+.feat-strip {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  padding: 4px 2px 14px;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+}
+.feat-strip .prop-card {
+  min-width: min(280px, 82vw);
+  max-width: 280px;
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+}
 /* Company Logo overlay — photo ပြချိန်တွင် ထောင့်မှာ ပြသည် (upload ချိန်တွင် ဖိုင်ထဲ မရိုက်တော့ပါ ·
    download ချိန်တွင် server /api/public/download-photo က ဖိုင်ထဲ ရိုက်သွင်းသည်) */
 .wm-logo {

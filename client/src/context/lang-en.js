@@ -373,6 +373,7 @@ const EN = {
   'ဗလာထားပါက Plan အတိုင်း (Free=၃ · Paid=အကန့်အသတ်မဲ့) — ဂဏန်းထည့်ပါက ထိုအကောင့်အတွက် အများဆုံး တက်ကြွစာရင်း အရေအတွက် သတ်မှတ်သည် (Plan ကို ကျော်လွှားနိုင်)': 'Leave empty to follow the plan (Free=3 · Paid=unlimited) — enter a number to cap this account\'s active listings (can exceed the plan limit).',
   'Free = ၃ ခု · ⭐ Paid = အကန့်အသတ်မဲ့ — ဂဏန်းထည့်ပါက ထိုအကောင့်အတွက် သီးသန့် သတ်မှတ်သည်': 'Free = 3 · ⭐ Paid = unlimited — enter a number to set a custom cap for this account.',
   'ထိပ်တန်း': 'Featured',
+  'ထိပ်တန်း စာရင်းများ': 'Top Listings',
   'ရက်အထိ': 'until',
   'ရက် ကျန်': 'days left',
   'ယနေ့ ကုန်ဆုံး': 'ends today',

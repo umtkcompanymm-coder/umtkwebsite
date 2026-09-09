@@ -1988,6 +1988,40 @@ describe('Plan feature enforcement (listing limit)', () => {
     assert.equal((l3.body.items || []).find((x) => x.id === props[1].id).featured, true, 'other listing stays featured');
   });
 
+  it('public list: featured=1 → only active featured · exclude_featured=1 → featured dropped (separate strip)', async () => {
+    // paid agent ၏ စာရင်း တစ်ခုကို featured လုပ်ပြီး public /properties filters စစ်
+    const list = await request(port, '/api/agent/properties?per_page=50', { cookie: paidCookie });
+    const p = (list.body.items || [])[0];
+    assert.ok(p, 'paid agent has a listing');
+    const in30 = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    const feat = await request(port, `/api/agent/properties/${p.id}/feature`, {
+      method: 'POST', cookie: paidCookie, csrfCookie: paidCsrf, csrfHeader: paidCsrf,
+      body: { featured_until: in30 },
+    });
+    assert.equal(feat.status, 200);
+
+    const featList = await request(port, '/api/public/properties?featured=1&limit=50');
+    assert.equal(featList.status, 200);
+    assert.ok((featList.body.items || []).some((x) => x.id === p.id), 'featured=1 includes the listing');
+    assert.ok((featList.body.items || []).every((x) => x.featured_until), 'featured=1 only returns active featured');
+
+    const normalList = await request(port, '/api/public/properties?limit=50');
+    assert.ok((normalList.body.items || []).some((x) => x.id === p.id), 'default list still includes featured');
+
+    const exList = await request(port, '/api/public/properties?exclude_featured=1&limit=50');
+    assert.equal(exList.status, 200);
+    assert.ok(!(exList.body.items || []).some((x) => x.id === p.id), 'exclude_featured=1 drops the listing');
+    assert.ok((exList.body.items || []).every((x) => !x.featured_until || new Date(x.featured_until) <= new Date()),
+      'exclude list has no active featured items');
+
+    // cleanup — featured ဖြုတ်
+    const off = await request(port, `/api/agent/properties/${p.id}/feature`, {
+      method: 'POST', cookie: paidCookie, csrfCookie: paidCsrf, csrfHeader: paidCsrf,
+      body: { featured_until: null },
+    });
+    assert.equal(off.status, 200);
+  });
+
   it('restore monetization_mode=free → free agent unlimited again (reactivation allowed)', async () => {
     const set = await request(port, '/api/settings', {
       method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,

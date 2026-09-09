@@ -125,7 +125,7 @@ router.post('/knowledge/:id/view', async (req, res) => {
 
 // ---------------- PUBLIC PROPERTIES LIST ----------------
 router.get('/properties', async (req, res) => {
-  const { q, type, purpose, township, region, ward, land_type, doc_type, min_price, max_price, sort = 'created_at', dir = 'desc', limit = 12, page = 1 } = req.query;
+  const { q, type, purpose, township, region, ward, land_type, doc_type, min_price, max_price, featured, exclude_featured, sort = 'created_at', dir = 'desc', limit = 12, page = 1 } = req.query;
   const where = ["p.is_active = true", "p.status = 'available'"];
   const params = [];
   if (q) {
@@ -142,6 +142,14 @@ router.get('/properties', async (req, res) => {
   if (ward) { where.push(`p.ward_village ILIKE $${params.length+1}`); params.push(`%${ward}%`); }
   if (min_price) { where.push(`(COALESCE(p.price,0) >= $${params.length+1})`); params.push(parseFloat(min_price)); }
   if (max_price) { where.push(`(COALESCE(p.price,0) <= $${params.length+1})`); params.push(parseFloat(max_price)); }
+  // ⭐ ထိပ်တန်း (Featured) — `featured=1` → သက်ဝင်နေသော စာရင်းများသာ · `exclude_featured=1` →
+  // သီးခြား "ထိပ်တန်း စာရင်းများ" strip တွင် ပြထားသောကြောင့် ပင်မ grid ထဲ ထပ်မပြ (dup ရှောင်)
+  if (featured === '1') {
+    where.push(`(p.featured_until IS NOT NULL AND p.featured_until > now())`);
+  }
+  if (exclude_featured === '1') {
+    where.push(`(p.featured_until IS NULL OR p.featured_until <= now())`);
+  }
   const lim = Math.min(parseInt(limit, 10) || 12, 500);
   const off = (Math.max(parseInt(page, 10) || 1, 1) - 1) * lim;
   // round-trip နှေးခြင်းကို လျှော့ရန် — query ၅ ခုလုံး parallel (Promise.all) ပြေးသည်
