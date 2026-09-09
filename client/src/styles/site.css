@@ -438,11 +438,32 @@
   min-height: 44px !important;
   object-fit: contain;
   /* background chip မပါ — logo ပွင့်လင်းမြင်သာစွာ photo ပေါ်တွင် တိုက်ရိုက် */
+  opacity: 0.92; /* ပုံကို မလွှမ်းမိုးရန် အနည်းငယ် ဖျော့ */
   pointer-events: none;
   z-index: 3;
 }
 .wm-logo.tr { top: 12px; right: 12px; }
 .wm-logo.tl { top: 14px; left: 14px; }
+/* cards — အနည်းငယ် သေး + ပိုဖျော့ (hero/lightbox/gallery တို့က မူလ အတိုင်း) */
+.prop-card .wm-logo {
+  width: 11% !important;
+  min-width: 38px !important;
+  min-height: 38px !important;
+  opacity: 0.9;
+}
+/* mobile — ကတ်များ ပိုသေးလာ၍ watermark ထပ်ကျုံ့ · အသေးဆုံး ဖုန်း (≤480px) တွင် ကတ်ပေါ် watermark ဖျောက်
+   (hero/lightbox/gallery မှာ ပုံကြီးမို့ ဆက်ပြမည်) */
+@media (max-width: 640px) {
+  .prop-card .wm-logo {
+    width: 10% !important;
+    min-width: 32px !important;
+    min-height: 32px !important;
+    opacity: 0.85;
+  }
+}
+@media (max-width: 480px) {
+  .prop-card .wm-logo { display: none; }
+}
 .prop-card .pc-body { padding: 15px 16px 17px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
 /* ကတ်အားလုံး တူညီသော ကိုယ်ထည်အမြင့် (172px) — loading skeleton နှင့် အတိအကျ ကိုက်ညီစေရန်
    (properties စာရင်း ပေါ်လာချိန် layout shift မဖြစ်ရ · ခေါင်းစဉ်ရှည်သည့် ကတ်များမှာမူ သဘာဝအတိုင်း) */
