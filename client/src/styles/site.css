@@ -393,13 +393,27 @@
   position: absolute; inset: 0;
   border-radius: inherit;
   padding: 1.5px;
+  /* neon ခေါင်း နှစ်ခု — မျက်နှာချင်းဆိုင် (180°) — core အဖြူ-ရွှေရောင် တောက်တောက် +
+     ဘောင်တစ်လျှောက် gold glow (drop-shadow) */
   background: conic-gradient(from var(--feat-a),
-    transparent 0deg 250deg,
-    rgba(251, 191, 36, 0.5) 285deg,
-    #fbbf24 305deg,
-    #fde68a 322deg,
-    #f59e0b 336deg,
-    transparent 360deg);
+    transparent 0deg 30deg,
+    rgba(255, 195, 40, 0.6) 45deg,
+    #ffc933 58deg,
+    #ffe45e 70deg,
+    #fff9d6 78deg,
+    #ffe45e 86deg,
+    #ffc933 98deg,
+    rgba(255, 195, 40, 0.5) 110deg,
+    transparent 125deg 210deg,
+    rgba(255, 195, 40, 0.6) 225deg,
+    #ffc933 238deg,
+    #ffe45e 250deg,
+    #fff9d6 258deg,
+    #ffe45e 266deg,
+    #ffc933 278deg,
+    rgba(255, 195, 40, 0.5) 290deg,
+    transparent 305deg 360deg);
+  filter: drop-shadow(0 0 5px rgba(255, 214, 90, 0.65)) drop-shadow(0 0 12px rgba(255, 190, 40, 0.35));
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
