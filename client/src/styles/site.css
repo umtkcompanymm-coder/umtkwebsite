@@ -387,7 +387,7 @@
    ထောင့် curve မပျောက် · comet မရောက်ချိန် ring band က transparent ဖြစ်၍ stripe က ပေါ်နေသည် */
 .site-page .feat-strip .prop-card .pc-img::before {
   content: '';
-  position: absolute; top: 0; left: 0; right: 0; height: 3px; z-index: 1;
+  position: absolute; top: 0; left: 0; right: 0; height: 5px; z-index: 1;
   background: linear-gradient(90deg, #fde68a, #f59e0b 50%, #d97706);
   pointer-events: none;
 }
