@@ -11,7 +11,7 @@ import path from 'path';
 import { query, q1 } from '../db.js';
 import { store as rateStore } from '../lib/rateLimitStore.js';
 import { requireAuth, requireAgent } from '../middleware/auth.js';
-import { getMonetizationConfig, isEffectivelyPaid } from '../lib/monetization.js';
+import { getMonetizationConfig, isEffectivelyPaid, getPlanFeatures, getPlanFeatureValue } from '../lib/monetization.js';
 import { logActivity } from '../lib/audit.js';
 import { recordPropertyChanges } from '../lib/history.js';
 import { makePhotoThumb } from '../lib/images.js';
@@ -30,17 +30,16 @@ async function ownProperty(id, userId) {
   return q1('SELECT * FROM properties WHERE id = $1 AND owner_user_id = $2', [parseInt(id, 10), userId]);
 }
 
-function isPaid(user) {
-  // paid tier — plan_until မရှိ (အကန့်အသတ်မဲ့) သို့မဟုတ် သက်တမ်း မကုန်သေးလျှင်
-  if (user.plan_tier !== 'paid') return false;
-  if (!user.plan_until) return true;
-  return new Date(user.plan_until) > new Date();
+// 💳 Plan — req.user (JWT/session) တွင် plan fields မပါ — DB မှ လတ်တလော plan fields ဖတ်ရန်
+async function planUser(req) {
+  return q1('SELECT id, plan_tier, plan_until, plan_id, listing_limit FROM users WHERE id = $1', [req.user.id]);
 }
 
 // ---------------- Profile + stats (dashboard) ----------------
 router.get('/me', async (req, res) => {
   const me = await q1('SELECT * FROM users WHERE id = $1', [req.user.id]);
   const mcfg = await getMonetizationConfig();
+  const feats = await getPlanFeatures(me, mcfg);
   const stats = await q1(
     `SELECT
        (SELECT COUNT(*)::int FROM properties WHERE owner_user_id = $1) AS total,
@@ -49,6 +48,12 @@ router.get('/me', async (req, res) => {
        (SELECT COALESCE(SUM(views), 0)::int FROM properties WHERE owner_user_id = $1) AS views,
        (SELECT COUNT(*)::int FROM inquiries i JOIN properties p ON p.id = i.property_id
          WHERE p.owner_user_id = $1 AND i.status = 'new') AS new_inquiries`,
+    [req.user.id]
+  );
+  // 💳 Quota — listing limit enforce နှင့် အတိအကျ တူညီသော တွက်ချက်မှု (UI CTA အတွက်)
+  // (တက်ကြွသော + ရောင်းချနေသော စာရင်းများသာ ရေတွက်သည် — draft/ပိတ်ထား/ရောင်းပြီး မပါ)
+  const quotaUsed = await q1(
+    `SELECT COUNT(*)::int AS n FROM properties WHERE owner_user_id = $1 AND is_active = true AND status = 'available'`,
     [req.user.id]
   );
   res.json({
@@ -60,8 +65,12 @@ router.get('/me', async (req, res) => {
       plan_until: me.plan_until || null,
       listing_limit: me.listing_limit ?? 999999, created_at: me.created_at,
     },
-    paid: isPaid(me),
-    direct_contact: isEffectivelyPaid(me, mcfg),
+    paid: await isEffectivelyPaid(me, mcfg),
+    direct_contact: await isEffectivelyPaid(me, mcfg),
+    // 💳 Plan — feature entitlements (tier · label · direct_contact · listing_limit · featured_limit)
+    plan: feats,
+    // 💳 Quota — စာရင်း limit ၏ လက်ရှိအသုံးပြုမှု (UI မှာ upgrade CTA ပြရန်)
+    quota: { used: quotaUsed.n, limit: feats.listing_limit },
     monetization: { mode: mcfg.mode, free_until: mcfg.free_until, price_monthly: mcfg.price_monthly },
     stats,
   });
@@ -160,6 +169,23 @@ router.post('/properties', async (req, res) => {
     res.set('Retry-After', String(retryAfter));
     return res.status(429).json({ error: `စာရင်းတင်ခြင်း များလွန်းနေပါသည် — ${Math.ceil(retryAfter / 60)} မိနစ်အကြာတွင် ပြန်ကြိုးစားပါ (anti-spam)` });
   }
+  // 💳 Plan — စာရင်းတင်ခွင့် (listing limit) — Free = ၃ ခုအထိ · Paid = အကန့်အသတ်မဲ့
+  // (တက်ကြွသော + ရောင်းချနေသော စာရင်းများကိုသာ ရေတွက်သည် — draft/ပိတ်ထားသော/ရောင်းပြီး မပါ)
+  const mcfg = await getMonetizationConfig();
+  const planInfo = await planUser(req);
+  const listingLimit = await getPlanFeatureValue(planInfo, mcfg, 'listing_limit');
+  if (Number.isFinite(listingLimit)) {
+    const feats = await getPlanFeatures(planInfo, mcfg);
+    const cnt = await q1(
+      `SELECT COUNT(*)::int AS n FROM properties WHERE owner_user_id = $1 AND is_active = true AND status = 'available'`,
+      [req.user.id]
+    );
+    if (cnt.n >= listingLimit) {
+      return res.status(403).json({
+        error: `စာရင်း အများဆုံး ${listingLimit} ခုသာ တင်နိုင်ပါသည် (${feats.label}) — ⭐ Paid သို့ အဆင့်မြှင့်ရန် Company ကို ဆက်သွယ်ပါ သို့မဟုတ် စာရင်းဟောင်း ပိတ်/ဖျက်ပါ`,
+      });
+    }
+  }
   const raw = await applyNewLocation(req, await applyNewOptions(req, await applyNewAgent(req, req.body || {})));
   const body = pickProperty(raw);
   if (!body.title) return res.status(400).json({ error: 'ခေါင်းစဉ် ထည့်ရပါမည်' });
@@ -214,10 +240,64 @@ router.patch('/properties/:id/active', async (req, res) => {
   const existing = await ownProperty(req.params.id, req.user.id);
   if (!existing) return res.status(404).json({ error: 'Property not found' });
   const next = req.body && typeof req.body.is_active === 'boolean' ? req.body.is_active : !existing.is_active;
+  // 💳 Plan — ပိတ်ထားသော စာရင်းကို ပြန်ဖွင့်လျှင်လည်း listing limit စစ်သည် (limit ကျော်မသွားစေရန်)
+  if (next && !existing.is_active) {
+    const mcfg = await getMonetizationConfig();
+    const planInfo = await planUser(req);
+    const listingLimit = await getPlanFeatureValue(planInfo, mcfg, 'listing_limit');
+    if (Number.isFinite(listingLimit)) {
+      const feats = await getPlanFeatures(planInfo, mcfg);
+      const cnt = await q1(
+        `SELECT COUNT(*)::int AS n FROM properties WHERE owner_user_id = $1 AND is_active = true AND status = 'available'`,
+        [req.user.id]
+      );
+      if (cnt.n >= listingLimit) {
+        return res.status(403).json({
+          error: `စာရင်း အများဆုံး ${listingLimit} ခုသာ ဖွင့်ထားနိုင်ပါသည် (${feats.label}) — စာရင်းဟောင်း ပိတ်/ဖျက်ပြီးမှ ပြန်ဖွင့်ပါ`,
+        });
+      }
+    }
+  }
   const row = await q1(`UPDATE properties SET is_active = $1, updated_at = now() WHERE id = $2 RETURNING *`, [next, existing.id]);
   await recordPropertyChanges(existing.id, existing, row, req.user);
   await logActivity(req.user, 'agent_update_property', 'property', existing.id, { code: row.code, is_active: next });
   res.json({ property: row });
+});
+
+// ⭐ ထိပ်တန်း (Featured) — ကိုယ့်စာရင်းကို featured_until သတ်မှတ်/ဖြုတ်
+// (💳 Plan — featured_limit စစ်သည် · Free = 0 → 403 · ⭐Paid = အကန့်အသတ်မဲ့ ·
+//  ရက်စွဲ ကျော်လွန်ပါက အလိုအလျောက် ပြန် normal (cron မလို — featured_until > now() စစ်သည်))
+router.post('/properties/:id/feature', async (req, res) => {
+  const existing = await ownProperty(req.params.id, req.user.id);
+  if (!existing) return res.status(404).json({ error: 'Property not found' });
+  const rawUntil = req.body?.featured_until;
+  // ဖြုတ်ရန် — null / '' / 'null' → featured ပြုတ် (limit မစစ်ပါ)
+  if (rawUntil === null || rawUntil === undefined || rawUntil === '' || String(rawUntil).toLowerCase() === 'null') {
+    await q1('UPDATE properties SET featured_until = NULL WHERE id = $1', [existing.id]);
+    await logActivity(req.user, 'agent_unfeature_property', 'property', existing.id, { code: existing.code });
+    return res.json({ ok: true, featured_until: null });
+  }
+  const until = new Date(rawUntil);
+  if (Number.isNaN(until.getTime())) return res.status(400).json({ error: 'featured_until ရက်စွဲ မမှန်ပါ' });
+  if (until <= new Date()) return res.status(400).json({ error: 'ထိပ်တန်း ရက်စွဲသည် အနာဂတ် ဖြစ်ရမည်' });
+  // 💳 Plan — featured_limit (Free = 0 → မရ · ⭐Paid = အကန့်အသတ်မဲ့)
+  const mcfg = await getMonetizationConfig();
+  const limit = await getPlanFeatureValue(await planUser(req), mcfg, 'featured_limit');
+  if (Number.isFinite(limit)) {
+    const cnt = await q1(
+      `SELECT COUNT(*)::int AS n FROM properties
+       WHERE owner_user_id = $1 AND featured_until > now() AND id <> $2`,
+      [req.user.id, existing.id]
+    );
+    if (cnt.n >= limit) {
+      return res.status(403).json({
+        error: `ထိပ်တန်း (Featured) စာရင်း အများဆုံး ${limit} ခုသာ ထားနိုင်ပါသည် — ⭐ Paid plan တွင် အကန့်အသတ်မဲ့ ရသည်`,
+      });
+    }
+  }
+  await q1('UPDATE properties SET featured_until = $1 WHERE id = $2', [until, existing.id]);
+  await logActivity(req.user, 'agent_feature_property', 'property', existing.id, { code: existing.code, featured_until: until.toISOString() });
+  res.json({ ok: true, featured_until: until });
 });
 
 router.delete('/properties/:id', async (req, res) => {

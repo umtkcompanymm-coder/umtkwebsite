@@ -54,7 +54,7 @@ export const IconMoon = () => <I><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.
 export const IconSun = () => <I><circle cx="12" cy="12" r="4.5" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></I>;
 export const IconGlass = () => <I><path d="M12 22c-4.4-4.2-8-7.6-8-11.5A8 8 0 0112 3a8 8 0 018 7.5c0 3.9-3.6 7.3-8 11.5z" /><path d="M8.5 11.5c1.5 2 3 3 3.5 3.5" /></I>;
 export const IconReset = () => <I><path d="M3 12a9 9 0 109-9 9.7 9.7 0 00-6.7 2.8L3 8" /><path d="M3 3v5h5" /></I>;
-export const IconChevronDown = () => <I><path d="M6 9l6 6 6-6" /></I>;
+export const IconChevronDown = (p) => <I {...p}><path d="M6 9l6 6 6-6" /></I>;
 export const IconBed = (p) => <I {...p}><path d="M2 4v16M2 8h18a2 2 0 012 2v10M2 17h20M6 8v9" /></I>;
 export const IconBath = (p) => <I {...p}><path d="M4 12h16a2 2 0 011.6 3.2l-1.5 2A2 2 0 0118.5 18H5.5a2 2 0 01-1.6-.8l-1.5-2A2 2 0 014 12z" /><path d="M6 12V5a2 2 0 012-2 2 2 0 012 2v1" /></I>;
 export const IconLayers = () => <I><path d="M12 2L2 7l10 5 10-5-10-5z" /><path d="M2 17l10 5 10-5M2 12l10 5 10-5" /></I>;

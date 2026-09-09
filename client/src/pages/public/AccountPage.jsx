@@ -281,7 +281,7 @@ export default function AccountPage() {
             <form onSubmit={onOtp} noValidate>
               <h2 className="pl-form-h">🔐 {t('အတည်ပြု Code')}</h2>
               <div className="field">
-                <label htmlFor="acct-otp">{otpMethod === 'authenticator' ? t('🔐 ဖုန်းထဲက Authenticator App မှ Code (6 လုံး)') : otpMethod === 'telegram' ? t('📱 Telegram သို့ ပို့ထားသော Code (6 လုံး)') : t('🔐 Email သို့ ပို့ထားသော Code (6 လုံး)')}</label>
+                <label htmlFor="acct-otp">{otpMethod === 'authenticator' ? t('🔐 ဖုန်းထဲက Authenticator App မှ Code (6 လုံး)') : otpMethod === 'telegram' ? t('📱 Telegram သို့ ပို့ထားသော Code (6 လုံး)') : otpMethod === 'sms' ? t('📱 ဖုန်းနံပါတ်သို့ SMS ပို့ထားသော Code (6 လုံး)') : t('🔐 Email သို့ ပို့ထားသော Code (6 လုံး)')}</label>
                 <input id="acct-otp" className="input mono" style={{ letterSpacing: 5, textAlign: 'center', fontSize: 22 }} value={otpCode} onChange={(e) => setOtpCode(e.target.value)} autoFocus autoComplete="one-time-code" />
               </div>
               <button className="pl-btn" disabled={busy || otpCode.length < 6} type="submit">

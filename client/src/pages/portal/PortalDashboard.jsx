@@ -56,7 +56,7 @@ export default function PortalDashboard() {
       {me && (
         <div className="chart-card mb-4" style={{ borderColor: 'var(--success, #16a34a)', background: 'var(--success-50, #f0fdf4)' }}>
           <div className="row-between">
-            <div className="card-title">🎫 {t('စာရင်းတင်ခြင်း')}: {t('လုံးဝ အခမဲ့ — အကန့်အသတ်မဲ့')}</div>
+            <div className="card-title">🎫 {t('စာရင်းတင်ခြင်း')}: {Number.isFinite(me?.plan?.listing_limit) ? `${t('Free plan')} — ${t('အများဆုံး')} ${me.plan.listing_limit} ${t('ခု')}` : t('လုံးဝ အခမဲ့ — အကန့်အသတ်မဲ့')}</div>
             <span className="muted text-sm">{t('စုစုပေါင်း စာရင်း')}: {s.total ?? 0}</span>
           </div>
         </div>

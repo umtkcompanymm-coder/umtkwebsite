@@ -330,6 +330,13 @@
 }
 .prop-card:hover .pc-badge { transform: translateY(-2px); }
 .prop-card .pc-badge.rent { background: var(--accent); }
+/* ⭐ Featured — featured_until သက်ဝင်နေသော စာရင်း (public list/search ထိပ်ဆုံး စီထားသည်) */
+.prop-card .pc-badge.featured {
+  left: auto; right: 10px;
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #fff;
+  box-shadow: 0 1px 4px rgba(217, 119, 6, 0.45);
+}
 /* Company Logo overlay — photo ပြချိန်တွင် ထောင့်မှာ ပြသည် (upload ချိန်တွင် ဖိုင်ထဲ မရိုက်တော့ပါ ·
    download ချိန်တွင် server /api/public/download-photo က ဖိုင်ထဲ ရိုက်သွင်းသည်) */
 .wm-logo {

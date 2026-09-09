@@ -198,7 +198,7 @@ export default function AccountSettings() {
     try {
       const res = await api.post('/api/auth/totp/method', { method: m });
       if (res.user) await refreshUser();
-      toast(m === 'authenticator' ? t('Authenticator နည်းလမ်းဖြင့် ဝင်ရပါမည်') : t('Email OTP နည်းလမ်းဖြင့် ဝင်ရပါမည်'));
+      toast(m === 'authenticator' ? t('Authenticator နည်းလမ်းဖြင့် ဝင်ရပါမည်') : m === 'sms' ? t('📱 SMS OTP နည်းလမ်းဖြင့် ဝင်ရပါမည်') : m === 'telegram' ? t('📱 Telegram OTP နည်းလမ်းဖြင့် ဝင်ရပါမည်') : t('Email OTP နည်းလမ်းဖြင့် ဝင်ရပါမည်'));
     } catch (e) { toast(e.message, 'error'); } finally { setTotpBusy(false); }
   };
 
@@ -269,22 +269,29 @@ export default function AccountSettings() {
         )}
 
         <div className="muted text-sm mb-2">
-          လက်ရှိ နည်းလမ်း: <b>{user?.otp_method === 'authenticator' ? t('🔐 Authenticator App (ဖုန်းထဲက App)') : '📧 Email OTP'}</b>
+          လက်ရှိ နည်းလမ်း: <b>{user?.otp_method === 'authenticator' ? t('🔐 Authenticator App (ဖုန်းထဲက App)') : user?.otp_method === 'sms' ? '📱 SMS OTP' : user?.otp_method === 'telegram' ? '📱 Telegram OTP' : '📧 Email OTP'}</b>
           {user?.totp_enabled ? t(' · Authenticator ချိတ်ပြီးသား ✓') : ''}
+          {user?.otp_method !== 'authenticator' && user?.phone && settings?.otp_sms_enabled === '1' ? t(' · ဖုန်းနံပါတ်ရှိသောကြောင့် OTP ကို SMS ဖြင့် ပို့မည် (default)') : ''}
         </div>
 
         {/* method selector */}
         <div className="row" style={{ gap: 18, flexWrap: 'wrap', margin: '10px 0' }}>
           <label className="radio-pill">
-            <input type="radio" name="otp_method" checked={user?.otp_method !== 'authenticator'}
+            <input type="radio" name="otp_method" checked={!user?.otp_method || user.otp_method === 'email'}
               onChange={() => setMethod('email')} disabled={totpBusy} /> 📧 Email OTP
           </label>
           <label className="radio-pill">
             <input type="radio" name="otp_method" checked={user?.otp_method === 'authenticator'}
               onChange={() => setMethod('authenticator')} disabled={totpBusy || !user?.totp_enabled} /> 🔐 Authenticator App
           </label>
+          {user?.phone && settings?.otp_sms_enabled === '1' && (
+            <label className="radio-pill">
+              <input type="radio" name="otp_method" checked={user?.otp_method === 'sms'}
+                onChange={() => setMethod('sms')} disabled={totpBusy} /> 📱 SMS (ဖုန်းနံပါတ်)
+            </label>
+          )}
         </div>
-        {user?.otp_method !== 'authenticator' && !user?.totp_enabled && (
+        {(!user?.otp_method || user.otp_method === 'email') && !user?.totp_enabled && (
           <div className="muted text-sm mb-2">{t('Authenticator App သုံးရန် — အောက်မှာ "Authenticator ချိတ်မည်" နှိပ်ပြီး QR code ကို ဖုန်းထဲက App (Google Authenticator / Authy) နဲ့ စကင်ဖတ်ပါ။')}</div>
         )}
 

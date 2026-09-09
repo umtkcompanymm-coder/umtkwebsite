@@ -40,6 +40,10 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions TEXT[] DEFAULT '{}';
 -- phone OTP / phone registration groundwork — ဖုန်း အတည်ပြုမှု flag + login lookup index (docs/PHONE-OTP-PLAN.md)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_verified_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone) WHERE phone <> '';
+-- OTP ပို့ခဲ့သော နောက်ဆုံး channel ('sms' | 'email' | 'telegram' | '') — verify-otp မှ phone_verified_at အမှတ်ရန်
+ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_last_channel TEXT DEFAULT '';
+-- ဖုန်းဖြင့် အကောင့်ဖွင့်ခြင်း — ဖုန်းနံပါတ် ထပ်နေခွင့်မရှိ (register မှ dup check ဖြင့် အရင်ကာဆီးပြီးသား)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique ON users(phone) WHERE phone <> '';
 -- password reset + login OTP (email) — feature: password reset email & 2FA
 ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token_expires TIMESTAMPTZ;
@@ -57,10 +61,57 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_name TEXT DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS agent_verified BOOLEAN NOT NULL DEFAULT false;  -- verified badge (admin မှ ပေး)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS listing_limit INTEGER NOT NULL DEFAULT 999999;
-ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_tier TEXT NOT NULL DEFAULT 'free';  -- 'free' | 'paid'
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_tier TEXT NOT NULL DEFAULT 'free';  -- 'free' | 'paid' (compat — plan_id မရှိလျှင် fallback)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_until TIMESTAMPTZ;          -- paid သက်တမ်း (NULL = အကန့်အသတ်မဲ့)
+
+-- ============================================================
+-- 011 — Admin-defined Plans (coding မလိုဘဲ Plan ဖန်တီး/သတ်မှတ်နိုင်ရန်)
+-- plans — feature entitlements စာရင်း (Admin မှ စီမံနိုင်သည်)
+--   features JSONB: { "direct_contact": bool, "listing_limit": 3|null, "featured_limit": 0|null }
+--   (null = အကန့်အသတ်မဲ့)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS plans (
+  id SERIAL PRIMARY KEY,
+  key TEXT NOT NULL UNIQUE,          -- slug — 'free' | 'paid' (reserved) | custom (ဥပမာ 'pro')
+  label TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  price_monthly NUMERIC NOT NULL DEFAULT 0,
+  features JSONB NOT NULL DEFAULT '{}',
+  is_default BOOLEAN NOT NULL DEFAULT false,
+  active BOOLEAN NOT NULL DEFAULT true,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO plans (key, label, description, price_monthly, features, is_default, sort_order) VALUES
+  ('free', 'Free', 'အခြေခံ — ဖောက်သည်က Company မှတဆင့်သာ ဆက်သွယ်နိုင် · စာရင်း ၃ ခုအထိ', 0,
+   '{"direct_contact": false, "listing_limit": 3, "featured_limit": 0}', true, 0),
+  ('paid', '⭐ Paid', 'အဆင့်မြင့် — ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင် · စာရင်း အကန့်အသတ်မဲ့ · Featured ရ', 0,
+   '{"direct_contact": true, "listing_limit": null, "featured_limit": null}', false, 1)
+ON CONFLICT (key) DO NOTHING;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_id INTEGER REFERENCES plans(id) ON DELETE SET NULL;
+UPDATE users SET plan_id = (SELECT id FROM plans WHERE key = 'paid') WHERE plan_id IS NULL AND plan_tier = 'paid';
+UPDATE users SET plan_id = (SELECT id FROM plans WHERE key = 'free') WHERE plan_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_users_plan_id ON users(plan_id);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data TEXT DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_mime TEXT DEFAULT '';
+
+-- 📛 email duplicate ကာကွယ် — partial unique (လွတ်နေသော email များကို ချန်သည်)
+-- (register/admin create က 409 ပြန်သည် — ဤ index က hard guarantee)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users (LOWER(email)) WHERE email <> '';
+
+-- ============================================================
+-- 012 — Plan ကုန်ခါနီး အကြောင်းကြားချက် (email reminder) — ပို့ပြီးသား မှတ်တမ်း
+-- (user_id, days) တွဲ တစ်ခါပို့ပြီးလျှင် နောက်တစ်ခါ မပို့စေရန်
+-- ============================================================
+CREATE TABLE IF NOT EXISTS plan_expiry_notifications (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  days INTEGER NOT NULL,            -- ကုန်ဆုံးမည့် ရက် (30 / 7 / 1)
+  sent_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (user_id, days)
+);
+CREATE INDEX IF NOT EXISTS idx_plan_expiry_user ON plan_expiry_notifications(user_id);
 
 -- Activity log (user actions)
 CREATE TABLE IF NOT EXISTS activity_logs (
@@ -373,6 +424,7 @@ CREATE TABLE IF NOT EXISTS inquiries (
   email TEXT DEFAULT '',
   message TEXT DEFAULT '',
   status TEXT NOT NULL DEFAULT 'new',        -- new | contacted | closed
+  routed_to TEXT NOT NULL DEFAULT 'company', -- 'company' (UMTK မှတဆင့်) | 'agent' (portal agent inbox) — inquiry ဖန်တီးချိန်တွင် ပိုင်ရှင်၏ plan ပေါ်မူတည်၍ သတ်မှတ်
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_inquiries_created ON inquiries (created_at DESC);
@@ -381,6 +433,22 @@ ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS client_id INTEGER REFERENCES clie
 -- Track C1 — inquiry history: logged-in customer မှ ပို့သော မေးမြန်းချက်ကို user နှင့် ချိတ် (/account တွင် ပြန်ကြည့်နိုင်)
 ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_inquiries_user ON inquiries (user_id, created_at DESC);
+
+-- 013 — Admin reply (Company မှ ဖောက်သည်ထံ ဖြေကြားချက် မှတ်တမ်း) — company-routed inquiry တွင် 'ဖြေကြားမည်' နှိပ်လျှင်
+CREATE TABLE IF NOT EXISTS inquiry_replies (
+  id SERIAL PRIMARY KEY,
+  inquiry_id INTEGER NOT NULL REFERENCES inquiries(id) ON DELETE CASCADE,
+  replied_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  message TEXT NOT NULL DEFAULT '',
+  via_email BOOLEAN NOT NULL DEFAULT false,
+  via_sms BOOLEAN NOT NULL DEFAULT false,
+  email_to TEXT DEFAULT '',
+  phone_to TEXT DEFAULT '',
+  email_ok BOOLEAN,
+  sms_ok BOOLEAN,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_inquiry_replies_inquiry ON inquiry_replies (inquiry_id, created_at DESC);
 
 -- Backups (metadata of created backups)
 CREATE TABLE IF NOT EXISTS backups (

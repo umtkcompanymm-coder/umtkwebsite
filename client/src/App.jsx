@@ -31,6 +31,7 @@ const Transactions = lazy(() => import('./pages/admin/Transactions.jsx'));
 const Agents = lazy(() => import('./pages/admin/Agents.jsx'));
 const AgentDetail = lazy(() => import('./pages/admin/AgentDetail.jsx'));
 const AgentsManage = lazy(() => import('./pages/admin/AgentsManage.jsx'));
+const PortalAccounts = lazy(() => import('./pages/admin/PortalAccounts.jsx'));
 const Clients = lazy(() => import('./pages/admin/Clients.jsx'));
 const Reports = lazy(() => import('./pages/admin/Reports.jsx'));
 const SalesStats = lazy(() => import('./pages/admin/SalesStats.jsx'));
@@ -186,6 +187,7 @@ export default function App() {
         <Route path="transactions" element={<RequirePerm perm="transactions.view"><Page variant="table"><Transactions /></Page></RequirePerm>} />
         <Route path="agents" element={<RequirePerm perm="agents.manage"><Page variant="table"><Agents /></Page></RequirePerm>} />
         <Route path="agents/manage" element={<RequirePerm perm="agents.manage"><Page variant="table"><AgentsManage /></Page></RequirePerm>} />
+        <Route path="portal-accounts" element={<RequirePerm perm="agents.manage"><Page variant="table"><PortalAccounts /></Page></RequirePerm>} />
         <Route path="agents/:id" element={<RequirePerm perm="agents.manage"><Page variant="detail"><AgentDetail /></Page></RequirePerm>} />
         <Route path="clients" element={<RequirePerm perm="clients.view"><Page variant="table"><Clients /></Page></RequirePerm>} />
         <Route path="reports" element={<RequirePerm perm="reports.view"><Page variant="dashboard"><Reports /></Page></RequirePerm>} />

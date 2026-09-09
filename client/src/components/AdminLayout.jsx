@@ -13,47 +13,79 @@ import NotificationsBell from './NotificationsBell.jsx';import UserAvatar from '
 import {
   IconDashboard, IconHome, IconMap, IconChart, IconUsers, IconHistory, IconShield,
   IconBackup, IconMenu, IconLogout, IconSettings, IconDoc, IconHelp, IconGlobe, IconMail, IconAgent, IconTag, IconTrend, IconPie, IconTrendUp, IconBulb,
-  IconWanted, IconFlag, IconDownload,
+  IconWanted, IconFlag, IconDownload, IconChevronDown, IconBuilding, IconSparkle, IconUser,
 } from './Icons.jsx';
 import { api } from '../api.js';
 
+// ============================================================
+// Sidebar — Business Module အလိုက် စနစ်တကျ ခွဲထားသည် (ChatGPT အကြံပြုပုံစံ)
+// မို်ဒျူး ၆ ခုသာ အမြဲ ပေါ် — item များကို ခေါင်းစဉ်နှိပ်၍ expand/collapse လုပ်နိုင်သည်
+// (ခေါင်းစဉ်/နေရာ ချိန်လိုပါက ဤ NAV စာရင်းကိုသာ ပြင်ပါ)
+// ============================================================
 const NAV = [
-  { label: 'ပင်မ', items: [
-    { to: '/app', end: true, icon: <IconDashboard />, label: 'Dashboard', perm: 'dashboard' },
-  ]},
-  // နေ့စဉ် လုပ်ငန်း (Client & စာရင်း) — မကြာခဏ သုံးသူ အပေါ်ဆုံးတွင် တိုက်ရိုက် မြင်ရန်
-  { label: 'လုပ်ငန်း (CRM)', items: [
-    { to: '/app/properties', icon: <IconHome />, label: 'အိမ်ခြံမြေစာရင်း', perm: 'properties.view' },
-    { to: '/app/social-import', icon: <IconDownload />, label: '📥 Social Post Import', perm: 'properties.create' },
-    { to: '/app/clients', icon: <IconUsers />, label: 'Client CRM', perm: 'clients.view', badge: 'followups' },
-    { to: '/app/transactions', icon: <IconChart />, label: 'ရောင်း/ငှား မှတ်တမ်း', perm: 'transactions.view' },
-    { to: '/app/map', icon: <IconMap />, label: 'မြေပုံကြည့်ရန်', perm: 'map.view' },
-  ]},
-  // ရလဒ်ခွဲခြမ်းစိတ်ဖြာမှု + စာရင်းအင်း
-  { label: 'ခွဲခြမ်းစိတ်ဖြာမှုနှင့် စာရင်းများ', items: [
-    { to: '/app/agents', icon: <IconAgent />, label: 'အကျိုးဆောင်များ', perm: 'agents.manage' },
-    { to: '/app/reports', icon: <IconPie />, label: 'အစီရင်ခံစာ', perm: 'reports.view' },
-    { to: '/app/sales-stats', icon: <IconTrendUp />, label: 'ဈေးကွက် စာရင်းများ', perm: 'reports.manage' },
-    { to: '/app/ads', icon: <IconGlobe />, label: 'ကြော်ငြာ မှတ်တမ်း', perm: 'properties.view' },
-    { to: '/app/history', icon: <IconHistory />, label: 'မှတ်တမ်းများ', perm: ['history.view', 'activity.view'] },
-  ]},
-  // Website (Customer View) အတွက် အကြောင်းအရာ စီမံခန်ခွဲမှု — Administration အောက်က ဖယ်ပြီး တိုက်ရိုက် မြင်ရစေရန်
-  { label: 'Website', items: [
-    { to: '/app/announcements', icon: <IconTag />, label: 'ကြော်ငြာများ', perm: 'announcements.manage' },
-    { to: '/app/knowledge', icon: <IconDoc />, label: 'အသိပညာ', perm: 'knowledge.manage' },
-    { to: '/app/about-page', icon: <IconGlobe />, label: 'About စာမျက်နှာ', perm: 'settings.manage' },
-  ]},
-  { label: 'စနစ် ပြင်ဆင်ချက်', items: [
-    { to: '/app/settings', icon: <IconSettings />, label: 'ဆက်တင်', perm: 'settings.manage' },
-    { to: '/app/admin', icon: <IconShield />, label: 'Administration', perm: ['users.manage', 'groups.manage', 'locations.manage', 'agents.manage', 'settings.manage', 'announcements.manage', 'inquiries.manage'] },
-    { to: '/app/inquiries', icon: <IconMail />, label: 'Website မေးမြန်းချက်များ', perm: 'inquiries.manage', badge: 'inquiries' },
-    { to: '/app/property-reports', icon: <IconFlag />, label: 'စာရင်း သတင်းပို့မှုများ', perm: 'properties.edit' },
-    { to: '/app/wanted', icon: <IconWanted />, label: 'ဝယ်လိုသူ စာရင်းများ', perm: 'wanted.manage', badge: 'wanted' },
-    { to: '/app/backup', icon: <IconBackup />, label: 'Backup & Restore', perm: 'backup.manage' },
-    // AI လက်ထောက် — စနစ် group အောက်ဆုံး (စနစ်အဆင့် လက်ထောက် သဘော)
-    { to: '/app/ai', icon: <IconTrend />, label: 'AI လက်ထောက်', perm: 'reports.view' },
-    { to: '/app/chatbot', icon: <IconBulb />, label: 'Chatbot FAQ', perm: 'chatbot.manage' },
-  ]},
+  {
+    id: 'dash', icon: <IconDashboard />, label: 'Dashboard', flat: true, // flat — single link, module ခေါင်းစဉ် မလို
+    items: [
+      { to: '/app', end: true, icon: <IconDashboard />, label: 'Dashboard', perm: 'dashboard' },
+    ],
+  },
+  {
+    id: 're', icon: <IconHome />, label: 'အိမ်ခြံမြေ',
+    items: [
+      { to: '/app/properties', icon: <IconHome />, label: 'အိမ်ခြံမြေစာရင်း', perm: 'properties.view' },
+      { to: '/app/social-import', icon: <IconDownload />, label: 'Social Post Import', perm: 'properties.create' },
+      { to: '/app/map', icon: <IconMap />, label: 'မြေပုံကြည့်ရန်', perm: 'map.view' },
+      { to: '/app/transactions', icon: <IconChart />, label: 'ရောင်း/ငှား မှတ်တမ်း', perm: 'transactions.view' },
+      { to: '/app/reports', icon: <IconPie />, label: 'အစီရင်ခံစာ', perm: 'reports.view' },
+      { to: '/app/sales-stats', icon: <IconTrendUp />, label: 'ဈေးကွက် စာရင်းများ', perm: 'reports.manage' },
+      { to: '/app/property-reports', icon: <IconFlag />, label: 'စာရင်း သတင်းပို့မှုများ', perm: 'properties.edit' },
+    ],
+  },
+  {
+    id: 'crm', icon: <IconUsers />, label: 'CRM',
+    items: [
+      { to: '/app/clients', icon: <IconUsers />, label: 'Client CRM', perm: 'clients.view', badge: 'followups' },
+      { to: '/app/wanted', icon: <IconWanted />, label: 'ဝယ်လိုသူ စာရင်းများ', perm: 'wanted.manage', badge: 'wanted' },
+    ],
+  },
+  {
+    id: 'agt', icon: <IconBuilding />, label: 'အကျိုးဆောင်/Portal',
+    items: [
+      { to: '/app/portal-accounts', icon: <IconUser />, label: 'Portal အကောင့်များ', perm: 'agents.manage' },
+      { to: '/app/agents', icon: <IconAgent />, label: 'အကျိုးဆောင်များ', perm: 'agents.manage', end: true },
+    ],
+  },
+  {
+    id: 'web', icon: <IconGlobe />, label: 'Website',
+    items: [
+      { to: '/app/announcements', icon: <IconTag />, label: 'ကြော်ငြာများ', perm: 'announcements.manage' },
+      { to: '/app/knowledge', icon: <IconDoc />, label: 'အသိပညာ', perm: 'knowledge.manage' },
+      { to: '/app/about-page', icon: <IconGlobe />, label: 'About စာမျက်နှာ', perm: 'settings.manage' },
+    ],
+  },
+  {
+    id: 'com', icon: <IconMail />, label: 'ဆက်သွယ်ရေး',
+    items: [
+      { to: '/app/inquiries', icon: <IconMail />, label: 'Website မေးမြန်းချက်များ', perm: 'inquiries.manage', badge: 'inquiries' },
+      { to: '/app/ads', icon: <IconTag />, label: 'ကြော်ငြာ မှတ်တမ်း', perm: 'properties.view' },
+      { to: '/app/chatbot', icon: <IconBulb />, label: 'Chatbot FAQ', perm: 'chatbot.manage' },
+    ],
+  },
+  {
+    id: 'ai', icon: <IconSparkle />, label: 'AI',
+    items: [
+      { to: '/app/ai', icon: <IconTrend />, label: 'AI လက်ထောက်', perm: 'reports.view' },
+    ],
+  },
+  {
+    id: 'sys', icon: <IconSettings />, label: 'စနစ်',
+    items: [
+      { to: '/app/settings', icon: <IconSettings />, label: 'ဆက်တင်', perm: 'settings.manage' },
+      { to: '/app/admin', icon: <IconShield />, label: 'Administration', perm: ['users.manage', 'groups.manage', 'locations.manage', 'agents.manage', 'settings.manage', 'announcements.manage', 'inquiries.manage'] },
+      { to: '/app/history', icon: <IconHistory />, label: 'မှတ်တမ်းများ', perm: ['history.view', 'activity.view'] },
+      { to: '/app/backup', icon: <IconBackup />, label: 'Backup & Restore', perm: 'backup.manage' },
+    ],
+  },
 ];
 
 // လက်ရှိ လမ်းကြောင်း → Help အပိုင်း key (ထိပ်ဆုံး "?" ခလုတ်အတွက်)
@@ -160,6 +192,44 @@ export default function AdminLayout() {
   const [open, setOpen] = useState(false);
   const drawerH = useVisibleViewportHeight();
 
+  // 🗂️ Sidebar module expand/collapse — user ရွေးချယ်မှု မှတ်မိသည် (user scope) ·
+  // စတင်စဉ် လက်ရှိ page ရှိသော module ကို auto-expand လုပ်သည်
+  const LS_KEY = `umtk:nav:open:${user?.id || 'guest'}`;
+  const [openMods, setOpenMods] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch { return {}; }
+  });
+  const modOfPath = (p) => {
+    const seg = p.replace(/^\/app/, '').replace(/\/$/, '');
+    if (seg === '' || seg === '/dashboard') return 'dash';
+    if (seg.startsWith('/properties') || seg.startsWith('/social-import') || seg.startsWith('/map') || seg.startsWith('/transactions') || seg.startsWith('/reports') || seg.startsWith('/sales-stats') || seg.startsWith('/property-reports')) return 're';
+    if (seg.startsWith('/clients') || seg.startsWith('/wanted')) return 'crm';
+    if (seg.startsWith('/agents') || seg.startsWith('/portal-accounts')) return 'agt';
+    if (seg.startsWith('/announcements') || seg.startsWith('/knowledge') || seg.startsWith('/about-page')) return 'web';
+    if (seg.startsWith('/inquiries') || seg.startsWith('/ads') || seg.startsWith('/chatbot')) return 'com';
+    if (seg.startsWith('/ai')) return 'ai';
+    if (seg.startsWith('/settings') || seg.startsWith('/admin') || seg.startsWith('/history') || seg.startsWith('/backup')) return 'sys';
+    return null;
+  };
+  const activeMod = modOfPath(location.pathname);
+  // page ပြောင်းတိုင်း ၎င်းနှင့်ဆိုင်သော module ကို ဖွင့်ပေးသည်
+  useEffect(() => {
+    if (activeMod && activeMod !== 'dash') {
+      setOpenMods((m) => {
+        if (m[activeMod]) return m;
+        const n = { ...m, [activeMod]: true };
+        try { localStorage.setItem(LS_KEY, JSON.stringify(n)); } catch {}
+        return n;
+      });
+    }
+  }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleMod = (id) => {
+    setOpenMods((m) => {
+      const n = { ...m, [id]: !m[id] };
+      try { localStorage.setItem(LS_KEY, JSON.stringify(n)); } catch {}
+      return n;
+    });
+  };
+
   const helpKey = helpKeyForPath(location.pathname);
   const openHelp = () => { const k = helpKeyForPath(location.pathname); if (k) navigate(`/app/help?page=${k}`); };
 
@@ -197,27 +267,64 @@ export default function AdminLayout() {
           </div>
 
           <nav className="sidebar-nav">
-            {visibleNav.map((group) => (
-              <div key={group.label}>
-                <div className="nav-label">{t(group.label)}</div>
-                {group.items.map((item) => {
-                  const c = item.badge ? navCounts[item.badge] : 0;
-                  return (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      end={item.end}
-                      className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-                      onClick={() => setOpen(false)}
-                    >
-                      {item.icon}
-                      <span>{t(item.label)}</span>
-                      {c > 0 && <span className={`nav-badge${item.badge === 'followups' ? ' nav-badge-accent' : ''}`}>{c > 99 ? '99+' : c}</span>}
-                    </NavLink>
-                  );
-                })}
-              </div>
-            ))}
+            {visibleNav.map((group) => {
+              // flat module (Dashboard) — ခေါင်းစဉ်မလို၊ link တိုက်ရိုက်
+              if (group.flat) {
+                const item = group.items[0];
+                const c = item.badge ? navCounts[item.badge] : 0;
+                return (
+                  <NavLink
+                    key={group.id}
+                    to={item.to}
+                    end={item.end}
+                    className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                    onClick={() => setOpen(false)}
+                  >
+                    {item.icon}
+                    <span>{t(item.label)}</span>
+                    {c > 0 && <span className={`nav-badge${item.badge === 'followups' ? ' nav-badge-accent' : ''}`}>{c > 99 ? '99+' : c}</span>}
+                  </NavLink>
+                );
+              }
+              const isOpen = !!openMods[group.id];
+              const badgeSum = group.items.reduce((s, it) => s + (it.badge ? navCounts[it.badge] || 0 : 0), 0);
+              const groupActive = group.id === activeMod;
+              return (
+                <div key={group.id} className="nav-mod">
+                  <button
+                    type="button"
+                    className={`nav-mod-head ${isOpen ? 'open' : ''} ${groupActive ? 'mod-active' : ''}`}
+                    onClick={() => toggleMod(group.id)}
+                    aria-expanded={!!isOpen}
+                  >
+                    <span className="mod-ic">{group.icon}</span>
+                    <span className="mod-name">{t(group.label)}</span>
+                    {badgeSum > 0 && <span className="nav-badge nav-badge-accent">{badgeSum > 99 ? '99+' : badgeSum}</span>}
+                    <IconChevronDown className="mod-caret" />
+                  </button>
+                  {isOpen && (
+                    <div className="nav-mod-items">
+                      {group.items.map((item) => {
+                        const c = item.badge ? navCounts[item.badge] : 0;
+                        return (
+                          <NavLink
+                            key={item.to}
+                            to={item.to}
+                            end={item.end}
+                            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                            onClick={() => setOpen(false)}
+                          >
+                            {item.icon}
+                            <span>{t(item.label)}</span>
+                            {c > 0 && <span className={`nav-badge${item.badge === 'followups' ? ' nav-badge-accent' : ''}`}>{c > 99 ? '99+' : c}</span>}
+                          </NavLink>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
             <div className="nav-label">{t('အကူအညီ')}</div>
             <NavLink to="/app/help" className="nav-item" onClick={() => setOpen(false)}>
               <IconHelp /> <span>{t('လမ်းညွှန် (Help)')}</span>

@@ -78,6 +78,9 @@ export default function PortalSettings() {
   const s = me?.stats || {};
   const mcfg = me?.monetization || { mode: 'free' };
   const planPaid = me?.user?.plan_tier === 'paid' && (!me?.user?.plan_until || new Date(me.user.plan_until) > new Date());
+  // 💳 Plan — listing limit (Free = ၃ ခု · Paid = အကန့်အသတ်မဲ့) — server /api/agent/me ၏ plan.features မှ
+  const listingLimit = Number.isFinite(me?.plan?.listing_limit) ? me.plan.listing_limit : Infinity;
+  const limitUnlimited = !Number.isFinite(listingLimit);
   const modeLabel =
     mcfg.mode === 'paid' ? t('လစဉ်ကြေးစနစ် (Paid)') :
     mcfg.mode === 'trial' ? `${t('အခမဲ့ကာလ (Free Trial)')}${mcfg.free_until ? ` — ${String(mcfg.free_until).slice(0, 10)} အထိ` : ''}` :
@@ -136,12 +139,18 @@ export default function PortalSettings() {
               : <b style={{ color: '#d97706' }}>🛡️ {t('UMTK မှတဆင့်သာ')}</b>}
           </div>
           <div className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
-            <span className="muted">{t('စာရင်းတင်ခြင်း')}</span>
-            <b>🎫 {t('လုံးဝ အခမဲ့')}</b>
+            <span className="muted">{t('စာရင်းတင်ခြင်း (Plan)')}</span>
+            <b>{limitUnlimited ? t('🎫 အခမဲ့ · အကန့်အသတ်မဲ့') : `🎫 Free — ${t('အများဆုံး')} ${listingLimit} ${t('ခု')}`}</b>
           </div>
           <div className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
             <span className="muted">{t('စုစုပေါင်း စာရင်း')}</span>
-            <b>{s.total ?? 0} · {t('အကန့်အသတ်မဲ့')}</b>
+            <b>{s.total ?? 0}{limitUnlimited ? ` · ${t('အကန့်အသတ်မဲ့')}` : ` / ${listingLimit}`}</b>
+          </div>
+          <div className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
+            <span className="muted">{t('ထိပ်တန်း (Featured)')}</span>
+            {me?.plan?.featured_limit === 0
+              ? <b>⭐ {t('မရ')}</b>
+              : <b style={{ color: '#b45309' }}>⭐ {Number.isFinite(me?.plan?.featured_limit) ? `${t('အများဆုံး')} ${me.plan.featured_limit} ${t('ခု')}` : t('အကန့်အသတ်မဲ့')}</b>}
           </div>
           <div className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
             <span className="muted">{t('စုစုပေါင်း ကြည့်ရှုမှု')}</span>
@@ -152,7 +161,9 @@ export default function PortalSettings() {
             <b>{s.new_inquiries ?? 0}</b>
           </div>
           <div className="muted text-sm mt-3">
-            🎫 {t('စာရင်းတင်ခြင်း လုံးဝ အခမဲ့ — အကန့်အသတ်မဲ့ စာရင်း တင်နိုင်သည်')}
+            🎫 {limitUnlimited
+              ? t('စာရင်းတင်ခြင်း လုံးဝ အခမဲ့ — အကန့်အသတ်မဲ့ စာရင်း တင်နိုင်သည်')
+              : `${t('စာရင်းတင်ခြင်း — Free plan အတွက် တက်ကြွသော စာရင်း အများဆုံး')} ${listingLimit} ${t('ခု')}`}
             {mcfg.mode === 'paid' && !planPaid && (
               <div style={{ marginTop: 8 }}>💡 {t('ဖောက်သည်က သင့်ကို တိုက်ရိုက် ဆက်သွယ်နိုင်ရန် — လစဉ်ကြေး plan လိုအပ်ပါသည် (Admin မှ သတ်မှတ်ပေးမည်)')}</div>
             )}

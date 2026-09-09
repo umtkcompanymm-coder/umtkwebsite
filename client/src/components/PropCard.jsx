@@ -50,6 +50,15 @@ function PropCard({ p }) {
         <span className={`pc-badge ${p.purpose === 'rent' ? 'rent' : ''}`}>
           {p.purpose === 'rent' ? t('ငှားရန်') : p.purpose === 'both' ? t('ရောင်း/ငှား') : t('ရောင်းရန်')}
         </span>
+        {p.featured_until && new Date(p.featured_until) > new Date() && (() => {
+          const daysLeft = Math.max(0, Math.ceil((new Date(p.featured_until) - new Date()) / 86400000));
+          const label = daysLeft === 0 ? t('ယနေ့ ကုန်ဆုံး') : t('ရက် ကျန်');
+          return (
+            <span className="pc-badge featured" title={`${t('ထိပ်တန်း')} — ${t('ရက်အထိ')} ${new Date(p.featured_until).toLocaleDateString()}`}>
+              ⭐ {t('ထိပ်တန်း')}{daysLeft === 0 ? '' : ` — ${daysLeft} ${label}`}
+            </span>
+          );
+        })()}
         <button type="button" className={`pc-fav ${fav ? 'on' : ''}`}
           title={fav ? t('စိတ်ကြိုက်မှ ဖယ်မည်') : t('သိမ်းထားမည်')}
           aria-label={fav ? t('စိတ်ကြိုက်မှ ဖယ်မည်') : t('သိမ်းထားမည်')}

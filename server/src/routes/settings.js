@@ -49,6 +49,10 @@ const DEFAULTS = {
   glass_effect: '0',  // Water Glass Effect (macOS/iOS ပုံစံ) — Login ကတ် / Admin topbar / Website header / Modal / Follow-up panel
   glass_blur: '12',  // Glass blur အား (px)
   dark_mode: '0',  // Dark Mode (အမှောင်ပုံစံ) — Admin ရော Website ရော ချက်ချင်း သက်ရောက်သည်
+  // 💳 Portal Plan / Monetization — စနစ်အဆင့် ငွေကောက်ခံမှုပုံစံ (lib/monetization.js နှင့် တူညီ)
+  monetization_mode: 'free',  // free | trial | paid
+  monetization_free_until: '',  // trial ကာလ ဆုံးမည့်ရက် (YYYY-MM-DD)
+  plan_price_monthly: '',  // လစဉ်ကြေး (ပြသရန် — ငွေကောက်ခံခြင်းကို နောက်ပိုင်း payment gateway ဖြင့် ချိတ်ဆက်မည်)
   code_prefix: 'PR',
   currency: 'MMK',
   money_unit: 'lakh',  // ငွေပမာဏ ပြသယူနစ် — lakh (သိန်း) / million (သန်း) / crore (ကုဋေ)
@@ -242,6 +246,15 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
     } catch (e) {
       console.error('[telegram] getMe (bot name auto-fill) error:', e.message);
     }
+  }
+  // 💳 Monetization — mode တန်ဖိုး မမှန်လျှင် ငြင်းပယ် (မမှန်သော တန်ဖိုးကို သိမ်းမိလျှင်
+  // monetization က silent ပိတ်သွားပြီး အားလုံး free ဖြစ်တတ်သည် — အမှားကို ကြိုတင်ကာကွယ်)
+  if (body.monetization_mode !== undefined) {
+    const m = String(body.monetization_mode);
+    if (!['free', 'trial', 'paid'].includes(m)) {
+      return res.status(400).json({ error: 'monetization_mode သည် free / trial / paid သာ ဖြစ်ရမည်' });
+    }
+    body.monetization_mode = m;
   }
   // သိမ်းမြန်ရန် — key တစ်ခုချင်းစီ query ပြေးမည့်အစား တစ်ကြိမ်တည်း batch upsert
   const entries = Object.entries(body);

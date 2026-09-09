@@ -27,7 +27,7 @@ export function AuthProvider({ children }) {
 
   const login = async (username, password) => {
     const res = await api.post('/api/auth/login', { username, password });
-    if (res.otp_required) return { otp_required: true, username: res.username, method: res.method || 'email' };
+    if (res.otp_required) return { otp_required: true, username: res.username, method: res.method || 'email', alt_methods: res.alt_methods || [] };
     setUser(res.user);
     return res.user;
   };

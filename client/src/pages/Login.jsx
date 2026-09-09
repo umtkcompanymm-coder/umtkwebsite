@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useSettings } from '../context/SettingsContext.jsx';
 import { useLang } from '../context/LangContext.jsx';
+import { OTP_RESEND_SECONDS } from '../lib/otpResend.js';
 
 // ============================================================
 // 🔐 Unified Login — Form တစ်ခုတည်း (Admin/Staff · ကုမ္ပဏီ/အကျိုးဆောင် · Customer)
@@ -57,12 +58,17 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [otpCode, setOtpCode] = useState('');
-  const [otpMethod, setOtpMethod] = useState('email'); // email | authenticator | telegram
+  const [otpMethod, setOtpMethod] = useState('email'); // email | authenticator | telegram | sms
+  // 🔄 OTP channel switch (SMS ⇄ Email) — server မှ ပြန်လာသော ရွေးနိုင်သော channels (SMS default account များ)
+  const [altMethods, setAltMethods] = useState([]);
   const [otpUser, setOtpUser] = useState(''); // register-OTP flow — အတည်ပြုမည့် account
   const [forgotEmail, setForgotEmail] = useState('');
   const [remember, setRemember] = useState(true); // 🔖 Remember Device — OTP ပြီးရင် 30 ရက် မမေးရန် (default ဖွင့်)
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
+  // 🔄 OTP resend — countdown (30s) ကုန်မှ ပြန်ပို့ခလုတ် ဖွင့်သည် (server rate limit 30s နှင့် ကိုက်)
+  const [resendIn, setResendIn] = useState(0);
+  const [resending, setResending] = useState(false);
   // Login lock/attempts — server မှ attempts_left / retry_after_seconds ပါသော response ကို ပြသည်
   const [lim, setLim] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -76,10 +82,20 @@ export default function Login() {
     api.get('/api/public/summary').then((r) => setStats(r)).catch(() => {});
   }, []);
 
+  // 🔄 resend countdown tick — 1 စက္ကန့်လျှင် 1 လျှော့ (0 ရောက်လျှင် ရပ်)
+  const resendCounting = resendIn > 0;
+  useEffect(() => {
+    if (!resendCounting) return undefined;
+    const iv = setInterval(() => setResendIn((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(iv);
+  }, [resendCounting]);
+
   if (!loading && user) return <Navigate to={user.role === 'agent' ? '/portal' : '/app'} replace />;
 
+  // 📱 phone-first register — email optional (server မှ username ကို ဖုန်းမှ ဖန်တီးသည်)
+  const emailValid = !reg.email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim());
   const step1Valid = !!(reg.full_name.trim()
-    && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim())
+    && emailValid
     && myanmarPhoneOk(reg.phone)
     && reg.password.length >= 8);
   const set = (fn) => (k) => (e) => fn((f) => ({ ...f, [k]: e.target.value }));
@@ -100,7 +116,7 @@ export default function Login() {
     setBusy(true);
     try {
       const res = await login(username.trim(), password);
-      if (res && res.otp_required) { setMode('otp'); setOtpMethod(res.method || 'email'); setPassword(''); return; }
+      if (res && res.otp_required) { setMode('otp'); setOtpMethod(res.method || 'email'); setAltMethods(res.alt_methods || []); setPassword(''); setResendIn(OTP_RESEND_SECONDS); return; }
       goByRole(res);
     } catch (err) { applyErr(err); }
     finally { setBusy(false); }
@@ -115,6 +131,27 @@ export default function Login() {
       goByRole(u);
     } catch (err) { applyErr(err); setOtpCode(''); }
     finally { setBusy(false); }
+  };
+
+  // 🔄 OTP ပြန်ပို့ / channel ရွေးပြန်ပို့ (SMS ⇄ Email switch) —
+  // server က 30s တစ်ခါသာ ခွင့်ပြုသည် — 429 ပြန်လျှင် countdown ပြန်စ · switch အောင်မြင်လျှင် label/hint အသစ် ပြောင်းပြသည်
+  const doResend = async (method) => {
+    if (resending || resendCounting) return;
+    const switching = method && method !== otpMethod;
+    setResending(true);
+    setError(''); setMsg('');
+    try {
+      const r = await api.post('/api/auth/resend-otp', { username: otpUser || username.trim(), ...(method ? { method } : {}) });
+      if (r.method) setOtpMethod(r.method);
+      setOtpCode('');
+      setResendIn(OTP_RESEND_SECONDS);
+      if (switching && altMethods.length) setAltMethods([r.method, ...altMethods.filter((m) => m !== r.method)]);
+      setMsg(r.method === 'sms' ? t('📱 Code ပြန်ပို့ပြီးပါပြီ — SMS ကို စစ်ပါ') : r.method === 'telegram' ? t('📱 Code ပြန်ပို့ပြီးပါပြီ — Telegram ကို စစ်ပါ') : t('📧 Code ပြန်ပို့ပြီးပါပြီ — inbox ကို စစ်ပါ'));
+    } catch (err) {
+      const d = err.data || {};
+      if (d.retry_after_seconds) setResendIn(Math.max(1, Math.ceil(d.retry_after_seconds)));
+      else applyErr(err);
+    } finally { setResending(false); }
   };
 
   const submitForgot = async (e) => {
@@ -138,9 +175,10 @@ export default function Login() {
         agency_name: reg.agency_name.trim(), password: reg.password,
       });
       // 🔐 register_otp_enabled ဖွင့်ထားပါက — session မရသေးဘဲ OTP step ကို ပြသည်
+      // (ဖုန်းသီးသန့် အကောင့် — server မှ ဖုန်းမှ ဖန်တီးသော username ပြန်လာသည်)
       if (res && res.otp_required && res.register_otp) {
-        setOtpStepUser(res.username || reg.email.trim());
-        setMode('otp'); setOtpMethod(res.method || 'email'); setRemember(false);
+        setOtpStepUser(res.username || reg.email.trim() || `u${reg.phone.replace(/[^0-9]/g, '')}`);
+        setMode('otp'); setOtpMethod(res.method || 'email'); setAltMethods(res.alt_methods || []); setRemember(false); setResendIn(OTP_RESEND_SECONDS);
         setError(''); setMsg('');
         return;
       }
@@ -245,9 +283,9 @@ export default function Login() {
 
             {mode === 'otp' && (
               <>
-                {otpUser && <p className="text-sm muted" style={{ marginTop: 0 }}>{t('📋 အကောင့်ဖွင့်ရန် နီးစပ်ပါပြီ')} — <b>{otpUser}</b>. {t('Email ထဲပါ code ကို ထည့်ပြီး အကောင့် အတည်ပြုပါ')}</p>}
+                {otpUser && <p className="text-sm muted" style={{ marginTop: 0 }}>{t('📋 အကောင့်ဖွင့်ရန် နီးစပ်ပါပြီ')} — <b>{otpUser}</b>. {otpMethod === 'sms' ? t('📱 ဖုန်းနံပါတ်သို့ SMS ပို့ထားသော code ကို ထည့်ပြီး အကောင့် အတည်ပြုပါ') : t('Email ထဲပါ code ကို ထည့်ပြီး အကောင့် အတည်ပြုပါ')}</p>}
                 <div className="field">
-                  <label htmlFor="login-otp">{otpMethod === 'authenticator' ? t('🔐 ဖုန်းထဲက Authenticator App မှ Code (6 လုံး) သို့မဟုတ် Backup Code') : otpMethod === 'telegram' ? t('📱 Telegram သို့ ပို့ထားသော Code (6 လုံး)') : t('🔐 Email သို့ ပို့ထားသော Code (6 လုံး)')}</label>
+                  <label htmlFor="login-otp">{otpMethod === 'authenticator' ? t('🔐 ဖုန်းထဲက Authenticator App မှ Code (6 လုံး) သို့မဟုတ် Backup Code') : otpMethod === 'telegram' ? t('📱 Telegram သို့ ပို့ထားသော Code (6 လုံး)') : otpMethod === 'sms' ? t('📱 ဖုန်းနံပါတ်သို့ SMS ပို့ထားသော Code (6 လုံး)') : t('🔐 Email သို့ ပို့ထားသော Code (6 လုံး)')}</label>
                   <input id="login-otp" className="input mono" style={{ letterSpacing: 5, textAlign: 'center', fontSize: 22 }} value={otpCode}
                     onChange={(e) => {
                       // Authenticator: TOTP (6 digit) သို့မဟုတ် Backup code (10 alnum) — နှစ်မျိုးလုံး လက်ခံ
@@ -260,18 +298,47 @@ export default function Login() {
                 <button className="pl-btn" disabled={busy || !!lim?.lockUntil || otpCode.length < 6} type="submit">
                   {busy ? t('စစ်နေသည်…') : t('✅ အတည်ပြုမည်')}
                 </button>
+                {/* 🔄 Resend + SMS ⇄ Email switch — SMS/Telegram/Email OTP အတွက်သာ (Authenticator ကို ပြန်ပို့စရာ မလို) */}
+                {otpMethod !== 'authenticator' && (
+                  <div style={{ textAlign: 'center', marginTop: 10, fontSize: 13 }}>
+                    {resendCounting ? (
+                      <span className="muted">🔄 {t('Code ပြန်ပို့ရန်')} <b>{resendIn}s</b></span>
+                    ) : (
+                      <button type="button" className="btn-link" disabled={resending} onClick={() => doResend()}>
+                        {resending ? t('ပို့နေသည်…') : t('🔄 Code မရောက်ပါက ပြန်ပို့မည်')}
+                      </button>
+                    )}
+                    {/* SMS ⇄ Email switch — server က ရွေးခွင့်ပေးထားသော channel များ (SMS default account များ) */}
+                    {altMethods.length > 1 && (
+                      <div style={{ marginTop: 6 }}>
+                        {altMethods.includes('email') && otpMethod !== 'email' && (
+                          <button type="button" className="btn-link" disabled={resending || resendCounting} onClick={() => doResend('email')}>
+                            📧 {t('Email ဖြင့် ပြန်ပို့မည်')}
+                          </button>
+                        )}
+                        {altMethods.includes('sms') && otpMethod !== 'sms' && (
+                          <button type="button" className="btn-link" disabled={resending || resendCounting} onClick={() => doResend('sms')}>
+                            📱 {t('SMS ဖြင့် ပြန်ပို့မည်')}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <label className="login-hint" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', marginTop: 12 }}>
                   <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} style={{ width: 16, height: 16, accentColor: 'var(--brand)' }} />
                   <span>{t('🔖 Device ကို မှတ်ထားမည် — နောက်တစ်ကြိမ် OTP မမေးတော့ပါ (30 ရက်)')}</span>
                 </label>
                 <div style={{ textAlign: 'center', marginTop: 12 }}>
-                  <button type="button" className="btn-link" onClick={() => { setMode('login'); setOtpUser(''); setError(''); setMsg(''); }}>{t('← ပြန်ဝင်ရန်')}</button>
+                  <button type="button" className="btn-link" onClick={() => { setMode('login'); setOtpUser(''); setError(''); setMsg(''); setResendIn(0); setAltMethods([]); }}>{t('← ပြန်ဝင်ရန်')}</button>
                 </div>
                 <div className="login-hint">
                   {otpMethod === 'authenticator'
                     ? 'ဖုန်းထဲက Authenticator App ကို ဖွင့်ပြီး လက်ရှိ code ကို ရိုက်ပါ (30 စက္ကန့်တစ်ခါ ပြောင်းသည်) — ဖုန်းပျောက်လျှင် သိမ်းထားသော Backup Code (10 လုံး) ရိုက်နိုင်သည်'
                     : otpMethod === 'telegram'
                     ? 'Telegram Bot ထံမှ ပို့ထားသော Code ကို ရိုက်ပါ · ၅ မိနစ်အတွင်း သုံးပါ'
+                    : otpMethod === 'sms'
+                    ? 'ဖုန်းနံပါတ်သို့ SMS ပို့ထားသော Code ကို ရိုက်ပါ · ၅ မိနစ်အတွင်း သုံးပါ — Code မရောက်ပါက အောက်မှ "Code ပြန်ပို့မည်" ဖြင့် ပြန်တောင်းနိုင်သည်'
                     : 'Code မရောက်ရင် inbox / spam ကို စစ်ပါ · ၅ မိနစ်အတွင်း သုံးပါ'}
                 </div>
               </>
@@ -319,8 +386,9 @@ export default function Login() {
                       <FIELD icon={I.user} id="pl-r-name" className="input" value={reg.full_name} onChange={set(setReg)('full_name')} autoFocus autoComplete="name" placeholder={t('ဦးမောင်မောင်')} />
                     </div>
                     <div className="field">
-                      <label htmlFor="pl-r-email">{t('Email')} *</label>
+                      <label htmlFor="pl-r-email">{t('Email')} <span className="muted text-xs">({t('မလိုအပ် — ဖုန်းနံပါတ်ဖြင့်လည်း အကောင့်ဖွင့်နိုင်သည်')})</span></label>
                       <FIELD icon={I.mail} id="pl-r-email" className="input" type="email" value={reg.email} onChange={set(setReg)('email')} autoComplete="email" placeholder="you@company.com" />
+                      {reg.email && !emailValid && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('Email မှန်ကန်စွာ ထည့်ပါ')}</div>}
                     </div>
                     <div className="field">
                       <label htmlFor="pl-r-phone">{t('ဖုန်းနံပါတ်')} *</label>
@@ -349,7 +417,7 @@ export default function Login() {
                     <p className="text-sm muted" style={{ marginTop: 0 }}>{t('သင့်အချက်အလက်များ မှန်ကန်ကြောင်း ပြန်စစ်ပြီး အကောင့်ဖွင့်ပါ')}</p>
                     <div className="acct-rows" style={{ marginBottom: 14 }}>
                       <div className="acct-row"><span className="acct-row-lb">{t('အမည်')}</span><b>{reg.full_name}</b></div>
-                      <div className="acct-row"><span className="acct-row-lb">Email</span><b>{reg.email}</b></div>
+                      <div className="acct-row"><span className="acct-row-lb">Email</span><b>{reg.email || '—'}</b></div>
                       <div className="acct-row"><span className="acct-row-lb">{t('ဖုန်း')}</span><b>{reg.phone}</b></div>
                     </div>
                     <div className="field">

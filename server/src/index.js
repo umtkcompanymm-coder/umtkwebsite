@@ -261,6 +261,7 @@ import backupRoutes, { startCloudAutoBackup } from './routes/backup.js';
 import { closeMega } from './lib/cloudBackup.js';
 import { runAlertJob } from './lib/propertyAlerts.js';
 import { runFollowUpReminders } from './lib/followUpReminders.js';
+import { runPlanExpiryReminders } from './lib/planExpiryReminders.js';
 import locationRoutes from './routes/locations.js';
 import agentRoutes from './routes/agents.js';
 import agentPortalRoutes from './routes/agent.js';
@@ -583,6 +584,10 @@ async function start() {
     // Follow-up အလိုအလျောက် သတိပေးချက် — ရက်ကျော်နေသော follow-ups — နာရီတိုင်း
     runFollowUpReminders().catch(() => {});
     setInterval(() => runFollowUpReminders().catch(() => {}), 60 * 60 * 1000);
+    // Plan ကုန်ခါနီး အကြောင်းကြားချက် — portal အကောင့် plan_until မကုန်မီ 30/7/1 ရက်ကျန်ချိန် — နာရီတိုင်း
+    // (plan_expiry_notifications ဇယားက duplicate မပို့စေရန် ကာကွယ်သည် — server restart ဖြစ်လျှင်လည်း လွတ်သွားသော သတိပေးချက် ရှိလျှင် ပို့ပေးသည်)
+    runPlanExpiryReminders().catch(() => {});
+    setInterval(() => runPlanExpiryReminders().catch(() => {}), 60 * 60 * 1000);
   });
   // Graceful shutdown — MEGA session cleanup
   const shutdown = () => { console.log('shutting down…'); closeMega(); process.exit(0); };

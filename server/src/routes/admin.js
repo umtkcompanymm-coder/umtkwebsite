@@ -5,9 +5,133 @@ import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
 import { isPrimaryAdmin, setZipPassword } from '../lib/zipPassword.js';
+import { normalizePlanFeatures } from '../lib/monetization.js';
 
 const router = Router();
 router.use(requireAuth);
+
+// ---------------- PLANS (Admin-defined — coding မလို) ----------------
+// Plan = feature entitlements စာရင်း — { direct_contact, listing_limit, featured_limit }
+// (listing_limit / featured_limit: null = အကန့်အသတ်မဲ့)
+const PLAN_FEATURE_KEYS = ['direct_contact', 'listing_limit', 'featured_limit'];
+
+function slugify(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || null;
+}
+
+function parsePlanFeatures(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  if (typeof raw.direct_contact === 'boolean') out.direct_contact = raw.direct_contact;
+  for (const k of ['listing_limit', 'featured_limit']) {
+    const v = raw[k];
+    if (v === null || v === undefined || v === '') out[k] = null;
+    else {
+      const n = parseInt(v, 10);
+      if (Number.isNaN(n) || n < 0) throw new Error(`Invalid ${k}`);
+      out[k] = n;
+    }
+  }
+  return out;
+}
+
+async function ensureUniquePlanKey(key, exceptId) {
+  if (!key) return null;
+  const rows = await query(exceptId
+    ? 'SELECT id FROM plans WHERE key = $1 AND id <> $2'
+    : 'SELECT id FROM plans WHERE key = $1', [key, exceptId].filter((x) => x !== undefined));
+  if (rows.rows.length) return false;
+  return true;
+}
+
+async function ensureDefaultPlan() {
+  const rows = await query("SELECT id FROM plans WHERE is_default = true AND active = true LIMIT 1");
+  if (rows.rows.length) return;
+  await query(`UPDATE plans SET is_default = true WHERE id = (SELECT id FROM plans WHERE active = true ORDER BY sort_order, id LIMIT 1)`);
+}
+
+router.get('/plans', requirePerm('users.manage'), async (req, res) => {
+  const rows = await query('SELECT * FROM plans ORDER BY sort_order ASC, id ASC');
+  res.json({ items: rows.rows.map((r) => ({ ...r, features: normalizePlanFeatures(r.features), price_monthly: Number(r.price_monthly) || 0 })) });
+});
+
+router.post('/plans', requirePerm('users.manage'), async (req, res) => {
+  const b = req.body || {};
+  if (!String(b.label || '').trim()) return res.status(400).json({ error: 'Plan အမည် ထည့်ရပါမည်' });
+  let key = slugify(b.key !== undefined ? b.key : b.label);
+  if (!key) return res.status(400).json({ error: 'Plan key (slug) မဖန်တီးနိုင်ပါ' });
+  if (!(await ensureUniquePlanKey(key))) return res.status(400).json({ error: `Plan key '${key}' ရှိနှင့်ပြီးဖြစ်သည်` });
+  let features;
+  try { features = parsePlanFeatures(b.features); } catch (e) { return res.status(400).json({ error: e.message }); }
+  const price = Math.max(0, Number(b.price_monthly) || 0);
+  const row = await q1(
+    `INSERT INTO plans (key, label, description, price_monthly, features, active, sort_order, is_default)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+    [key, String(b.label).trim(), String(b.description || '').trim(), price, features,
+     b.active !== false, parseInt(b.sort_order, 10) || 0, !!b.is_default]
+  );
+  if (b.is_default) await query('UPDATE plans SET is_default = (id = $1)', [row.id]);
+  await logActivity(req.user, 'create_plan', 'plan', row.id, { key, label: row.label });
+  res.status(201).json({ plan: { ...row, features: normalizePlanFeatures(row.features), price_monthly: Number(row.price_monthly) || 0 } });
+});
+
+router.put('/plans/:id', requirePerm('users.manage'), async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const existing = await q1('SELECT * FROM plans WHERE id = $1', [id]);
+  if (!existing) return res.status(404).json({ error: 'Plan not found' });
+  const b = req.body || {};
+  const sets = [];
+  const params = [];
+  if (b.label !== undefined) {
+    if (!String(b.label || '').trim()) return res.status(400).json({ error: 'Plan အမည် ထည့်ရပါမည်' });
+    params.push(String(b.label).trim()); sets.push(`label = $${params.length}`);
+  }
+  if (b.key !== undefined) {
+    const key = slugify(b.key);
+    if (!key) return res.status(400).json({ error: 'Plan key (slug) မဖန်တီးနိုင်ပါ' });
+    if (!(await ensureUniquePlanKey(key, id))) return res.status(400).json({ error: `Plan key '${key}' ရှိနှင့်ပြီးဖြစ်သည်` });
+    params.push(key); sets.push(`key = $${params.length}`);
+  }
+  if (b.description !== undefined) { params.push(String(b.description || '').trim()); sets.push(`description = $${params.length}`); }
+  if (b.price_monthly !== undefined) { params.push(Math.max(0, Number(b.price_monthly) || 0)); sets.push(`price_monthly = $${params.length}`); }
+  if (b.features !== undefined) {
+    let features;
+    try { features = parsePlanFeatures(b.features); } catch (e) { return res.status(400).json({ error: e.message }); }
+    params.push(features); sets.push(`features = $${params.length}`);
+  }
+  if (b.active !== undefined) { params.push(!!b.active); sets.push(`active = $${params.length}`); }
+  if (b.sort_order !== undefined) { params.push(parseInt(b.sort_order, 10) || 0); sets.push(`sort_order = $${params.length}`); }
+  if (b.is_default !== undefined) { params.push(!!b.is_default); sets.push(`is_default = $${params.length}`); }
+  if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+  params.push(id);
+  const row = await q1(`UPDATE plans SET ${sets.join(', ')}, updated_at = now() WHERE id = $${params.length} RETURNING *`, params);
+  if (b.is_default) await query('UPDATE plans SET is_default = (id = $1)', [row.id]);
+  await ensureDefaultPlan();
+  await logActivity(req.user, 'update_plan', 'plan', row.id, { key: row.key, label: row.label });
+  res.json({ plan: { ...row, features: normalizePlanFeatures(row.features), price_monthly: Number(row.price_monthly) || 0 } });
+});
+
+router.delete('/plans/:id', requirePerm('users.manage'), async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const existing = await q1('SELECT * FROM plans WHERE id = $1', [id]);
+  if (!existing) return res.status(404).json({ error: 'Plan not found' });
+  const inUse = await q1('SELECT COUNT(*)::int AS n FROM users WHERE plan_id = $1', [id]);
+  if (inUse.n > 0) return res.status(409).json({ error: `ဤ Plan ကို Portal အကောင့် ${inUse.n} ခုတွင် သုံးနေသည် — ဦးစွာ အကောင့်များ၏ Plan ကို ပြောင်းပါ` });
+  const activeCount = await q1('SELECT COUNT(*)::int AS n FROM plans WHERE active = true');
+  if (existing.active && activeCount.n <= 1) return res.status(409).json({ error: 'အနည်းဆုံး ဖွင့်ထားသော Plan တစ်ခု ရှိရမည်' });
+  await q1('DELETE FROM plans WHERE id = $1', [id]);
+  await ensureDefaultPlan();
+  await logActivity(req.user, 'delete_plan', 'plan', id, { key: existing.key, label: existing.label });
+  res.json({ ok: true });
+});
+
+// Plan ကုန်ခါနီး အကြောင်းကြားချက် — ချက်ချင်း run (နာရီတိုင်း auto လည်း ရှိသည် — ဤသည် manual trigger)
+router.post('/plan-expiry/run', requirePerm('users.manage'), async (req, res) => {
+  const { runPlanExpiryReminders } = await import('../lib/planExpiryReminders.js');
+  const result = await runPlanExpiryReminders();
+  await logActivity(req.user, 'run_plan_expiry_reminders', 'system', null, { sent: result.sent, notified: result.notified?.length || 0 });
+  res.json({ ok: true, ...result });
+});
 
 // ---------------- USER GROUPS ----------------
 router.get('/groups', requirePerm('groups.manage'), async (req, res) => {
@@ -60,22 +184,65 @@ router.delete('/groups/:id', requirePerm('groups.manage'), async (req, res) => {
 router.get('/users', requirePerm('users.manage'), async (req, res) => {
   const rows = await query(
     `SELECT u.id, u.username, u.full_name, u.email, u.phone, u.role, u.group_id,
-            u.permissions, u.active, u.last_login, u.created_at, u.plan_tier, u.plan_until, g.name AS group_name
-     FROM users u LEFT JOIN user_groups g ON g.id = u.group_id
+            u.permissions, u.active, u.last_login, u.created_at, u.plan_tier, u.plan_until,
+            u.listing_limit, u.plan_id, p.key AS plan_key, p.label AS plan_label,
+            g.name AS group_name
+     FROM users u
+     LEFT JOIN plans p ON p.id = u.plan_id
+     LEFT JOIN user_groups g ON g.id = u.group_id
      ORDER BY u.id`);
   res.json({ items: rows.rows });
 });
+
+// plan_id (သို့) plan_tier → plan_id နှင့် plan_tier (compat) နှစ်ခုစလုံး သတ်မှတ်ပေးသည်
+async function resolvePlanFields(b) {
+  const out = {};
+  let planId = b.plan_id !== undefined && b.plan_id !== null && b.plan_id !== '' ? parseInt(b.plan_id, 10) : undefined;
+  let tier = b.plan_tier;
+  if (planId !== undefined) {
+    if (Number.isNaN(planId)) return { error: 'Invalid plan_id' };
+    const p = await q1('SELECT * FROM plans WHERE id = $1', [planId]);
+    if (!p) return { error: 'Plan not found' };
+    out.plan_id = planId;
+    // compat — plan_tier ကို ထပ်တူပြု (isPaid()/badge အတွက်): free/paid key သို့မဟုတ် direct_contact ပေါ်မူတည်
+    const feats = normalizePlanFeatures(p.features);
+    tier = (p.key === 'free' || p.key === 'paid') ? p.key : (feats.direct_contact ? 'paid' : 'free');
+  }
+  if (tier !== undefined) {
+    if (!['free', 'paid'].includes(tier)) return { error: 'Invalid plan_tier' };
+    out.plan_tier = tier;
+  }
+  return out;
+}
 
 router.post('/users', requirePerm('users.manage'), async (req, res) => {
   const b = req.body || {};
   if (!b.username || !b.password) return res.status(400).json({ error: 'Username and password required' });
   const hash = await bcrypt.hash(b.password, 10);
   try {
+    // 📛 duplicate email/phone ကာကွယ် — 409 (ထပ်နေသော အကောင့် အသစ် မဖန်တီးစေရန်)
+    if (b.email && String(b.email).trim()) {
+      const ex = await q1('SELECT username FROM users WHERE LOWER(email) = LOWER($1)', [String(b.email).trim()]);
+      if (ex) return res.status(409).json({ error: `ဤ email ဖြင့် အကောင့် ရှိပြီးသားပါ (@${ex.username}) — အခြား email သုံးပါ သို့မဟုတ် Portal အကောင့်များ မှ duplicate များကို 🔀 Merge လုပ်ပါ` });
+    }
+    if (b.phone && String(b.phone).trim()) {
+      const ex = await q1('SELECT username FROM users WHERE phone = $1', [String(b.phone).trim()]);
+      if (ex) return res.status(409).json({ error: `ဤ ဖုန်းနံပါတ်ဖြင့် အကောင့် ရှိပြီးသားပါ (@${ex.username})` });
+    }
+    const pf = await resolvePlanFields(b);
+    if (pf.error) return res.status(400).json({ error: pf.error });
+    const planTier = pf.plan_tier !== undefined ? pf.plan_tier : 'free';
+    const planId = pf.plan_id !== undefined ? pf.plan_id : null;
+    const planUntil = b.plan_until ? new Date(b.plan_until) : null;
+    // listing_limit — အကောင့်အတွက် ကိုယ်တိုင် စာရင်း limit (999999 = Plan အတိုင်း auto)
+    const listingLimit = b.listing_limit === undefined || b.listing_limit === null || b.listing_limit === ''
+      ? 999999
+      : Math.max(0, parseInt(b.listing_limit, 10) || 0);
     const row = await q1(
-      `INSERT INTO users (username, password_hash, full_name, email, phone, role, group_id, permissions, active)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, username, full_name, role, group_id, permissions, active`,
+      `INSERT INTO users (username, password_hash, full_name, email, phone, role, group_id, permissions, active, plan_tier, plan_until, plan_id, listing_limit)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id, username, full_name, role, group_id, permissions, active, plan_tier, plan_until, plan_id, listing_limit`,
       [b.username.trim(), hash, b.full_name || '', b.email || '', b.phone || '', b.role || 'staff',
-       b.group_id ? parseInt(b.group_id, 10) : null, Array.isArray(b.permissions) ? b.permissions : [], b.active !== false]
+       b.group_id ? parseInt(b.group_id, 10) : null, Array.isArray(b.permissions) ? b.permissions : [], b.active !== false, planTier, planUntil, planId, listingLimit]
     );
     await logActivity(req.user, 'create_user', 'user', row.id, { username: row.username });
     res.status(201).json({ user: row });
@@ -87,6 +254,16 @@ router.post('/users', requirePerm('users.manage'), async (req, res) => {
 
 router.put('/users/:id', requirePerm('users.manage'), async (req, res) => {
   const b = req.body || {};
+  const editId = parseInt(req.params.id, 10);
+  // 📛 duplicate email/phone ကာကွယ် — ကိုယ့်အကောင့်ကိုယ် မဟုတ်သူနှင့် တူလျှင် 409
+  if (b.email !== undefined && String(b.email).trim()) {
+    const ex = await q1('SELECT username FROM users WHERE LOWER(email) = LOWER($1) AND id <> $2', [String(b.email).trim(), editId]);
+    if (ex) return res.status(409).json({ error: `ဤ email ဖြင့် အကောင့် ရှိပြီးသားပါ (@${ex.username})` });
+  }
+  if (b.phone !== undefined && String(b.phone).trim()) {
+    const ex = await q1('SELECT username FROM users WHERE phone = $1 AND id <> $2', [String(b.phone).trim(), editId]);
+    if (ex) return res.status(409).json({ error: `ဤ ဖုန်းနံပါတ်ဖြင့် အကောင့် ရှိပြီးသားပါ (@${ex.username})` });
+  }
   const sets = [];
   const params = [];
   for (const f of ['full_name', 'email', 'phone', 'role', 'active']) {
@@ -94,17 +271,25 @@ router.put('/users/:id', requirePerm('users.manage'), async (req, res) => {
   }
   if (b.group_id !== undefined) { params.push(b.group_id ? parseInt(b.group_id, 10) : null); sets.push(`group_id = $${params.length}`); }
   if (Array.isArray(b.permissions)) { params.push(b.permissions); sets.push(`permissions = $${params.length}`); }
-  if (b.plan_tier !== undefined) {
-    if (!['free', 'paid'].includes(b.plan_tier)) return res.status(400).json({ error: 'Invalid plan_tier' });
-    params.push(b.plan_tier); sets.push(`plan_tier = $${params.length}`);
+  if (b.plan_tier !== undefined || b.plan_id !== undefined) {
+    const pf = await resolvePlanFields(b);
+    if (pf.error) return res.status(400).json({ error: pf.error });
+    if (pf.plan_id !== undefined) { params.push(pf.plan_id); sets.push(`plan_id = $${params.length}`); }
+    if (pf.plan_tier !== undefined) { params.push(pf.plan_tier); sets.push(`plan_tier = $${params.length}`); }
   }
   if (b.plan_until !== undefined) {
     const until = b.plan_until ? new Date(b.plan_until) : null;
     if (until && isNaN(until.getTime())) return res.status(400).json({ error: 'Invalid plan_until' });
     params.push(until); sets.push(`plan_until = $${params.length}`);
   }
+  if (b.listing_limit !== undefined) {
+    // '' / null → 999999 (Plan အတိုင်း auto) · ဂဏန်း → ထိုအကောင့်အတွက် manual hard cap
+    const ll = b.listing_limit === null || b.listing_limit === '' ? 999999 : parseInt(b.listing_limit, 10);
+    if (Number.isNaN(ll) || ll < 0) return res.status(400).json({ error: 'Invalid listing_limit' });
+    params.push(ll); sets.push(`listing_limit = $${params.length}`);
+  }
   if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
-  params.push(parseInt(req.params.id, 10));
+  params.push(editId);
   const row = await q1(`UPDATE users SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING id, username, full_name, role, group_id, permissions, active`, params);
   await logActivity(req.user, 'update_user', 'user', row.id, { username: row.username });
   res.json({ user: row });
@@ -127,6 +312,25 @@ router.delete('/users/:id', requirePerm('users.manage'), async (req, res) => {
   await q1('DELETE FROM users WHERE id = $1', [id]);
   await logActivity(req.user, 'delete_user', 'user', id);
   res.json({ ok: true });
+});
+
+// 🔀 Merge — duplicate အကောင့်၏ ဒေတာ (အိမ်ခြံမြေ) ကို target အကောင့်ထံ ရွှေ့ပြီး source ကို ဖျက်သည်
+// (register/admin က email/phone duplicate 409 ပိတ်ထားသော်လည်း — အရင်က ဖြစ်နေခဲ့သော duplicate များကို ဤနေရာမှ ရှင်းသည်)
+router.post('/users/:id/merge', requirePerm('users.manage'), async (req, res) => {
+  const src = parseInt(req.params.id, 10);
+  const dst = parseInt(req.body?.into, 10);
+  if (!src || !dst) return res.status(400).json({ error: 'into (target user id) လိုအပ်ပါသည်' });
+  if (src === dst) return res.status(400).json({ error: 'ကိုယ့်ကိုယ်ကို merge မလုပ်နိုင်ပါ' });
+  const s = await q1('SELECT id, username, role FROM users WHERE id = $1', [src]);
+  const d = await q1('SELECT id, username, role FROM users WHERE id = $1', [dst]);
+  if (!s || !d) return res.status(404).json({ error: 'User not found' });
+  if (s.role === 'admin' || d.role === 'admin') return res.status(400).json({ error: 'Admin အကောင့်များကို merge မလုပ်နိုင်ပါ' });
+  // အိမ်ခြံမြေ — ပိုင်ရှင်/ဖန်တီးသူ အကုန် target သို့ ရွှေ့ (inquiries များက property မှတဆင့် ပါသွားသည်)
+  const props = await query('UPDATE properties SET owner_user_id = $1, created_by = $1 WHERE owner_user_id = $2 RETURNING id', [dst, src]);
+  await query('UPDATE properties SET created_by = $1 WHERE created_by = $2 AND owner_user_id IS NULL', [dst, src]);
+  await q1('DELETE FROM users WHERE id = $1', [src]);
+  await logActivity(req.user, 'merge_user', 'user', src, { into: dst, properties: props.rowCount, from: s.username, to: d.username });
+  res.json({ ok: true, properties: props.rowCount });
 });
 
 // ---------------- ACTIVITY LOGS ----------------
@@ -173,18 +377,51 @@ router.get('/inquiries/new-count', requirePerm('inquiries.manage'), async (req, 
   res.json({ count: row.n });
 });
 
+// 🔢 Quick-view counts — routed_to × status အလိုက် အရေအတွက် (tab badges အတွက်)
+router.get('/inquiries/counts', requirePerm('inquiries.manage'), async (req, res) => {
+  const rows = await query(
+    `SELECT routed_to, status, COUNT(*)::int AS n
+     FROM inquiries
+     WHERE routed_to IN ('company','agent') AND status IN ('new','contacted','closed')
+     GROUP BY routed_to, status`
+  );
+  const by = {};
+  for (const r of rows.rows) {
+    by[r.routed_to] = by[r.routed_to] || {};
+    by[r.routed_to][r.status] = r.n;
+  }
+  const tot = await q1(
+    `SELECT COUNT(*)::int AS total,
+            COUNT(*) FILTER (WHERE routed_to = 'company')::int AS company,
+            COUNT(*) FILTER (WHERE routed_to = 'agent')::int AS agent
+     FROM inquiries`
+  );
+  res.json({
+    company: by.company || {},
+    agent: by.agent || {},
+    company_total: tot.company || 0,
+    agent_total: tot.agent || 0,
+    total: tot.total || 0,
+  });
+});
+
 router.get('/inquiries', requirePerm('inquiries.manage'), async (req, res) => {
-  const { status, page = 1, per_page = 30 } = req.query;
+  const { status, routed_to, page = 1, per_page = 30 } = req.query;
   const where = ['1=1'];
   const params = [];
   // inquiries.status ကို ရှင်းရှင်းလင်းလင်း သုံးရန် — properties JOIN ကြောင့် ambiguous မဖြစ်စေရန်
   if (status) { where.push(`i.status = $${params.length+1}`); params.push(status); }
+  // 🚦 routed_to filter — 🏢 company (free agent စာရင်းမှ — Company က စီမံရန်) / 🏪 agent (paid — agent inbox)
+  if (routed_to === 'company' || routed_to === 'agent') { where.push(`i.routed_to = $${params.length+1}`); params.push(routed_to); }
   const limit = Math.min(parseInt(per_page, 10) || 30, 200);
   const offset = (Math.max(parseInt(page, 10) || 1, 1) - 1) * limit;
   const count = await q1(`SELECT COUNT(*)::int AS n FROM inquiries i WHERE ${where.join(' AND ')}`, params);
   const rows = await query(
-    `SELECT i.*, p.title AS property_title, p.code AS property_code
-     FROM inquiries i LEFT JOIN properties p ON p.id = i.property_id
+    `SELECT i.*, p.title AS property_title, p.code AS property_code,
+            u.full_name AS owner_name, u.username AS owner_username
+     FROM inquiries i
+     LEFT JOIN properties p ON p.id = i.property_id
+     LEFT JOIN users u ON u.id = p.owner_user_id
      WHERE ${where.join(' AND ')} ORDER BY i.created_at DESC LIMIT $${params.length+1} OFFSET $${params.length+2}`,
     [...params, limit, offset]
   );
@@ -197,10 +434,12 @@ router.get('/inquiries/:id', requirePerm('inquiries.manage'), async (req, res) =
   if (!id) return res.status(400).json({ error: 'id မမှန်ပါ' });
   const row = await q1(
     `SELECT i.*, p.title AS property_title, p.code AS property_code,
-            c.name AS client_name, c.phone AS client_phone, c.email AS client_email
+            c.name AS client_name, c.phone AS client_phone, c.email AS client_email,
+            u.full_name AS owner_name, u.username AS owner_username
      FROM inquiries i
      LEFT JOIN properties p ON p.id = i.property_id
      LEFT JOIN clients c ON c.id = i.client_id
+     LEFT JOIN users u ON u.id = p.owner_user_id
      WHERE i.id = $1`, [id]
   );
   if (!row) return res.status(404).json({ error: 'မေးမြန်းချက် မတွေ့ပါ' });
@@ -215,6 +454,124 @@ router.patch('/inquiries/:id', requirePerm('inquiries.manage'), async (req, res)
 router.delete('/inquiries/:id', requirePerm('inquiries.manage'), async (req, res) => {
   await q1('DELETE FROM inquiries WHERE id = $1', [parseInt(req.params.id, 10)]);
   res.json({ ok: true });
+});
+
+// 📩 Company reply — company-routed inquiry ကို Admin က ဖောက်သည်ထံ email/SMS ဖြင့် တိုက်ရိုက် ဖြေကြား
+// (ဖြေကြားပြီးလျှင် status ကို 'contacted' အလိုအလျောက် ပြောင်းသည် — မှတ်တမ်း inquiry_replies တွင် သိမ်းသည်)
+router.post('/inquiries/:id/reply', requirePerm('inquiries.manage'), async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const message = String(req.body?.message || '').trim();
+  const viaEmail = !!req.body?.via_email;
+  const viaSms = !!req.body?.via_sms;
+  if (!id) return res.status(400).json({ error: 'id မမှန်ပါ' });
+  if (!message) return res.status(400).json({ error: 'ဖြေကြားချက် ထည့်ပါ' });
+  if (!viaEmail && !viaSms) return res.status(400).json({ error: 'Email (သို့) SMS — အနည်းဆုံး တစ်ခု ရွေးပါ' });
+  const inq = await q1('SELECT * FROM inquiries WHERE id = $1', [id]);
+  if (!inq) return res.status(404).json({ error: 'မေးမြန်းချက် မတွေ့ပါ' });
+  // agent-routed inquiry ကို company က တိုက်ရိုက် မဖြေရ — agent inbox တွင် စီမံမည်
+  if (inq.routed_to === 'agent') return res.status(400).json({ error: 'ဤမေးမြန်းချက်သည် 🏪 Agent inbox ထံ ရောက်နေပြီးဖြစ်သည် — Agent မှ ဖြေကြားရမည်' });
+
+  const results = { email_ok: null, sms_ok: null, email_to: '', phone_to: '' };
+  // property title — email template အတွက်
+  let propTitle = '';
+  if (inq.property_id) {
+    const p = await q1('SELECT title, code FROM properties WHERE id = $1', [inq.property_id]);
+    propTitle = p ? `${p.title}${p.code ? ` (${p.code})` : ''}` : '';
+  }
+  const companyRows = await query(`SELECT value FROM settings WHERE key = 'company_name'`);
+  const companyName = companyRows.rows[0]?.value || 'အိမ်ခြံမြေစနစ်';
+
+  // ✉️ Email — inquiry ၏ email ရှိမှသာ
+  if (viaEmail) {
+    if (!inq.email) return res.status(400).json({ error: 'ဤမေးမြန်းချက်တွင် email မပါပါ — SMS ဖြင့်သာ ဖြေကြားနိုင်သည်' });
+    results.email_to = inq.email;
+    try {
+      const { sendMail, getSmtpConfig } = await import('../lib/mail.js');
+      // MAIL_DEV_CONSOLE=1 — SMTP မရှိသော dev/test အတွက် console transport (register/login flow နှင့် အတူတူ)
+      const devMail = process.env.MAIL_DEV_CONSOLE === '1';
+      const cfg = devMail ? { kind: 'dev' } : await getSmtpConfig();
+      const esc = (v) => String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const html = `
+        <div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden">
+          <div style="background:#14532d;color:#fff;padding:14px 20px;font-size:16px"><b>${esc(companyName)} — သင့်မေးမြန်းချက်အတွက် ဖြေကြားချက်</b></div>
+          <div style="padding:20px;color:#0f172a">
+            ${propTitle ? `<p><b>အိမ်ခြံမြေ:</b> ${esc(propTitle)}</p>` : ''}
+            <p><b>သင့်မေးမြန်းချက်:</b></p>
+            <p style="background:#f8fafc;padding:10px 14px;border-radius:8px;border-left:3px solid #cbd5e1">${esc(inq.message) || '—'}</p>
+            <p><b>ဖြေကြားချက်:</b></p>
+            <p style="white-space:pre-wrap;line-height:1.7">${esc(message)}</p>
+            <p style="color:#64748b;font-size:13px;margin-top:16px">${esc(companyName)} မှ ဖြေကြားပါသည် — အသေးစိတ် သိရှိလိုပါက ဤ email ကို ပြန်ကြည့်နိုင်ပါသည်။</p>
+          </div>
+        </div>`;
+      await sendMail(cfg, { to: inq.email, subject: `💬 ${companyName} — သင့်မေးမြန်းချက်အတွက် ဖြေကြားချက်`, html });
+      results.email_ok = true;
+    } catch (e) {
+      results.email_ok = false;
+      results.email_error = e.message;
+    }
+  }
+
+  // 📱 SMS — inquiry ၏ ဖုန်းရှိမှသာ (SMS စနစ် ဖွင့်ထားမှ)
+  if (viaSms) {
+    if (!inq.phone) return res.status(400).json({ error: 'ဤမေးမြန်းချက်တွင် ဖုန်းနံပါတ် မပါပါ — Email ဖြင့်သာ ဖြေကြားနိုင်သည်' });
+    results.phone_to = inq.phone;
+    try {
+      const { isSmsEnabled, sendOtpSms, normalizeMyanmarPhone } = await import('../lib/sms.js');
+      if (!(await isSmsEnabled())) {
+        results.sms_ok = false;
+        results.sms_error = 'SMS စနစ် မဖွင့်ရသေးပါ (ဆက်တင် → OTP via SMS)';
+      } else {
+        const phone = normalizeMyanmarPhone(inq.phone);
+        if (!phone) {
+          results.sms_ok = false;
+          results.sms_error = 'ဖုန်းနံပါတ် မမှန်ပါ';
+        } else {
+          const { query: q2 } = await import('../db.js');
+          const rows2 = await q2(`SELECT value FROM settings WHERE key = 'company_name'`);
+          const smsMsg = `${rows2.rows[0]?.value || 'အိမ်ခြံမြေစနစ်'} — သင့်မေးမြန်းချက်အတွက် ဖြေကြားချက်: ${message.slice(0, 300)}`;
+          // sendOtpSms သည် generic template ကို အသုံးပြုသည် — message placeholder ဖြင့် ပို့နိုင်ရန်
+          const url = String(process.env.SMS_HTTP_URL || '')
+            .replaceAll('{phone}', encodeURIComponent(phone))
+            .replaceAll('{sender}', encodeURIComponent(process.env.SMS_SENDER || ''))
+            .replaceAll('{message}', encodeURIComponent(smsMsg));
+          const method = (process.env.SMS_HTTP_METHOD || 'GET').toUpperCase();
+          const headers = {};
+          if (process.env.SMS_API_KEY) headers.Authorization = `Bearer ${process.env.SMS_API_KEY}`;
+          const rr = await fetch(url, { method, headers, body: method === 'POST' ? JSON.stringify({ to: phone, message: smsMsg }) : undefined });
+          results.sms_ok = rr.ok;
+          if (!rr.ok) results.sms_error = `SMS gateway ${rr.status} ပြန်သည်`;
+        }
+      }
+    } catch (e) {
+      results.sms_ok = false;
+      results.sms_error = e.message;
+    }
+  }
+
+  // မှတ်တမ်း + status → contacted (ဖြေကြားမှု တစ်ခုခု အောင်မြင်မှသာ — နှစ်ခုလုံး error ဖြစ်နေလျှင် မပြောင်း)
+  const anyOk = results.email_ok === true || results.sms_ok === true;
+  const rep = await q1(
+    `INSERT INTO inquiry_replies (inquiry_id, replied_by, message, via_email, via_sms, email_to, phone_to, email_ok, sms_ok)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    [id, req.user.id, message, viaEmail, viaSms, results.email_to, results.phone_to, results.email_ok, results.sms_ok]
+  );
+  if (anyOk) {
+    await q1("UPDATE inquiries SET status = 'contacted' WHERE id = $1", [id]);
+    await logActivity(req.user, 'reply_inquiry', 'inquiry', id, { via: viaEmail && viaSms ? 'email+sms' : viaEmail ? 'email' : 'sms' });
+  }
+  res.json({ ok: true, reply: rep, ...results, status_set: anyOk });
+});
+
+// reply history — InquiryDetail မှ ဖြေကြားချက်များ ပြန်ဖတ်ရန်
+router.get('/inquiries/:id/replies', requirePerm('inquiries.manage'), async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!id) return res.status(400).json({ error: 'id မမှန်ပါ' });
+  const rows = await query(
+    `SELECT r.*, u.username AS replied_by_name
+     FROM inquiry_replies r LEFT JOIN users u ON u.id = r.replied_by
+     WHERE r.inquiry_id = $1 ORDER BY r.created_at DESC`, [id]
+  );
+  res.json({ items: rows.rows });
 });
 
 // ---------------- PROPERTY ALERTS (Website မှ စာရင်းသွင်းသူများ) ----------------

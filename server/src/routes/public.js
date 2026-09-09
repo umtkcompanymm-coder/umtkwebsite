@@ -154,11 +154,14 @@ router.get('/properties', async (req, res) => {
          p.area_value, p.area_unit, p.area_computed, p.area_computed_unit, p.township, p.region, p.address, p.ward_village,
          p.description, p.bedrooms, p.bathrooms, p.floors, p.facing, p.latitude, p.longitude, p.polygon,
          p.polygon_area_acres, p.polygon_area_sqft, p.tags, p.views, p.updated_at, p.created_at,
+         p.featured_until,
          COALESCE((SELECT full_name FROM users WHERE id = p.updated_by), (SELECT full_name FROM users WHERE id = p.created_by), '') AS last_editor_name,
          (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
          ${COVER_POS_COL()} AS cover_pos
        FROM properties p WHERE ${where.join(' AND ')}
-       ORDER BY p.${sort === 'price' ? 'price' : 'created_at'} ${dir === 'asc' ? 'ASC' : 'DESC'}
+       ORDER BY (p.featured_until IS NOT NULL AND p.featured_until > now()) DESC,
+                p.${sort === 'price' ? 'price' : 'created_at'} ${dir === 'asc' ? 'ASC' : 'DESC'},
+                p.id DESC
        LIMIT $${params.length+1} OFFSET $${params.length+2}`,
       [...params, lim, off]
     ),
@@ -628,7 +631,7 @@ router.get('/agents', async (req, res) => {
   );
   const cfg = await getMonetizationConfig();
   for (const a of rows.rows) {
-    a.direct_contact = isEffectivelyPaid(a, cfg);
+    a.direct_contact = await isEffectivelyPaid(a, cfg);
     a.plan_paid = a.plan_tier === 'paid' && (!a.plan_until || new Date(a.plan_until) > new Date());
     if (!a.direct_contact) a.phone = '';
     delete a.plan_tier; delete a.plan_until;
@@ -644,12 +647,12 @@ router.get('/agents/:id', async (req, res) => {
      FROM users u WHERE u.id = $1 AND u.role = 'agent' AND u.active = true`, [id]);
   if (!agent) return res.status(404).json({ error: 'Agent not found' });
   const cfg = await getMonetizationConfig();
-  agent.direct_contact = isEffectivelyPaid(agent, cfg);
+  agent.direct_contact = await isEffectivelyPaid(agent, cfg);
   if (!agent.direct_contact) { agent.phone = ''; agent.email = ''; }
   const listings = await query(
     `SELECT p.id, p.code, p.title, p.type, p.status, p.purpose, p.price, p.rent_price, p.currency,
        p.area_value, p.area_unit, p.area_computed, p.area_computed_unit, p.township, p.region, p.ward_village,
-       p.facing, p.bedrooms, p.bathrooms, p.floors, p.tags, p.updated_at,
+       p.facing, p.bedrooms, p.bathrooms, p.floors, p.tags, p.updated_at, p.featured_until,
        (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
        ${COVER_POS_COL()} AS cover_pos
      FROM properties p
@@ -754,7 +757,7 @@ router.get('/properties/:id', async (req, res) => {
         [row.owner_user_id]
       );
       if (ow) {
-        ow.direct_contact = isEffectivelyPaid(ow, cfg);
+        ow.direct_contact = await isEffectivelyPaid(ow, cfg);
         ow.plan_paid = ow.plan_tier === 'paid' && (!ow.plan_until || new Date(ow.plan_until) > new Date());
         if (!ow.direct_contact) { ow.phone = ''; ow.email = ''; }
         delete ow.plan_tier; delete ow.plan_until;
@@ -908,10 +911,29 @@ router.post('/inquiries', inquiryLimit, optionalUser, async (req, res) => {
   const parsed = parseOr400(inquirySchema, req.body);
   if (parsed.error) return res.status(400).json({ error: parsed.error });
   const b = parsed.value;
+  // 📨 မေးမြန်းချက်ကို ဘယ်သူ စီမံမလဲ (routed_to) — portal agent ၏ စာရင်းပေါ်က မေးမြန်းချက်သည်
+  // direct contact (paid) ရရှိသော agent ၏ inbox ထဲသာ တိုက်ရိုက် ဝင်သည် —
+  // Free agent (Company မှတဆင့်သာ) စာရင်းမှ မေးမြန်းချက်ကို admin (company) က စီမံသည်။
+  // ပိုင်ရှင် မသတ်မှတ်နိုင် / မတွေ့လျှင် → 'company' ဖြင့်သာ ထား (မေးမြန်းချက် မပျက်စေရ)
+  let routedTo = 'company';
+  if (b.property_id) {
+    try {
+      const cfg = await getMonetizationConfig();
+      const owner = await q1(
+        `SELECT u.plan_tier, u.plan_until FROM users u
+         JOIN properties p ON p.owner_user_id = u.id
+         WHERE p.id = $1 AND u.role = 'agent' AND u.active = true`,
+        [b.property_id]
+      );
+      if (owner && await isEffectivelyPaid(owner, cfg)) routedTo = 'agent';
+    } catch (e) {
+      console.error('inquiry routing failed:', e.message);
+    }
+  }
   // Track C1 — အကောင့်ဝင်ထားသော customer ဆိုလျှင် user_id ချိတ် (/account မှ inquiry history ပြန်ကြည့်နိုင်)
   const row = await q1(
-    `INSERT INTO inquiries (property_id, name, phone, email, message, user_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-    [b.property_id ?? null, b.name, b.phone, b.email, b.message, req.user?.id ?? null]
+    `INSERT INTO inquiries (property_id, name, phone, email, message, user_id, routed_to) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [b.property_id ?? null, b.name, b.phone, b.email, b.message, req.user?.id ?? null, routedTo]
   );
 
   // CRM — မေးမြန်းလာသူကို Client အဖြစ် အလိုအလျောက် မှတ်တမ်းတင်ခြင်း (lead_source = website)

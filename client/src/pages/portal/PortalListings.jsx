@@ -16,6 +16,14 @@ export default function PortalListings() {
   const [status, setStatus] = useState('');
   const [purpose, setPurpose] = useState('');
   const [busyId, setBusyId] = useState(null);
+  const [featUntil, setFeatUntil] = useState({}); // စာရင်းတစ်ခုချင်းစီအတွက် ထိပ်တန်း နောက်ဆုံးရက် ရွေးချယ်မှု (YYYY-MM-DD)
+  const minFeatDate = new Date(Date.now() + 86400000).toISOString().slice(0, 10); // မနက်ဖြန် — ယနေ့/အတိတ်ရက် ရွေးမရ
+  const defaultFeatDate = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10); // မူလ — ရက် ၃၀ အကြာ
+  // 💳 Quota — /api/agent/me မှ (listing limit enforce နှင့် တူညီသော တွက်ချက်မှု — upgrade CTA ပြရန်)
+  const [me, setMe] = useState(null);
+  useEffect(() => {
+    api.get('/api/agent/me').then(setMe).catch(() => {});
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -52,6 +60,23 @@ export default function PortalListings() {
     } catch (e) { toast(e.message, 'error'); }
   };
 
+  // ⭐ ထိပ်တန်း (Featured) — သတ်မှတ် (ရက်စွဲ / လ / နှစ် — မည်သည့်နေ့အထိမဆို) / ဖြုတ် (null) — server က featured_limit စစ်သည်
+  const toggleFeature = async (p, until) => {
+    setBusyId(p.id);
+    try {
+      const featured_until = until === null ? null : (until ?? (featUntil[p.id] || defaultFeatDate));
+      await api.post(`/api/agent/properties/${p.id}/feature`, { featured_until });
+      toast(featured_until === null ? t('ထိပ်တန်း ဖြုတ်ပြီးပါပြီ') : t('⭐ ထိပ်တန်း သတ်မှတ်ပြီးပါပြီ'));
+      load();
+    } catch (e) { toast(e.message, 'error'); }
+    finally { setBusyId(null); }
+  };
+
+  const used = me?.quota?.used ?? 0;
+  const listingLimit = Number.isFinite(me?.quota?.limit) ? me.quota.limit : Infinity;
+  const atLimit = Number.isFinite(listingLimit) && used >= listingLimit;
+  const oneLeft = !atLimit && Number.isFinite(listingLimit) && used === listingLimit - 1;
+
   if (loading && items.length === 0) return <PageSkeleton variant="table" />;
 
   return (
@@ -60,6 +85,15 @@ export default function PortalListings() {
         <h2>🏠 {t('ကျွန်ုပ်၏ စာရင်းများ')} <span className="muted text-sm">({total})</span></h2>
         <Link to="/portal/properties/new" className="btn btn-primary">➕ {t('စာရင်းအသစ် တင်ရန်')}</Link>
       </div>
+
+      {atLimit && (
+        <div style={{ background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', borderRadius: 10, padding: '10px 14px', marginBottom: 12 }}>
+          ⚠️ {t('စာရင်း အများဆုံး')} {listingLimit} {t('ခု ရောက်နေပါပြီ')} — {t('ထပ်တင်ရန် ⭐ Paid သို့ အဆင့်မြှင့်ရန် Company ကို ဆက်သွယ်ပါ သို့မဟုတ် စာရင်းဟောင်း ပိတ်/ဖျက်ပါ')}
+        </div>
+      )}
+      {oneLeft && (
+        <div className="hint" style={{ marginBottom: 12 }}>🎫 {used} / {listingLimit} — {t('စာရင်း ၁ ခုသာ ကျန်ပါသည်')} · {t('ထပ်တင်လိုပါက Company ကို ဆက်သွယ်ပါ')}</div>
+      )}
 
       <div className="row mb-3" style={{ gap: 10, flexWrap: 'wrap' }}>
         <input className="input" style={{ maxWidth: 260 }} placeholder={t('🔍 ရှာရန်…')} value={q} onChange={(e) => setQ(e.target.value)} />
@@ -101,7 +135,11 @@ export default function PortalListings() {
                   <td>
                     <Link to={`/portal/properties/${p.id}/edit`} className="bold">{p.title}</Link>
                     <div className="muted text-xs">{p.code} · {t('ပြင်ချိန်')} {timeAgoShort(p.updated_at)}</div>
-                    {p.featured && <span className="badge" style={{ background: '#f59e0b', color: '#fff' }}>⭐ {t('ထိပ်တန်း')}</span>}
+                    {p.featured && (
+                      <span className="badge" style={{ background: '#f59e0b', color: '#fff' }}>
+                        ⭐ {t('ထိပ်တန်း')}{p.featured_until ? ` — ${String(p.featured_until).slice(0, 10)} ${t('အထိ')}` : ''}
+                      </span>
+                    )}
                   </td>
                   <td>{fmtMoney(p.price, p.currency)}{p.purpose === 'rent' && p.rent_price ? ` / ${fmtMoney(p.rent_price, p.currency)}` : ''}</td>
                   <td>{[p.region, p.township].filter(Boolean).join('၊ ') || '—'}</td>
@@ -111,6 +149,17 @@ export default function PortalListings() {
                   </td>
                   <td>{p.views ?? 0}</td>
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    {!p.featured && (
+                      <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', marginRight: 6 }}>
+                        <input type="date" className="input" style={{ width: 118, padding: '2px 4px', fontSize: 12 }} min={minFeatDate}
+                          value={featUntil[p.id] || defaultFeatDate}
+                          onChange={(e) => setFeatUntil((d) => ({ ...d, [p.id]: e.target.value }))} aria-label={t('ထိပ်တန်း နောက်ဆုံးရက်')} />
+                        <button className="btn btn-sm btn-outline" title={t('ထိပ်တန်း သတ်မှတ်မည်')} disabled={busyId === p.id} onClick={() => toggleFeature(p)}>⭐</button>
+                      </span>
+                    )}
+                    {p.featured && (
+                      <button className="btn btn-sm btn-outline" style={{ color: '#b45309' }} title={t('ထိပ်တန်း ဖြုတ်မည်')} disabled={busyId === p.id} onClick={() => toggleFeature(p, null)}>⭐ {t('ဖြုတ်မည်')}</button>
+                    )}{' '}
                     <button className="btn btn-sm btn-outline" disabled={busyId === p.id} onClick={() => toggleActive(p)}>
                       {p.is_active ? t('ပိတ်ရန်') : t('ဖွင့်ရန်')}
                     </button>{' '}

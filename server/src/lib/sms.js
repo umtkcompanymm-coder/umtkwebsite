@@ -1,9 +1,9 @@
 // ============================================================
-//  SMS (ဖုန်းနံပါတ်) — OTP code ပို့ရန် groundwork
-//  အခု အဆင့် — SMS provider မချိတ်ရသေးပါ။ ဒီ lib က "ချိတ်နေရာ" သာ ဖြစ်သည်။
-//  ဖွင့်ရန် လိုအပ်သည် (အသေးစိတ် — docs/PHONE-OTP-PLAN.md):
+//  SMS (ဖုန်းနံပါတ်) — OTP code ပို့ရန်
+//  ဖွင့်ရန် (အသေးစိတ် — docs/PHONE-OTP-PLAN.md):
 //    ၁။ Admin → ဆက်တင် → OTP အပိုင်းတွင် "📱 OTP via SMS" ဖွင့် (settings: otp_sms_enabled = '1')
 //    ၂။ server .env တွင် — SMS_HTTP_URL (template) + SMS_API_KEY + SMS_SENDER
+//        (provider မရှိသေးသော dev/test အတွက် — SMS_DEV_CONSOLE=1 — code ကို server log သို့ ရိုက်သည်)
 //  interface သည် telegram.js နှင့် တူညီသည် (isSmsEnabled / sendOtpSms)
 // ============================================================
 
@@ -22,14 +22,18 @@ export function normalizeMyanmarPhone(raw) {
   return phone.length >= 9 ? phone : '';
 }
 
-// SMS ဖွင့်ထားလား — setting (otp_sms_enabled='1') + env provider config နှစ်ခုလုံး ရှိမှ true
+// SMS ဖွင့်ထားလား — setting (otp_sms_enabled='1') ဖွင့်ထားပြီး
+// provider env (SMS_HTTP_URL) သို့မဟုတ် dev console (SMS_DEV_CONSOLE=1) ရှိမှ true
 async function smsConfig() {
   try {
     const { rows } = await query(`SELECT value FROM settings WHERE key = 'otp_sms_enabled'`);
     if (rows[0]?.value !== '1') return null;
   } catch { return null; }
   const url = String(process.env.SMS_HTTP_URL || '').trim();
-  return url ? { url } : null;
+  if (url) return { url };
+  // Dev/test mode — SMS gateway မချိတ်ရသေးသော environment အတွက် code ကို server log သို့ ရိုက်သည်
+  if (process.env.SMS_DEV_CONSOLE === '1') return { dev: true };
+  return null;
 }
 
 /**
@@ -45,6 +49,7 @@ export async function isSmsEnabled() {
  * env — SMS_HTTP_URL template: {phone} {sender} {message} {code} placeholder များ ပါဝင်ရမည်
  *       ဥပမာ — https://sms-provider.com/api/send?api_key=XXX&to={phone}&text={message}
  *       SMS_API_KEY (optional — Bearer header) · SMS_SENDER (optional — sender id)
+ *       SMS_DEV_CONSOLE=1 — provider မရှိသေး dev/test — code ကို server log သို့ ရိုက်ပြီး true ပြန်
  * @param {string} phone — normalized 09... ပုံစံ
  * @param {string} code — 6 လုံး OTP
  * @param {string} companyName
@@ -54,6 +59,11 @@ export async function sendOtpSms(phone, code, companyName = '') {
   const c = await smsConfig();
   if (!c) return false;
   const msg = `${companyName ? companyName + ' — ' : ''}အကောင့်ဝင်ရန် OTP code: ${code} (၅ မိနစ် သက်တမ်း)`;
+  // Dev/test — SMS gateway မလို — code ကို server log သို့ ရိုက်သည်
+  if (c.dev) {
+    console.log(`[sms:dev] → ${phone} · ${msg}`);
+    return true;
+  }
   const url = c.url
     .replaceAll('{phone}', encodeURIComponent(phone))
     .replaceAll('{sender}', encodeURIComponent(process.env.SMS_SENDER || ''))

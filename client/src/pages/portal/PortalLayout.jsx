@@ -48,7 +48,10 @@ export default function PortalLayout() {
     navigate('/login'); // unified login (form တစ်ခုတည်း)
   };
 
-  const used = me?.stats?.total ?? 0;
+  // 💳 Quota — server /api/agent/me မှ (listing limit enforce နှင့် တူညီသော တွက်ချက်မှု)
+  const used = me?.quota?.used ?? me?.stats?.active ?? 0;
+  const listingLimit = Number.isFinite(me?.quota?.limit) ? me.quota.limit : Infinity;
+  const atLimit = Number.isFinite(listingLimit) && used >= listingLimit;
 
   return (
     <div className="admin-shell portal">
@@ -64,7 +67,14 @@ export default function PortalLayout() {
           <div className="sub">{me?.user?.agency_name || me?.user?.full_name || settings?.tagline || ''}</div>
           {me && (
             <div className="portal-quota" style={{ marginTop: 8 }}>
-              <div className="portal-quota-text">🎫 {t('စာရင်းတင်ခြင်း — အခမဲ့ · အကန့်အသတ်မဲ့')} · {t('စာရင်း')}: {used}</div>
+              <div className="portal-quota-text" style={atLimit ? { color: '#d97706', fontWeight: 700 } : undefined}>
+                🎫 {t('စာရင်းတင်ခြင်း')}: {used}{Number.isFinite(listingLimit) ? ` / ${listingLimit}` : ''}
+              </div>
+              {atLimit && (
+                <div className="text-xs" style={{ marginTop: 4 }}>
+                  <span style={{ color: '#d97706', fontWeight: 600 }}>⚠️ {t('အဆင့်မြှင့်ရန် Company ကို ဆက်သွယ်ပါ')}</span>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -91,7 +101,7 @@ export default function PortalLayout() {
           <button className="btn btn-ghost burger" onClick={() => setOpenMobile(!openMobile)}>☰</button>
           <div className="page-title">{t('🏪 ကုမ္ပဏီ/အကျိုးဆောင် Portal')}</div>
           <div className="topbar-user">
-            <span className="badge" style={{ background: 'var(--primary,#14532d)', color: '#fff' }}>🎫 {t('စာရင်းတင်ခြင်း အခမဲ့')}</span>
+            <span className="badge" style={{ background: 'var(--primary,#14532d)', color: '#fff' }}>💳 {me?.plan?.label || 'Free'}</span>
             <Link to="/portal/settings" className="btn-link">{me?.user?.full_name || user?.full_name || ''}</Link>
           </div>
         </header>

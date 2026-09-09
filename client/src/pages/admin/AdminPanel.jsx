@@ -165,6 +165,7 @@ function UsersTab() {
         </div>
         <button className="btn btn-primary btn-sm" onClick={() => { setEditing(null); setShowForm(true); }}><IconPlus />{t('User အသစ်')}</button>
       </div>
+      <div className="hint" style={{ marginBottom: 10 }}>💡 {t('Company/Agent Portal အကောင့်များကို အကျိုးဆောင်/Portal module → အကောင့်စီမံခန့်ခွဲမှု တွင် သီးခြား စီမံပါ — ဤစာရင်းတွင် WebOwner ၏ Admin/Staff အကောင့်များသာ ပါဝင်သည်')}</div>
       <div className="table-wrap">
         <div className="table-scroll">
           <table className="data-table">
@@ -179,7 +180,7 @@ function UsersTab() {
               <th style={{ minWidth: colWidths[6] }}>{t('လုပ်ဆောင်ချက်')}<ResizeHandle idx={6} onResize={startResize} /></th>
             </tr></thead>
             <tbody>
-              {users.map((u) => (
+              {users.filter((u) => u.role !== 'agent').map((u) => (
                 <tr key={u.id}>
                   <td>
                     <div className="row" style={{ gap: 10 }}>
@@ -228,44 +229,125 @@ function UsersTab() {
 
 // Monetization — Agent အကောင့်၏ လစဉ်ကြေးအစီအစဉ်ကို Admin မှ သတ်မှတ်ရန်
 // (ငွေပေးချေမှု gateway မချိတ်ရသေးခင်အထိ — paid ဖြစ်ရန် ဤနေရာမှ သတ်မှတ်ပေးသည်)
-function PlanModal({ user, onClose, onSaved }) {
+export function PlanModal({ user, onClose, onSaved }) {
   const { t } = useLang();
   const { toast } = useToast();
-  const [form, setForm] = useState({ plan_tier: 'free', plan_until: '' });
+  const [plans, setPlans] = useState([]);
+  const [form, setForm] = useState({ plan_id: '', plan_until: '', listing_limit: '' });
+  // ⚙️ စနစ်အဆင့် monetization ပုံစံ (free/trial/paid) — Plan သတ်မှတ်ချက်နှင့် ဆက်စပ်မှုကို ပြရန်
+  const [mcfg, setMcfg] = useState(null);
   useEffect(() => {
     if (user) {
       const until = user.plan_until ? String(user.plan_until).slice(0, 10) : '';
-      setForm({ plan_tier: user.plan_tier || 'free', plan_until: until });
+      // listing_limit — 999999 (default) = Plan အတိုင်း auto · အခြားဂဏန်း = ကိုယ်တိုင် သတ်မှတ်
+      const manual = user.listing_limit !== undefined && user.listing_limit !== null && Number(user.listing_limit) !== 999999 ? String(user.listing_limit) : '';
+      setForm({ plan_id: user.plan_id ? String(user.plan_id) : '', plan_until: until, listing_limit: manual });
+      api.get('/api/admin/plans').then((r) => setPlans(r.items || [])).catch(() => setPlans([]));
+      api.get('/api/settings').then((r) => {
+        const s = r.settings || {};
+        setMcfg({ mode: s.monetization_mode || 'free', free_until: s.monetization_free_until || '' });
+      }).catch(() => setMcfg(null));
     }
   }, [user]);
   if (!user) return null;
+  // စနစ်ပုံစံ free / trial ကာလအတွင်း — free-plan (ချိတ်မထားသော) အကောင့်များသာ အခမဲ့ (unlimited)
+  // (server monetization.js အတိုင်း — Plan ချိတ်ထားသူများတွင် ချက်ချင်း သက်ရောက်သည်)
+  const sysGrantsAllPaid = !!mcfg && (mcfg.mode === 'free'
+    || (mcfg.mode === 'trial' && (!mcfg.free_until || new Date() < new Date(mcfg.free_until))));
+  const selPlan = plans.find((p) => String(p.id) === String(form.plan_id)) || null;
+  // ရွေးထားသော Plan သည် paid/custom ဆိုလျှင် mode မရွေး ချက်ချင်း သက်ရောက်သည် —
+  // free-plan ရွေးထားပြီး mode=free ဖြစ်မှသာ "သက်ရောက်မှု မရှိ" သတိပေးချက် ပြသည်
+  const selIsPaid = !!selPlan && (selPlan.key !== 'free' || selPlan.features?.direct_contact === true);
+  const planNoEffect = sysGrantsAllPaid && !selIsPaid;
   const submit = async () => {
     try {
-      await api.put(`/api/admin/users/${user.id}`, { plan_tier: form.plan_tier, plan_until: form.plan_until || null });
+      await api.put(`/api/admin/users/${user.id}`, {
+        plan_id: form.plan_id ? parseInt(form.plan_id, 10) : null,
+        plan_until: form.plan_until || null,
+        listing_limit: form.listing_limit === '' ? 999999 : parseInt(form.listing_limit, 10),
+      });
       toast(t('Plan သိမ်းပြီးပါပြီ'));
       onSaved();
     } catch (e) { toast(e.message, 'error'); }
   };
+  const fmtPlanLimit = (v) => (v === Infinity || v === null || v === undefined || v === '' ? t('အကန့်အသတ်မဲ့') : v);
   return (
     <Modal open={!!user} onClose={onClose} title={`💳 Plan — ${user.full_name || user.username}`}
       footer={<div className="row"><button className="btn btn-ghost" onClick={onClose}>{t('ပိတ်မည်')}</button><button className="btn btn-primary" onClick={submit}>{t('သိမ်းမည်')}</button></div>}>
       <div className="field">
         <label>{t('Plan အဆင့်')}</label>
-        <select className="select" value={form.plan_tier} onChange={(e) => setForm({ ...form, plan_tier: e.target.value })}>
-          <option value="free">Free — {t('Company မှတဆင့်သာ ဆက်သွယ်နိုင်')}</option>
-          <option value="paid">⭐ Paid — {t('ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်')}</option>
+        <select className="select" value={form.plan_id} onChange={(e) => setForm({ ...form, plan_id: e.target.value })}>
+          {(plans || []).map((p) => (
+            <option key={p.id} value={p.id}>{p.label}{Number(p.price_monthly) > 0 ? ` — ${p.price_monthly}` : ''}{p.is_default ? ` (${t('မူလ')})` : ''}</option>
+          ))}
         </select>
+        <div className="hint" style={{ marginTop: 8 }}>
+          {selPlan
+            ? `${selPlan.label} — ${selPlan.features?.direct_contact ? t('ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်') : t('Company မှတဆင့်သာ ဆက်သွယ်နိုင်')} · ${t('စာရင်း')}: ${fmtPlanLimit(selPlan.features?.listing_limit)} · ${t('Featured')}: ${fmtPlanLimit(selPlan.features?.featured_limit)}`
+            : t('Plan မရှိသေးပါ — 💳 Plan များ စီမံရန် မှ ဖန်တီးပါ')}
+        </div>
       </div>
       <div className="field">
         <label>{t('သက်တမ်း ဆုံးမည့်ရက် (ဗလာထားလျှင် အကန့်အသတ်မဲ့)')}</label>
         <input className="input" type="date" value={form.plan_until} onChange={(e) => setForm({ ...form, plan_until: e.target.value })} />
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+          {[{ label: t('၁ လ'), months: 1 }, { label: t('၃ လ'), months: 3 }, { label: t('၆ လ'), months: 6 }, { label: t('၁ နှစ်'), months: 12 }].map((pr) => {
+            const d = new Date();
+            d.setMonth(d.getMonth() + pr.months);
+            const val = d.toISOString().slice(0, 10);
+            const active = form.plan_until === val;
+            return (
+              <button key={pr.months} type="button" className={`pill${active ? ' active' : ''}`}
+                onClick={() => setForm({ ...form, plan_until: val })}
+                title={`${pr.label} → ${val}`}>
+                ⏱ {pr.label}
+              </button>
+            );
+          })}
+          {form.plan_until && (
+            <button type="button" className="pill" onClick={() => setForm({ ...form, plan_until: '' })}>✕ {t('ရှင်းမည်')}</button>
+          )}
+        </div>
+        <div className="hint" style={{ marginTop: 6 }}>{t('အမြန်ရွေးချယ်မှုများ — ခလုတ်နှိပ်ရုံဖြင့် ယနေ့မှ လ/နှစ် အကြာ ရက်စွဲ သတ်မှတ်သည် · ပြက္ခဒိန်မှ လိုသလို ပြန်ပြင်လို့လည်း ရသည်')}</div>
       </div>
+      <div className="field">
+        <label>{t('စာရင်း Limit (ကိုယ်တိုင်)')}</label>
+        <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+          <input className="input mono" type="number" min="0" style={{ maxWidth: 130 }} value={form.listing_limit}
+            onChange={(e) => setForm({ ...form, listing_limit: e.target.value })} placeholder={t('Plan အတိုင်း')} aria-label={t('စာရင်း Limit')} />
+          <span className="text-sm muted">
+            {form.listing_limit === ''
+              ? t('Plan အတိုင်း (Free=၃ · ⭐Paid=အကန့်အသတ်မဲ့)')
+              : t('ကိုယ်တိုင် သတ်မှတ်ထားသည်')}
+          </span>
+        </div>
+        <div className="hint">{t('ဗလာထားပါက Plan အတိုင်း (Free=၃ · Paid=အကန့်အသတ်မဲ့) — ဂဏန်းထည့်ပါက ထိုအကောင့်အတွက် အများဆုံး တက်ကြွစာရင်း အရေအတွက် သတ်မှတ်သည် (Plan ကို ကျော်လွှားနိုင်)')}</div>
+      </div>
+      {mcfg && (
+        <div className="hint" style={{ marginTop: 8, padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface-2, #f8fafc)' }}>
+          <div>
+            ⚙️ {t('စနစ် ငွေကောက်ခံမှုပုံစံ')}:{' '}
+            <b>{mcfg.mode === 'paid' ? t('လစဉ်ကြေးစနစ် (Paid)') : mcfg.mode === 'trial'
+              ? `${t('အခမဲ့ကာလ')}${mcfg.free_until ? ` — ${String(mcfg.free_until).slice(0, 10)} အထိ` : ''}`
+              : t('လုံးဝ အခမဲ့')}</b>
+          </div>
+          {planNoEffect ? (
+            <div style={{ marginTop: 6, color: '#b45309' }}>
+              ⚠️ {t('Free mode တွင် free-plan အကောင့်များ အကန့်အသတ်မဲ့ (unlimited) — ဤ Plan (Free) ကို လောလောဆယ် သက်ရောက်မှု မရှိပါ · "လစဉ်ကြေးစနစ်" သို့ ပြောင်းမှသာ ကန့်သတ်ချက်များ သက်ရောက်မည်')}
+            </div>
+          ) : (
+            <div style={{ marginTop: 6, color: '#166534' }}>
+              ✅ {t('ဤ Plan သည် ချက်ချင်း သက်ရောက်သည် — mode မရွေး ထိုအကောင့်တွင် enforce ပါမည်')}
+            </div>
+          )}
+        </div>
+      )}
       <div className="hint">{t('ဤရက်ကျော်လွန်ပါက agent သည် Free သို့ ပြန်ကျပြီး မေးမြန်းချက်များကို Company မှတဆင့်သာ လက်ခံရတော့မည် — သက်တမ်းတိုးရန် ဤနေရာမှ ရက်အသစ် သတ်မှတ်ပါ')}</div>
     </Modal>
   );
 }
 
-function UserFormModal({ open, onClose, editing, groups, onSaved }) {
+export function UserFormModal({ open, onClose, editing, groups, onSaved }) {
   const { t } = useLang();
   const { toast } = useToast();
   const [form, setForm] = useState({ username: '', full_name: '', email: '', phone: '', role: 'staff', group_id: '', permissions: [], active: true, password: '' });
@@ -467,7 +549,7 @@ function GroupFormModal({ open, onClose, editing, onSaved }) {
   );
 }
 
-function ResetModal({ user, onClose }) {
+export function ResetModal({ user, onClose }) {
   const { t } = useLang();
   const { toast } = useToast();
   const [pw, setPw] = useState('');
@@ -1373,15 +1455,64 @@ export function SettingsTab() {
               <div className="field" style={{ gridColumn: '1 / -1' }}>
                 <label className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'center' }}>
                   <input type="checkbox" checked={form.otp_sms_enabled === '1'} onChange={(e) => set('otp_sms_enabled', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
-                  <b>{t('📱 OTP via SMS (ဖုန်းနံပါတ်) — groundwork')}</b>
+                  <b>{t('📱 OTP via SMS (ဖုန်းနံပါတ်)')}</b>
                 </label>
-                <div className="hint" style={{ marginTop: 6 }}>{t('SMS provider ချိတ်ဆက်ရန် ကျန်သေးသည် — server .env တွင် SMS_HTTP_URL (+ SMS_API_KEY · SMS_SENDER) ထည့်ပြီးမှ အလုပ်လုပ်မည်။ မချိတ်ရသေးလျှင် ဖွင့်ထားသော်လည်း email OTP သာ သုံးမည်။ အသေးစိတ် — docs/PHONE-OTP-PLAN.md')}</div>
+                <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — user ၏ 2FA က sms ရွေးထားလျှင် login OTP ကို SMS ဖြင့် ပို့သည် · register OTP ဖွင့်ထားလျှင်လည်း SMS သို့ ပို့သည်။ Provider ချိတ်ရန် server .env တွင် SMS_HTTP_URL (+ SMS_API_KEY · SMS_SENDER) — မချိတ်ရသေး dev/test အတွက် SMS_DEV_CONSOLE=1 ထားလျှင် code ကို server log တွင် ပြသည်။ အသေးစိတ် — docs/PHONE-OTP-PLAN.md')}</div>
               </div>
             )}
           </div>
-          <button className="btn btn-primary btn-block" onClick={save}>{t('💾 စနစ်ဆက်တင်များ သိမ်းမည်')}</button>
         </div>
       </section>
+
+      <section>
+        <div className="section-title"><span className="s-icon">💳</span> {t('Portal Plan / Monetization')}
+          <span className="section-sub">{t('Portal အကောင့်များ (Free/Paid) — စနစ်ပုံစံ နှင့် အကောင့်တစ်ခုချင်းစီ၏ Plan ဆက်စပ်ပုံ')}</span>
+        </div>
+        <div className="card card-pad">
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
+            <div className="field">
+              <label>{t('ငွေကောက်ခံမှုပုံစံ (Monetization Mode)')}</label>
+              <SearchableSelect
+                options={[
+                  { value: 'free', label: `${t('🆓 လုံးဝ အခမဲ့')} — ${t('အားလုံး Paid အတိုင်း')}` },
+                  { value: 'trial', label: `${t('🕐 အခမဲ့ကာလ (Trial)')} — ${t('ရက်အထိ အားလုံး Paid')}` },
+                  { value: 'paid', label: `${t('💳 လစဉ်ကြေးစနစ် (Paid)')} — ${t('Plan ရှိသူသာ')}` },
+                ]}
+                value={form.monetization_mode || 'free'}
+                onChange={(v) => set('monetization_mode', v)}
+                placeholder={t('ပုံစံ ရွေးပါ')}
+              />
+              <div className="hint">
+                {String(form.monetization_mode || 'free') === 'free'
+                  ? t('🆓 ဤပုံစံတွင် Plan မချိတ်ရသေးသော (free-plan) အကောင့်များသာ အခမဲ့ — စာရင်း အကန့်အသတ်မဲ့ + ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်။ ⚡ သို့သော် Paid/စိတ်ကြိုက် Plan ချိတ်ထားသော အကောင့်များတွင် ချက်ချင်း သက်ရောက်သည် (soft-launch မှာ paid ရောင်းလို့ရ)')
+                  : String(form.monetization_mode || 'free') === 'trial'
+                    ? t('ရက်အထိ free-plan အကောင့်များ Paid entitlements ရသည် — Paid/စိတ်ကြိုက် Plan ချိတ်ထားသူများတွင် ချက်ချင်း သက်ရောက်သည် · ရက်ကျော်လွန်ပါက free-plan အကောင့်များလည်း 💳 Plan အတိုင်း ပြန်ခွဲမည်')
+                    : t('အကောင့်၏ 💳 Plan အတိုင်း အကုန် သက်ရောက်သည် — Plan ရှိသူသာ Paid entitlements ရသည် · Free = စာရင်း ၃ ခုအထိ + Company မှတဆင့်သာ')}
+              </div>
+            </div>
+            {String(form.monetization_mode || 'free') === 'trial' && (
+              <div className="field">
+                <label>{t('အခမဲ့ကာလ ဆုံးမည့်ရက်')}</label>
+                <input className="input" type="date" value={form.monetization_free_until || ''} onChange={(e) => set('monetization_free_until', e.target.value)} />
+                {!form.monetization_free_until && <div className="hint">⚠️ {t('ရက် မသတ်မှတ်ပါက trial က မကုန်နိုင်ပါ — အားလုံး အခမဲ့ ဆက်နေမည်')}</div>}
+              </div>
+            )}
+            {(String(form.monetization_mode || 'free') === 'paid' || String(form.monetization_mode || 'free') === 'trial') && (
+              <div className="field">
+                <label>{t('လစဉ်ကြေး (ပြသရန် — ကျပ်)')}</label>
+                <input className="input" type="number" min="0" value={form.plan_price_monthly || ''} onChange={(e) => set('plan_price_monthly', e.target.value)} placeholder="0" />
+                <div className="hint">{t('Portal အကောင့်၏ ဆက်တင်များတွင် ပြသရန် — ငွေကောက်ခံခြင်းကို နောက်ပိုင်း payment gateway ဖြင့် ချိတ်ဆက်မည်')}</div>
+              </div>
+            )}
+          </div>
+          <div className="hint" style={{ marginTop: 10, padding: '10px 12px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface-2, #f8fafc)' }}>
+            {String(form.monetization_mode || 'free') === 'paid'
+              ? <span>💡 {t('အကောင့်တစ်ခုချင်းစီ၏ Plan ကို — Portal အကောင့်များ → 💳 Plan ခလုတ်မှ သတ်မှတ်ပါ · Free = စာရင်း ၃ ခုအထိ + Company မှတဆင့်သာ · ⭐ Paid = အကန့်အသတ်မဲ့ + တိုက်ရိုက် ဆက်သွယ်နိုင်')}</span>
+              : <span>💡 {t('Plan မချိတ်ရသေးသော (free) အကောင့်များသာ ဤပုံစံအတိုင်း အခမဲ့ — ⚡ Paid/စိတ်ကြိုက် Plan ချိတ်ထားသူများတွင် ချက်ချင်း သက်ရောက်သည် · အကောင့်တစ်ခုချင်းစီ၏ 💳 Plan ကို Portal အကောင့်များ စာမျက်နှာမှ သတ်မှတ်ပါ')}</span>}
+          </div>
+        </div>
+      </section>
+      <button className="btn btn-primary btn-block" onClick={save}>{t('💾 စနစ်ဆက်တင်များ သိမ်းမည်')}</button>
       </div>
       )}
 

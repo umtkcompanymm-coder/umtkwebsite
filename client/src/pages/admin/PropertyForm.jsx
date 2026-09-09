@@ -726,7 +726,21 @@ export default function PropertyForm({ initial = null, importMode = false, impor
 {isEdit && (
                   <div className="field">
                     <label>{t('အခြေအနေ')}</label>
-                    <SearchableSelect options={[{ value: 'available', label: t(form.purpose === 'rent' ? 'ငှားရန်' : 'ရောင်းရန်') }, { value: 'sold', label: t('ရောင်းပြီး') }, { value: 'rented', label: t('ငှားပြီး') }, { value: 'withdrawn', label: t('ရုပ်သိမ်း') }]} value={form.status} onChange={(v) => set('status', v)} placeholder={t('အခြေအနေ')} />
+                    <SearchableSelect
+                      options={[
+                        { value: 'available_sale', label: t('ရောင်းရန်') },
+                        { value: 'sold', label: t('ရောင်းပြီး') },
+                        { value: 'available_rent', label: t('ငှားရန်') },
+                        { value: 'rented', label: t('ငှားပြီး') },
+                        { value: 'withdrawn', label: t('ရုပ်သိမ်း') },
+                      ]}
+                      value={form.status === 'available' ? (form.purpose === 'rent' ? 'available_rent' : 'available_sale') : form.status}
+                      onChange={(v) => {
+                        if (v === 'available_sale') { set('status', 'available'); set('purpose', 'sale'); }
+                        else if (v === 'available_rent') { set('status', 'available'); set('purpose', 'rent'); }
+                        else set('status', v);
+                      }}
+                      placeholder={t('အခြေအနေ')} />
                   </div>
                 )}
                 {!importMode && (
