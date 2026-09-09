@@ -375,7 +375,7 @@ const EN = {
   'ထိပ်တန်း': 'Featured',
   'ထိပ်တန်း စာရင်းများ': 'Top Listings',
   'မြေပုံ & ဧရိယာ': 'Map & Area',
-  'ခြံကွက်ဆွဲ၍ ဧက/စတုရန်းပေ တိကျစွာ တွက်ပေးသည်': 'Draw your plot on the map — acres & sq.ft calculated accurately',
+  'မြေပုံပေါ်တွင် နေရာချ၍ Location ဖော်ပြပေးသည်': 'Pin it on the map and view the location',
   'ရက်အထိ': 'until',
   'ရက် ကျန်': 'days left',
   'ယနေ့ ကုန်ဆုံး': 'ends today',
