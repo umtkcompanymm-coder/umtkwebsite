@@ -382,10 +382,11 @@
 .site-page .feat-strip .prop-card .pc-img {
   border-radius: 16px 16px 0 0;
 }
-/* image အပေါ်နား — gold accent stripe (မူလအတိုင်း — 3px gradient line) */
+/* image အပေါ်နား — gold accent stripe (3px gradient line) · top: 3px — neon ring (အပြင် 1px–3.5px) ကို
+   မဖုံးရန် ring အောက်တွင် ထားသည် — ထောင့်မှာ ring ၏ ဝိုက်ဝိုက် curve ပြန်ပေါ်ပြီး နှစ်ခုလုံး ပေါ်သည် */
 .site-page .feat-strip .prop-card .pc-img::before {
   content: '';
-  position: absolute; top: 0; left: 0; right: 0; height: 3px; z-index: 4;
+  position: absolute; top: 3px; left: 0; right: 0; height: 3px; z-index: 4;
   background: linear-gradient(90deg, #fde68a, #f59e0b 50%, #d97706);
   pointer-events: none;
 }
