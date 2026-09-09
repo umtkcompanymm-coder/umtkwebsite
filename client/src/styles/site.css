@@ -359,6 +359,10 @@
 .site-page .feat-strip .prop-card {
   border: 1.5px solid rgba(255, 190, 80, 0.4);
   background: var(--surface);
+  /* overflow: visible — base .prop-card ရဲ့ hidden ကို ဖျက်: neon ring ၏ drop-shadow glow ကို
+     ဘောင်အပြင်ဘက်တွင် မဖြတ်ရန် (ထိပ်နား "ပြတ်သွားသလို" ဖြစ်ခြင်းကို ဖြေရှင်း) · pc-img/pc-body ကို
+     ကိုယ်ပိုင် border-radius ပေးထား၍ ထောင့်များ မြောင်းမသွား */
+  overflow: visible;
   box-shadow: 0 10px 26px -10px rgba(217, 119, 6, 0.45), 0 2px 8px rgba(15, 23, 42, 0.08);
   transform: translateY(-3px);
 }
@@ -366,9 +370,15 @@
   transform: translateY(-8px);
   box-shadow: 0 20px 42px -12px rgba(217, 119, 6, 0.55), 0 0 0 1.5px rgba(245, 158, 11, 0.4);
 }
-/* body — နွေးရောင် premium tint (image အပေါ်နား gold stripe ကို neon ring နှင့် မထပ်ရန် ဖျက်ထားသည်) */
+/* image — ကတ်၏ အတွင်းဘောင်အတိုင်း ထိပ်ထောင့်များ ဝိုင်းရန် (ကတ် overflow visible ဖြစ်၍ ကိုယ်တိုင် ချုပ်ရ) */
+.site-page .feat-strip .prop-card .pc-img {
+  border-radius: 16px 16px 0 0;
+}
+/* body — နွေးရောင် premium tint (image အပေါ်နား gold stripe ကို neon ring နှင့် မထပ်ရန် ဖျက်ထားသည်) ·
+   အောက်ထောင့်များ ဝိုင်းရန် radius */
 .site-page .feat-strip .prop-card .pc-body {
   background: linear-gradient(180deg, #fffbeb 0%, #ffffff 55%);
+  border-radius: 0 0 16px 16px;
 }
 /* ⭐ Featured strip — neon border: ရွှေရောင် gold head (အရှေ့ဆုံး) + နောက်ဘက် တစ်ဖက်တည်းသာ ဖျော့သော
    light tail (Head---------------------tail) · **element ကို လှည့်မထားပါ** — ဘောင်ပုံစံ (rounded-rect ring)
