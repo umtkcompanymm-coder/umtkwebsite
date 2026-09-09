@@ -5,6 +5,9 @@
 // ============================================================
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import {
   setupTestDb, dropTestDb, startTestServer, stopTestServer, stopNewestTestServer,
   request, login, serverLogs,
@@ -3553,5 +3556,95 @@ describe('Telegram link — C-2 webhook security', () => {
     assert.equal(r2.status, 200);
     const after = await dbQ("SELECT telegram_chat_id FROM users WHERE id = $1", [adminId]);
     assert.equal(after[0].telegram_chat_id, 'other-chat', 'consumed token cannot rebind');
+  });
+});
+
+// ============================================================
+// 🔐 H-2 — /uploads/document/* auth guard — client/transaction docs
+//    (ID card, စာချုပ်) ကို anonymous/unauthorized မဒေါင်းနိုင်စေရန် ·
+//    property/knowledge docs ကို public အတိုင်း ထား (website လိုအပ်ချက်)
+// ============================================================
+describe('H-2 — uploads/document auth guard', () => {
+  const docDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'uploads', 'document');
+  const pubFile = `h2_pub_${Date.now()}.pdf`;
+  const cliFile = `h2_cli_${Date.now()}.pdf`;
+  const txFile = `h2_tx_${Date.now()}.pdf`;
+  let dbc;
+
+  before(async () => {
+    fs.mkdirSync(docDir, { recursive: true });
+    for (const f of [pubFile, cliFile, txFile]) fs.writeFileSync(path.join(docDir, f), 'h2-test');
+
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    dbc = new pg.Client({ connectionString: url.toString() });
+    await dbc.connect();
+
+    const prop = await dbc.query(
+      `INSERT INTO properties (title, type, price, status) VALUES ('H2 prop','house',100000000,'available') RETURNING id`
+    );
+    const propId = prop.rows[0].id;
+    const cli = await dbc.query(
+      `INSERT INTO clients (name, type, status) VALUES ('H2 client','buyer','new') RETURNING id`
+    );
+    const clientId = cli.rows[0].id;
+    const tx = await dbc.query(
+      `INSERT INTO transactions (property_id, client_id, kind, price) VALUES ($1,$2,'sale',50000000) RETURNING id`,
+      [propId, clientId]
+    );
+    const txId = tx.rows[0].id;
+
+    await dbc.query(
+      `INSERT INTO property_media (property_id, kind, filename, original_name) VALUES ($1,'document',$2,'pub.pdf')`,
+      [propId, pubFile]
+    );
+    await dbc.query(
+      `INSERT INTO client_media (client_id, kind, filename, original_name) VALUES ($1,'document',$2,'id-card.pdf')`,
+      [clientId, cliFile]
+    );
+    await dbc.query(
+      `INSERT INTO transaction_media (transaction_id, kind, filename, original_name) VALUES ($1,'document',$2,'contract.pdf')`,
+      [txId, txFile]
+    );
+  });
+
+  after(async () => {
+    await dbc?.end();
+    for (const f of [pubFile, cliFile, txFile]) {
+      try { fs.unlinkSync(path.join(docDir, f)); } catch { /* ignore */ }
+    }
+  });
+
+  it('anonymous can download a public property document (website)', async () => {
+    const r = await request(port, `/uploads/document/${pubFile}`);
+    assert.equal(r.status, 200, 'property docs stay public');
+    assert.match(String(r.body ?? ''), /h2-test/);
+  });
+
+  it('anonymous cannot download a client ID document (401)', async () => {
+    const r = await request(port, `/uploads/document/${cliFile}`);
+    assert.equal(r.status, 401, 'client docs require login');
+  });
+
+  it('staff without clients.view cannot download a client document (403)', async () => {
+    const r = await request(port, `/uploads/document/${cliFile}`, { cookie: staffCookie });
+    assert.equal(r.status, 403, 'staff lacks clients.view');
+  });
+
+  it('admin can download a client document (200)', async () => {
+    const r = await request(port, `/uploads/document/${cliFile}`, { cookie: adminCookie });
+    assert.equal(r.status, 200, 'admin has clients.view');
+    assert.match(String(r.body ?? ''), /h2-test/);
+  });
+
+  it('staff without transactions.view cannot download a transaction contract (403)', async () => {
+    const r = await request(port, `/uploads/document/${txFile}`, { cookie: staffCookie });
+    assert.equal(r.status, 403, 'staff lacks transactions.view');
+  });
+
+  it('unknown document filename → 404 (no existence disclosure)', async () => {
+    const r = await request(port, `/uploads/document/no_such_${Date.now()}.pdf`);
+    assert.equal(r.status, 404);
   });
 });

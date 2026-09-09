@@ -9,11 +9,12 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { query } from './db.js';
+import { query, q1 } from './db.js';
 import { prerenderHomeShell } from './home-shell-parts.js';
 import { ensureSetup } from './lib/ensureSetup.js';
 import { precompressClientAssets, brotliStatic, sendHtmlBrotli } from './brotli-static.js';
-import { requireStrongSecret } from './middleware/auth.js';
+import { requireStrongSecret, requireAuth } from './middleware/auth.js';
+import { requirePerm } from './lib/permissions.js';
 import { csrfProtect } from './middleware/csrf.js';
 import { rateLimitBackend } from './lib/rateLimitStore.js';
 
@@ -144,6 +145,33 @@ app.use('/uploads', (req, res, next) => {
 // နာမည်တူနှင့် in-place ပြန်ရေးနိုင်သည် (ပုံ/ဗီဒီယို ပြန်လည်ကြည့်ရှုမှု မြန်စေရန်)
 // → immutable မသုံးဘဲ ၇ ရက် cache ထားသည် — reload လုပ်တိုင်း browser က
 // ပြန်စစ်ပြီး (revalidate) ပြောင်းထားသော ဖိုင်ကို ချက်ချင်းမြင်ရသည်
+// 🔐 Sensitive document guard (H-2 fix) — /uploads/document/* ကို auth မလိုဘဲ ဒေါင်းလုဒ်လို့မရအောင်:
+//  · property_media (website property docs) + knowledge_files (public knowledge articles) → public အတိုင်း
+//  · client_media (ID card / စာချုပ်) → clients.view · transaction_media (contracts) → transactions.view
+//  · unknown file → 404 (filename မသိ၍ guess လုပ်လို့မရ — timestamp+random)
+// photo/video များကို public အတိုင်း ထား (website ပေါ်တွင် လိုအပ်) — audit H-2 အတိုင်း
+// ⚠️ express.static မတိုင်မီ မှတ်ပုံတင်ရမည် (static က ဖိုင်ရှိလျှင် guard ကို မရောက်ဘဲ ကျွေးသည်)
+app.use('/uploads/document', async (req, res, next) => {
+  const raw = String(req.path || '').replace(/^\/+/, '');
+  const file = raw.replace(/[^A-Za-z0-9._-]/g, ''); // path traversal guard (photo thumb နှင့် တူညီသော policy)
+  if (!file || file !== raw) return res.status(404).json({ error: 'Not found' });
+  try {
+    // public by design — website ပေါ်မှာ တင်ပြသော property docs + knowledge attachments
+    if (await q1('SELECT 1 FROM property_media WHERE filename = $1 AND kind = $2 LIMIT 1', [file, 'document'])) return next();
+    if (await q1('SELECT 1 FROM knowledge_files WHERE filename = $1 LIMIT 1', [file])) return next();
+    // protected — client/transaction documents → login + permission
+    if (await q1('SELECT 1 FROM client_media WHERE filename = $1 AND kind = $2 LIMIT 1', [file, 'document'])) {
+      return requireAuth(req, res, (err) => (err ? next(err) : requirePerm('clients.view')(req, res, () => next())));
+    }
+    if (await q1('SELECT 1 FROM transaction_media WHERE filename = $1 AND kind = $2 LIMIT 1', [file, 'document'])) {
+      return requireAuth(req, res, (err) => (err ? next(err) : requirePerm('transactions.view')(req, res, () => next())));
+    }
+    return res.status(404).json({ error: 'Not found' });
+  } catch (e) {
+    console.error('[uploads-doc-guard]', e.message);
+    return res.status(500).json({ error: 'Internal error' });
+  }
+});
 app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d' }));
 
 
