@@ -372,9 +372,11 @@
 }
 /* ⭐ Featured strip — neon border (မီးဘောလုံးကဲ့သို့ gold head + နောက်မှ ညင်သာစွာ မှိန်သွားသော tail):
    head ၁ ခုတည်း — ထိပ်အလယ်မှ စ၍ ဘောင်တစ်ပတ်လုံး Clockwise (ညာဘက်သို့) သာ လှည့်ပတ်သည်
-   (head ၂ ခု ဆုံနေတာမျိုး မရှိ) · head က #ffffff core တောက်ပပြီး နောက်ဘက် (tail) 90° အတွင်း
-   ညင်သာစွာ မှိန်မှိန်သွားသည် · ကျန်ဘောင်တစ်လျှောက် ဖျော့သော gold base line (0.12) ဆက်ရှိသည်
-   · @property မပံ့ပိုးသော browser တွင် solid gold line (အပေါ် border) သာ ကျန် — graceful fallback */
+   · ပုံစံ = Head---------------------tail (အရှေ့ဆုံးမှာ တောက်ပသော head ၊ နောက်ဘက် တစ်ဖက်တည်းသာ
+   ရှည်လျားစွာ မှိန်သွားသော tail — head နှစ်ဘက် နှစ်ဖက်စလုံးမှာ tail မရှိ) · head က #ffffff core
+   တောက်ပပြီး tail က နောက်ဘက် 100° အတွင်း ညင်သာစွာ မှိန်မှိန်သွားသည် · ကျန်ဘောင်တစ်လျှောက်
+   ဖျော့သော gold base line (0.12) ဆက်ရှိသည် · @property မပံ့ပိုးသော browser တွင် solid gold line
+   (အပေါ် border) သာ ကျန် — graceful fallback */
 @property --feat-neon-a {
   syntax: '<angle>';
   initial-value: 0deg;
@@ -389,21 +391,21 @@
   border-radius: inherit;
   padding: 1.5px;
   /* from 0deg — angle 0 = ထိပ် (12 o'clock), clockwise (ညာဘက်သို့ တိုးသည်) · head က var(--feat-neon-a)
-     (0° → 360° တစ်ပတ်လုံး) · head — #ffffff core → ရှေ့ဘက် 50° အတွင်း မှိန်မှိန်သွားပြီး နောက်ဘက်
-     (tail) 90° အတွင်း ညင်သာစွာ မှိန်မှိန်သွားသည် · ကျန်ဘောင်တစ်လျှောက် ဖျော့သော gold base line (0.12) */
+     (0° → 360° တစ်ပတ်လုံး) · head — #ffffff core သည် အရှေ့ဆုံး (leading edge) တွင် ထက်ထက်တောက်ပြီး
+     ရှေ့ဘက် 12° အတွင်း ချက်ချင်း base သို့ ပြန် (tail မရှိ) · tail — နောက်ဘက် 100° အတွင်း ညင်သာစွာ
+     မှိန်မှိန်သွားသည် (Head---------------------tail) · ကျန်ဘောင်တစ်လျှောက် ဖျော့သော gold base line (0.12) */
   background: conic-gradient(from 0deg,
     rgba(255, 190, 80, 0.12) 0deg,
-    rgba(255, 190, 80, 0.12) calc(var(--feat-neon-a) - 90deg),
-    rgba(255, 200, 90, 0.30) calc(var(--feat-neon-a) - 65deg),
-    rgba(255, 206, 92, 0.55) calc(var(--feat-neon-a) - 45deg),
-    rgba(255, 211, 94, 0.85) calc(var(--feat-neon-a) - 22deg),
-    #ffd35e calc(var(--feat-neon-a) - 8deg),
+    rgba(255, 190, 80, 0.12) calc(var(--feat-neon-a) - 100deg),
+    rgba(255, 200, 90, 0.32) calc(var(--feat-neon-a) - 75deg),
+    rgba(255, 206, 92, 0.55) calc(var(--feat-neon-a) - 50deg),
+    rgba(255, 211, 94, 0.85) calc(var(--feat-neon-a) - 28deg),
+    #ffd35e calc(var(--feat-neon-a) - 10deg),
+    #fffbe0 calc(var(--feat-neon-a) - 4deg),
     #ffffff var(--feat-neon-a),
-    #ffe27a calc(var(--feat-neon-a) + 8deg),
-    rgba(255, 211, 94, 0.7) calc(var(--feat-neon-a) + 16deg),
-    rgba(255, 206, 92, 0.4) calc(var(--feat-neon-a) + 28deg),
-    rgba(255, 200, 90, 0.18) calc(var(--feat-neon-a) + 40deg),
-    rgba(255, 190, 80, 0.12) calc(var(--feat-neon-a) + 50deg),
+    #fffbe0 calc(var(--feat-neon-a) + 4deg),
+    #ffd35e calc(var(--feat-neon-a) + 8deg),
+    rgba(255, 190, 80, 0.12) calc(var(--feat-neon-a) + 12deg),
     rgba(255, 190, 80, 0.12) 360deg);
   /* glow — မီးဘောလုံး bloom ပိုစွဲမြဲရန် အနည်းငယ် ကျယ်ချဲ့ထား */
   filter: drop-shadow(0 0 4px rgba(255, 216, 100, 0.9)) drop-shadow(0 0 12px rgba(255, 195, 50, 0.5));
