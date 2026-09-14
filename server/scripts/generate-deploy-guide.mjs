@@ -1,7 +1,7 @@
 // ============================================================
 //  Deployment / Hosting လမ်းညွှန် — PDF generator
 //  Render + Cloud DB + ကိုယ်ပိုင် Domain/Server
-//  Run:  cd server && node generate-deploy-guide.mjs
+//  Run:  cd server && node scripts/generate-deploy-guide.mjs
 //  Output: client/public/_deploy-guide.pdf  (> D:\ သို့ ကူးရန်)
 // ============================================================
 import PDFDocument from 'pdfkit';
@@ -11,11 +11,11 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: path.join(__dirname, '.env') });
+dotenv.config({ path: path.join(__dirname, '../.env') });
 
 const FONT = path.join(__dirname, 'assets/fonts/Pyidaungsu-2.5.3_Regular.ttf');
 const CODE_FONT = 'C:/Windows/Fonts/consola.ttf'; // code block အတွက် (မရှိလျှင် Pyidaungsu သုံးမည်)
-const OUT = path.join(__dirname, '../client/public/_deploy-guide.pdf');
+const OUT = path.join(__dirname, '../../client/public/_deploy-guide.pdf');
 
 const PAGE_W = 595.28;
 const PAGE_H = 841.89;

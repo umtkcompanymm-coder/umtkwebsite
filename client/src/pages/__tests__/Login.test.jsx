@@ -142,6 +142,40 @@ describe('Login page — integration', () => {
     expect(screen.queryByRole('button', { name: /Email ဖြင့် ပြန်ပို့မည်/i })).toBeNull();
   });
 
+  it('register flow submits agent register without a captcha token when gate is off (M-11)', async () => {
+    let capturedBody = null;
+    server.use(
+      http.get('/api/auth/me', () => HttpResponse.json({ user: null })),
+      // 🔐 M-11 — gate ပိတ် (keys မချိတ်ရသေး) — register က CAPTCHA token မပါ အောင်ရမည်
+      http.post('/api/auth/register', async ({ request: req }) => {
+        capturedBody = await req.json();
+        return HttpResponse.json({ user: { id: 9, username: 'gateoff@example.com', role: 'agent', full_name: 'Gate Off' } });
+      }),
+      http.get('/api/auth/captcha-config', () => HttpResponse.json({ enabled: false, siteKey: '' })),
+    );
+    const user = userEvent.setup();
+    renderLogin();
+
+    // register mode — ပင်မ form အောက်မှ link
+    await waitFor(() => expect(screen.getByLabelText(/Email · ဖုန်းနံပါတ် · Username/i)).toBeTruthy());
+    await user.click(screen.getByRole('button', { name: /ကုမ္ပဏီ\/အကျိုးဆောင် အကောင့်အသစ်/i }));
+
+    // Step 1 — name + phone (+password) · email optional (phone-first)
+    await user.type(screen.getByLabelText(/အမည် \(အပြည့်အစုံ\)/i), 'မောင်မောင်');
+    await user.type(screen.getByLabelText(/^ဖုန်းနံပါတ်/), '09775541222'); // login identifier label ('Email · ဖုန်းနံပါတ် · Username') နှင့် မရှောင်ကွဲစေရ
+    await user.type(screen.getByLabelText(/စကားဝှက် \(အနည်းဆုံး 8 လုံး\)/i), 'regpass123');
+    await user.click(screen.getByRole('button', { name: /ဆက်မည်/i }));
+
+    // Step 2 — submit (agency optional)
+    await user.click(screen.getByRole('button', { name: /အကောင့်ဖွင့်ပြီး ဝင်မည်/i }));
+
+    await waitFor(() => expect(capturedBody).toBeTruthy());
+    expect(capturedBody.full_name).toBe('မောင်မောင်');
+    expect(capturedBody.phone).toBe('09775541222');
+    // gate off — widget မရှိ၊ token field မပါ (undefined — server က မစစ်တော့)
+    expect(capturedBody['cf-turnstile-response']).toBeUndefined();
+  });
+
   it('handles network error gracefully', async () => {
     server.use(
       http.get('/api/auth/me', () => HttpResponse.json({ user: null })),

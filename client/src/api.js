@@ -141,6 +141,12 @@ async function guardMutate(path) {
 // Render cold start) — ထာဝရ ရစ်နေမည့်အစား အချိန်ကုန်လျှင် ရှင်းလင်းသော အမှားပြန်ပေးရန်
 const REQUEST_TIMEOUT_MS = 40000; // 40s — Render cold start (10-40s) ကို တစ်ခါတည်း ကျော်ရန် (အရင်က 30s ဆို မကြာခဏ ဖြတ်ခံရသည်)
 const UPLOAD_TIMEOUT_MS = 90000; // 90s — ဖိုင်/ပုံ တင်ခြင်း (ပိုကြီးသော payload)
+
+// 🔐 5xx server errors — H-4 အရ server က generic ('Server error') message သာ ပြန်သည် —
+// ထို English raw message ကို user ကို မပြ — user-friendly မြန်မာလို + retry hint ဖြင့် အစားထိုးသည်
+// (4xx များက client ၏ ထည့်သွင်းမှုအပေါ် မူတည်၍ ရည်ရွယ်ချက်ရှိရှိ ပြသသည့် message — ဆက်ပြသည်)
+const SERVER_ERROR_MSG = 'ဆာဗာ အမှားတစ်ခု ဖြစ်ပွားခဲ့သည် — ခဏစောင့်ပြီး ထပ်ကြိုးစားကြည့်ပါ';
+const isServerError = (status) => status >= 500 && status < 600;
 // PDF ထုတ်ခြင်းသည် Render free tier တွင် cold start (10-40s) + headless Chromium launch
 // လိုအပ်နိုင်သည် — 30s timeout ဖြင့်ဆို မကြာခဏ ဖြတ်ခံရပြီး ဒေါင်းလုဒ် မအောင်မြင်သောကြောင့် သီးခြား ပိုရှည်သော timeout သုံးသည်
 const PDF_TIMEOUT_MS = 120000; // 120s — PDF export / user manual
@@ -202,10 +208,14 @@ async function request(path, options = {}) {
         window.dispatchEvent(new CustomEvent('reauth'));
       }
     }
-    if (!res.ok) { const e = new Error(data.error || 'Request failed'); e.data = data; throw e; }
+    if (!res.ok) {
+      const e = new Error(isServerError(res.status) ? SERVER_ERROR_MSG : (data.error || 'Request failed'));
+      e.data = data; // attempts_left / locked / retry_after_seconds တို့ကို UI မှ ဖတ်နိုင်ရန်
+      throw e;
+    }
     return data;
   }
-  if (!res.ok) throw new Error(`Request failed (${res.status})`);
+  if (!res.ok) throw new Error(isServerError(res.status) ? SERVER_ERROR_MSG : `Request failed (${res.status})`);
   return res;
 }
 
@@ -247,7 +257,7 @@ export const api = {
             }
           }
           if (xhr.status >= 200 && xhr.status < 300) { resolve(data); return; }
-          const e = new Error((data && data.error) || `Request failed (${xhr.status})`);
+          const e = new Error(isServerError(xhr.status) ? SERVER_ERROR_MSG : ((data && data.error) || `Request failed (${xhr.status})`));
           e.data = data; // attempts_left / locked / retry_after_seconds တို့ကို UI မှ ဖတ်နိုင်ရန်
           reject(e);
         };

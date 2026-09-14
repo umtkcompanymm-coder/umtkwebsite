@@ -514,6 +514,15 @@ router.delete('/:id', async (req, res) => {
 // Full backup (ZIP — ဒေတာ + ပုံ/ဖိုင်) အတွက် ပိုကြီးသော ကန့်သတ်ချက် (1GB)
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 * 1024 } });
 
+// 🔐 M-1 — restore သည် `DELETE FROM users` ဖြင့် FK CASCADE အားဖြင့် user_sessions/device_tokens
+// အားလုံးပါ ဖျက်ပစ်သည် (ဤဇယားများသည် backup TABLES ထဲတွင် မပါ — ရည်ရွယ်ချက်ရှိသည်:
+// ဟောင်းနေသော backup မှ session များ ပြန်ရှင်လာခြင်း မဖြစ်စေရန်)။
+// Restore က login အားလုံးကို မဖြုတ်ချသင့်သောကြောင့် — wipe မတိုင်မီ လက်ရှိ sessions/device tokens
+// များကို သိမ်း၍ re-insert ပြီးနောက် ပြန်ထည့်သည် (ထို session ၏ user သည် restore ပြီးနောက်
+// ရှိနေမှသာ — backup ထဲ မပါသော user ၏ session ကို ကျော်သည်)
+const SESSION_COLS = ['user_id', 'token_jti', 'user_agent', 'ip', 'last_seen'];
+const DEVICE_COLS = ['user_id', 'token_hash', 'user_agent', 'ip', 'created_at', 'expires_at'];
+
 // restore core — upload (ဖိုင်ရွေး) နှင့် by-id (စာရင်းထဲက ဖိုင်တိုက်ရိုက်) နှစ်မျိုးလုံး သုံးသည်
 async function performRestore(backup) {
   if (!backup?.data || backup.app !== 're-app') {
@@ -523,6 +532,13 @@ async function performRestore(backup) {
   }
   const client = await pool.connect();
   try {
+    // 🔐 M-1 — wipe မတိုင်မီ လက်ရှိ sessions + remember-device tokens ကို သိမ်းထားသည်
+    const keptSessions = (await client.query(
+      `SELECT ${SESSION_COLS.join(', ')} FROM user_sessions`
+    )).rows;
+    const keptDevices = (await client.query(
+      `SELECT ${DEVICE_COLS.join(', ')} FROM device_tokens`
+    )).rows;
     // JSONB/json ကော်လံများ — plain-string တန်ဖိုးများကို JSON အနေနှင့် ပြန်ထည့်ရန်
     // (property_history.old_value/new_value ကဲ့သို့ စာသားတန်ဖိုးများ — "invalid input syntax for type json" မဖြစ်စေရန်)
     const jsonCols = {};
@@ -587,6 +603,25 @@ async function performRestore(backup) {
           await client.query('ROLLBACK TO SAVEPOINT seq_reset').catch(() => {});
         }
       } catch { /* မမျှော်လင့်သော error — ထို ဇယားကိုသာ ကျော်သည် */ }
+    }
+    // 🔐 M-1 — wipe မတိုင်မီ သိမ်းထားသော လက်ရှိ sessions + remember-device tokens ပြန်ထည့်
+    // (user သည် restore ပြီးနောက် ရှိနေမှသာ — backup ထဲ မပါသော user ၏ row ကို ကျော်)
+    const restoredUserIds = new Set((await client.query('SELECT id FROM users')).rows.map((r) => r.id));
+    for (const s of keptSessions) {
+      if (!restoredUserIds.has(s.user_id)) continue;
+      await client.query(
+        `INSERT INTO user_sessions (${SESSION_COLS.join(', ')})
+         VALUES ($1,$2,$3,$4,$5) ON CONFLICT (token_jti) DO NOTHING`,
+        [s.user_id, s.token_jti, s.user_agent || '', s.ip || '', s.last_seen]
+      );
+    }
+    for (const d of keptDevices) {
+      if (!restoredUserIds.has(d.user_id)) continue;
+      await client.query(
+        `INSERT INTO device_tokens (${DEVICE_COLS.join(', ')})
+         VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (token_hash) DO NOTHING`,
+        [d.user_id, d.token_hash, d.user_agent || '', d.ip || '', d.created_at, d.expires_at]
+      );
     }
     await client.query('COMMIT');
   } catch (e) {

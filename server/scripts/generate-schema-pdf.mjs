@@ -1,7 +1,7 @@
 // ============================================================
 //  Database Schema Guide — PDF generator
 //  ဇယား ၁၈ ခု ဖွဲ့စည်းပုံ + ချိတ်ဆက်မှု လမ်းညွှန်
-//  Run:  cd server && node generate-schema-pdf.mjs
+//  Run:  cd server && node scripts/generate-schema-pdf.mjs
 //  Output: client/public/database-schema-guide.pdf
 // ============================================================
 import PDFDocument from 'pdfkit';
@@ -11,12 +11,12 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: path.join(__dirname, '.env') });
+dotenv.config({ path: path.join(__dirname, '../.env') });
 
 const FONT = path.join(__dirname, 'assets/fonts/Pyidaungsu-2.5.3_Regular.ttf');
 const OUT = process.env.DIAGRAM_ONLY
-  ? path.join(__dirname, '../client/public/_diagram-check.pdf')
-  : path.join(__dirname, '../client/public/database-schema-guide.pdf');
+  ? path.join(__dirname, '../../client/public/_diagram-check.pdf')
+  : path.join(__dirname, '../../client/public/database-schema-guide.pdf');
 
 const PAGE_W = 595.28;
 const PAGE_H = 841.89;

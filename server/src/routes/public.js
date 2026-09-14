@@ -10,6 +10,9 @@ import { parseAiQuery, bestNameMatch } from '../lib/aiParse.js';
 import { shortCache } from '../lib/publicCache.js';
 import { countPropertyView, countKnowledgeView } from '../lib/views.js';
 import { getContactInfo, buildPhotoDownloadComposites } from '../lib/images.js';
+import { sendServerError } from '../lib/httpError.js';
+// 🔐 M-5 — settings ထဲ စာဝှက်ထားသော secrets ဖြည်ရန်
+import { decryptSecretsInPlace } from '../lib/secretCrypto.js';
 import { getMonetizationConfig, isEffectivelyPaid } from '../lib/monetization.js';
 import {
   inquirySchema,
@@ -46,6 +49,9 @@ router.get('/settings', (req, res, next) => {
   const rows = await query('SELECT key, value FROM settings');
   const s = {};
   for (const r of rows.rows) s[r.key] = r.value;
+  // 🔐 M-5 — စာဝှက်ထားသော secret keys ကို ပြန်ဖြည် (admin/authenticated payload အတွက် —
+  // anonymous response တွင် အောက်မှာ secret အကုန် ဖျက်ပြီးသား) · legacy plaintext မထိ
+  decryptSecretsInPlace(s);
   if (!req.user) {
     for (const k of SMTP_PRIVATE_KEYS) s[k] = '';
     // 🔐 နောက်ထပ် ထည့်လာသော secret ပုံစံ key များကိုပါ မပေါက်စေရန် (defense-in-depth) —
@@ -125,7 +131,7 @@ router.post('/knowledge/:id/view', async (req, res) => {
 
 // ---------------- PUBLIC PROPERTIES LIST ----------------
 router.get('/properties', async (req, res) => {
-  const { q, type, purpose, township, region, ward, land_type, doc_type, min_price, max_price, sort = 'created_at', dir = 'desc', limit = 12, page = 1 } = req.query;
+  const { q, type, purpose, township, region, ward, land_type, doc_type, min_price, max_price, featured, exclude_featured, sort = 'created_at', dir = 'desc', limit = 12, page = 1 } = req.query;
   const where = ["p.is_active = true", "p.status = 'available'"];
   const params = [];
   if (q) {
@@ -142,6 +148,14 @@ router.get('/properties', async (req, res) => {
   if (ward) { where.push(`p.ward_village ILIKE $${params.length+1}`); params.push(`%${ward}%`); }
   if (min_price) { where.push(`(COALESCE(p.price,0) >= $${params.length+1})`); params.push(parseFloat(min_price)); }
   if (max_price) { where.push(`(COALESCE(p.price,0) <= $${params.length+1})`); params.push(parseFloat(max_price)); }
+  // ⭐ ထိပ်တန်း (Featured) — `featured=1` → သက်ဝင်နေသော စာရင်းများသာ · `exclude_featured=1` →
+  // သီးခြား "ထိပ်တန်း စာရင်းများ" strip တွင် ပြထားသောကြောင့် ပင်မ grid ထဲ ထပ်မပြ (dup ရှောင်)
+  if (featured === '1') {
+    where.push(`(p.featured_until IS NOT NULL AND p.featured_until > now())`);
+  }
+  if (exclude_featured === '1') {
+    where.push(`(p.featured_until IS NULL OR p.featured_until <= now())`);
+  }
   const lim = Math.min(parseInt(limit, 10) || 12, 500);
   const off = (Math.max(parseInt(page, 10) || 1, 1) - 1) * lim;
   // round-trip နှေးခြင်းကို လျှော့ရန် — query ၅ ခုလုံး parallel (Promise.all) ပြေးသည်
@@ -458,7 +472,7 @@ router.post('/ai/search', aiSearchLimit, async (req, res) => {
 
     res.json({ query: raw, filters, count: items.length, items, content });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'public');
   }
 });
 
@@ -477,7 +491,7 @@ router.get('/chatbot-faqs', shortCache(60 * 1000, 'chatbot-faqs'), async (req, r
     } catch {}
     res.json({ items: rows.rows, chips });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'public');
   }
 });
 
@@ -491,7 +505,7 @@ router.get('/tags', shortCache(300 * 1000, 'property-tags'), async (req, res) =>
        ORDER BY tag`);
     res.json({ items: rows.map((r) => r.tag) });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'public');
   }
 });
 
@@ -511,7 +525,7 @@ router.get('/ai/township-stats', shortCache(60 * 1000, 'ai-township-stats'), asy
        FROM properties WHERE ${where} GROUP BY township`, params);
     res.json({ township, items: rows });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'public');
   }
 });
 
@@ -610,7 +624,7 @@ router.get('/ai/price-compare', async (req, res) => {
       type: p.type, kind, basis, sample, estimate, actual, diff_pct: diffPct, med_psf: medPsf,
     });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'public');
   }
 });
 
@@ -1098,8 +1112,7 @@ router.get('/photo-watermark-preview', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.send(out);
   } catch (e) {
-    console.error('[photo-watermark-preview] failed:', e.message);
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'photo-watermark-preview');
   }
 });
 

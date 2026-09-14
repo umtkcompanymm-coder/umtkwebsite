@@ -68,6 +68,19 @@ export function signToken(user) {
   );
 }
 
+// 🔐 M-1 — စကားဝှက် ပြောင်း/reset ပြီးနောက် session နှင့် "remember-device" token အားလုံးကို ရုပ်သိမ်း
+// (ခိုးယူထားသော session cookie ၇ ရက်အထိ အလုပ်လုပ်နေခြင်းကို ချက်ချင်း ဖြတ်ရန် —
+//  requireAuth က session row မရှိသော token ကို 401 ပြန်သောကြောင့် ဤ row ဖျက်ခြင်းက တကယ် revoke ဖြစ်သည်)
+// · keepJti ထည့်လျှင် ထို session ကို ချန်ထားသည် (change-password — လက်ရှိ browser ဆက်သုံးနိုင်)
+// · device_tokens — OTP/2FA "ကိရိယာ မှတ်မည်" (၃၀ ရက်) tokens များပါ ဖျက်သည် (ပြန်ဝင်လျှင် OTP ပြန်လို)
+export async function revokeUserSessions(userId, { keepJti = null } = {}) {
+  const p = [userId];
+  let where = 'user_id = $1';
+  if (keepJti) { where += ' AND token_jti <> $2'; p.push(keepJti); }
+  await q1(`DELETE FROM user_sessions WHERE ${where}`, p);
+  await q1('DELETE FROM device_tokens WHERE user_id = $1', [userId]);
+}
+
 // token ရယူခြင်း — httpOnly session cookie (re_session) မှ ဦးစွာ၊ မရလျှင်
 // Authorization: Bearer မှ (script/API client/test များအတွက် ဆက်ထောက်ပံ့သည်)
 export function getTokenFromReq(req) {
@@ -99,7 +112,8 @@ export async function requireAuth(req, res, next) {
     // user + session (last_seen) ကို တစ်ခါတည်း ဖတ်သည် — session row (browser login)
     // မရှိသော Bearer/API client များတွင် sess_last_seen = NULL → idle စစ်မလို
     const row = await q1(
-      `SELECT u.id, u.username, u.role, u.full_name, u.active, s.last_seen AS sess_last_seen
+      `SELECT u.id, u.username, u.role, u.full_name, u.active, s.last_seen AS sess_last_seen,
+              (s.token_jti IS NOT NULL) AS sess_exists
        FROM users u
        LEFT JOIN user_sessions s ON s.user_id = u.id AND s.token_jti = $2
        WHERE u.id = $1`,
@@ -107,6 +121,13 @@ export async function requireAuth(req, res, next) {
     );
     if (!row || !row.active) {
       return res.status(401).json({ error: 'အကောင့် ပိတ်ထားပါသည် — စနစ်စီမံခန့်ခွဲသူကို ဆက်သွယ်ပါ' });
+    }
+    // 🔐 M-1 / logout / My-Devices revoke — token ၏ jti နှင့် ကိုက်ညီသော session row မရှိလျှင်
+    // revoked session ဖြစ်သည် → 401 (password ပြောင်း/reset ချိန်တွင် ဤ row များကို ဖျက်၍
+    // ခိုးယူထားသော cookie ချက်ချင်း သေသည် — မဟုတ်ရင် ၇ ရက်အထိ ဆက်အလုပ်လုပ်နေမည်)
+    if (!row.sess_exists) {
+      clearSessionCookie(res, req);
+      return res.status(401).json({ error: 'Session expired, please login again', code: 'SESSION_REVOKED' });
     }
     // 🔒 Idle timeout — နောက်ဆုံး လှုပ်ရှားချိန်မှ idleLimitMs() ကျော်လွန် လှုပ်ရှားမှုမရှိလျှင်
     // session row ဖျက် + cookie ရှင်း + 401 (client က reauth → login ပြန်ပြသည်)

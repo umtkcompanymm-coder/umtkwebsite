@@ -85,7 +85,7 @@ try {
 
   // Deploy simulation: a new deploy serves index.html with a NEW index chunk hash.
   // The SW must prune the old asset bucket so old chunks can never be re-served.
-  const distIndex = resolve(here, '../client/dist/index.html');
+  const distIndex = resolve(here, '../../client/dist/index.html');
   const original = readFileSync(distIndex, 'utf8');
   const fakeIndex = original.replace(/index-[A-Za-z0-9_-]+\.js/, 'index-FAKEHASH.js');
   if (fakeIndex === original) throw new Error('could not rewrite index.html hash');

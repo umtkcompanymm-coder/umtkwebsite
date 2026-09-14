@@ -19,6 +19,11 @@ export default function PortalListings() {
   const [featUntil, setFeatUntil] = useState({}); // စာရင်းတစ်ခုချင်းစီအတွက် ထိပ်တန်း နောက်ဆုံးရက် ရွေးချယ်မှု (YYYY-MM-DD)
   const minFeatDate = new Date(Date.now() + 86400000).toISOString().slice(0, 10); // မနက်ဖြန် — ယနေ့/အတိတ်ရက် ရွေးမရ
   const defaultFeatDate = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10); // မူလ — ရက် ၃၀ အကြာ
+  // ⏳ ကျန်ရက် countdown — featured_until မှ ယနေ့အထိ (PropCard badge ပုံစံအတိုင်း)
+  const featLeft = (until) => {
+    const days = Math.max(0, Math.ceil((new Date(until) - new Date()) / 86400000));
+    return days === 0 ? t('ယနေ့ ကုန်ဆုံး') : `${days} ${t('ရက် ကျန်')}`;
+  };
   // 💳 Quota — /api/agent/me မှ (listing limit enforce နှင့် တူညီသော တွက်ချက်မှု — upgrade CTA ပြရန်)
   const [me, setMe] = useState(null);
   useEffect(() => {
@@ -136,8 +141,9 @@ export default function PortalListings() {
                     <Link to={`/portal/properties/${p.id}/edit`} className="bold">{p.title}</Link>
                     <div className="muted text-xs">{p.code} · {t('ပြင်ချိန်')} {timeAgoShort(p.updated_at)}</div>
                     {p.featured && (
-                      <span className="badge" style={{ background: '#f59e0b', color: '#fff' }}>
-                        ⭐ {t('ထိပ်တန်း')}{p.featured_until ? ` — ${String(p.featured_until).slice(0, 10)} ${t('အထိ')}` : ''}
+                      <span className="badge" style={{ background: '#f59e0b', color: '#fff' }}
+                        title={`${t('ထိပ်တန်း')} — ${t('ရက်အထိ')} ${p.featured_until ? new Date(p.featured_until).toLocaleDateString() : ''}`}>
+                        ⭐ {t('ထိပ်တန်း')}{p.featured_until ? ` — ${featLeft(p.featured_until)}` : ''}
                       </span>
                     )}
                   </td>

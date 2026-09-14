@@ -93,7 +93,7 @@ try {
   }
 
   console.log('\n=== Admin Map popup E2E:', results.every((r) => r.ok) ? 'ALL PASS' : results.filter((r) => !r.ok).map((r) => r.name).join('; '), '===');
-  await page.screenshot({ path: '../.freebuff/admin-map-popup.png' });
+  await page.screenshot({ path: '../../.freebuff/admin-map-popup.png' });
 } finally {
   await browser.close();
 }

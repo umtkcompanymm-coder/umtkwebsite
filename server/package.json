@@ -15,7 +15,7 @@
     "migrate:rollback": "node src/migrations/cli.js rollback",
     "migrate:status": "node src/migrations/cli.js status",
     "migrate:stamp": "node src/migrations/cli.js stamp",
-    "test": "node --test test/api.test.js",
+    "test": "node --test test/api.test.js test/permissions-sync.test.js test/schema-sync.test.js test/gemini.test.js test/secretCrypto.test.js",
     "test:a11y": "playwright test",
     "lh:mobile": "lighthouse http://localhost:3001 --only-categories=performance,accessibility,best-practices,seo --output=html,json --output-path=../lighthouse/report-mobile --chrome-flags=\"--disable-gpu\"",
     "lh:desktop": "lighthouse http://localhost:3001 --preset=desktop --only-categories=performance,accessibility,best-practices,seo --output=html,json --output-path=../lighthouse/report-desktop --chrome-flags=\"--disable-gpu --disable-dev-shm-usage\"",
@@ -25,7 +25,6 @@
   },
   "dependencies": {
     "@zip.js/zip.js": "^2.8.57",
-    "adm-zip": "^0.6.0",
     "bcryptjs": "^2.4.3",
     "compression": "^1.8.1",
     "cors": "^2.8.5",
@@ -38,14 +37,18 @@
     "jsonwebtoken": "^9.0.2",
     "megajs": "^1.3.10",
     "multer": "^1.4.5-lts.1",
-    "nodemailer": "^9.0.4",
+    "nodemailer": "^9.1.0",
     "pdf-lib": "^1.17.1",
     "pdfkit": "^0.19.1",
     "pg": "^8.12.0",
     "puppeteer": "^25.5.0",
     "qrcode": "^1.5.4",
-    "sharp": "^0.35.3",
+    "sharp": "^0.35.4",
     "zod": "^3.25.76"
+  },
+  "overrides": {
+    "qs": "6.16.0",
+    "uuid": "11.1.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",

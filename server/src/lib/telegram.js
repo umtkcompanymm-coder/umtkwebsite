@@ -4,9 +4,41 @@
 //  User တစ်ခုချင်းစီ၏ telegram_chat_id ကို users table တွင် သိမ်းထားသည်
 // ============================================================
 
-import { query } from '../db.js';
+import crypto from 'crypto';
+import { query, q1 } from '../db.js';
+// 🔐 M-5 — DB settings ထဲ စာဝှက်ထားသော secrets ဖြည်ရန်
+import { decryptSecretsInPlace } from './secretCrypto.js';
 
 let cachedToken = '';
+
+// 🔐 Webhook secret token (C-2 fix) — Telegram က update ပို့တိုင်း 'X-Telegram-Bot-Api-Secret-Token'
+// header တွင် ဤတန်ဖိုးကို ထည့်ပို့သည် — server က ကိုက်ညီမှသာ လက်ခံသည် (attacker မှ
+// webhook endpoint သို့ အတုပို့၍ မရတော့)။
+// ရင်းမြစ် (ဦးစားပေး): env TELEGRAM_WEBHOOK_SECRET → DB settings 'tg_webhook_secret'
+// (မရှိလျှင် 32-byte random generate + DB တွင် သိမ်းသည် — restart ဖြစ်လျှင် တည်ငြိမ်)
+let cachedSecret = null;
+
+export async function getWebhookSecret() {
+  if (cachedSecret !== null) return cachedSecret;
+  const envSecret = String(process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+  if (envSecret) { cachedSecret = envSecret; return cachedSecret; }
+  try {
+    const row = await q1(`SELECT value FROM settings WHERE key = 'tg_webhook_secret'`);
+    let s = String(decryptSecretsInPlace({ tg_webhook_secret: row?.value || '' }).tg_webhook_secret || '').trim();
+    if (!s) {
+      s = crypto.randomBytes(32).toString('hex');
+      await query(
+        `INSERT INTO settings (key, value) VALUES ('tg_webhook_secret', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+        [s]
+      );
+    }
+    cachedSecret = s;
+  } catch {
+    // DB မရသေးချိန် (boot အစောပိုင်း) — random fallback (restart ချိန်တွင် webhook ပြန်မှတ်ပုံတင်မည်)
+    cachedSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return cachedSecret;
+}
 
 // ဆက်တင် သိမ်းချိန် (settings route) မှ ခေါ်ရန် — token ပြောင်းလျှင် cache ရှင်း
 export function resetTelegramTokenCache() {
@@ -18,7 +50,7 @@ async function getBotToken() {
   if (cachedToken) return cachedToken;
   try {
     const { rows } = await query(`SELECT value FROM settings WHERE key = 'tg_token'`);
-    if (rows[0]?.value) cachedToken = String(rows[0].value).trim();
+    if (rows[0]?.value) cachedToken = String(decryptSecretsInPlace({ tg_token: rows[0].value }).tg_token).trim();
   } catch { /* DB မရသေး — env သုံး */ }
   return cachedToken || process.env.TELEGRAM_BOT_TOKEN || '';
 }
@@ -43,17 +75,22 @@ export async function setTelegramWebhook(baseUrl, tokenOverride = '') {
   if (!token || !baseUrl) return { ok: false, error: !token ? 'Telegram bot token မရှိပါ' : 'Webhook base URL မရှိပါ' };
   try {
     const url = `${String(baseUrl).replace(/\/$/, '')}/api/auth/telegram/webhook`;
+    // 🔐 C-2 fix — secret_token ပါ မှတ်ပုံတင်သည် — Telegram က update တိုင်း
+    // X-Telegram-Bot-Api-Secret-Token header ဖြင့် ပြန်ပို့သည် (server က verify လုပ်သည်)
+    const secret = await getWebhookSecret();
+    const body = { url };
+    if (secret) body.secret_token = secret;
     const res = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url }),
+      body: JSON.stringify(body),
     });
     const data = await res.json();
     if (!data.ok) {
       console.error('[telegram] setWebhook failed:', data.description);
       return { ok: false, error: data.description || 'Telegram webhook မှတ်ပုံတင်၍ မရပါ' };
     }
-    console.log(`[telegram] webhook registered → ${url}`);
+    console.log(`[telegram] webhook registered → ${url} (secret ${secret ? 'set' : 'MISSING'})`);
     return { ok: true, url };
   } catch (e) {
     console.error('[telegram] setWebhook error:', e.message);

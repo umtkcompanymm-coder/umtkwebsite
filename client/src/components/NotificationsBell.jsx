@@ -87,8 +87,16 @@ export default function NotificationsBell() {
   useEffect(() => { reload(); }, [canFollow, canInq]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!canFollow && !canInq) return;
-    const t = setInterval(reload, 30000); // ၃၀ စက္ကန့်တိုင်း စစ်
-    return () => clearInterval(t);
+    // F-4 — hidden tab တွင် polling ရပ် (network ဖြုန်းမှု ရှောင်ရန်) — ပြန်မြင်လျှင် ချက်ချင်း စစ်ပြီး ဆက်လည်ပတ်
+    let t = null;
+    const start = () => { t = setInterval(reload, 30000); }; // ၃၀ စက္ကန့်တိုင်း စစ်
+    const stop = () => { clearInterval(t); t = null; };
+    const onVis = () => {
+      if (document.hidden) { stop(); } else { reload(); start(); }
+    };
+    if (!document.hidden) start();
+    document.addEventListener('visibilitychange', onVis);
+    return () => { stop(); document.removeEventListener('visibilitychange', onVis); };
   }, [canFollow, canInq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Inquiries စာမျက်နှာမှ status ပြောင်း/ဖျက်လိုက်သော အခါ badge ချက်ချင်း ပြန်စစ်ရန်

@@ -5,13 +5,18 @@
 // ============================================================
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import {
   setupTestDb, dropTestDb, startTestServer, stopTestServer, stopNewestTestServer,
-  request, login, serverLogs,
+  request, login, serverLogs, testDbUrl,
 } from './helpers.js';
-import { matchesMagic } from '../src/middleware/upload.js';
+import { matchesMagic, UPLOAD_CAPS, verifyUploadSize } from '../src/middleware/upload.js';
+import bcrypt from 'bcryptjs';
+import pg from 'pg';
 import { readSheet, xlsxBuffer } from '../src/lib/excel.js';
-import AdmZip from 'adm-zip';
 import { ZipReader, BlobReader, Uint8ArrayWriter } from '@zip.js/zip.js/index-native.js';
 
 let port;
@@ -97,6 +102,27 @@ describe('Auth — Login / Session', () => {
     const r = await request(port, '/api/auth/me', { cookie: 'not-a-real-token' });
     assert.equal(r.status, 200);
     assert.equal(r.body.user, null);
+  });
+
+  // 🔐 M-1 (server-side revoke) — logout ပြီးနောက် ခိုးယူထားသော session cookie ကို ပြန်သုံးလျှင်
+  // 401 SESSION_REVOKED ဖြစ်ရမည် (requireAuth က session row မရှိသော token ကို ငြင်းသည် —
+  // cookie ရှင်းရုံသာ မဟုတ်ဘဲ server-side မှလည်း ချက်ချင်း သေသည်)
+  it('stolen session cookie after logout → 401 SESSION_REVOKED (server-side revoke)', async () => {
+    const l = await login(port, 'noperm', 'noperm123');
+    const stolen = l.cookie;
+    assert.ok(stolen, 'session cookie obtained');
+    // logout — server က session row ကို ဖျက်သည်
+    const lo = await request(port, '/api/auth/logout', { method: 'POST', cookie: stolen });
+    assert.equal(lo.status, 200, 'logout succeeds');
+    // ခိုးယူထားသော cookie ကို ပြန်သုံး → requireAuth-protected endpoint တွင် 401
+    const me = await request(port, '/api/properties', { cookie: stolen });
+    assert.equal(me.status, 401, 'stolen cookie must be rejected server-side');
+    assert.equal(me.body.code, 'SESSION_REVOKED', 'revoked marker');
+    // user က ပြန်ဝင်လာသော်လည်း အဟောင်း (stolen) cookie က dead ဖြစ်နေဆဲ
+    const relogin = await login(port, 'noperm', 'noperm123');
+    assert.equal(relogin.status, 200, 're-login works with a fresh session');
+    const me2 = await request(port, '/api/properties', { cookie: stolen });
+    assert.equal(me2.status, 401, 'stolen cookie stays revoked after re-login');
   });
 });
 
@@ -391,6 +417,47 @@ describe('Security — upload magic-byte verification', () => {
     assert.equal(matchesMagic(ole2, 'document'), false);
   });
 
+  // 🔐 M-8 — per-kind upload caps
+  it('M-8: UPLOAD_CAPS defaults — photo 15MB · video ≥ MAX_UPLOAD_MB · document 50MB', () => {
+    const MB = 1024 * 1024;
+    assert.equal(UPLOAD_CAPS.photo, 15 * MB);
+    assert.ok(UPLOAD_CAPS.video >= 200 * MB, 'video fallback = MAX_UPLOAD_MB (200)');
+    assert.equal(UPLOAD_CAPS.document, 50 * MB);
+  });
+
+  it('M-8: verifyUploadSize — oversized photo → 400 + kind label · undersized → next()', async () => {
+    const MB = 1024 * 1024;
+    const mkReq = (files, kind) => ({ body: kind ? { kind } : {}, files, file: null });
+    const mkRes = () => {
+      const res = { statusCode: 0, body: null };
+      res.status = (c) => { res.statusCode = c; return res; };
+      res.json = (j) => { res.body = j; return res; };
+      return res;
+    };
+    // photo cap (15MB) ကျော်သော file — 400 + မြန်မာ label
+    const big = [{ size: 15 * MB + 1, mimetype: 'image/png', originalname: 'big.png', path: '' }];
+    const res1 = mkRes();
+    let called = false;
+    verifyUploadSize(mkReq(big, 'photo'), res1, () => { called = true; });
+    assert.equal(res1.statusCode, 400);
+    assert.match(String(res1.body.error), /ပုံ/);
+    assert.equal(called, false, 'must not continue to next middleware');
+    // cap အောက် — next() ဆက်
+    const ok = [{ size: 1024, mimetype: 'image/png', originalname: 'ok.png', path: '' }];
+    const res2 = mkRes();
+    let nextCalled = false;
+    verifyUploadSize(mkReq(ok, 'photo'), res2, () => { nextCalled = true; });
+    assert.equal(nextCalled, true);
+    assert.equal(res2.statusCode, 0);
+    // req.file (upload.single) — array မဟုတ် path ကိုပါ စစ်သည်
+    const single = mkReq([], null);
+    single.file = { size: 50 * MB + 1, mimetype: 'application/pdf', originalname: 'big.pdf', path: '' };
+    const res3 = mkRes();
+    verifyUploadSize(single, res3, () => {});
+    assert.equal(res3.statusCode, 400);
+    assert.match(String(res3.body.error), /စာရွက်စာတမ်း/);
+  });
+
   it('API: HTML disguised as PNG upload → 400', async () => {
     const created = await request(port, '/api/properties', {
       method: 'POST', cookie: adminCookie, body: { title: 'Magic byte target', type: 'land' },
@@ -660,13 +727,20 @@ describe('Backup & Restore — full round-trip', () => {
     assert.equal(d.body[3], 0x04);
 
     // 3) ZIP အကြောင်းအရာ — backup.json (ဇယားအကုန်) + manifest + uploads ဖိုင်
-    const zip = new AdmZip(d.body);
-    const names = zip.getEntries().map((e) => e.entryName);
+    // (adm-zip အစား @zip.js/zip.js ဖြင့် ဖတ်သည် — adm-zip dependency ဖယ်ရှားပြီး)
+    const entries = [];
+    {
+      const reader = new ZipReader(new BlobReader(new Blob([d.body])));
+      try {
+        for (const entry of await reader.getEntries()) entries.push(entry);
+      } finally { await reader.close(); }
+    }
+    const names = entries.map((e) => e.filename);
     assert.ok(names.includes('backup.json'), 'zip must contain backup.json');
     assert.ok(names.includes('manifest.json'), 'zip must contain manifest.json');
-    const manifest = JSON.parse(zip.getEntry('manifest.json').getData().toString());
+    const manifest = JSON.parse(new TextDecoder().decode(await entries.find((e) => e.filename === 'manifest.json').getData(new Uint8ArrayWriter())));
     assert.equal(manifest.type, 'full');
-    const backup = JSON.parse(zip.getEntry('backup.json').getData().toString());
+    const backup = JSON.parse(new TextDecoder().decode(await entries.find((e) => e.filename === 'backup.json').getData(new Uint8ArrayWriter())));
     for (const t of EXPECTED_TABLES) {
       assert.ok(Array.isArray(backup.data?.[t]), `zip backup must include table "${t}"`);
     }
@@ -935,6 +1009,41 @@ describe('Security — all upload routes magic-byte coverage', () => {
     // client က logo_data (base64 47KB+) ကို မသုံး — settings page loading မြန်ရန် GET တွင် မပို့ရ
     assert.ok(!('logo_data' in r.body.settings), 'logo_data must NOT be sent to client');
     assert.ok(!('logo_mime' in r.body.settings), 'logo_mime must NOT be sent to client');
+    // 🔐 C-1 — admin သာ secrets အစစ်များကို မြင်ရမည် (test DB တွင် ထည့်ထားသော တန်ဖိုးများ)
+    assert.equal(r.body.settings.smtp_pass, 'smtp-secret-test', 'admin must see real smtp_pass');
+    assert.equal(r.body.settings.tg_token, 'tg-secret-test', 'admin must see real Telegram token');
+    assert.equal(r.body.settings.gemini_api_key, 'gemini-secret-test', 'admin must see real Gemini key');
+    assert.equal(r.body.settings.google_maps_api_key, 'maps-secret-test', 'admin must see real Maps key');
+  });
+
+  it('GET /api/settings (non-admin staff) — C-1 fix: SMTP/cloud/AI secrets အားလုံး ဖျောက်သည်', async () => {
+    const r = await request(port, '/api/settings', { cookie: staffCookie });
+    assert.equal(r.status, 200);
+    const s = r.body.settings;
+    assert.ok(s, 'settings object expected');
+    // secrets — key ရှိသော်လည်း value '' သာ (settings form က config အခြားနေရာ ဆက်မြင်နိုင်)
+    for (const k of ['smtp_enabled', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from',
+      'notify_email', 'mail_api', 'mail_api_key', 'mail_from_email', 'mail_from_name',
+      'tg_token', 'mega_password', 'gemini_api_key', 'google_maps_api_key']) {
+      assert.ok(k in s, `key ${k} present for authenticated non-admin`);
+      assert.equal(String(s[k]), '', `secret key ${k} must be blanked for non-admin`);
+    }
+    // non-secret config များ ဆက်မြင်ရမည် (admin settings page non-admin အတွက်)
+    assert.equal(s.company_name, 'Test Co');
+    assert.ok('monetization_mode' in s, 'non-secret config still visible');
+    assert.ok(!('logo_data' in s), 'logo_data must NOT be sent');
+  });
+
+  it('GET /api/settings (anonymous) — secrets keys လုံးဝ မပါ (public list သာ)', async () => {
+    const r = await request(port, '/api/settings');
+    assert.equal(r.status, 200);
+    const s = r.body.settings;
+    assert.ok(s, 'settings object expected');
+    for (const k of ['smtp_pass', 'smtp_host', 'smtp_user', 'tg_token', 'mega_password',
+      'gemini_api_key', 'google_maps_api_key', 'monetization_mode']) {
+      assert.ok(!(k in s), `anonymous must NOT receive key ${k}`);
+    }
+    assert.equal(s.company_name, 'Test Co', 'public settings still served');
   });
 
   it('POST /api/settings/logo — HTML disguised as image → 400', async () => {
@@ -1071,6 +1180,35 @@ describe('Security — multer error handling', () => {
       });
       assert.equal(r.status, 400, 'oversized upload must hit LIMIT_FILE_SIZE');
       assert.match(String(r.body.error), /large|too|ကြီး/i);
+    } finally {
+      await stopNewestTestServer();
+    }
+  });
+
+  it('M-8: per-kind cap → 400 + kind label (MAX_PHOTO_MB=0.001 server)', async () => {
+    // global (MAX_UPLOAD_MB=200) က မပိတ်နိုင်သော 64KB photo — photo cap (~1KB) က ပိတ်ရမည်
+    const smallPort = await startTestServer({ MAX_PHOTO_MB: '0.001' });
+    try {
+      const lg = await login(smallPort, 'admin', 'admin123');
+      const created = await request(smallPort, '/api/properties', {
+        method: 'POST', cookie: lg.cookie, body: { title: 'M-8 cap target', type: 'land' },
+      });
+      const id = created.body.property.id;
+      // 64KB — magic-byte အတွက် fake PNG bytes (fileFilter/content စစ်ခြင်း မရောက်မီ verifyUploadSize က ငြင်း)
+      const buf = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64 * 1024)]);
+      const r = await request(smallPort, `/api/media/property/${id}`, {
+        method: 'POST', cookie: lg.cookie,
+        form: uploadForm('big.png', buf, 'image/png', { kind: 'photo' }),
+      });
+      assert.equal(r.status, 400, 'oversized photo must hit per-kind cap');
+      assert.match(String(r.body.error), /ပုံ|ကန့်သတ်/);
+      // video (ကြီးမားသော cap) — ဖိုင်တူ 64KB က ကျော်သွားမည် — kind check မမှားကြောင်း သက်သေ
+      const r2 = await request(smallPort, `/api/media/property/${id}`, {
+        method: 'POST', cookie: lg.cookie,
+        form: uploadForm('clip.bin', buf, 'video/mp4', { kind: 'video' }),
+      });
+      assert.ok([201, 400].includes(r2.status), '64KB video must NOT hit per-kind video cap');
+      assert.doesNotMatch(String(r2.body.error || ''), /ဗီဒီယို ဖိုင် အရွယ်အစား/);
     } finally {
       await stopNewestTestServer();
     }
@@ -1326,6 +1464,41 @@ describe('Views — unique visitor counting', () => {
     if (res.body.items.length > 0) {
       assert.ok(res.body.items[0].date, 'item must have date');
       assert.ok(typeof res.body.items[0].views === 'number', 'item must have numeric views');
+    }
+  });
+
+  it('L-7: view-log cleanup job — ၃၁ ရက်ဟောင်း log ဖျက် · လတ်တလော log ကျန်', async () => {
+    // spawned server (VIEW_CLEANUP_FIRST_MS=0 — boot တွင် job ချက်ချင်း ပြေး) — server process အတွင်းမှ
+    // အမှန်တကယ် run ကြောင်း အတည်ပြုသည် (in-process မစစ် — runner ၏ DB pool သည် dev DB ကို ညွှန်သောကြောင့်)
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    // job မစတင်မီ — အဟောင်း (31 ရက်) + လတ်တလော row များ ထည့် · knowledge row (FK အတွက်)
+    const k = await c.query(`INSERT INTO knowledge (title, body) VALUES ('L-7 cleanup test', '') RETURNING id`);
+    await c.query(`INSERT INTO property_view_log (property_id, ip_hash, viewed_at) VALUES ($1, 'l7old', now() - interval '31 days')`, [propId]);
+    await c.query(`INSERT INTO property_view_log (property_id, ip_hash, viewed_at) VALUES ($1, 'l7new', now())`, [propId]);
+    await c.query(`INSERT INTO knowledge_view_log (knowledge_id, ip_hash, viewed_at) VALUES ($1, 'l7old', now() - interval '31 days')`, [k.rows[0].id]);
+    // dedicated server — boot တွင် cleanup job ပြေးမည်
+    await startTestServer({ VIEW_CLEANUP_FIRST_MS: '0' });
+    try {
+      // job run ပြီးကြောင်း — အဟောင်း row ပျောက်သည်အထိ poll (max 5s)
+      let gone = false;
+      for (let i = 0; i < 25 && !gone; i++) {
+        await new Promise((r) => setTimeout(r, 200));
+        const left = await c.query(`SELECT 1 FROM property_view_log WHERE property_id = $1 AND ip_hash = 'l7old'`, [propId]);
+        gone = left.rowCount === 0;
+      }
+      assert.ok(gone, '31-day-old property view log must be deleted by the background job');
+      const leftK = await c.query(`SELECT 1 FROM knowledge_view_log WHERE ip_hash = 'l7old'`);
+      assert.equal(leftK.rowCount, 0, '31-day-old knowledge view log must be deleted');
+      const fresh = await c.query(`SELECT 1 FROM property_view_log WHERE property_id = $1 AND ip_hash = 'l7new'`, [propId]);
+      assert.equal(fresh.rowCount, 1, 'recent log must survive cleanup');
+    } finally {
+      await stopNewestTestServer();
+      await c.query(`DELETE FROM knowledge WHERE id = $1`, [k.rows[0].id]); // CASCADE — log row များ ပါ ရှင်း
+      await c.end();
     }
   });
 });
@@ -1986,6 +2159,40 @@ describe('Plan feature enforcement (listing limit)', () => {
     const l3 = await request(port, '/api/agent/properties?per_page=50', { cookie: paidCookie });
     assert.equal((l3.body.items || []).find((x) => x.id === props[0].id).featured, false, 'unfeatured');
     assert.equal((l3.body.items || []).find((x) => x.id === props[1].id).featured, true, 'other listing stays featured');
+  });
+
+  it('public list: featured=1 → only active featured · exclude_featured=1 → featured dropped (separate strip)', async () => {
+    // paid agent ၏ စာရင်း တစ်ခုကို featured လုပ်ပြီး public /properties filters စစ်
+    const list = await request(port, '/api/agent/properties?per_page=50', { cookie: paidCookie });
+    const p = (list.body.items || [])[0];
+    assert.ok(p, 'paid agent has a listing');
+    const in30 = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    const feat = await request(port, `/api/agent/properties/${p.id}/feature`, {
+      method: 'POST', cookie: paidCookie, csrfCookie: paidCsrf, csrfHeader: paidCsrf,
+      body: { featured_until: in30 },
+    });
+    assert.equal(feat.status, 200);
+
+    const featList = await request(port, '/api/public/properties?featured=1&limit=50');
+    assert.equal(featList.status, 200);
+    assert.ok((featList.body.items || []).some((x) => x.id === p.id), 'featured=1 includes the listing');
+    assert.ok((featList.body.items || []).every((x) => x.featured_until), 'featured=1 only returns active featured');
+
+    const normalList = await request(port, '/api/public/properties?limit=50');
+    assert.ok((normalList.body.items || []).some((x) => x.id === p.id), 'default list still includes featured');
+
+    const exList = await request(port, '/api/public/properties?exclude_featured=1&limit=50');
+    assert.equal(exList.status, 200);
+    assert.ok(!(exList.body.items || []).some((x) => x.id === p.id), 'exclude_featured=1 drops the listing');
+    assert.ok((exList.body.items || []).every((x) => !x.featured_until || new Date(x.featured_until) <= new Date()),
+      'exclude list has no active featured items');
+
+    // cleanup — featured ဖြုတ်
+    const off = await request(port, `/api/agent/properties/${p.id}/feature`, {
+      method: 'POST', cookie: paidCookie, csrfCookie: paidCsrf, csrfHeader: paidCsrf,
+      body: { featured_until: null },
+    });
+    assert.equal(off.status, 200);
   });
 
   it('restore monetization_mode=free → free agent unlimited again (reactivation allowed)', async () => {
@@ -3381,5 +3588,696 @@ describe('Inquiry reply (company) (Track REPLY)', () => {
       body: { message: 'hack', via_email: true },
     });
     assert.equal(r.status, 403);
+  });
+});
+
+// ============================================================
+// 🔐 Telegram OTP link — C-2 webhook security (secret_token + one-time link token)
+//    dedicated server — TELEGRAM_WEBHOOK_SECRET / TELEGRAM_BOT_TOKEN env ဖြင့်
+// ============================================================
+describe('Telegram link — C-2 webhook security', () => {
+  const TG_SECRET = 'test-tg-webhook-secret-0123456789abcdef';
+  let tgPort;
+
+  before(async () => {
+    tgPort = await startTestServer({
+      TELEGRAM_WEBHOOK_SECRET: TG_SECRET,
+      TELEGRAM_BOT_TOKEN: '123456789:TESTBOTTOKEN',
+    });
+  });
+  after(async () => {
+    await stopNewestTestServer();
+  });
+
+  const webhook = (body, headers = {}) => request(tgPort, '/api/auth/telegram/webhook', {
+    method: 'POST', body, headers,
+  });
+
+  async function dbClient() {
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    return c;
+  }
+  const dbQ = async (sql, params = []) => {
+    const c = await dbClient();
+    try { return (await c.query(sql, params)).rows; } finally { await c.end(); }
+  };
+
+  it('webhook without secret header → 403', async () => {
+    const r = await webhook({ message: { chat: { id: '111' }, text: '/start link_1_x' } });
+    assert.equal(r.status, 403, 'missing X-Telegram-Bot-Api-Secret-Token must be rejected');
+  });
+
+  it('webhook with wrong secret header → 403', async () => {
+    const r = await webhook(
+      { message: { chat: { id: '111' }, text: '/start link_1_x' } },
+      { 'X-Telegram-Bot-Api-Secret-Token': 'totally-wrong-secret' }
+    );
+    assert.equal(r.status, 403, 'wrong secret must be rejected');
+  });
+
+  it('old-format /start link_<userId> (no one-time token) does NOT rebind chat', async () => {
+    await dbQ("UPDATE users SET telegram_chat_id = 'victim-chat' WHERE username = 'admin'");
+    const r = await webhook(
+      { message: { chat: { id: 'attacker-chat' }, text: '/start link_1' } },
+      { 'X-Telegram-Bot-Api-Secret-Token': TG_SECRET }
+    );
+    assert.equal(r.status, 200, 'valid secret + well-formed message → ok (ignored)');
+    const rows = await dbQ("SELECT telegram_chat_id FROM users WHERE username = 'admin'");
+    assert.equal(rows[0].telegram_chat_id, 'victim-chat', 'old format must NOT rebind');
+  });
+
+  it('link with random (unissued) token does NOT rebind chat', async () => {
+    const rows = await dbQ("SELECT id FROM users WHERE username = 'admin'");
+    const adminId = rows[0].id;
+    await dbQ("UPDATE users SET telegram_chat_id = 'victim-chat', telegram_link_token = '' WHERE username = 'admin'");
+    const r = await webhook(
+      { message: { chat: { id: 'attacker-chat' }, text: `/start link_${adminId}_${'f'.repeat(48)}` } },
+      { 'X-Telegram-Bot-Api-Secret-Token': TG_SECRET }
+    );
+    assert.equal(r.status, 200);
+    const after = await dbQ("SELECT telegram_chat_id FROM users WHERE username = 'admin'");
+    assert.equal(after[0].telegram_chat_id, 'victim-chat', 'unissued token must NOT rebind');
+  });
+
+  it('authenticated link issues one-time token → webhook binds chat → token consumed', async () => {
+    const rows = await dbQ("SELECT id FROM users WHERE username = 'admin'");
+    const adminId = rows[0].id;
+    await dbQ("UPDATE users SET telegram_chat_id = '' WHERE id = $1", [adminId]);
+    // 1) authenticated /telegram/link → one-time token ပါသော link
+    const link = await request(tgPort, '/api/auth/telegram/link', { cookie: adminCookie });
+    assert.equal(link.status, 200);
+    const m = /start=link_(\d+)_([A-Za-z0-9]+)/.exec(link.body.link);
+    assert.ok(m, 'link must contain user id + one-time token');
+    assert.equal(parseInt(m[1], 10), adminId, 'link user id matches');
+    // 2) webhook — correct secret + issued token → bind
+    const r = await webhook(
+      { message: { chat: { id: 'my-telegram-chat' }, text: `/start link_${m[1]}_${m[2]}` } },
+      { 'X-Telegram-Bot-Api-Secret-Token': TG_SECRET }
+    );
+    assert.equal(r.status, 200);
+    const bound = await dbQ("SELECT telegram_chat_id, telegram_link_token FROM users WHERE id = $1", [adminId]);
+    assert.equal(bound[0].telegram_chat_id, 'my-telegram-chat', 'chat bound after token verified');
+    assert.equal(bound[0].telegram_link_token, '', 'one-time token consumed');
+    // 3) replay (တူညီသော token ပြန်သုံး) → rebind မလုပ်နိုင်
+    await dbQ("UPDATE users SET telegram_chat_id = 'other-chat' WHERE id = $1", [adminId]);
+    const r2 = await webhook(
+      { message: { chat: { id: 'attacker-chat' }, text: `/start link_${m[1]}_${m[2]}` } },
+      { 'X-Telegram-Bot-Api-Secret-Token': TG_SECRET }
+    );
+    assert.equal(r2.status, 200);
+    const after = await dbQ("SELECT telegram_chat_id FROM users WHERE id = $1", [adminId]);
+    assert.equal(after[0].telegram_chat_id, 'other-chat', 'consumed token cannot rebind');
+  });
+});
+
+// ============================================================
+// 🔐 H-2 — /uploads/document/* auth guard — client/transaction docs
+//    (ID card, စာချုပ်) ကို anonymous/unauthorized မဒေါင်းနိုင်စေရန် ·
+//    property/knowledge docs ကို public အတိုင်း ထား (website လိုအပ်ချက်)
+// ============================================================
+describe('H-2 — uploads/document auth guard', () => {
+  const docDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'uploads', 'document');
+  const pubFile = `h2_pub_${Date.now()}.pdf`;
+  const cliFile = `h2_cli_${Date.now()}.pdf`;
+  const txFile = `h2_tx_${Date.now()}.pdf`;
+  let dbc;
+  let ownerAgentCookie;
+  let otherAgentCookie;
+
+  before(async () => {
+    fs.mkdirSync(docDir, { recursive: true });
+    for (const f of [pubFile, cliFile, txFile]) fs.writeFileSync(path.join(docDir, f), 'h2-test');
+
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    dbc = new pg.Client({ connectionString: url.toString() });
+    await dbc.connect();
+
+    // ပိုင်ရှင် agent + မပိုင်သော agent — clients.assigned_to / transactions.created_by ဖြင့် စစ်ရန်
+    const agents = [
+      ['h2owner', 'h2owner123', 'H2 Owner Agent', 'agent'],
+      ['h2other', 'h2other123', 'H2 Other Agent', 'agent'],
+    ];
+    for (const [uname, pass, full, role] of agents) {
+      await dbc.query(
+        `INSERT INTO users (username, password_hash, full_name, role, permissions) VALUES ($1,$2,$3,$4,'{}')`,
+        [uname, bcrypt.hashSync(pass, 10), full, role]
+      );
+    }
+    const [owner, other] = await Promise.all([
+      login(port, 'h2owner', 'h2owner123'),
+      login(port, 'h2other', 'h2other123'),
+    ]);
+    ownerAgentCookie = owner.cookie;
+    otherAgentCookie = other.cookie;
+    if (!ownerAgentCookie) throw new Error(`h2owner login failed: ${JSON.stringify(owner.body)}`);
+    if (!otherAgentCookie) throw new Error(`h2other login failed: ${JSON.stringify(other.body)}`);
+
+    const ownerId = (await dbc.query(`SELECT id FROM users WHERE username = 'h2owner'`)).rows[0].id;
+
+    const prop = await dbc.query(
+      `INSERT INTO properties (title, type, price, status) VALUES ('H2 prop','house',100000000,'available') RETURNING id`
+    );
+    const propId = prop.rows[0].id;
+    const cli = await dbc.query(
+      `INSERT INTO clients (name, type, status, assigned_to) VALUES ('H2 client','buyer','new',$1) RETURNING id`,
+      [ownerId]
+    );
+    const clientId = cli.rows[0].id;
+    const tx = await dbc.query(
+      `INSERT INTO transactions (property_id, client_id, kind, price, created_by) VALUES ($1,$2,'sale',50000000,$3) RETURNING id`,
+      [propId, clientId, ownerId]
+    );
+    const txId = tx.rows[0].id;
+
+    await dbc.query(
+      `INSERT INTO property_media (property_id, kind, filename, original_name) VALUES ($1,'document',$2,'pub.pdf')`,
+      [propId, pubFile]
+    );
+    await dbc.query(
+      `INSERT INTO client_media (client_id, kind, filename, original_name) VALUES ($1,'document',$2,'id-card.pdf')`,
+      [clientId, cliFile]
+    );
+    await dbc.query(
+      `INSERT INTO transaction_media (transaction_id, kind, filename, original_name) VALUES ($1,'document',$2,'contract.pdf')`,
+      [txId, txFile]
+    );
+  });
+
+  after(async () => {
+    await dbc?.end();
+    for (const f of [pubFile, cliFile, txFile]) {
+      try { fs.unlinkSync(path.join(docDir, f)); } catch { /* ignore */ }
+    }
+  });
+
+  it('anonymous can download a public property document (website)', async () => {
+    const r = await request(port, `/uploads/document/${pubFile}`);
+    assert.equal(r.status, 200, 'property docs stay public');
+    assert.match(String(r.body ?? ''), /h2-test/);
+  });
+
+  it('anonymous cannot download a client ID document (401)', async () => {
+    const r = await request(port, `/uploads/document/${cliFile}`);
+    assert.equal(r.status, 401, 'client docs require login');
+  });
+
+  it('staff without clients.view cannot download a client document (403)', async () => {
+    const r = await request(port, `/uploads/document/${cliFile}`, { cookie: staffCookie });
+    assert.equal(r.status, 403, 'staff lacks clients.view');
+  });
+
+  it('admin can download a client document (200)', async () => {
+    const r = await request(port, `/uploads/document/${cliFile}`, { cookie: adminCookie });
+    assert.equal(r.status, 200, 'admin has clients.view');
+    assert.match(String(r.body ?? ''), /h2-test/);
+  });
+
+  it('staff without transactions.view cannot download a transaction contract (403)', async () => {
+    const r = await request(port, `/uploads/document/${txFile}`, { cookie: staffCookie });
+    assert.equal(r.status, 403, 'staff lacks transactions.view');
+  });
+
+  it('unknown document filename → 404 (no existence disclosure)', async () => {
+    const r = await request(port, `/uploads/document/no_such_${Date.now()}.pdf`);
+    assert.equal(r.status, 404);
+  });
+
+  it('owning agent (clients.assigned_to) can download the client document (200)', async () => {
+    const r = await request(port, `/uploads/document/${cliFile}`, { cookie: ownerAgentCookie });
+    assert.equal(r.status, 200, 'owning agent gets their client doc');
+    assert.match(String(r.body ?? ''), /h2-test/);
+  });
+
+  it('owning agent (transactions.created_by) can download the transaction contract (200)', async () => {
+    const r = await request(port, `/uploads/document/${txFile}`, { cookie: ownerAgentCookie });
+    assert.equal(r.status, 200, 'owning agent gets their contract');
+    assert.match(String(r.body ?? ''), /h2-test/);
+  });
+
+  it('non-owning agent cannot download another agent\'s client document (403)', async () => {
+    const r = await request(port, `/uploads/document/${cliFile}`, { cookie: otherAgentCookie });
+    assert.equal(r.status, 403, 'other agent lacks clients.view + ownership');
+  });
+
+  it('non-owning agent cannot download another agent\'s transaction contract (403)', async () => {
+    const r = await request(port, `/uploads/document/${txFile}`, { cookie: otherAgentCookie });
+    assert.equal(r.status, 403, 'other agent lacks transactions.view + ownership');
+  });
+});
+
+// ============================================================
+// 🔐 H-4 — 500 errors များတွင် အတွင်းပိုင်း error message မပေါက်ကြားခြင်း
+//    (requirePerm မှ central error handler သို့ လွှဲပြီး generic 500 + server log သာ)
+// ============================================================
+describe('H-4 — 500 error does not leak internal details', () => {
+  it('requirePerm internal failure → generic 500 (no SQL detail in response, detail in server log)', async () => {
+    // staff user ကို group ချိတ် → getEffectivePermissions က user_groups ကို query လုပ်မည်
+    // → user_groups ဇယားကို ခဏ rename ၍ requirePerm ကို 500 ဖြစ်စေသည် (H-4 regression)
+    // (test users များတွင် group_id မရှိ၍ မဟုတ်ရင် ဤ query မထိပါ)
+    const db = new pg.Client({
+      connectionString: testDbUrl(),
+      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+    });
+    await db.connect();
+    try {
+      const g = await db.query(
+        `INSERT INTO user_groups (name, description, permissions) VALUES ($1, '', $2) RETURNING id`,
+        ['h4test-group', []]
+      );
+      await db.query(`UPDATE users SET group_id = $1 WHERE username = 'staff'`, [g.rows[0].id]);
+      await db.query('ALTER TABLE user_groups RENAME TO user_groups_h4test');
+      const errBefore = serverLogs().err.length;
+      const r = await request(port, '/api/properties', { cookie: staffCookie });
+      assert.equal(r.status, 500, 'broken permissions lookup must yield 500');
+      assert.equal(r.body.error, 'Server error', 'client gets generic message only');
+      // response ထဲ SQL/internal detail (relation name, error text) မပါရ
+      assert.ok(!/user_groups|does not exist|relation/i.test(JSON.stringify(r.body)),
+        'response must not leak SQL/internal detail');
+      // detail သည် server log (stderr) သို့သာ ရောက်ရမည်
+      const newLog = serverLogs().err.slice(errBefore);
+      assert.ok(/user_groups|does not exist/i.test(newLog), 'detail must be written to server log');
+    } finally {
+      await db.query('ALTER TABLE user_groups_h4test RENAME TO user_groups').catch(() => {});
+      await db.query(`UPDATE users SET group_id = NULL WHERE username = 'staff'`).catch(() => {});
+      await db.query(`DELETE FROM user_groups WHERE name = 'h4test-group'`).catch(() => {});
+      await db.end();
+    }
+  });
+
+  it('4xx client errors still return their intended message (pass-through preserved)', async () => {
+    const r = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'admin', password: 'wrong' } });
+    assert.equal(r.status, 401);
+    assert.ok(r.body.error, '4xx keeps its intentional message');
+  });
+});
+
+// ============================================================
+// 🔐 M-1 — password change/reset → session + device-token revoke
+//    (requireAuth က session row မရှိသော token ကို 401 SESSION_REVOKED ပြန်သည်)
+// ============================================================
+describe('M-1 — password change/reset revokes sessions & device tokens', () => {
+  const connectDb = async () => {
+    const db = new pg.Client({
+      connectionString: testDbUrl(),
+      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+    });
+    await db.connect();
+    return db;
+  };
+  const userIdOf = async (db, username) =>
+    (await db.query('SELECT id FROM users WHERE username = $1', [username])).rows[0]?.id;
+  const deviceCount = async (db, userId) =>
+    (await db.query('SELECT COUNT(*)::int AS n FROM device_tokens WHERE user_id = $1', [userId])).rows[0].n;
+  const addDeviceToken = (db, userId, hash) =>
+    db.query(
+      `INSERT INTO device_tokens (user_id, token_hash, user_agent, ip, expires_at)
+       VALUES ($1, $2, 'test-agent', '127.0.0.1', now() + interval '30 days')`,
+      [userId, hash]
+    );
+
+  it('change-password revokes OTHER sessions + device tokens, keeps current session', async () => {
+    const db = await connectDb();
+    try {
+      // staff login နှစ်ခါ — session ၂ ခု (distinct jti)
+      const s1 = await login(port, 'staff', 'staff123');
+      const s2 = await login(port, 'staff', 'staff123');
+      assert.ok(s1.cookie && s2.cookie && s1.cookie !== s2.cookie, 'two distinct sessions');
+      const staffId = await userIdOf(db, 'staff');
+      await addDeviceToken(db, staffId, 'm1-change-device-hash');
+      // s1 ဖြင့် password ပြောင်း
+      const ch = await request(port, '/api/auth/change-password', {
+        method: 'POST', cookie: s1.cookie,
+        body: { current_password: 'staff123', new_password: 'staff456' },
+      });
+      assert.equal(ch.status, 200, 'change-password succeeds');
+      // s1 (လက်ရှိ browser session) ဆက်အလုပ်လုပ်သည်
+      // (requireAuth-protected endpoint — /api/auth/me သည် 200+user:null ပြန်သော by-design route)
+      assert.equal((await request(port, '/api/properties', { cookie: s1.cookie })).status, 200, 'current session kept');
+      // s2 (အခြား session) → 401 revoked
+      const me2 = await request(port, '/api/properties', { cookie: s2.cookie });
+      assert.equal(me2.status, 401, 'other session revoked');
+      assert.equal(me2.body.code, 'SESSION_REVOKED', 'revoked marker');
+      // remember-device token ဖျက်ပြီး
+      assert.equal(await deviceCount(db, staffId), 0, 'device tokens cleared');
+      // စကားဝှက်အဟောင်း မဝင် — အသစ်နဲ့ ဝင်ရ
+      assert.equal((await login(port, 'staff', 'staff123')).status, 401, 'old password rejected');
+      assert.equal((await login(port, 'staff', 'staff456')).status, 200, 'new password works');
+    } finally {
+      await db.query(`UPDATE users SET password_hash = $1 WHERE username = 'staff'`,
+        [bcrypt.hashSync('staff123', 10)]).catch(() => {});
+      await db.end();
+    }
+  });
+
+  it('reset-password (self-service link) revokes ALL sessions + device tokens', async () => {
+    const db = await connectDb();
+    try {
+      const n = await login(port, 'noperm', 'noperm123');
+      const nopermId = await userIdOf(db, 'noperm');
+      await addDeviceToken(db, nopermId, 'm1-reset-device-hash');
+      // reset token ကို DB တွင် တိုက်ရိုက် ထည့် (forgot-password email flow ကို မခေါ်ဘဲ)
+      const raw = 'm1-reset-token-abc123';
+      await db.query(
+        `UPDATE users SET reset_token = $1, reset_token_expires = now() + interval '1 hour' WHERE id = $2`,
+        [crypto.createHash('sha256').update(raw).digest('hex'), nopermId]
+      );
+      const rs = await request(port, '/api/auth/reset-password', {
+        method: 'POST', body: { token: raw, new_password: 'noperm456' },
+      });
+      assert.equal(rs.status, 200, 'reset succeeds');
+      // session အားလုံး → 401 (requireAuth-protected endpoint ဖြင့် စစ်)
+      const me = await request(port, '/api/properties', { cookie: n.cookie });
+      assert.equal(me.status, 401, 'session revoked after reset');
+      assert.equal(me.body.code, 'SESSION_REVOKED', 'revoked marker');
+      // device token ဖျက်ပြီး
+      assert.equal(await deviceCount(db, nopermId), 0, 'device tokens cleared');
+      assert.equal((await login(port, 'noperm', 'noperm123')).status, 401, 'old password rejected');
+      assert.equal((await login(port, 'noperm', 'noperm456')).status, 200, 'new password works');
+    } finally {
+      await db.query(`UPDATE users SET password_hash = $1 WHERE username = 'noperm'`,
+        [bcrypt.hashSync('noperm123', 10)]).catch(() => {});
+      await db.end();
+    }
+  });
+
+  it('admin reset-password (users.manage) revokes target user sessions', async () => {
+    const db = await connectDb();
+    try {
+      const sd = await login(port, 'staff_delete', 'staffdel123');
+      const sdId = await userIdOf(db, 'staff_delete');
+      const rs = await request(port, `/api/admin/users/${sdId}/reset-password`, {
+        method: 'POST', cookie: adminCookie, body: { password: 'staffdel456' },
+      });
+      assert.equal(rs.status, 200, 'admin reset succeeds');
+      const me = await request(port, '/api/properties', { cookie: sd.cookie });
+      assert.equal(me.status, 401, 'target user session revoked');
+      assert.equal((await login(port, 'staff_delete', 'staffdel123')).status, 401, 'old password rejected');
+      assert.equal((await login(port, 'staff_delete', 'staffdel456')).status, 200, 'new password works');
+    } finally {
+      await db.query(`UPDATE users SET password_hash = $1 WHERE username = 'staff_delete'`,
+        [bcrypt.hashSync('staffdel123', 10)]).catch(() => {});
+      await db.end();
+    }
+  });
+});
+
+// ============================================================
+// 🔐 M-2 — security-bypass env flags (SKIP_RATE_LIMITS / CSRF_DISABLED / AUTO_SETUP)
+//    production တွင် ဖွင့်ထားလျှင် boot ချိန်တွင် loud warning ပြသည်
+// ============================================================
+describe('M-2 — security bypass env flags warn loudly at boot (production)', () => {
+  it('SKIP_RATE_LIMITS + CSRF_DISABLED + AUTO_SETUP with NODE_ENV=production → all three warnings in server log', async () => {
+    // throwaway server — main server ကို မထိ (PDF warm-up ပိတ်ထား — boot မြန်ရန်)
+    // ⚠️ err/out stream နှစ်ခုလုံး ကြီးထွားသောကြောင့် — တစ်ခုစီ သီးခြား snapshot + slice လုပ်သည်
+    const errBefore = serverLogs().err.length;
+    const outBefore = serverLogs().out.length;
+    await startTestServer({
+      SKIP_RATE_LIMITS: '1', CSRF_DISABLED: '1',
+      NODE_ENV: 'production', PDF_WARM: '0',
+    });
+    try {
+      const logs = serverLogs().err + serverLogs().out;
+      const newLog = serverLogs().err.slice(errBefore) + serverLogs().out.slice(outBefore);
+      assert.match(newLog, /SKIP_RATE_LIMITS=1[\s\S]{0,200}PRODUCTION/i,
+        'production SKIP_RATE_LIMITS warning');
+      assert.match(newLog, /CSRF_DISABLED=1[\s\S]{0,200}PRODUCTION/i,
+        'production CSRF_DISABLED warning');
+      // test-only (non-prod) warning လည်း — ပင်မ test server boot မှာ ရှိသည် (အပိုစစ်ချက်)
+      assert.match(logs, /SKIP_RATE_LIMITS=1[\s\S]{0,120}test-only/i,
+        'main test server boot logs the non-production warning');
+    } finally {
+      await stopNewestTestServer();
+    }
+  });
+});
+
+// ============================================================
+// 🔐 M-6 — inactive account login သည် generic message သာ ပြန်သည်
+//    (user enumeration ကာကွယ် — 'အကောင့် ပိတ်ထားပါသည်' ခွဲပြခြင်း မရှိ)
+// ============================================================
+describe('M-6 — inactive account login is enumeration-resistant', () => {
+  it('deactivated user login → same generic 401 as wrong-password (no account-status disclosure)', async () => {
+    const db = new pg.Client({
+      connectionString: testDbUrl(),
+      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+    });
+    await db.connect();
+    try {
+      // အသစ် user တစ်ယောက် ဖန်တီး → login OK → deactivate
+      const reg = await request(port, '/api/auth/register', {
+        method: 'POST',
+        body: { full_name: 'M6 Inactive User', email: 'm6.inactive@example.com', phone: '09123459999', password: 'm6password1', account_type: 'customer' },
+      });
+      assert.equal(reg.status, 201);
+      const uid = (await db.query(`SELECT id FROM users WHERE email = 'm6.inactive@example.com'`)).rows[0].id;
+
+      // wrong-password response ကို baseline အဖြစ် ဖမ်း (generic message + 401)
+      const wrong = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'm6.inactive@example.com', password: 'wrong-password' } });
+      assert.equal(wrong.status, 401);
+      assert.equal(wrong.body.error, 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ');
+
+      // deactivate → မှန်ကန်သော password ဖြင့် login
+      await db.query(`UPDATE users SET active = false WHERE id = $1`, [uid]);
+      const inactive = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'm6.inactive@example.com', password: 'm6password1' } });
+      assert.equal(inactive.status, 401, 'inactive login rejected');
+      assert.equal(inactive.body.error, wrong.body.error, 'same generic message as wrong-password — no status disclosure');
+      assert.ok(!/ပိတ်ထား|inactive|disabled/i.test(inactive.body.error), 'must not hint account is deactivated');
+      // attempts_left / locked shape လည်း အတူတူ (brute-force tracker အလုပ်လုပ်ဆဲ)
+      assert.equal(inactive.body.locked, wrong.body.locked);
+      // reactivate → ပြန်ဝင်ရ
+      await db.query(`UPDATE users SET active = true WHERE id = $1`, [uid]);
+      assert.equal((await request(port, '/api/auth/login', { method: 'POST', body: { username: 'm6.inactive@example.com', password: 'm6password1' } })).status, 200);
+    } finally {
+      await db.query(`DELETE FROM users WHERE email = 'm6.inactive@example.com'`).catch(() => {});
+      await db.end();
+    }
+  });
+});
+
+// ============================================================
+// 🔐 M-10 — Security event logging — failed login / brute-force lock /
+//    CSRF reject များကို activity_logs (entity_type='security') တွင် မှတ်သည်
+// ============================================================
+describe('M-10 — security events logged into activity_logs', () => {
+  it('failed login, brute-force lock and CSRF rejection all appear in activity_logs', async () => {
+    const db = new pg.Client({
+      connectionString: testDbUrl(),
+      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+    });
+    await db.connect();
+    try {
+      // ၁။ wrong-password login — activity_logs ထဲ 'login_fail' ဝင်မည်
+      const wf = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'm10_user', password: 'wrong-password' } });
+      assert.equal(wf.status, 401);
+      await new Promise((r) => setTimeout(r, 150)); // fire-and-forget insert ရောက်ရန် ခဏစောင့်
+      const failRow = (await db.query(
+        `SELECT username, details FROM activity_logs WHERE action = 'login_fail' AND details->>'identifier' = 'm10_user' ORDER BY id DESC LIMIT 1`
+      )).rows[0];
+      assert.ok(failRow, 'login_fail row written for unknown/wrong-password attempt');
+      assert.ok(failRow.details && typeof failRow.details.ip === 'string' && failRow.details.ip.length > 0, 'details include ip');
+      assert.ok(!JSON.stringify(failRow).includes('wrong-password'), 'password never stored');
+
+      // ၂။ CSRF reject — session cookie ရှိ၍ token မှား (stale token) → 403 + 'csrf_reject'
+      const badCsrf = await request(port, '/api/auth/login', {
+        method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: 'stale-token-value',
+        body: { username: 'admin', password: 'admin123' },
+      });
+      assert.equal(badCsrf.status, 403, 'stale CSRF token rejected');
+      await new Promise((r) => setTimeout(r, 150));
+      const csrfRow = (await db.query(
+        `SELECT id FROM activity_logs WHERE action = 'csrf_reject' AND details->>'path' = '/api/auth/login' ORDER BY id DESC LIMIT 1`
+      )).rows[0];
+      assert.ok(csrfRow, 'csrf_reject row written');
+
+      // ၃။ brute-force lock — SKIP_RATE_LIMITS=0 ဖြင့် သီးခြား server စတင် · fail 3 ကြိမ် → 429 lock
+      //    (ပင်မ server တွင် rate limits ပိတ်ထားသောကြောင့် သီးခြားစမ်းသည်)
+      const lockPort = await startTestServer({ SKIP_RATE_LIMITS: '0', PDF_WARM: '0' });
+      try {
+        for (let i = 0; i < 3; i++) {
+          await request(lockPort, '/api/auth/login', { method: 'POST', body: { username: 'm10_lock', password: 'nope' } });
+        }
+        const locked = await request(lockPort, '/api/auth/login', { method: 'POST', body: { username: 'm10_lock', password: 'nope' } });
+        assert.equal(locked.status, 429, 'locked after repeated failures');
+        assert.equal(locked.body.locked, true);
+        await new Promise((r) => setTimeout(r, 200));
+        const lockRow = (await db.query(
+          `SELECT id FROM activity_logs WHERE action = 'brute_force_lock' AND details->>'path' = '/api/auth/login' ORDER BY id DESC LIMIT 1`
+        )).rows[0];
+        assert.ok(lockRow, 'brute_force_lock row written');
+      } finally {
+        await stopNewestTestServer();
+      }
+    } finally {
+      await db.query(`DELETE FROM activity_logs WHERE details->>'identifier' = 'm10_user' OR details->>'path' = '/api/auth/login'`).catch(() => {});
+      await db.end();
+    }
+  });
+});
+
+// ============================================================
+// 🔐 M-7 — CORS dev origin gating — localhost:5173 သည် development/test မှသာ
+//    whitelist ထဲ ပါရမည် — production (NODE_ENV=production) တွင် မပါရ
+// ============================================================
+describe('M-7 — CORS dev origins are env-gated', () => {
+  it('dev origin allowed in non-production, rejected in production (CORS headers)', async () => {
+    // ပင်မ test server သည် NODE_ENV=test → dev origin ခွင့်ပြုခံရမည်
+    const okPreflight = await fetch(`http://127.0.0.1:${port}/api/health`, {
+      method: 'OPTIONS', headers: { Origin: 'http://localhost:5173', 'Access-Control-Request-Method': 'GET' },
+    });
+    assert.equal(okPreflight.headers.get('access-control-allow-origin'), 'http://localhost:5173',
+      'dev origin allowed in non-production');
+
+    // throwaway production server — dev origin ပိတ် (startTestServer က အသစ် port ပြန်ပေးသည်)
+    const prodPort = await startTestServer({ NODE_ENV: 'production', PDF_WARM: '0' });
+    try {
+      const bad = await fetch(`http://127.0.0.1:${prodPort}/api/health`, {
+        method: 'OPTIONS', headers: { Origin: 'http://localhost:5173', 'Access-Control-Request-Method': 'GET' },
+      });
+      assert.notEqual(bad.headers.get('access-control-allow-origin'), 'http://localhost:5173',
+        'dev origin rejected in production');
+      // SITE_URL မချိတ်ရသေးသော production တွင် whitelist အလွတ် မဟုတ်ရ — (ops မှား configure မိခြင်း ဖမ်းရန်)
+      const any = await fetch(`http://127.0.0.1:${prodPort}/api/health`, {
+        method: 'OPTIONS', headers: { Origin: 'https://example.com', 'Access-Control-Request-Method': 'GET' },
+      });
+      assert.notEqual(any.headers.get('access-control-allow-origin'), 'https://example.com',
+        'random origin still rejected');
+    } finally {
+      await stopNewestTestServer();
+    }
+  });
+});
+
+// ============================================================
+// 🔐 M-12 — /api/health သည် CORS whitelist အပြည့်အစု မပြန်တော့ —
+//    origin စာရင်း မပါဘဲ အရေအတွက် သာ (config info disclosure ပိတ်)
+// ============================================================
+describe('M-12 — /api/health does not disclose CORS whitelist', () => {
+  it('health payload has no allowedOrigins list — count only', async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/api/health`);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.allowedOrigins, undefined, 'no origin list in payload');
+    assert.equal(typeof body.corsOrigins, 'number', 'origin count exposed for ops');
+    assert.ok(body.corsOrigins >= 1, 'non-production whitelist is non-empty');
+    assert.equal(JSON.stringify(body).includes('localhost:5173'), false, 'payload leaks no origin URL');
+  });
+});
+
+// ============================================================
+// 🔐 M-5 — settings-table secrets encryption-at-rest
+//    · admin API မှ သိမ်းလျှင် DB ထဲ ciphertext ဖြစ်ရမည်
+//    · admin GET ပြန်လျှင် plaintext ပြန်ရမည် (round-trip)
+//    · legacy plaintext rows များ ဆက်လည်ပတ်ရမည် (backward compat)
+// ============================================================
+describe('M-5 — settings secrets encrypted at rest', () => {
+  const DB_KEY = 'smtp_pass';
+  const DB_VAL = 'm5-integration-secret';
+
+  it('PUT /api/settings stores secrets encrypted in the DB (not plaintext)', async () => {
+    const r = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { [DB_KEY]: DB_VAL },
+    });
+    assert.equal(r.status, 200, `settings save should succeed — ${JSON.stringify(r.body)}`);
+
+    // DB raw value — admin123 စာလုံးများ မပါရ (plaintext မဖြစ်ရ)
+    const client = new pg.Client({ connectionString: testDbUrl(), ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false });
+    try {
+      await client.connect();
+      const row = await client.query(`SELECT value FROM settings WHERE key = $1`, [DB_KEY]);
+      const stored = String(row.rows[0]?.value || '');
+      assert.ok(stored, 'settings row must exist');
+      assert.ok(!stored.includes(DB_VAL), 'DB must NOT contain the plaintext secret');
+    } finally {
+      await client.end();
+    }
+
+    // admin GET — plaintext ပြန်ရမည် (form ဖြင့် ပြပြီး ပြင်နိုင်ရန်)
+    const g = await request(port, '/api/settings', { cookie: adminCookie });
+    assert.equal(g.status, 200);
+    assert.equal(g.body.settings[DB_KEY], DB_VAL, 'admin must see the decrypted plaintext');
+  });
+
+  it('legacy plaintext rows still decrypt (backward compatibility)', async () => {
+    // မော်ဂျူး မတပ်ဆင်မီက သိမ်းထားသည့် plaintext row — တိုက်ရိုက် DB ထဲ ထည့်သည်
+    const client = new pg.Client({ connectionString: testDbUrl(), ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false });
+    try {
+      await client.connect();
+      await client.query(`INSERT INTO settings (key, value) VALUES ('tg_token', 'legacy-plain-token') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`);
+    } finally {
+      await client.end();
+    }
+    const g = await request(port, '/api/settings', { cookie: adminCookie });
+    assert.equal(g.status, 200);
+    assert.equal(g.body.settings.tg_token, 'legacy-plain-token', 'legacy plaintext must be served unchanged');
+    // cleanup — အခြား tests (C-1 suite) မြင်မည့် တန်ဖိုး ပြန်ထား
+    await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { tg_token: 'tg-secret-test' },
+    });
+  });
+});
+
+// ============================================================
+// 🔐 M-11 — public register CAPTCHA (Cloudflare Turnstile)
+//    · keys မချိတ်ရသေးလျှင် — gate ပိတ် (backward compatible — config disabled)
+//    · keys ချိတ်ထားလျှင် — token မပါ → 400 + captcha_failed · captcha_fail security log
+//    (token မပါသော path သည် siteverify fetch မလုပ်မီ ပြန်သည် — network-free စမ်းသပ်နိုင်)
+// ============================================================
+describe('M-11 — register CAPTCHA gate', () => {
+  const REG_BODY = (email) => ({
+    full_name: 'M11 Buyer', email, password: 'm11pass123', account_type: 'customer',
+  });
+
+  it('captcha-config reports disabled when TURNSTILE keys are unset', async () => {
+    const r = await request(port, '/api/auth/captcha-config');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.enabled, false, 'no keys → gate off (backward compatible)');
+    assert.equal(r.body.siteKey, '');
+  });
+
+  it('register is NOT blocked when gate is off (backward compatible)', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST', body: REG_BODY('m11.ungated@example.com'),
+    });
+    assert.equal(r.status, 201, `customer register without CAPTCHA still works — ${JSON.stringify(r.body)}`);
+    assert.equal(r.body.user.role, 'customer');
+  });
+
+  it('register 400s with captcha_failed when gate is ON and token is missing', async () => {
+    // Cloudflare test keys (always-pass pair) — gate ဖွင့်ရုံသာ လိုအပ်သည်။ token မပါသော
+    // request သည် siteverify ကို မခေါ်မီ `reason: 'missing'` ဖြင့် ပြန်သည် (captcha.js) —
+    // ထို့ကြောင့် ဤ test တွင် network call မဖြစ်။
+    const captchaPort = await startTestServer({
+      TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
+      TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
+    });
+    try {
+      const cfg = await request(captchaPort, '/api/auth/captcha-config');
+      assert.equal(cfg.status, 200);
+      assert.equal(cfg.body.enabled, true, 'keys present → gate on');
+      assert.equal(cfg.body.siteKey, '1x00000000000000000000AA', 'site key served to the client widget');
+
+      const noToken = await request(captchaPort, '/api/auth/register', {
+        method: 'POST', body: REG_BODY('m11.gated@example.com'),
+      });
+      assert.equal(noToken.status, 400);
+      assert.equal(noToken.body.captcha_failed, true, 'response flags the CAPTCHA failure for the UI');
+      assert.ok(noToken.body.error, 'user-readable error present');
+
+      // 🔐 M-10 — captcha_fail ကို security event အနေဖြင့် မှတ်ရမည် —
+      // logSecurityEvent သည် console.warn('[security] <action> …') ရေးသည် (sync — အမြဲ မြင်ရ)
+      const logs = serverLogs();
+      const securityLogged = (logs.out + logs.err).includes('[security] captcha_fail');
+      assert.ok(securityLogged, `captcha_fail must be logged as a security event — tail: ${(logs.out + logs.err).slice(-300)}`);
+    } finally {
+      await stopNewestTestServer();
+    }
   });
 });

@@ -28,7 +28,7 @@ function baseDbUrl() {
   return url;
 }
 
-function testDbUrl() {
+export function testDbUrl() {
   const u = new URL(baseDbUrl());
   u.pathname = `/${TEST_DB}`;
   return u.toString();
@@ -72,8 +72,15 @@ export async function setupTestDb() {
   await db.query(schema);
 
   // settings — OTP ပိတ် (login က token ချက်ချင်းပြန်) + code prefix တည်ငြိမ်စေရန်
+  // + 🔐 C-1 regression: secrets များကို test DB တွင် ထည့်ထား — admin သာ မြင်ရမည်
+  //   (non-admin က '' ဖြစ်နေလျှင်/ပျောက်နေလျှင် မှန်သည် · admin က တန်ဖိုးအစစ် ရမည်)
   await db.query(
-    `INSERT INTO settings (key, value) VALUES ('otp_enabled','0'),('code_prefix','TEST'),('company_name','Test Co') ON CONFLICT (key) DO NOTHING`
+    `INSERT INTO settings (key, value) VALUES
+       ('otp_enabled','0'),('code_prefix','TEST'),('company_name','Test Co'),
+       ('smtp_pass','smtp-secret-test'),('smtp_host','smtp.test.example'),('mail_api_key','mail-api-secret-test'),
+       ('tg_token','tg-secret-test'),('mega_password','mega-secret-test'),
+       ('gemini_api_key','gemini-secret-test'),('google_maps_api_key','maps-secret-test')
+     ON CONFLICT (key) DO NOTHING`
   );
 
   // Yangon မြို့နယ်/ရပ်ကွက် နမူနာ — social-import parser ရဲ့ နေရာ ကိုက်စစ်မှု အတွက်
@@ -160,6 +167,10 @@ export async function startTestServer(env = {}) {
       SKIP_RATE_LIMITS: '1',
       // test ထဲ email မပို့ — console သို့ ရေးသည် (register OTP အတည်ပြုမှု စမ်းသပ်နိုင်ရန်)
       MAIL_DEV_CONSOLE: '1',
+      // 🔐 M-5 — test server တွင် settings-secrets encryption ဖွင့်သည် (default key) —
+      // encrypted-at-rest path အားလုံး စမ်းသပ်ရန် · seeded plaintext rows များက legacy
+      // backward-compat path ကို အသုံးချသည် (decrypt passthrough)
+      SETTINGS_ENCRYPTION_KEY: process.env.SETTINGS_ENCRYPTION_KEY || 'test-m5-key-0123456789abcdef-0123456789abcdef',
       ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -169,8 +180,9 @@ export async function startTestServer(env = {}) {
   child.stdout.on('data', (d) => { logs.out += d; });
   child.stderr.on('data', (d) => { logs.err += d; });
 
-  // /api/health တုန့်ပြန်သည်အထိ စောင့် (max 20s)
-  const deadline = Date.now() + 20000;
+  // /api/health တုန့်ပြန်သည်အထိ စောင့် (max 45s) — boot တွင် brotli precompress (79 assets) +
+  // PDF Chrome warm-up ပါသောကြောင့် loaded machine တွင် 20s+ ကြာနိုင်သည်
+  const deadline = Date.now() + 45000;
   for (;;) {
     if (child.exitCode !== null) throw new Error(`Server exited early (${child.exitCode}): ${logs.err.slice(-500)}`);
     try {

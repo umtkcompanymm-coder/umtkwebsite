@@ -4,6 +4,14 @@
 const EN = {
   'ပင်မ': 'Home',
   'ဝင်ရန်': 'Login',
+  // 🔐 M-10 — Activity Log security events (HistoryPage)
+  'လုံခြုံရေး အဖြစ်အပျက်များ': 'Security events',
+  'login fail · brute-force lock · CSRF reject · CAPTCHA fail များ ကြည့်ရန်': 'View failed logins, brute-force locks, CSRF rejects and CAPTCHA failures',
+  'ဝင်ရောက်မှု မအောင်မြင်': 'Failed login',
+  'ပိတ်ထားသော အကောင့် ဝင်ရန် ကြိုးစား': 'Inactive account login attempt',
+  'Brute-force လော့ခ်': 'Brute-force lock',
+  'CSRF တောင်းဆိုမှု ငြင်း': 'CSRF request rejected',
+  'CAPTCHA မအောင်မြင်': 'CAPTCHA failed',
   // Company/Agent Portal (ကုမ္ပဏီ/အကျိုးဆောင် Portal)
   'ကုမ္ပဏီ/အကျိုးဆောင် Portal': 'Company/Agent Portal',
   '🏪 ကုမ္ပဏီ/အကျိုးဆောင် Portal': '🏪 Company/Agent Portal',
@@ -373,6 +381,9 @@ const EN = {
   'ဗလာထားပါက Plan အတိုင်း (Free=၃ · Paid=အကန့်အသတ်မဲ့) — ဂဏန်းထည့်ပါက ထိုအကောင့်အတွက် အများဆုံး တက်ကြွစာရင်း အရေအတွက် သတ်မှတ်သည် (Plan ကို ကျော်လွှားနိုင်)': 'Leave empty to follow the plan (Free=3 · Paid=unlimited) — enter a number to cap this account\'s active listings (can exceed the plan limit).',
   'Free = ၃ ခု · ⭐ Paid = အကန့်အသတ်မဲ့ — ဂဏန်းထည့်ပါက ထိုအကောင့်အတွက် သီးသန့် သတ်မှတ်သည်': 'Free = 3 · ⭐ Paid = unlimited — enter a number to set a custom cap for this account.',
   'ထိပ်တန်း': 'Featured',
+  'ထိပ်တန်း စာရင်းများ': 'Top Listings',
+  'မြေပုံ & ဧရိယာ': 'Map & Area',
+  'မြေပုံပေါ်တွင် နေရာချ၍ Location ဖော်ပြပေးသည်': 'Pin it on the map and view the location',
   'ရက်အထိ': 'until',
   'ရက် ကျန်': 'days left',
   'ယနေ့ ကုန်ဆုံး': 'ends today',
@@ -2271,5 +2282,8 @@ const EN = {
   'အတူတူ အကောင့်များကို 🔀 Merge လုပ်ရန် (ဒေတာ ရွှေ့ပြီး ဖျက်မည်)': 'merge identical accounts with 🔀 Merge (moves data, then deletes)',
   'ထပ်': 'Dup',
   'Merge — ထပ်နေသော အကောင့်များကို ပေါင်းရန်': 'Merge — combine duplicate accounts',
+
+  // 🔐 M-11 — Turnstile CAPTCHA (register forms)
+  'လူဖြစ်ကြောင်း အတည်ပြုမှု ချိတ်ဆက်မှု ပြဿနာ — စာမျက်နှာကို ပြန်ဖွင့်ပါ': 'Verification connection problem — please reload the page',
 };
 export default EN;

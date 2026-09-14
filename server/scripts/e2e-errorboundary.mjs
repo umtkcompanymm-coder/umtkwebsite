@@ -9,14 +9,14 @@
 //   4) Rebuild v3 → ထပ်ချိုး → SPA click → guard (eb-auto-reloaded) ရှိပြီးသား
 //      → ထပ် reload မလုပ်ဘဲ "အသစ်ပြန်ဖွင့်ရန်" ခလုတ်ပါ screen ပြသည်
 //
-// Run:  node e2e-errorboundary.mjs   (client build ~10-15s + tests)
+// Run:  cd server && node scripts/e2e-errorboundary.mjs   (client build ~10-15s + tests)
 import { spawn, execSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const CLIENT = join(__dirname, '..', 'client');
+const CLIENT = join(__dirname, '..', '..', 'client');
 const PORT = 3199;
 const BASE = `http://127.0.0.1:${PORT}`;
 

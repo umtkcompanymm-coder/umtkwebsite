@@ -2,7 +2,8 @@
 // ဤ strings များသည် client/src/pages/public/Home.jsx + SiteLayout.jsx ၏ ပထမဆုံး render နှင့်
 // byte-for-byte တူညေံရမည် (React hydrateRoot က node-by-node ယှဉ်သည် — ကွာလျှင် #418 →
 // tree တစ်ခုလုံး regenerate ဖြစ်၍ static H1 ပျက်၍ LCP က React mount အချိန်သို့ ပြန်ရောက်သည်)။
-// Home.jsx/SiteLayout.jsx ပြောင်းလျှင် ဤဖိုင်ကိုပါ ပြောင်းရန် — `npm run lh:median` (hydration check) က စောင့်ကြည့်သည်။
+// Home.jsx/SiteLayout.jsx ပြောင်းလျှင် ဤဖိုင်ကိုပါ ပြောင်းရန် —
+// `client/src/lib/homeShellParity.test.js` (full-tree parity guard · L-5) နှင့် `npm run lh:median` (hydration check) က စောင့်ကြည့်သည်။
 
 const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');
 
@@ -101,11 +102,11 @@ const themeTopbarBtn = (dark) => {
 // React SSR ကဲ့သို့ <!-- --> comment separator များကို ထည့်ထားသည် (mobile favorites စသည်)
 const nav = (s, dark) => `<nav class="site-nav"><div class="site-nav-inner">` +
   `<a class="site-logo" href="/"><img src="${escHtml(s.logo || '/icons/umtk-logo.png')}" alt="" aria-hidden="true"/><span>${escHtml(s.name)}</span></a>` +
-  `<div class="site-links"><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/about">အကြောင်း</a><a class="" href="/contact">ဆက်သွယ်ရန်</a>${NAV_FAV}<a class="admin-link" title="Login" href="/portal/login">${USER_SVG} <!-- -->ဝင်ရန်</a></div>` +
+  `<div class="site-links"><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/about">အကြောင်း</a><a class="" href="/contact">ဆက်သွယ်ရန်</a>${NAV_FAV}<a class="admin-link" title="Login" href="/login">${USER_SVG} <!-- -->ဝင်ရန်</a></div>` +
   themeTopbarBtn(dark) +
   `<button type="button" class="site-menu-btn " aria-label="မီနူး" aria-expanded="false">${MENU_SVG}</button>` +
   `</div>` +
-  `<div class="site-mobile-menu "><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/about">အကြောင်း</a><a class="" href="/contact">ဆက်သွယ်ရန်</a>${MOBILE_FAV}<a class="admin-link" href="/portal/login">${USER_SVG} <!-- -->ဝင်ရန်</a><div class="mobile-lang">${MOBILE_LANG_LABEL}<div class="mobile-lang-toggle" role="group" aria-label="ဘာသာစကား"><button type="button" class="on" aria-pressed="true">မြန်မာ</button><button type="button" class="" aria-pressed="false">English</button></div></div></div>` +
+  `<div class="site-mobile-menu "><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/about">အကြောင်း</a><a class="" href="/contact">ဆက်သွယ်ရန်</a>${MOBILE_FAV}<a class="admin-link" href="/login">${USER_SVG} <!-- -->ဝင်ရန်</a><div class="mobile-lang">${MOBILE_LANG_LABEL}<div class="mobile-lang-toggle" role="group" aria-label="ဘာသာစကား"><button type="button" class="on" aria-pressed="true">မြန်မာ</button><button type="button" class="" aria-pressed="false">English</button></div></div></div>` +
   `</nav>`;
 
 // Footer — SiteLayout.jsx အတိုင်း: trust strip + site-foot-inner ၄ ကော်လံ + copy

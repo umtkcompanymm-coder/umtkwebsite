@@ -9,6 +9,8 @@
 // ============================================================
 
 import { q1 } from '../db.js';
+// 🔐 M-5 — settings ထဲ စာဝှက်ထားသော gemini_api_key ဖြည်ရန်
+import { decryptSecretsInPlace } from './secretCrypto.js';
 
 let keyCache = null;      // null = မဖတ်ရသေး · '' = key မရှိ
 let modelCache = null;
@@ -22,7 +24,9 @@ async function loadOnce() {
     let m = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
     try {
       const kRow = await q1(`SELECT value FROM settings WHERE key = 'gemini_api_key'`);
-      if (kRow?.value && String(kRow.value).trim()) k = String(kRow.value).trim();
+      // 🔐 M-5 — စာဝှက်ထားလျှင် ပြန်ဖြည် (legacy plaintext မထိ) · decrypt မရလျှင် '' → env fallback
+      const kDec = decryptSecretsInPlace({ gemini_api_key: kRow?.value || '' }).gemini_api_key;
+      if (kDec && String(kDec).trim()) k = String(kDec).trim();
       const mRow = await q1(`SELECT value FROM settings WHERE key = 'gemini_model'`);
       if (mRow?.value && String(mRow.value).trim()) m = String(mRow.value).trim();
     } catch {
@@ -74,9 +78,11 @@ export async function geminiText(prompt, { system = '', timeoutMs = 25000, json 
       body.generationConfig.responseMimeType = 'application/json';
       body.generationConfig.temperature = 0.2;
     }
-    const res = await fetch(`${ENDPOINT(model)}?key=${key}`, {
+    // 🔐 M-3 — API key ကို URL query (?key=) မှာ မထည့်တော့ပါ — reverse proxy / access log တွင်
+    // key မှတ်တမ်းဝင်နိုင်သောကြောင့် — Gemini က ထောက်ပံ့သော X-Goog-Api-Key header ဖြင့် ပို့သည်
+    const res = await fetch(ENDPOINT(model), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify(body),
       signal: controller.signal,
     });
@@ -108,9 +114,10 @@ export async function testGeminiConnection(apiKey, model) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   try {
-    const res = await fetch(`${ENDPOINT(m)}?key=${effKey}`, {
+    // 🔐 M-3 — URL query (?key=) အစား X-Goog-Api-Key header — access log/proxy တွင် key မပေါက်
+    const res = await fetch(ENDPOINT(m), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': effKey },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: 'Hi' }] }],
         generationConfig: { maxOutputTokens: 5 },

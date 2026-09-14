@@ -12,9 +12,10 @@ import { withUrlAll, PHOTOS_COL, COVER_POS_COL } from '../lib/media.js';
 import { getBranding } from '../lib/branding.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
 import { readSheet, isBlankCell, xlsxBuffer } from '../lib/excel.js';
-import { verifyUploadContent } from '../middleware/upload.js';
+import { verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { hasForeignLetters } from '../lib/myanmarText.js';
 import { insertAd } from './ads.js';
+import { sendServerError } from '../lib/httpError.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -413,7 +414,7 @@ router.get('/compare', requirePerm('properties.view'), async (req, res) => {
 // ---------------- IMPORT (xlsx / csv) ----------------
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 // ဖိုင်တစ်ခု၏ headers + နမူနာ rows — client မှာ App field ↔ Excel column ရွေးရန်
-router.post('/import/preview', requirePerm('properties.import'), upload.single('file'), verifyUploadContent, async (req, res) => {
+router.post('/import/preview', requirePerm('properties.import'), upload.single('file'), verifyUploadSize, verifyUploadContent, async (req, res) => {
   const file = req.file;
   if (!file) return res.status(400).json({ error: 'File is required' });
   let parsed;
@@ -428,7 +429,7 @@ router.post('/import/preview', requirePerm('properties.import'), upload.single('
   res.json({ headers, sample: parsed.rows.slice(0, 3).map(clean), totalRows: parsed.rows.length });
 });
 
-router.post('/import', requirePerm('properties.import'), upload.single('file'), verifyUploadContent, async (req, res) => {
+router.post('/import', requirePerm('properties.import'), upload.single('file'), verifyUploadSize, verifyUploadContent, async (req, res) => {
   const file = req.file;
   if (!file) return res.status(400).json({ error: 'File is required' });
   // mapping — { AppField: 'ExcelColumn' } JSON (client မှ ပို့သည်) — မပါလျှင် နာမည်မျိုးစုံ auto-detect
@@ -1338,8 +1339,7 @@ router.post('/merge', requirePerm('properties.delete'), async (req, res) => {
     res.json({ ok: true, property: fresh, merged: mergedCodes });
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
-    console.error('[merge] failed:', e.message);
-    res.status(500).json({ error: 'ပေါင်းစည်း၍ မရပါ — ' + e.message });
+    return sendServerError(res, e, 'merge-properties');
   } finally {
     client.release();
   }

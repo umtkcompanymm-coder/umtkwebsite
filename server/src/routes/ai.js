@@ -5,6 +5,7 @@ import { requirePerm } from '../lib/permissions.js';
 import { geminiEnabled, geminiText } from '../lib/gemini.js';
 import { parseAiQuery, bestNameMatch } from '../lib/aiParse.js';
 import { cloudConfig, hasCloudDestination } from '../lib/cloudBackup.js';
+import { sendServerError } from '../lib/httpError.js';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -121,7 +122,7 @@ router.get('/estimate', requirePerm('reports.view'), async (req, res) => {
       gemini: { enabled: await geminiEnabled(), narrative },
     });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -153,7 +154,7 @@ router.get('/township-stats', requirePerm('reports.view'), async (req, res) => {
     const { rows } = await query(sql, params);
     res.json({ township, items: rows });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -237,7 +238,7 @@ router.post('/search', requirePerm('properties.view'), async (req, res) => {
 
     res.json({ query: raw, filters, gemini: { enabled: await geminiEnabled(), note: geminiNote }, count: rows.length, items: rows });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -288,7 +289,7 @@ router.post('/describe', requirePerm('properties.edit'), async (req, res) => {
 
     res.json({ description: text, template, gemini: { enabled: await geminiEnabled(), note: geminiNote } });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -429,7 +430,7 @@ router.post('/social', requirePerm('properties.view'), async (req, res) => {
     }
     res.json({ ...out, gemini: { enabled: await geminiEnabled(), note: geminiNote } });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -619,7 +620,7 @@ router.post('/script-studio', requirePerm('properties.view'), async (req, res) =
     }
     res.json({ ...out, gemini: { enabled: await geminiEnabled(), note: geminiNote } });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -730,7 +731,7 @@ router.get('/health', requirePerm('dashboard'), async (req, res) => {
     const status = score >= 80 ? 'good' : score >= 50 ? 'warn' : 'bad';
     res.json({ score, status, uptime_s: Math.round(process.uptime()), checks });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -807,7 +808,7 @@ router.get('/integrity', requirePerm('reports.view'), async (req, res) => {
     const score = Math.max(0, 100 - bad * 4);
     res.json({ score, total_issues: bad, issues });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -875,7 +876,7 @@ router.post('/integrity/repair', requirePerm('reports.view'), async (req, res) =
 
     res.json({ ok: true, fixed });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -968,7 +969,7 @@ router.get('/integrity/:key', requirePerm('reports.view'), async (req, res) => {
     }
     res.json({ key, label, count: rows.length, rows });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -1012,7 +1013,7 @@ router.get('/market', requirePerm('reports.view'), async (req, res) => {
     });
     res.json({ region, items });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 

@@ -3,14 +3,26 @@ name: CI — Client Tests
 # Runs the client (React) test suite on every push / PR so regressions like
 # "SearchableSelect dropdown unclickable inside modals" (ss-menu z-index vs
 # modal-backdrop) are caught before a z.com deploy is ever built.
+# Also audits server / client dependencies so new npm advisories fail the build.
+# A weekly cron re-runs that audit so advisories published after the last push
+# still turn CI red — a lockfile doesn't need to change for a new advisory to
+# apply to it.
 on:
   push:
     branches: [main, master]
   pull_request:
   workflow_dispatch:
+  schedule:
+    # Mondays 06:37 UTC. Odd minute avoids the top-of-hour cron rush, when
+    # GitHub Actions most often delays scheduled runs. NOTE: GitHub auto-disables
+    # scheduled workflows after 60 days with no repo activity.
+    - cron: "37 6 * * 1"
 
 jobs:
   client-tests:
+    # Scheduled runs only refresh the dependency audit — the code hasn't
+    # changed, so re-running the test suite weekly would be pure noise.
+    if: github.event_name != 'schedule'
     name: Client unit tests (vitest)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -24,7 +36,12 @@ jobs:
           # jsdom 30 / undici 8 (client devDeps) require Node >= 22 — Node 20 crashes vitest workers
           node-version: 24
           cache: npm
-          cache-dependency-path: client/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+
+      - name: Install repo-root deps (zod for shared/schemas.js)
+        run: npm ci
 
       - name: Install client deps
         working-directory: client
@@ -37,3 +54,32 @@ jobs:
       - name: Build client (production)
         working-directory: client
         run: npm run build
+
+  # npm audit only needs package.json + package-lock.json (no install), so this
+  # job stays fast. The runner script fails on ANY new vulnerability, at any
+  # severity — except advisories explicitly waived in .github/audit-allowlist.json
+  # (last-resort waivers, max 90 days, auto-expire → forces re-review).
+  # The npm registry serves advisories, so no credentials are needed. This is the
+  # job the weekly schedule exists for: it re-checks the committed lockfiles
+  # against advisories published since the last push.
+  # Docs: docs/AUDIT-ALLOWLIST.md
+  npm-audit:
+    name: Dependency audit (npm audit + allowlist)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+            server/package-lock.json
+
+      - name: Audit all dependency trees (root/server/client, with allowlist)
+        run: node scripts/audit-allowlist.mjs

@@ -22,6 +22,8 @@ export default function Home() {
   const { t, lang } = useLang();
   const [items, setItems] = useState([]);
   const [itemsLoading, setItemsLoading] = useState(true); // properties fetch ပြီးသည့်တိုင် grid နေရာယူထားရန် (CLS မဖြစ်စေရန်)
+  // ⭐ ထိပ်တန်း စာရင်းများ — hero အောက်ရှိ horizontal-scroll strip (featured သက်ဝင်နေသော စာရင်း)
+  const [featured, setFeatured] = useState([]);
   const [banners, setBanners] = useState([]);
   const [news, setNews] = useState([]);
   const [customGroups, setCustomGroups] = useState([]); // [{ key, label, items }] — စိတ်ကြိုက် placement များ
@@ -74,13 +76,16 @@ export default function Home() {
 
   useEffect(() => {
     setItemsLoading(true);
-    api.get('/api/public/properties?limit=9').then((r) => {
+    // grid — featured များကို ဖယ် (အောက်ရှိ strip တွင် ပြထားပြီးသား — dup ရှောင်)
+    api.get('/api/public/properties?limit=9&exclude_featured=1').then((r) => {
       setItems(r.items);
       setTownships(r.townships);
       setWards(r.wards || []);
       setWardByTownship(r.wardByTownship || {});
       setTownshipByRegion(r.townshipByRegion || {});
     }).catch(() => {}).finally(() => setItemsLoading(false));
+    // ⭐ ထိပ်တန်း strip — featured သက်ဝင်နေသော စာရင်း (အများဆုံး ၁၀ ခု)
+    api.get('/api/public/properties?featured=1&limit=10').then((r) => setFeatured(r.items || [])).catch(() => {});
     // regions — main-thread long task မဖြစ်စေရန် အခြား arrivals များနှင့် မပေါင်းဘဲ သီးခြား task (setTimeout 0) ဖြင့် render
     api.get('/api/public/regions').then((r) => setTimeout(() => setRegions(r.regions || []), 0)).catch(() => {});
   }, []);
@@ -209,11 +214,25 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Banner ဧရိယာ — data မရောက်မီကပင် 250px နေရာယူထားသည် (banner-stage ၏ min-height နှင့် အတိအကျ တူ —
+      {/* Banner ဧရိယာ — မူလနေရာ (hero အောက်ချင်း) — data မရောက်မီကပင် 250px နေရာယူထားသည် (banner-stage ၏ min-height နှင့် အတိအကျ တူ —
           ပေါ်လာချိန် layout shift မဖြစ်ရန် · ကြော်ငြာမရှိသော site မှသာ fetch ပြီးနောက် ကျုံ့သည်) */}
       {(banners.length > 0 || annLoading) && (
         <section className="site-banners">
           {banners.length > 0 ? <BannerSlider items={banners} /> : <div className="sk banner-ph" aria-hidden="true" />}
+        </section>
+      )}
+
+      {/* ⭐ ထိပ်တန်း စာရင်းများ — banner အောက်တွင် သီးခြား horizontal-scroll strip (premium gold card +
+          neon tracing — /properties ရှိ strip နှင့် တစ်ထပ်တည်း .feat-strip class သုံးသည်) */}
+      {featured.length > 0 && (
+        <section className="site-section">
+          <div className="row-between" style={{ gap: 10, marginBottom: 10 }}>
+            <h2 style={{ margin: 0 }}>⭐ {t('ထိပ်တန်း စာရင်းများ')}</h2>
+            <button type="button" className="btn-link" onClick={() => navigate('/properties')}>{t('အားလုံးကြည့်ရန် →')}</button>
+          </div>
+          <div className="feat-strip">
+            {featured.map((p) => <PropCard key={p.id} p={p} />)}
+          </div>
         </section>
       )}
 

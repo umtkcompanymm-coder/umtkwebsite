@@ -1,6 +1,13 @@
 // ============================================================
 //  DB Migration Runner — schema versioning for PostgreSQL
 // ============================================================
+// 🔐 M-4 — Schema source အမြဲတမ်းတစ်ခုတည်း — **src/schema.sql ကို canonical အဖြစ် သတ်မှတ်သည်**။
+// · setup/boot (ensureSetup → runMigrations) — 001 → 013 အစဉ်လိုက် apply (schema_migrations tracking)
+// · tests — schema.sql ကို တစ်ကြိမ်လုပ် လုပ်၍ တည်ဆောက်သည် (fresh-DB snapshot)
+// · 001_initial_schema/up.sql သည် schema.sql ၏ မိတ္တူ (snapshot) ဖြစ်ရမည် — drift ဖြစ်ပါက
+//   test/schema-sync.test.js က ဖမ်းသည် — schema.sql ပြင်ပြီး 001 ကိုပါ နှိုက်ပြင်ပါ။
+// · ဖိုင်အသစ်ထည့်လျှင် — src/migrations/NNN_name/up.sql (+ optional down.sql) — NNN ဆက်လက်နံပါတ်
+//
 // Tracks applied migrations in a `schema_migrations` table.
 // Each migration is a directory with `up.sql` (required) and `down.sql` (optional).
 //

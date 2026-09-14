@@ -5,21 +5,23 @@ import bcrypt from 'bcryptjs';
 import fs from 'fs';
 import path from 'path';
 import { query, q1 } from '../db.js';
-import { requireAuth, signToken, getTokenFromReq, getSecret } from '../middleware/auth.js';
+import { requireAuth, signToken, getTokenFromReq, getSecret, revokeUserSessions } from '../middleware/auth.js';
 import { setSessionCookie, clearSessionCookie, clearCsrfCookie, isSecureReq } from '../lib/cookies.js';
 import { rotateCsrf } from '../middleware/csrf.js';
 import { getEffectivePermissions } from '../lib/permissions.js';
-import { logActivity } from '../lib/audit.js';
+import { logActivity, logSecurityEvent } from '../lib/audit.js';
 import { isPrimaryAdmin, setZipPassword } from '../lib/zipPassword.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
-import { upload, UPLOAD_DIR, imageToDbPayload, verifyUploadContent } from '../middleware/upload.js';
+import { upload, UPLOAD_DIR, imageToDbPayload, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { rateLimit, trackFailures } from '../lib/rateLimit.js';
 import QRCode from 'qrcode';
 import {
   genSecret, verifyTotp, otpauthUri, genHashedBackupCodes, consumeBackupCode,
 } from '../lib/totp.js';
-import { isTelegramEnabled, sendOtp as tgSendOtp } from '../lib/telegram.js';
+import { isTelegramEnabled, sendOtp as tgSendOtp, getWebhookSecret } from '../lib/telegram.js';
 import { isSmsEnabled, sendOtpSms, normalizeMyanmarPhone } from '../lib/sms.js';
+// 🔐 M-11 — register CAPTCHA (Cloudflare Turnstile) — bot account mass-creation ကာကွယ်
+import { verifyCaptcha, captchaEnabled, captchaSiteKey } from '../lib/captcha.js';
 import {
   DEVICE_COOKIE, DEVICE_REMEMBER_MS, DEVICE_REMEMBER_DAYS,
   newDeviceToken, hashDeviceToken, saveDeviceToken, findDeviceToken,
@@ -68,6 +70,18 @@ const otpFailTracker = trackFailures({
 const forgotLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 5, keyPrefix: 'forgot', message: 'ပြန်လည်သတ်မှတ်ရန် တောင်းဆိုမှု များလွန်းသည် — ၁ နာရီအကြာတွင် ပြန်ကြိုးစားပါ' });
 // OTP resend — 30 စက္ကန့်တစ်ခါသာ ပြန်ပို့ခွင့် (SMS/email cost ကာကွယ် + spam မဖြစ်စေရန်)
 const resendOtpLimit = rateLimit({ windowMs: 30 * 1000, max: 1, keyPrefix: 'resend-otp', message: 'Code ပြန်ပို့ရန် ခဏစောင့်ပါ — 30 စက္ကန့်အကြာ ပြန်ကြိုးစားပါ' });
+
+// 🔐 Telegram webhook — Telegram မှ update များကို လက်ခံရန် (C-2 fix — secret_token စစ်ပြီး
+// rate-limit ထည့်ထား — attacker မှ အတု update ပို့၍ မရတော့)
+const telegramWebhookLimit = rateLimit({ windowMs: 60 * 1000, max: 30, keyPrefix: 'tg-webhook', message: 'Telegram webhook များလွန်းသည် — ခဏအကြာတွင် ပြန်ကြိုးစားပါ' });
+
+// timing-safe string နှိုင်းယှဉ်မှု (header secret ကို brute-force မလုပ်နိုင်ရန်)
+function safeEqual(a, b) {
+  const ba = Buffer.from(String(a || ''));
+  const bb = Buffer.from(String(b || ''));
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
 
 // OTP code အသစ် ဖန်တီး + သိမ်း + ပို့ (login / register OTP / resend / switch အားလုံး ပြန်သုံးသည်)
 // prefer === null — method ရွေးချယ်မှု login အရင်အအတိုင်း (authenticator/telegram ရွေးထားသူ မထိခိုက် ·
@@ -175,6 +189,9 @@ async function failResponse(req, res, tracker, baseError) {
   if (lock.locked) {
     const wait = Math.max(1, Math.ceil(lock.waitMs / 1000));
     res.set('Retry-After', String(wait));
+    // 🔐 M-10 — brute-force lock စဖွင့်ချိန် (429) ကို security log တွင် မှတ်သည် —
+    // path (login / verify-otp …) ပါထည့်သည် — tracker မည်သည့် flow က သောက်သုံးသည် ခွဲမြင်ရန်
+    logSecurityEvent(req, 'brute_force_lock', { path: req.originalUrl || req.url || '', wait_seconds: wait });
     return res.status(429).json({
       error: 'ကြိုးစားမှု များလွန်းသည် — ခဏစောင့်ပြီး ပြန်ကြိုးစားပါ',
       retry_after_seconds: wait,
@@ -197,10 +214,21 @@ router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
       LIMIT 1`,
     [idTrim, phoneNorm || '—none—']
   );
-  if (!user) { loginFailTracker.noteFailure(req); return failResponse(req, res, loginFailTracker, 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ'); }
-  if (!user.active) { loginFailTracker.noteFailure(req); return failResponse(req, res, loginFailTracker, 'အကောင့် ပိတ်ထားပါသည်'); }
+  if (!user) { loginFailTracker.noteFailure(req); logSecurityEvent(req, 'login_fail', { reason: 'unknown_user' }); return failResponse(req, res, loginFailTracker, 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ'); }
+  // 🔐 M-6 — inactive account ကိုပါ generic message သာ ပြန်သည် (user enumeration ကာကွယ်ရန် —
+  //  အသေးစိတ် 'အကောင့် ပိတ်ထားပါသည်' message ဖြင့် ထို username ရှိကြောင်း ပြောင်းပြနေသည်)။
+  //  password ကိုလည်း စစ်သည် — timing အနေနှင့် အောက်က valid-user path နှင့် အနီးစပ်ညီစေရန်
+  //  (server log တွင် inactive rejection ကို ခွဲမှတ်သည် — စီမံခန့်ခွဲသူ စစ်ရန်)
+  if (!user.active) {
+    loginFailTracker.noteFailure(req);
+    await bcrypt.compare(password, user.password_hash).catch(() => false); // timing normalization
+    console.warn(`[auth] login attempt on INACTIVE account: ${user.username}`);
+    // 🔐 M-10 — inactive-account login attempt ကို security log တွင် မှတ်သည် (client response မှာ generic သာ)
+    logSecurityEvent(req, 'login_inactive', { reason: 'inactive_account', identifier: user.username });
+    return failResponse(req, res, loginFailTracker, 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ');
+  }
   const ok = await bcrypt.compare(password, user.password_hash);
-  if (!ok) { loginFailTracker.noteFailure(req); return failResponse(req, res, loginFailTracker, 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ'); }
+  if (!ok) { loginFailTracker.noteFailure(req); logSecurityEvent(req, 'login_fail', { reason: 'bad_password' }); return failResponse(req, res, loginFailTracker, 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ'); }
   loginFailTracker.clearFailures(req);
 
   // Login OTP/2FA — ဆက်တင်တွင် ဖွင့်ထားလျှင် code ထည့်ရန် (email OTP သို့မဟုတ် Authenticator App)
@@ -263,7 +291,8 @@ router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
 router.post('/verify-otp', otpFailTracker, async (req, res) => {
   const { username, code, remember } = req.body || {};
   if (!username || !code) return res.status(400).json({ error: 'Code ထည့်ပါ' });
-  const user = await q1('SELECT * FROM users WHERE username = $1', [username]);
+  // F-1 — resend-otp ပုံစံ — client မှ space ပါပို့လျှင်လည်း ရှာတွေ့နိုင်ရန် trim
+  const user = await q1('SELECT * FROM users WHERE username = $1', [String(username).trim()]);
   if (!user) { otpFailTracker.noteFailure(req); return failResponse(req, res, otpFailTracker, 'Code မမှန်ပါ — ပြန်စမ်းပါ'); }
 
   let valid = false;
@@ -355,7 +384,22 @@ router.post('/resend-otp', resendOtpLimit, async (req, res) => {
 // Admin ခွင့်ပြုချက် မလို · စာရင်းတင်ခြင်း အခမဲ့ · အောင်သည်နှင့် အလိုအလျောက် ဝင်ပြီးသား (auto-login)
 const registerLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 30, keyPrefix: 'register', message: 'အကောင့်ဖွင့်မှု များလွန်းသည် — ၁ နာရီအကြာတွင် ပြန်ကြိုးစားပါ' });
 
+// 🔐 M-11 — Turnstile site key (public — browser widget render လုပ်ရန်) · ပိတ်ထားလျှင် enabled:false
+router.get('/captcha-config', (req, res) => {
+  res.json({ enabled: captchaEnabled(), siteKey: captchaSiteKey() });
+});
+
 router.post('/register', registerLimit, async (req, res) => {
+  // 🔐 M-11 — CAPTCHA gate — TURNSTILE_SITE_KEY/TURNSTILE_SECRET_KEY ချိတ်ထားမှ စစ်သည်
+  // (မချိတ်ရသေးလျှင် ပိတ် — backward compatible) · bot က token မပါ/မမှန် ပို့လျှင် 400
+  const captcha = await verifyCaptcha(req.body?.['cf-turnstile-response'], req.ip);
+  if (!captcha.ok) {
+    logSecurityEvent(req, 'captcha_fail', { route: 'register', reason: captcha.reason });
+    return res.status(400).json({
+      error: 'လူဖြစ်ကြောင်း အတည်ပြုမှု (CAPTCHA) မအောင်မြင်ပါ — စာမျက်နှာကို ပြန်ဖွင့်ပြီး ထပ်စမ်းပါ',
+      captcha_failed: true,
+    });
+  }
   const { full_name, email, phone, password, agency_name, account_type } = req.body || {};
   // account_type — 'agent' (default, ယခင် အပြုအမူ) | 'customer' (public website ဝယ်သူ/ငှားသူ)
   const isCustomer = account_type === 'customer';
@@ -498,6 +542,9 @@ router.post('/reset-password', async (req, res) => {
   }
   const newHash = await bcrypt.hash(new_password, 10);
   await q1("UPDATE users SET password_hash = $1, reset_token = NULL, reset_token_expires = NULL, must_change_password = false WHERE id = $2", [newHash, user.id]);
+  // 🔐 M-1 — reset ပြီးနောက် session + remember-device tokens အားလုံး ရုပ်သိမ်း
+  // (ခိုးယူထားသော session cookie / မှတ်ထားသော ကိရိယာ token များက စကားဝှက်အသစ်နှင့် မသက်ဆိုင်တော့)
+  await revokeUserSessions(user.id);
   await logActivity({ id: user.id, username: user.username }, 'reset_password_self', 'user', user.id);
   // အဓိက admin ဖြစ်ပါက backup ZIP password ကိုလည်း အသစ်နှင့် ထပ်တူပြုသည်
   if (await isPrimaryAdmin(user.id)) await setZipPassword(new_password);
@@ -563,31 +610,54 @@ router.post('/totp/disable', requireAuth, async (req, res) => {
 // ---------------- Telegram OTP ----------------
 
 // Telegram Bot ဖြင့် link — /start link ဖွင့်ပြီး chat_id ရယူရန်
+// 🔐 C-2 fix — one-time link token (256-bit) ထုတ်ပေးသည် — webhook တွင် ဤ token ကို
+// verify ပြီးမှသာ chat ID ချိတ်မည် (attacker က သူ့ဘာသာ /start link_<userId> ပို့၍
+// အခြားသူ၏ OTP channel ကို ပြန်လွှဲ၍ မရတော့) · token သည် ၁၀ မိနစ်သာ သက်တမ်း
 router.get('/telegram/link', requireAuth, async (req, res) => {
   if (!(await isTelegramEnabled())) return res.status(400).json({ error: 'Telegram Bot မဖွင့်ရသေးပါ' });
   const botName = String((await getSetting('telegram_bot_name')) || 'YourBot').replace(/^@+/, '');
-  const link = `https://t.me/${botName}?start=link_${req.user.id}`;
-  res.json({ link, bot_name: botName });
+  const linkToken = crypto.randomBytes(24).toString('hex');
+  await q1(
+    "UPDATE users SET telegram_link_token = $1, telegram_link_token_expires = now() + interval '10 minutes' WHERE id = $2",
+    [linkToken, req.user.id]
+  );
+  const link = `https://t.me/${botName}?start=link_${req.user.id}_${linkToken}`;
+  res.json({ link, bot_name: botName, expires_in_minutes: 10 });
 });
 
-// Telegram Bot webhook — /start link မှ chat_id သိမ်းရန်
-router.post('/telegram/webhook', async (req, res) => {
+// Telegram Bot webhook — /start link_<userId>_<token> (one-time token) မှ chat_id သိမ်းရန်
+router.post('/telegram/webhook', telegramWebhookLimit, async (req, res) => {
+  // 🔐 C-2 fix (1/2) — Telegram မှ ပို့သော update ဖြစ်ကြောင်း secret_token header ဖြင့် စစ်သည်
+  // (setWebhook မှတ်ပုံတင်ချိန်တွင် ဤ secret ကို Telegram သို့ ပေးထားသည် —
+  //  attacker မှ endpoint သို့ အတု POST ပို့လျှင် 403)
+  const secret = await getWebhookSecret();
+  if (!secret || !safeEqual(req.headers['x-telegram-bot-api-secret-token'], secret)) {
+    return res.status(403).json({ error: 'Unauthorized webhook' });
+  }
   try {
     const msg = req.body?.message || req.body?.my_chat_member;
     if (!msg) return res.json({ ok: true });
     const chatId = String(msg.chat?.id || '');
     const text = msg.text || '';
-    // /start link_<userId> pattern — user တစ်ခုချင်းစီ ကိုယ်ပိုင် link
-    const m = /^\/start\s+link_(\d+)$/.exec(text);
+    // 🔐 C-2 fix (2/2) — token ပါမှသာ bind · /start link_<userId> (token မပါ) ဟောင်းပုံစံကို
+    // လက်မခံတော့ပါ — token ကိုလည်း DB ရှိ one-time token နှင့် ကိုက်ညီမှသာ
+    const m = /^\/start\s+link_(\d+)_([A-Za-z0-9]{16,})/.exec(text);
     if (m && chatId) {
       const userId = parseInt(m[1], 10);
+      const linkToken = m[2];
       if (userId) {
-        await q1('UPDATE users SET telegram_chat_id = $1 WHERE id = $2', [chatId, userId]);
-        const user = await q1('SELECT * FROM users WHERE id = $1', [userId]);
+        const user = await q1(
+          `SELECT * FROM users WHERE id = $1 AND telegram_link_token = $2 AND telegram_link_token_expires >= now()`,
+          [userId, linkToken]
+        );
         if (user) {
+          await q1(
+            "UPDATE users SET telegram_chat_id = $1, telegram_link_token = '', telegram_link_token_expires = NULL WHERE id = $2",
+            [chatId, userId]
+          );
           const { sendMessage } = await import('../lib/telegram.js');
           await sendMessage(chatId, `✅ <b>Telegram ချိတ်ဆက်ပြီးပါပြီ!</b>\n\n${user.full_name || user.username} အတွက် OTP code များကို ဤ Bot မှ ပို့ပေးမည်။`);
-          await logActivity({ id: user.id, username: user.username }, 'telegram_link', 'user', user.id);
+          await logActivity({ id: user.id, username: user.username }, 'telegram_link', 'user', user.id, { chat_id: chatId });
         }
       }
     }
@@ -670,7 +740,7 @@ router.put('/profile', requireAuth, async (req, res) => {
 });
 
 // မိမိကိုယ်ပိုင် ပရိုဖိုင် ပုံ (avatar) တင်ခြင်း — ပုံဖိုင်သာ လက်ခံသည်
-router.post('/avatar', requireAuth, upload.single('file'), verifyUploadContent, async (req, res) => {
+router.post('/avatar', requireAuth, upload.single('file'), verifyUploadSize, verifyUploadContent, async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'ပုံဖိုင် လိုအပ်ပါသည်' });
   if (!String(req.file.mimetype || '').startsWith('image/')) {
     return res.status(400).json({ error: 'ပုံဖိုင် (JPG/PNG) သာ တင်နိုင်ပါသည်' });
@@ -714,6 +784,9 @@ router.post('/change-password', requireAuth, async (req, res) => {
   if (!new_password || new_password.length < 8) return res.status(400).json({ error: 'စကားဝှက်အသစ်သည် အနည်းဆုံး 8 လုံး ရှိရပါမည်' });
   const hash = await bcrypt.hash(new_password, 10);
   await q1('UPDATE users SET password_hash = $1, must_change_password = false WHERE id = $2', [hash, user.id]);
+  // 🔐 M-1 — စကားဝှက် ပြောင်းပြီးနောက် အခြား session များ + remember-device tokens အားလုံး ရုပ်သိမ်း
+  // (လက်ရှိ session (ဤ browser) ကိုမူ ချန်ထားသည် — user က လက်ရှိ စကားဝှက် မှန်ကန်စွာ ရိုက်ထည့်ပြီးဖြစ်၍)
+  await revokeUserSessions(user.id, { keepJti: req.user.jti || null });
   await logActivity(user, 'change_password', 'user', user.id);
   // အဓိက admin ဖြစ်ပါက backup ZIP password ကိုလည်း အသစ်နှင့် ထပ်တူပြုသည်
   if (await isPrimaryAdmin(user.id)) await setZipPassword(new_password);

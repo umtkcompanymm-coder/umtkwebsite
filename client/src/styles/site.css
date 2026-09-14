@@ -337,6 +337,124 @@
   color: #fff;
   box-shadow: 0 1px 4px rgba(217, 119, 6, 0.45);
 }
+/* ⭐ ထိပ်တန်း စာရင်းများ — public listing page ရှိ သီးခြား horizontal-scroll strip (ကျန်ရက် badge ပါ) */
+.feat-strip {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  /* padding-top 20px — overflow-x:auto က vertical ပါ clip လုပ်သောကြောင့် neon ring ၏ drop-shadow glow
+     (blur ~15px) ကို ထိပ်နားတွင် မဖြတ်ရန် နေရာလွတ် ပေးရသည် · ကတ်၏ translateY(-3px) ပါ ထည့်တွက်ထား
+     (အရင် 4px ဆိုလျှင် glow ပြုတ်ပြီး comet က ထိပ်ကို ဖြတ်ချိန် "ပျောက်သွားသလို" ဖြစ်သည်) */
+  padding: 20px 2px 14px;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+}
+.feat-strip .prop-card {
+  min-width: min(280px, 82vw);
+  max-width: 280px;
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+}
+/* ⭐ Featured strip — premium gold card (ပုံမှန်ကတ်နှင့် ထင်ရှားစွာ ကွဲပြားရန် — ပါးလွှာသော solid gold line သည်
+   အောက်ခံဘောင် (ထောင့်များတွင် နှစ်ထပ် gold မဖြစ်ရန် static border-box gradient မသုံး) + neon အလင်းတန်း
+   ထိပ်အလယ်မှ ကြီးထွားလာသည် + glow + အနည်းငယ် မြှောက်ထား · featured များကို grid မှ ဖယ်ထားသောကြောင့်
+   strip အတွင်းသာ သက်ရောက်သည် · .site-page prefix — .site-page .prop-card (glass style) ထက် specificity မြင့်ရန် */
+.site-page .feat-strip .prop-card {
+  /* static gold border — border-box layer (ကတ်ပတ်လည် ရွှေရောင် gradient ဘောင် — နှစ်ဘက်တစ်ပြိုင်နက်
+     premium ဖြစ်အောင်) · border transparent ဖြစ်၍ gradient က border-box မှ ပေါ်သည် · padding-box က
+     အတွင်းဘက် --surface (အဖြူ) — ကတ်ကိုယ်ထည် မစွန်း · neon comet ring က အပေါ်မှာ ဆက်လှည့်သည် */
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(135deg, #fde68a 0%, #f59e0b 45%, #d97706 100%) border-box;
+  /* overflow: visible — base .prop-card ရဲ့ hidden ကို ဖျက်: neon ring ၏ drop-shadow glow ကို
+     ဘောင်အပြင်ဘက်တွင် မဖြတ်ရန် (ထိပ်နား "ပြတ်သွားသလို" ဖြစ်ခြင်းကို ဖြေရှင်း) · pc-img/pc-body ကို
+     ကိုယ်ပိုင် border-radius ပေးထား၍ ထောင့်များ မြောင်းမသွား */
+  overflow: visible;
+  box-shadow: 0 10px 26px -10px rgba(217, 119, 6, 0.45), 0 2px 8px rgba(15, 23, 42, 0.08);
+  transform: translateY(-3px);
+}
+.site-page .feat-strip .prop-card:hover {
+  transform: translateY(-8px);
+  box-shadow: 0 20px 42px -12px rgba(217, 119, 6, 0.55), 0 0 0 1.5px rgba(245, 158, 11, 0.4);
+}
+/* image — ကတ်၏ အတွင်းဘောင်အတိုင်း ထိပ်ထောင့်များ ဝိုင်းရန် (ကတ် overflow visible ဖြစ်၍ ကိုယ်တိုင် ချုပ်ရ) */
+.site-page .feat-strip .prop-card .pc-img {
+  border-radius: 16px 16px 0 0;
+}
+/* image အပေါ်နား — gold accent stripe (3px gradient line) · top: 0 (အပေါ်မှာ flush — gap မရှိ) ·
+   z-index 1 — neon ring (z2) က stripe ပေါ်တွင် ဆွဲသည်: comet ရောက်ချိန် အလင်းက ထိပ်မှာ ပေါ်ပြီး
+   ထောင့် curve မပျောက် · comet မရောက်ချိန် ring band က transparent ဖြစ်၍ stripe က ပေါ်နေသည် */
+.site-page .feat-strip .prop-card .pc-img::before {
+  content: '';
+  position: absolute; top: 0; left: 0; right: 0; height: 5px; z-index: 1;
+  background: linear-gradient(90deg, #fde68a, #f59e0b 50%, #d97706);
+  pointer-events: none;
+}
+/* body — နွေးရောင် premium tint (image အပေါ်နား gold stripe ကို neon ring နှင့် မထပ်ရန် ဖျက်ထားသည်) ·
+   အောက်ထောင့်များ ဝိုင်းရန် radius */
+.site-page .feat-strip .prop-card .pc-body {
+  background: linear-gradient(180deg, #fffbeb 0%, #ffffff 55%);
+  border-radius: 0 0 16px 16px;
+}
+/* dark mode — body က hardcoded white မဟုတ်တော့ပါ · --text က dark တွင် အဖြူ (အလင်း) ဖြစ်၍
+   ဖြူပေါ်ဖြူ မှိန်သွားသည် · နွေးရောင် dark gradient ဖြင့် အစားထိုး — gold border နှင့် ကိုက်ညီစွာ */
+.dark-mode .site-page .feat-strip .prop-card .pc-body {
+  background: linear-gradient(180deg, #2b2413 0%, #1d1910 55%);
+}
+/* dark mode — အောက်ခွဲ line (blue-grey var(--border)) အစား နွေးရောင် gold လိုင်း — body tint နှင့် လိုက်အောင် */
+.dark-mode .site-page .feat-strip .prop-card .pc-feats {
+  border-top-color: rgba(245, 158, 11, 0.22);
+}
+/* ⭐ Featured strip — gold neon tracing ring (မူလပုံစံ — ဥပမာပုံအတိုင်း ဘောင်တစ်လျှောက် အလင်းရောင်
+   လိုက်ပြေးသည်) · `from var(--feat-a)` ဖြင့် လှည့်သောကြောင့် stops များ static — seam (ပတ်ပြီး ပြန်စ)
+   မှာ လုံးဝ ချောမွေ့ · @property မပံ့ပိုးသော browser တွင် static gold border သာ ကျန်ရစ်သည် (graceful) */
+@property --feat-a {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+.site-page .feat-strip .prop-card {
+  position: relative;
+}
+.site-page .feat-strip .prop-card::after {
+  content: '';
+  position: absolute; inset: 0;
+  border-radius: inherit;
+  /* padding 2.5px — ring အထူ: 1.5px က zoom အောက်တွင် 1px အထိ snap ဖြစ်ပြီး ထောင့်များတွင်
+     မီးက ပါး/မှိန် ဖြစ်နေသည် · 2.5px band က solid ပေါ်ပြီး neon tube လို ထင်ရှားသည် */
+  padding: 2.5px;
+  /* Head---------------------tail: head ၁ ခုတည်း (ရွှေရောင် #f59e0b — အရှေ့ဆုံး) → နောက်ကို သွားရင်
+     ရွှေ (#ffd35e) → ဖျော့ရွှေ (#ffe9b0) → အဖြူ (#fff) → ဖျော့ဖျော့အဖြူ (0.45) → ပျောက် —
+     tail က တဖြည်းဖြည်း ဖြူသွားပြီး မှိန်သည် · head နောက် (336°–360°) မှာ ချက်ချင်း ပြတ် */
+  background: conic-gradient(from var(--feat-a),
+    transparent 0deg 265deg,
+    rgba(255, 250, 240, 0.45) 278deg,
+    #fff 292deg,
+    #ffe9b0 308deg,
+    #ffd35e 324deg,
+    #f59e0b 336deg,
+    transparent 360deg);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  animation: feat-trace 3.2s linear infinite;
+  pointer-events: none;
+  z-index: 2;
+}
+@keyframes feat-trace { to { --feat-a: 360deg; } }
+/* ⭐ Featured strip — star က bottom-left (logo watermark က top-right မူလနေရာ) · neon border ကပင် premium ကို ပြပြီးသား */
+.site-page .feat-strip .prop-card .pc-star {
+  position: absolute; bottom: 10px; left: 10px; z-index: 3;
+  width: 38px; height: 38px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 19px;
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 50%;
+  box-shadow: 0 2px 10px rgba(217, 119, 6, 0.4);
+  pointer-events: none;
+}
 /* Company Logo overlay — photo ပြချိန်တွင် ထောင့်မှာ ပြသည် (upload ချိန်တွင် ဖိုင်ထဲ မရိုက်တော့ပါ ·
    download ချိန်တွင် server /api/public/download-photo က ဖိုင်ထဲ ရိုက်သွင်းသည်) */
 .wm-logo {
@@ -345,21 +463,42 @@
      lightbox → ~108px — watermark သေးသင့်တင့်စွာ မြင်ရပြီး ပုံကို မလွှမ်းမိုး)
      !important — .pc-img img / .site-detail-hero img ကဲ့သို့ width:100% / min-height:300px ကဲ့သို့
      ဆွဲဆန့်သော rule များကို အနိုင်ရရန် */
-  width: 12% !important;
+  width: 14% !important;
   height: auto !important;
   aspect-ratio: 1 / 1;
-  max-width: 120px;
-  max-height: 120px;
+  max-width: 150px;
+  max-height: 150px;
   /* min — ပုံသေးများတွင် (gallery ဘေးပုံ ~200px) ပင် logo ရှင်းရှင်း မြင်ရရန် */
-  min-width: 44px !important;
-  min-height: 44px !important;
+  min-width: 48px !important;
+  min-height: 48px !important;
   object-fit: contain;
   /* background chip မပါ — logo ပွင့်လင်းမြင်သာစွာ photo ပေါ်တွင် တိုက်ရိုက် */
+  opacity: 0.92; /* ပုံကို မလွှမ်းမိုးရန် အနည်းငယ် ဖျော့ */
   pointer-events: none;
   z-index: 3;
 }
 .wm-logo.tr { top: 12px; right: 12px; }
 .wm-logo.tl { top: 14px; left: 14px; }
+/* cards — base ထက် အနည်းငယ် သေး (hero/lightbox/gallery တို့က base အတိုင်း) */
+.prop-card .wm-logo {
+  width: 13% !important;
+  min-width: 46px !important;
+  min-height: 46px !important;
+  opacity: 0.9;
+}
+/* mobile — ကတ်များ ပိုသေးလာ၍ watermark ထပ်ကျုံ့ · အသေးဆုံး ဖုန်း (≤480px) တွင် ကတ်ပေါ် watermark ဖျောက်
+   (hero/lightbox/gallery မှာ ပုံကြီးမို့ ဆက်ပြမည်) */
+@media (max-width: 640px) {
+  .prop-card .wm-logo {
+    width: 12% !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+    opacity: 0.85;
+  }
+}
+@media (max-width: 480px) {
+  .prop-card .wm-logo { display: none; }
+}
 .prop-card .pc-body { padding: 15px 16px 17px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
 /* ကတ်အားလုံး တူညီသော ကိုယ်ထည်အမြင့် (172px) — loading skeleton နှင့် အတိအကျ ကိုက်ညီစေရန်
    (properties စာရင်း ပေါ်လာချိန် layout shift မဖြစ်ရ · ခေါင်းစဉ်ရှည်သည့် ကတ်များမှာမူ သဘာဝအတိုင်း) */

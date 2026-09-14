@@ -4,7 +4,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity, diffFields } from '../lib/audit.js';
 import { invalidatePublic } from '../lib/publicCache.js';
-import { upload, UPLOAD_DIR, fixMojibake, verifyUploadContent } from '../middleware/upload.js';
+import { upload, UPLOAD_DIR, fixMojibake, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import fs from 'fs';
 import path from 'path';
 
@@ -74,7 +74,7 @@ router.get('/:id/files', async (req, res) => {
   res.json({ files: rows.rows.map(({ data, ...rest }) => ({ ...rest, url: `/uploads/${rest.kind}/${rest.filename}` })) });
 });
 
-router.post('/:id/files', upload.single('file'), verifyUploadContent, async (req, res) => {
+router.post('/:id/files', upload.single('file'), verifyUploadSize, verifyUploadContent, async (req, res) => {
   const knowledgeId = parseInt(req.params.id, 10);
   const article = await q1('SELECT id FROM knowledge WHERE id = $1', [knowledgeId]);
   if (!article) return res.status(404).json({ error: 'Article not found' });

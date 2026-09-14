@@ -49,8 +49,12 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: |
+            package-lock.json
             server/package-lock.json
             client/package-lock.json
+
+      - name: Install repo-root deps (zod for shared/schemas.js)
+        run: npm ci
 
       - name: Install server deps
         working-directory: server

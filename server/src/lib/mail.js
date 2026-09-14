@@ -63,6 +63,8 @@ export async function getSmtpConfig() {
   const rows = await query(`SELECT key, value FROM settings WHERE key LIKE 'smtp_%' OR key LIKE 'mail_%' OR key = 'notify_email'`);
   const s = {};
   for (const r of rows.rows) s[r.key] = r.value;
+  // 🔐 M-5 — smtp_pass / mail_api_key စာဝှက်ထားလျှင် ပြန်ဖြည် (legacy plaintext မထိ)
+  decryptSecretsInPlace(s);
   return mailApiConfig(s) || smtpConfig(s);
 }
 

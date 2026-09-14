@@ -37,6 +37,8 @@ function PropCard({ p }) {
   // Company Logo overlay — ပုံပြချိန် ထောင့်မှာ (photo_watermark ဖွင့်ထားမှ) — upload ချိန်တွင်
   // ဖိုင်ထဲ မရိုက်တော့ပါ · download ချိန်တွင်သာ server က ဖိုင်ထဲ ရိုက်သည်
   const wmOn = String(s.photo_watermark ?? '1') !== '0';
+  // featured — neon/gold border ကပင် premium ကို ပြပြီးဖြစ်၍ စာသားပါ badge မလို — ထောင့်တွင် ⭐ သာ
+  const featuredActive = p.featured_until && new Date(p.featured_until) > new Date();
   return (
     <div className="prop-card" onClick={() => (window.location.href = `/properties/${p.id}`)}>
       <div className="pc-img">
@@ -47,18 +49,10 @@ function PropCard({ p }) {
             if (el.naturalHeight > el.naturalWidth * 1.05) setPortrait(true);
           }} />
         {s.logo && wmOn && <img className="wm-logo tr" src={s.logo} alt="" aria-hidden="true" />}
+        {featuredActive && <span className="pc-star" title={t('ထိပ်တန်း')} aria-hidden="true">⭐</span>}
         <span className={`pc-badge ${p.purpose === 'rent' ? 'rent' : ''}`}>
           {p.purpose === 'rent' ? t('ငှားရန်') : p.purpose === 'both' ? t('ရောင်း/ငှား') : t('ရောင်းရန်')}
         </span>
-        {p.featured_until && new Date(p.featured_until) > new Date() && (() => {
-          const daysLeft = Math.max(0, Math.ceil((new Date(p.featured_until) - new Date()) / 86400000));
-          const label = daysLeft === 0 ? t('ယနေ့ ကုန်ဆုံး') : t('ရက် ကျန်');
-          return (
-            <span className="pc-badge featured" title={`${t('ထိပ်တန်း')} — ${t('ရက်အထိ')} ${new Date(p.featured_until).toLocaleDateString()}`}>
-              ⭐ {t('ထိပ်တန်း')}{daysLeft === 0 ? '' : ` — ${daysLeft} ${label}`}
-            </span>
-          );
-        })()}
         <button type="button" className={`pc-fav ${fav ? 'on' : ''}`}
           title={fav ? t('စိတ်ကြိုက်မှ ဖယ်မည်') : t('သိမ်းထားမည်')}
           aria-label={fav ? t('စိတ်ကြိုက်မှ ဖယ်မည်') : t('သိမ်းထားမည်')}

@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS users (
   full_name TEXT NOT NULL DEFAULT '',
   email TEXT DEFAULT '',
   phone TEXT DEFAULT '',
-  role TEXT NOT NULL DEFAULT 'staff',        -- admin | manager | staff | viewer
+  role TEXT NOT NULL DEFAULT 'staff' CHECK (role IN ('admin','manager','staff','viewer','agent','customer')), -- admin | manager | staff | viewer | agent | customer (L-1)
   group_id INTEGER REFERENCES user_groups(id) ON DELETE SET NULL,
   permissions TEXT[] DEFAULT '{}',          -- per-user ခွင့်ပြုချက် (group နှင့် ပေါင်းစပ်အသုံးပြုသည်)
   active BOOLEAN NOT NULL DEFAULT true,
@@ -70,9 +70,9 @@ CREATE TABLE IF NOT EXISTS properties (
   id SERIAL PRIMARY KEY,
   code TEXT UNIQUE,
   title TEXT NOT NULL,
-  type TEXT NOT NULL DEFAULT 'land',         -- house | condo | land | farm | shop | office | other
-  status TEXT NOT NULL DEFAULT 'available',  -- available | sold | rented | withdrawn
-  purpose TEXT NOT NULL DEFAULT 'sale',      -- sale | rent | both
+  type TEXT NOT NULL DEFAULT 'land' CHECK (type IN ('house','condo','land','farm','shop','office','other')),         -- house | condo | land | farm | shop | office | other (L-1)
+  status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('available','sold','rented','withdrawn')),  -- available | sold | rented | withdrawn (L-1)
+  purpose TEXT NOT NULL DEFAULT 'sale' CHECK (purpose IN ('sale','rent','both')),      -- sale | rent | both (L-1)
   price NUMERIC(15,2),
   rent_price NUMERIC(15,2),
   currency TEXT NOT NULL DEFAULT 'MMK',
@@ -280,7 +280,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   id SERIAL PRIMARY KEY,
   property_id INTEGER NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
   client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
-  kind TEXT NOT NULL DEFAULT 'sale',         -- sale | rent
+  kind TEXT NOT NULL DEFAULT 'sale' CHECK (kind IN ('sale','rent')),         -- sale | rent (L-1)
   price NUMERIC(15,2),
   currency TEXT NOT NULL DEFAULT 'MMK',
   commission NUMERIC(15,2) DEFAULT 0,

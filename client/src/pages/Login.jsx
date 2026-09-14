@@ -6,6 +6,8 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useSettings } from '../context/SettingsContext.jsx';
 import { useLang } from '../context/LangContext.jsx';
 import { OTP_RESEND_SECONDS } from '../lib/otpResend.js';
+// 🔐 M-11 — register CAPTCHA (Cloudflare Turnstile) — key မချိတ်ရသေးလျှင် ပိတ် (ဘာမှ မပြ)
+import TurnstileBox from '../components/TurnstileBox.jsx';
 
 // ============================================================
 // 🔐 Unified Login — Form တစ်ခုတည်း (Admin/Staff · ကုမ္ပဏီ/အကျိုးဆောင် · Customer)
@@ -45,7 +47,9 @@ const FEATURES = [
   { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>🏠</span>, title: 'Property CRM', desc: 'စာရင်း · ဓာတ်ပုံ · မြေပုံ အားလုံး တစ်နေရာတည်းတွင်' },
   { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>📊</span>, title: 'Dashboard & Reports', desc: 'ရောင်းဝယ်မှု · စာရင်းဇယားများ ချက်ချင်း ကြည့်ရန်' },
   { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>🏪</span>, title: 'ကုမ္ပဏီ/အကျိုးဆောင် Portal', desc: 'စာရင်းအသစ် တင်ခြင်း — လုံးဝ အခမဲ့' },
-  { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>🔐</span>, title: '2FA Security', desc: 'Authenticator / Email / Telegram နှစ်ဆင့် လုံခြုံရေး' },
+  { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>🗺️</span>, title: 'မြေပုံ & နေရာ', desc: 'မြေပုံပေါ်တွင် နေရာချ၍ Location ဖော်ပြပေးသည်' },
+  // လုံခြုံရေး ကတ်များ (2FA/Authenticator/Telegram…) ကို public login မှာ မပြ —
+  // အကောင့်ဝင်ရန် နည်းလမ်းအသေးစိတ်ကို ပြင်ပလူ မသိစေရန် (phishing/social-engineering လျှော့)
 ];
 
 export default function Login() {
@@ -76,6 +80,8 @@ export default function Login() {
   const [regStep, setRegStep] = useState(1);
   const [reg, setReg] = useState({ full_name: '', email: '', phone: '', agency_name: '', password: '' });
   const [regShowPw, setRegShowPw] = useState(false);
+  // 🔐 M-11 — Turnstile token (invisible widget — server က siteverify ဖြင့် စစ်သည် · ပိတ်ထားလျှင် '')
+  const [captchaToken, setCaptchaToken] = useState('');
   // login panel — live platform stats (active စာရင်း · မြို့နယ် · အကျိုးဆောင်)
   const [stats, setStats] = useState(null);
   useEffect(() => {
@@ -173,6 +179,8 @@ export default function Login() {
       const res = await api.post('/api/auth/register', {
         full_name: reg.full_name.trim(), email: reg.email.trim(), phone: reg.phone.trim(),
         agency_name: reg.agency_name.trim(), password: reg.password,
+        // 🔐 M-11 — gate ဖွင့်ထားလျှင် Turnstile token ပါသည် · ပိတ်ထားလျှင် '' (server က မစစ်တော့)
+        'cf-turnstile-response': captchaToken || undefined,
       });
       // 🔐 register_otp_enabled ဖွင့်ထားပါက — session မရသေးဘဲ OTP step ကို ပြသည်
       // (ဖုန်းသီးသန့် အကောင့် — server မှ ဖုန်းမှ ဖန်တီးသော username ပြန်လာသည်)
@@ -205,7 +213,9 @@ export default function Login() {
         <aside className="pl-brand">
           <div className="pl-brand-top">
             <div className="pl-logo">
-              {settings?.logo ? <img src={settings.logo} alt="logo" /> : <span>⚙️</span>}
+              {settings?.logo
+                ? <img src={settings.logo} alt="logo" />
+                : <img src="/icons/umtk-logo.png" alt={settings?.company_name || 'UMTK Real Estate'} />}
             </div>
             <div className="pl-brand-name">{h1}</div>
           </div>
@@ -431,6 +441,8 @@ export default function Login() {
                         {busy ? '⏳ …' : t('📝 အကောင့်ဖွင့်ပြီး ဝင်မည်')}
                       </button>
                     </div>
+                    {/* 🔐 M-11 — Turnstile (invisible) — keys မချိတ်ရသေးလျှင် ဘာမှ မပြ */}
+                    <TurnstileBox onToken={setCaptchaToken} />
                     <div className="pl-terms">
                       {I.check} {t('အကောင့်ဖွင့်ပြီးသည်နှင့် ချက်ချင်း စာရင်းတင်နိုင်သည်')}
                     </div>

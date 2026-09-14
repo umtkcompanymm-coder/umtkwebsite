@@ -51,8 +51,10 @@ export async function ensureSetup() {
       [hash]
     );
     // backup ZIP password = admin ၏ စကားဝှက် (ပထမအဆင့် — admin ပြောင်းလျှင် auth route မှ အလိုအလျောက် update)
+    // 🔐 M-5 — SETTINGS_ENCRYPTION_KEY ချိတ်ထားလျှင် စာဝှက်ပြီး သိမ်း (မချိတ်ရသေးလျှင် plaintext — backward compat)
     await pool.query(
-      `INSERT INTO settings (key, value) VALUES ('zip_password', 'admin123') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`
+      `INSERT INTO settings (key, value) VALUES ('zip_password', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+      [encryptSecret('admin123')]
     );
     console.log('✅ Admin user created → username: admin  password: admin123  (ပထမဆုံး ဝင်ပြီးနောက် password ပြောင်းရန် ဖိအားပေးမည်!)');
   }

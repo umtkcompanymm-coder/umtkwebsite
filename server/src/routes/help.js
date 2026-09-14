@@ -4,6 +4,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
 import { buildManualPdf } from '../lib/manual-pdf.js';
+import { sendServerError } from '../lib/httpError.js';
 
 const router = Router();
 
@@ -463,7 +464,7 @@ router.get('/', requireAuth, async (req, res) => {
     const chapters = await mergedChapters();
     res.json({ items: chapters });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'help');
   }
 });
 
@@ -514,7 +515,7 @@ router.get('/manual', requireAuth, async (req, res) => {
     res.send(buf);
   } catch (e) {
     console.error('[help/manual]', e);
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'help');
   }
 });
 

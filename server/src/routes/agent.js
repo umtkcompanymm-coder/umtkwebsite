@@ -3,7 +3,7 @@
 //  ပြင်ပ Company/Agency/Agent အကောင့်များအတွက် —
 //  · ကိုယ့်စာရင်းများကိုသာ စီမံနိုင် (tenant isolation: owner_user_id)
 //  · တင်သည်နှင့် ချက်ချင်း ပေါ်သည် (auto-publish)
-//  · စာရင်းတင်ခြင်း လုံးဝ အခမဲ့ — အကန့်အသတ်မဲ့ (users.listing_limit မလိုအပ်)
+//  · စာရင်းတင်ခြင်း — Plan အလိုက် ကန့်သတ် (Free = ၃ ခုအထိ · Paid = အကန့်အသတ်မဲ့) · anti-spam rate-limit (၁ နာရီ/၁၀)
 // ============================================================
 import { Router } from 'express';
 import fs from 'fs';
@@ -16,7 +16,7 @@ import { logActivity } from '../lib/audit.js';
 import { recordPropertyChanges } from '../lib/history.js';
 import { makePhotoThumb } from '../lib/images.js';
 import { PHOTOS_COL, COVER_POS_COL } from '../lib/media.js';
-import { upload, UPLOAD_DIR, fixMojibake, imageToDbPayload, MAX_DB_PROPERTY_PHOTO, verifyUploadContent } from '../middleware/upload.js';
+import { upload, UPLOAD_DIR, fixMojibake, imageToDbPayload, MAX_DB_PROPERTY_PHOTO, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import {
   pickProperty, applyPolygonAreas, findDuplicateProperty, dupMsg,
   applyNewLocation, applyNewOptions, applyNewAgent, syncPropertyAds,
@@ -91,7 +91,7 @@ router.put('/me', async (req, res) => {
 });
 
 // 🏪 ကုမ္ပဏီ/အေဂျင်စီ Logo တင်ခြင်း — ပုံဖိုင်သာ (personal avatar နှင့် သီးသန့်)
-router.post('/me/logo', requireAgent, upload.single('file'), verifyUploadContent, async (req, res) => {
+router.post('/me/logo', requireAgent, upload.single('file'), verifyUploadSize, verifyUploadContent, async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'ပုံဖိုင် လိုအပ်ပါသည်' });
   if (!String(req.file.mimetype || '').startsWith('image/')) {
     return res.status(400).json({ error: 'ပုံဖိုင် (JPG/PNG/WebP) သာ တင်နိုင်ပါသည်' });
@@ -161,7 +161,7 @@ router.get('/properties/:id', async (req, res) => {
 });
 
 router.post('/properties', async (req, res) => {
-  // စာရင်းတင်ခြင်း — လုံးဝ အခမဲ့ · အကန့်အသတ်မဲ့ (quota မရှိ)
+  // စာရင်းတင်ခြင်း — anti-spam rate-limit (၁ နာရီအတွင်း ၁၀ ခု) · အောက်တွင် Plan listing_limit လည်း စစ်သည်
   // Anti-spam: agent တစ်ဦး ၁ နာရီအတွင်း အများဆုံး ၁၀ ခုသာ (ပုံမှန် agent တွေကို မထိခိုက် — bot/flood သာ ပိတ်)
   const rl = await rateStore.hit(`agent-post:${req.user.id}`, 60 * 60 * 1000, 10);
   if (!rl.ok) {
@@ -309,7 +309,7 @@ router.delete('/properties/:id', async (req, res) => {
 });
 
 // ---------------- Own media (photos/videos) ----------------
-router.post('/properties/:id/media', upload.array('files', 20), verifyUploadContent, async (req, res) => {
+router.post('/properties/:id/media', upload.array('files', 20), verifyUploadSize, verifyUploadContent, async (req, res) => {
   const prop = await ownProperty(req.params.id, req.user.id);
   if (!prop) return res.status(404).json({ error: 'Property not found' });
   if (!req.files || !req.files.length) return res.status(400).json({ error: 'No files uploaded' });

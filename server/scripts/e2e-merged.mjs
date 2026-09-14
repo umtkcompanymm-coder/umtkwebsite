@@ -4,7 +4,7 @@
 // Cleanup (test user + listing) and otp_enabled restore happen in finally.
 import puppeteer from 'puppeteer';
 import { mkdirSync } from 'node:fs';
-import { query } from './src/db.js';
+import { query } from '../src/db.js';
 
 const BASE = 'http://localhost:5173';
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';

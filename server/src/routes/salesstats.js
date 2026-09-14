@@ -5,7 +5,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
 import { readSheet, isBlankCell, xlsxBuffer } from '../lib/excel.js';
-import { verifyUploadContent } from '../middleware/upload.js';
+import { verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 
 const router = Router();
 router.use(requireAuth, requirePerm('reports.manage'));
@@ -111,7 +111,7 @@ router.get('/template', async (req, res) => {
 });
 
 // ---------------- IMPORT PREVIEW (column mapping အတွက် headers + နမူနာ) ----------------
-router.post('/import/preview', upload.single('file'), verifyUploadContent, async (req, res) => {
+router.post('/import/preview', upload.single('file'), verifyUploadSize, verifyUploadContent, async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Excel/CSV ဖိုင် လိုအပ်ပါသည်' });
   let parsed;
   try {
@@ -125,7 +125,7 @@ router.post('/import/preview', upload.single('file'), verifyUploadContent, async
 });
 
 // ---------------- EXCEL/CSV BATCH IMPORT ----------------
-router.post('/import', upload.single('file'), verifyUploadContent, async (req, res) => {
+router.post('/import', upload.single('file'), verifyUploadSize, verifyUploadContent, async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Excel/CSV ဖိုင် လိုအပ်ပါသည်' });
   // mapping — { AppField: 'ExcelColumn' } JSON (client မှ ပို့သည်) — မပါလျှင် နာမည်မျိုးစုံ auto-detect
   let mapping = null;

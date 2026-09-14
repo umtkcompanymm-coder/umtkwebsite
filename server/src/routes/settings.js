@@ -6,15 +6,18 @@ import { fileURLToPath } from 'url';
 import { query, q1 } from '../db.js';
 import { requireAuth, getTokenFromReq, getSecret } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
-import { upload, UPLOAD_DIR, verifyUploadContent } from '../middleware/upload.js';
+import { upload, UPLOAD_DIR, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { logActivity } from '../lib/audit.js';
 import { resetTelegramTokenCache, setTelegramWebhook } from '../lib/telegram.js';
 import { resetGeminiCache, testGeminiConnection } from '../lib/gemini.js';
 import { smtpConfig, mailApiConfig, sendMail, SMTP_PRIVATE_KEYS } from '../lib/mail.js';
 import { rescheduleCloudAutoBackup } from './backup.js';
 import { resetMegaCache } from '../lib/cloudBackup.js';
+import { sendServerError } from '../lib/httpError.js';
 import { optimizeLogo } from '../lib/images.js';
 import { shortCache, invalidatePublic } from '../lib/publicCache.js';
+// 🔐 M-5 — secrets encryption-at-rest (settings table)
+import { encryptSecret, decryptSecretsInPlace, SECRET_KEYS } from '../lib/secretCrypto.js';
 
 const router = Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -115,9 +118,11 @@ const DEFAULTS = {
 
 
 
-// Public settings (no auth needed) — SMTP လျှို့ဝှက်များကို ဝင်ထားသူ (admin) မှသာ ပြသည်
+// Public settings (no auth needed) — လျှို့ဝှက်ချက်များကို role='admin' မှသာ ပြသည်
+// (C-1 fix — ယခင်က ဝင်ထားသော user တိုင်း (customer/agent ပါ) SMTP/cloud/AI secrets ရသည်)
 function optionalAuth(req, res, next) {
-  // session cookie (httpOnly) သို့မဟုတ် Bearer token ဖြင့် ဝင်ထားသူကိုသာ SMTP secret ပြသည်
+  // session cookie (httpOnly) သို့မဟုတ် Bearer token ဖြင့် ဝင်ထားသူကို req.user ထဲ ထည့်သည် —
+  // role စစ်ခြင်းကို GET handler တွင် ပြုလုပ်သည် (admin မှသာ secrets)
   const token = getTokenFromReq(req);
   if (token) {
     try { req.user = jwt.verify(token, getSecret()); } catch {}
@@ -143,6 +148,10 @@ router.get('/', optionalAuth, shortCache(30 * 1000, 'settings'), async (req, res
   const rows = await query('SELECT key, value FROM settings');
   const s = { ...DEFAULTS };
   for (const r of rows.rows) s[r.key] = r.value;
+  // 🔐 M-5 — DB ထဲ စာဝှက်ထားသော secret keys ကို plaintext ပြန် (admin မြင်ရမည့် payload —
+  // non-admin response တွင် အောက်မှာ ဖျက်ပြီးသားဖြစ်သည်)။ legacy plaintext rows များလည်း
+  // ဒီမှ မထိခိုက်ဘဲ ပြန်ရသည် (backward compatible)။
+  decryptSecretsInPlace(s);
   // logo_data/logo_mime (base64 — 47KB+) ကို client သို့ မပို့ — client က မသုံး (logo URL သာ သုံး၊
   // server က disk မရှိလျှင် DB base64 မှ ပြန်ဖတ်သည် readLogoFromDb)
   // admin settings page loading မြန်စေရန် GET payload 49KB → 2KB
@@ -150,16 +159,26 @@ router.get('/', optionalAuth, shortCache(30 * 1000, 'settings'), async (req, res
   delete s.logo_mime;
   // 🔐 zip_password (admin စကားဝှက်) ကို API မှ ဘယ်တော့မှ မပြန် (လုံခြုံရေး — plaintext admin password)
   delete s.zip_password;
-  if (!req.user) {
-    for (const k of SMTP_PRIVATE_KEYS) s[k] = ''; // public — SMTP အကုန်ဖျောက်
-    for (const k of Object.keys(s)) {
-      if (!PUBLIC_SETTINGS.includes(k)) delete s[k]; // public — admin-သာ fields ဖယ် (payload သေးရန်)
+  // 🔐 Credential keys — SMTP_PRIVATE_KEYS ပြင်၍ admin မဟုတ်သူများအတွက် ထပ်မံ ဖျောက်ရန်
+  // (smtp_pass / mail_api_key များကို SMTP_PRIVATE_KEYS တွင် ပြီးသား — ဤဟာများမှာ
+  //  Telegram bot token · MEGA password · Gemini API key · Google Maps key)
+  const CREDENTIAL_KEYS = ['tg_token', 'mega_password', 'gemini_api_key', 'google_maps_api_key'];
+  const isAdmin = req.user?.role === 'admin';
+  if (!isAdmin) {
+    // C-1 fix — non-admin (anonymous + ဝင်ထားသော staff/agent/customer) အတွက်
+    // လျှို့ဝှက်ချက်အားလုံး ဖျောက်သည် (SMTP/cloud/AI credentials မပေါက်ကြားစေရန်)
+    for (const k of SMTP_PRIVATE_KEYS) s[k] = '';
+    for (const k of CREDENTIAL_KEYS) s[k] = '';
+    if (!req.user) {
+      for (const k of Object.keys(s)) {
+        if (!PUBLIC_SETTINGS.includes(k)) delete s[k]; // anonymous — payload သေး
+      }
     }
   }
-  // authenticated — SMTP secrets ပါသော full payload ကို browser cache (heuristic caching အပါအဝင်)
-  // တွင် မသိမ်းစေရန် — secret ပေါက်ခြင်း သို့မဟုတ် anonymous request သို့ ပြန်ကျွေးခြင်း ရှောင်။
-  // (anonymous cached response သည် shortCache မှ Vary: Cookie + public, max-age=30 ရပြီးသား)
-  if (req.user) res.set('Cache-Control', 'private, no-store');
+  // Secrets ပါသော full payload ကို admin မှသာ ရသည် — browser cache (heuristic caching
+  // အပါအဝင်) တွင် မသိမ်းစေရန် no-store။ (non-admin response သည် shortCache မှ
+  // Vary: Cookie + public, max-age=30 ရပြီးသား — secrets မပါသောကြောင့် ဘေးကင်း)
+  if (isAdmin) res.set('Cache-Control', 'private, no-store');
   res.json({ settings: s });
 });
 
@@ -256,6 +275,13 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
     }
     body.monetization_mode = m;
   }
+  // 🔐 M-5 — secret keys ကို စာဝှက်ပြီးမှ သိမ်းသည် (settings table ထဲ plaintext မကျန်ရန်)။
+  // ရှိပြီးသား ciphertext ကို ထပ်စာဝှက်ခြင်း မရှိ (prefix စစ် — encryptSecret)။
+  for (const k of SECRET_KEYS) {
+    if (body[k] !== undefined && body[k] !== null && body[k] !== '') {
+      body[k] = encryptSecret(String(body[k]));
+    }
+  }
   // သိမ်းမြန်ရန် — key တစ်ခုချင်းစီ query ပြေးမည့်အစား တစ်ကြိမ်တည်း batch upsert
   const entries = Object.entries(body);
   if (entries.length) {
@@ -327,7 +353,7 @@ router.post('/test-email', requireAuth, requirePerm('settings.manage'), async (r
 });
 
 // Logo upload — WebP အဖြစ် ချုံ့၍ သိမ်းသည် (အရွယ်ကြီးလျှင် resize)
-router.post('/logo', requireAuth, requirePerm('settings.manage'), upload.single('file'), verifyUploadContent, async (req, res) => {
+router.post('/logo', requireAuth, requirePerm('settings.manage'), upload.single('file'), verifyUploadSize, verifyUploadContent, async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No file' });
   let buffer = null;
   let ext = path.extname(req.file.originalname).toLowerCase() || '.png';
@@ -337,7 +363,7 @@ router.post('/logo', requireAuth, requirePerm('settings.manage'), upload.single(
     if (opt) { buffer = opt.buffer; ext = opt.ext; }
   } catch (e) {
     try { fs.unlinkSync(req.file.path); } catch {}
-    return res.status(500).json({ error: 'Logo save failed: ' + e.message });
+    return sendServerError(res, e, 'logo-save');
   }
   let url = null;
   try {
@@ -363,7 +389,7 @@ router.post('/logo', requireAuth, requirePerm('settings.manage'), upload.single(
     // မအောင်လျှင် အသစ်ရေးထားသော ဖိုင်ကို ရှင်း (temp ဖိုင်နှင့် မရောထွေးစေရန်)
     if (url) { try { fs.unlinkSync(path.join(BRAND_DIR, path.basename(url))); } catch {} }
     else { try { fs.unlinkSync(req.file.path); } catch {} }
-    res.status(500).json({ error: 'Logo save failed: ' + e.message });
+    return sendServerError(res, e, 'logo-save');
   }
 });
 

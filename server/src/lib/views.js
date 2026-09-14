@@ -39,6 +39,27 @@ function getVisitorIp(req) {
  * @param {import('express').Request} req
  * @returns {Promise<boolean>} — ရေတွက်လိုက်လျှင် true
  */
+// 🔧 L-7 — အဟောင်းမှတ်တမ်း ရှင်းလင်းရေး background job — ယခင်က view ခေါ်တိုင်း 5% probability ဖြင့်သာ
+// ရှင်းခဲ့သည် (traffic နည်းရင် 30 ရက်ကျော် log များ စုနေနိုင်) — အခု setInterval job တစ်ခု ဖြစ်သည်။
+const CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000; // ၆ နာရီတစ်ခါ — 30-day retention အတွက် လုံလောက် (တစ်ရက် ၄ ကြိမ်)
+export function runViewLogCleanup() {
+  return Promise.all([
+    query(`DELETE FROM property_view_log WHERE viewed_at < now() - interval '30 days'`).then((r) => r.rowCount || 0).catch((e) => { console.error('[views] property_view_log cleanup failed:', e.message); return 0; }),
+    query(`DELETE FROM knowledge_view_log WHERE viewed_at < now() - interval '30 days'`).then((r) => r.rowCount || 0).catch((e) => { console.error('[views] knowledge_view_log cleanup failed:', e.message); return 0; }),
+  ]);
+}
+export function startViewLogCleanup() {
+  // boot ပြီး ၅ မိနစ်အတွင်း ပထမဆုံး ပြေး — boot-time DB setup (AUTO_SETUP စသည်) နှင့် မရှုပ်စေရန်
+  // (VIEW_CLEANUP_FIRST_MS — test များအတွက် ချက်ချင်း ပြေးစေရန် override)
+  // · timer.unref() — server ကို graceful shutdown မှာ process မဆွဲထားစေရန်
+  const firstMs = parseInt(process.env.VIEW_CLEANUP_FIRST_MS || '', 10);
+  const first = setTimeout(() => {
+    runViewLogCleanup();
+    setInterval(() => runViewLogCleanup(), CLEANUP_INTERVAL_MS).unref();
+  }, Number.isFinite(firstMs) && firstMs >= 0 ? firstMs : 5 * 60 * 1000);
+  first.unref();
+}
+
 export async function countPropertyView(propertyId, req) {
   if (isBot(String(req.headers['user-agent'] || '').slice(0, 300))) return false;
   const ip = getVisitorIp(req);
@@ -56,10 +77,6 @@ export async function countPropertyView(propertyId, req) {
       [propertyId, h]);
     if (!ins.rowCount) return false; // ဒီနေ့ ရေတွက်ပြီးသား (တစ်ပြိုင်နက် request နှစ်ခု)
     await q1('UPDATE properties SET views = views + 1 WHERE id = $1', [propertyId]);
-    // အဟောင်း မှတ်တမ်းများ ရှင်း (30 ရက်) — ခေါ်တိုင်း မရှင်းဘဲ 5% သာ
-    if (Math.random() < 0.05) {
-      await query(`DELETE FROM property_view_log WHERE viewed_at < now() - interval '30 days'`).catch(() => {});
-    }
     return true;
   } catch (e) {
     // error ဖြစ်လျှင် view မရေတွက်ပါ — page load ကို မထိခိုက်စေရန်
@@ -92,10 +109,6 @@ export async function countKnowledgeView(knowledgeId, req) {
       [knowledgeId, h]);
     if (!ins.rowCount) return false; // ဒီနေ့ ရေတွက်ပြီးသား (တစ်ပြိုင်နက် request နှစ်ခု)
     await q1('UPDATE knowledge SET views = views + 1 WHERE id = $1', [knowledgeId]);
-    // အဟောင်း မှတ်တမ်းများ ရှင်း (30 ရက်) — ခေါ်တိုင်း မရှင်းဘဲ 5% သာ
-    if (Math.random() < 0.05) {
-      await query(`DELETE FROM knowledge_view_log WHERE viewed_at < now() - interval '30 days'`).catch(() => {});
-    }
     return true;
   } catch (e) {
     // error ဖြစ်လျှင် view မရေတွက်ပါ — page load ကို မထိခိုက်စေရန်

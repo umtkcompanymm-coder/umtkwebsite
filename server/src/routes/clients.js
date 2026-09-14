@@ -5,7 +5,7 @@ import { query, q1 } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity, diffFields } from '../lib/audit.js';
-import { upload, UPLOAD_DIR, fixMojibake, imageToDbPayload, verifyUploadContent } from '../middleware/upload.js';
+import { upload, UPLOAD_DIR, fixMojibake, imageToDbPayload, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { withUrlAll, PHOTOS_COL, COVER_POS_COL } from '../lib/media.js';
 import { xlsxBuffer } from '../lib/excel.js';
 import { buildPdf } from '../lib/pdf.js';
@@ -374,7 +374,7 @@ router.delete('/notes/:noteId', requirePerm('clients.edit'), async (req, res) =>
 });
 
 // ---------------- CLIENT MEDIA (attachments) ----------------
-router.post('/:id/media', requirePerm('clients.edit'), upload.array('files', 10), verifyUploadContent, async (req, res) => {
+router.post('/:id/media', requirePerm('clients.edit'), upload.array('files', 10), verifyUploadSize, verifyUploadContent, async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const client = await q1('SELECT id FROM clients WHERE id = $1', [id]);
   if (!client) return res.status(404).json({ error: 'Client not found' });

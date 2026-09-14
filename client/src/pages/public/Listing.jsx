@@ -140,6 +140,8 @@ export default function Listing() {
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [allMap, setAllMap] = useState([]);
+  // ⭐ ထိပ်တန်း စာရင်းများ — သီးခြား horizontal-scroll strip (filter နှင့် မသက်ဆိုင် — ထိပ်ဆုံးတွင် အမြဲ)
+  const [featured, setFeatured] = useState([]);
 
   const q = params.get('q') || '';
   // ရှာဖွေရေးအကွက် — စာလုံးတစ်လုံးစီ API ၂ ကြိမ် (စာရင်း + မြေပုံ) ခေါ်နေခြင်းကို ရှောင်ရန် 300ms debounce
@@ -169,11 +171,22 @@ export default function Listing() {
   const max_price = params.get('max_price') || '';
   const sort = params.get('sort') || 'newest';
 
+  // ⭐ ထိပ်တန်း စာရင်းများ strip — page load တစ်ကြိမ်သာ (featured သက်ဝင်နေသော စာရင်း ၁၀ ခုအထိ)
+  useEffect(() => {
+    let cancelled = false;
+    api.get('/api/public/properties?featured=1&limit=10')
+      .then((res) => { if (!cancelled) setFeatured(res.items || []); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
   useEffect(() => {
     (async () => {
       setLoading(true);
       setPage(1);
       const p = new URLSearchParams({ page: 1, limit: 12 });
+      // ထိပ်တန်း strip တွင် ပြထားပြီးသား — ပင်မ grid ထဲ ထပ်မပြ (dup ရှောင်)
+      p.set('exclude_featured', '1');
       if (q) p.set('q', q);
       if (type) p.set('type', type);
       if (purpose) p.set('purpose', purpose);
@@ -229,6 +242,7 @@ export default function Listing() {
   const loadMore = async () => {
     const next = page + 1;
     const p = new URLSearchParams({ page: next, limit: 12 });
+    p.set('exclude_featured', '1');
     if (q) p.set('q', q);
     if (type) p.set('type', type);
     if (purpose) p.set('purpose', purpose);
@@ -262,6 +276,15 @@ export default function Listing() {
       <section className="site-section">
         <h1>{t('အိမ်ခြံမြေစာရင်း')}</h1>
         <div className="sec-sub">{t('ရရှိနိုင်သော အိမ်ခြံမြေ')} {total} {t('ခု')}</div>
+
+        {featured.length > 0 && (
+          <div className="mb-4">
+            <div className="card-title">⭐ {t('ထိပ်တန်း စာရင်းများ')}</div>
+            <div className="feat-strip">
+              {featured.map((p) => <PropCard key={p.id} p={p} />)}
+            </div>
+          </div>
+        )}
 
         <AlertBox townships={townships} regions={regions} type={type} purpose={purpose} township={township} region={region} />
         <SaveSearchBox params={params} />

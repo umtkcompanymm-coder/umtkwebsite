@@ -5,7 +5,7 @@ import { query, q1 } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
-import { upload, UPLOAD_DIR, imageToDbPayload, verifyUploadContent } from '../middleware/upload.js';
+import { upload, UPLOAD_DIR, imageToDbPayload, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { buildPdf } from '../lib/pdf.js';
 import { getBranding } from '../lib/branding.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
@@ -132,7 +132,7 @@ router.delete('/:id', requirePerm('agents.manage'), async (req, res) => {
 });
 
 // POST /api/agents/:id/avatar — အကျိုးဆောင် ပရိုဖိုင်ပုံ တင်ခြင်း (disk + DB base64)
-router.post('/:id/avatar', requirePerm('agents.manage'), upload.single('file'), verifyUploadContent, async (req, res) => {
+router.post('/:id/avatar', requirePerm('agents.manage'), upload.single('file'), verifyUploadSize, verifyUploadContent, async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const agent = await q1('SELECT * FROM agents WHERE id = $1', [id]);
   if (!agent) return res.status(404).json({ error: 'Agent not found' });

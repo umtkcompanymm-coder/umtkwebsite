@@ -81,7 +81,8 @@ describe('sw.js keep-in-sync', () => {
     const m = sw.match(/function extractIndexHash\(html\) \{([\s\S]*?)\n\}/);
     expect(m).not.toBeNull();
     const inline = m[1].replace(/\r\n/g, '\n').trim(); // sw.js က CRLF — normalize
-    const ours = extractIndexHash.toString().replace(/^function extractIndexHash\(html\) \{/, '').replace(/\}$/, '').trim();
+    // swAssets.js ကိုလည်း normalize (Windows checkout တွင် CRLF ဖြစ်နေနိုင်)
+    const ours = extractIndexHash.toString().replace(/^function extractIndexHash\(html\) \{/, '').replace(/\}$/, '').replace(/\r\n/g, '\n').trim();
     expect(inline).toBe(ours);
   });
 
@@ -89,7 +90,8 @@ describe('sw.js keep-in-sync', () => {
     const m = sw.match(/function isStaleAssetBucket\(cacheName, keep\) \{([\s\S]*?)\n\}/);
     expect(m).not.toBeNull();
     const inline = m[1].replace(/\r\n/g, '\n').trim(); // sw.js က CRLF — normalize
-    const ours = isStaleAssetBucket.toString().replace(/^function isStaleAssetBucket\(cacheName, keep\) \{/, '').replace(/\}$/, '').trim();
+    // swAssets.js ကိုလည်း normalize (Windows checkout တွင် CRLF ဖြစ်နေနိုင်)
+    const ours = isStaleAssetBucket.toString().replace(/^function isStaleAssetBucket\(cacheName, keep\) \{/, '').replace(/\}$/, '').replace(/\r\n/g, '\n').trim();
     expect(inline).toBe(ours);
   });
 

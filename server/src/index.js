@@ -9,13 +9,18 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { query } from './db.js';
+import { query, q1 } from './db.js';
 import { prerenderHomeShell } from './home-shell-parts.js';
 import { ensureSetup } from './lib/ensureSetup.js';
 import { precompressClientAssets, brotliStatic, sendHtmlBrotli } from './brotli-static.js';
-import { requireStrongSecret } from './middleware/auth.js';
+import { requireStrongSecret, requireAuth } from './middleware/auth.js';
+import { requirePerm } from './lib/permissions.js';
 import { csrfProtect } from './middleware/csrf.js';
 import { rateLimitBackend } from './lib/rateLimitStore.js';
+// 🔐 M-5 — settings secrets encryption-at-rest (boot warning အတွက်)
+import { encryptionKeyConfigured } from './lib/secretCrypto.js';
+// 🔐 M-11 — register CAPTCHA (boot warning အတွက်)
+import { captchaEnabled } from './lib/captcha.js';
 
 import sharp from 'sharp';
 
@@ -53,7 +58,8 @@ app.use(helmet({
       'object-src': ["'none'"],
       'frame-ancestors': ["'self'"],
       'form-action': ["'self'"],
-      'script-src': ["'self'"],
+      'script-src': ["'self'", 'https://challenges.cloudflare.com'], // M-11 — Turnstile widget script
+      'frame-src': ["'self'", 'https://challenges.cloudflare.com'], // M-11 — Turnstile widget iframe
       'style-src': ["'self'", "'unsafe-inline'"],
       'img-src': ["'self'", 'data:', 'blob:',
         'https://*.basemaps.cartocdn.com', 'https://*.tile.openstreetmap.org',
@@ -87,7 +93,14 @@ function normalizeOrigin(o) {
   return String(o || '').trim().replace(/\/$/, '').replace(/^([a-z][a-z0-9+.-]*):\/\//, (_, p) => `${p.toLowerCase()}://`).toLowerCase();
 }
 function buildAllowedOrigins() {
-  const raw = [process.env.SITE_URL, ...String(process.env.SITE_URLS || '').split(','), 'http://localhost:5173', 'http://127.0.0.1:5173'];
+  const raw = [process.env.SITE_URL, ...String(process.env.SITE_URLS || '').split(',')];
+  // 🔐 M-7 — Vite dev origin (localhost:5173) ကို development/test မှသာ whitelist ထဲ ထည့်သည် —
+  // production (NODE_ENV=production) တွင် localhost origin ပါမနေရ (attacker က ကိုယ့်စက်ပေါ်မှာ
+  // run နေသော စာမျက်နှာမှ API ခေါ်၍ မရစေရန်)။ production တွင်လည်း dev origin လိုပါက
+  // SITE_URLS ထဲ ထည့်ရေးပါ (ဥပမာ staging server)။
+  if (process.env.NODE_ENV !== 'production') {
+    raw.push('http://localhost:5173', 'http://127.0.0.1:5173');
+  }
   return [...new Set(raw.map(normalizeOrigin).filter(Boolean))];
 }
 const ALLOWED_ORIGINS = buildAllowedOrigins();
@@ -144,6 +157,55 @@ app.use('/uploads', (req, res, next) => {
 // နာမည်တူနှင့် in-place ပြန်ရေးနိုင်သည် (ပုံ/ဗီဒီယို ပြန်လည်ကြည့်ရှုမှု မြန်စေရန်)
 // → immutable မသုံးဘဲ ၇ ရက် cache ထားသည် — reload လုပ်တိုင်း browser က
 // ပြန်စစ်ပြီး (revalidate) ပြောင်းထားသော ဖိုင်ကို ချက်ချင်းမြင်ရသည်
+// 🔐 Sensitive document guard (H-2 fix) — /uploads/document/* ကို auth မလိုဘဲ ဒေါင်းလုဒ်လို့မရအောင်:
+//  · property_media (website property docs) + knowledge_files (public knowledge articles) → public အတိုင်း
+//  · client_media (ID card / စာချုပ်) → staff (clients.view) သို့မဟုတ် ပိုင်ရှင် agent (clients.assigned_to)
+//  · transaction_media (contracts) → staff (transactions.view) သို့မဟုတ် ပိုင်ရှင် agent (t.created_by / client.assigned_to)
+//  · unknown file → 404 (filename မသိ၍ guess လုပ်လို့မရ — timestamp+random)
+// photo/video များကို public အတိုင်း ထား (website ပေါ်တွင် လိုအပ်) — audit H-2 အတိုင်း
+// ⚠️ express.static မတိုင်မီ မှတ်ပုံတင်ရမည် (static က ဖိုင်ရှိလျှင် guard ကို မရောက်ဘဲ ကျွေးသည်)
+app.use('/uploads/document', async (req, res, next) => {
+  const raw = String(req.path || '').replace(/^\/+/, '');
+  const file = raw.replace(/[^A-Za-z0-9._-]/g, ''); // path traversal guard (photo thumb နှင့် တူညီသော policy)
+  if (!file || file !== raw) return res.status(404).json({ error: 'Not found' });
+  try {
+    // public by design — website ပေါ်မှာ တင်ပြသော property docs + knowledge attachments
+    if (await q1('SELECT 1 FROM property_media WHERE filename = $1 AND kind = $2 LIMIT 1', [file, 'document'])) return next();
+    if (await q1('SELECT 1 FROM knowledge_files WHERE filename = $1 LIMIT 1', [file])) return next();
+    // protected — client documents: staff (clients.view) သို့မဟုတ် ပိုင်ရှင် agent (assigned_to)
+    const cm = await q1(
+      `SELECT c.assigned_to FROM client_media cm
+       JOIN clients c ON c.id = cm.client_id
+       WHERE cm.filename = $1 AND cm.kind = $2 LIMIT 1`, [file, 'document']
+    );
+    if (cm) {
+      // requireAuth က req.user ကို ဖြည့်ပေးသည် (uploads path မှာ global auth မရှိ)
+      return requireAuth(req, res, async (err) => {
+        if (err) return next(err);
+        if (req.user.role === 'agent' && cm.assigned_to === req.user.id) return next();
+        return requirePerm('clients.view')(req, res, () => next());
+      });
+    }
+    // protected — transaction contracts: staff (transactions.view) သို့မဟုတ် ပိုင်ရှင် agent (created_by / client.assigned_to)
+    const tm = await q1(
+      `SELECT t.created_by, c.assigned_to FROM transaction_media tm
+       JOIN transactions t ON t.id = tm.transaction_id
+       LEFT JOIN clients c ON c.id = t.client_id
+       WHERE tm.filename = $1 AND tm.kind = $2 LIMIT 1`, [file, 'document']
+    );
+    if (tm) {
+      return requireAuth(req, res, async (err) => {
+        if (err) return next(err);
+        if (req.user.role === 'agent' && (tm.created_by === req.user.id || tm.assigned_to === req.user.id)) return next();
+        return requirePerm('transactions.view')(req, res, () => next());
+      });
+    }
+    return res.status(404).json({ error: 'Not found' });
+  } catch (e) {
+    console.error('[uploads-doc-guard]', e.message);
+    return res.status(500).json({ error: 'Internal error' });
+  }
+});
 app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d' }));
 
 
@@ -243,7 +305,9 @@ app.get('/sitemap.xml', async (req, res) => {
     ];
     res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}</urlset>`);
   } catch (e) {
-    res.status(500).type('text/plain').send(`Sitemap error: ${e.message}`);
+    // 🔐 H-4 — အတွင်းပိုင်း error message ကို public page မှ မပေါက် — server log သို့သာ ရေးသည်
+    console.error('[sitemap]', e.stack || e.message);
+    res.status(500).type('text/plain').send('Sitemap error');
   }
 });
 
@@ -260,6 +324,7 @@ import settingsRoutes from './routes/settings.js';
 import backupRoutes, { startCloudAutoBackup } from './routes/backup.js';
 import { closeMega } from './lib/cloudBackup.js';
 import { runAlertJob } from './lib/propertyAlerts.js';
+import { startViewLogCleanup } from './lib/views.js';
 import { runFollowUpReminders } from './lib/followUpReminders.js';
 import { runPlanExpiryReminders } from './lib/planExpiryReminders.js';
 import locationRoutes from './routes/locations.js';
@@ -317,8 +382,11 @@ app.get('/api/health', (req, res) => res.json({
   // rate-limit backend — 'redis' (multi-instance) / 'memory' (single-instance fallback) —
   // ops က deploy ပြီးနောက် Redis ချိတ်မချိတ် ချက်ချင်း စစ်နိုင်ရန်
   rateLimit: rateLimitBackend(),
-  // CORS whitelist — browser မှ API ခေါ်ခွင့်ရှိသော origin စာရင်း (ops စစ်ရန်)
-  allowedOrigins: ALLOWED_ORIGINS,
+  // 🔐 M-12 — CORS whitelist အပြည့်အစုကို မပြန်တော့ (config info disclosure) —
+  // အရေအတွက် သာ ပြသည် (ops — Redis ချိတ်မချိတ် + whitelist ချိတ်မချိတ် အမြန်စစ်ရန်)။
+  // origin တစ်ခုချင်း စစ်ချင်လျှင် — CORS preflight (OPTIONS + Origin header) ပို့ပြီး
+  // Access-Control-Allow-Origin ပြန်လာ/မလာ ကြည့်ပါ (browser behavior အတိုင်း)။
+  corsOrigins: ALLOWED_ORIGINS.length,
 }));
 
 // ---------------- Brand (ကုမ္ပဏီ) HTML ထည့်သွင်းခြင်း ----------------
@@ -350,7 +418,11 @@ async function getBrand() {
     const m = {};
     for (const r of rows) m[r.key] = r.value;
     brandCache = { at: now, name: m.company_name || '', tagline: m.tagline || '', theme: m.primary_color || '', logo: m.logo || '', extra: m };
-  } catch { /* ယခင် ရှိပြီးသား cache ကို ဆက်သုံးသည် */ }
+  } catch {
+    // ယခင် ရှိပြီးသား cache ကို ဆက်သုံးသည် — F-2: fail ချိန်တွင်လည်း at set လုပ်ရန် —
+    // မလုပ်ပါက TTL ကုန်သည်နှင့်အမျှ request တိုင်း DB retry (timeout 2.5s ချင်း) ဖြစ်နေမည်
+    brandCache = { ...brandCache, at: now };
+  }
   return brandCache;
 }
 const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -527,14 +599,49 @@ if (fs.existsSync(CLIENT_DIST)) {
 app.use((err, req, res, next) => {
   if (err?.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: 'File too large' });
   // upload fileFilter မှ ငြင်းပယ်ချက် (ပုံမဟုတ်/အန္တရာယ်ရှိသော ဖိုင်) — 400 ဖြင့် ပြန်သည်
-  if (err?.status) return res.status(err.status).json({ error: err.message });
-  console.error('[error]', err);
-  res.status(500).json({ error: err.message || 'Server error' });
+  // 4xx များသည် client ၏ ထည့်သွင်းမှု အပေါ် မူတည်၍ ရည်ရွယ်ချက်ရှိရှိ ပြသသည့် message များ — ဆက်ပြသည်
+  if (err?.status && err.status >= 400 && err.status < 500) {
+    return res.status(err.status).json({ error: err.message });
+  }
+  // 🔐 H-4 — 500 error များတွင် အတွင်းပိုင်း အချက်အလက် (SQL detail, file path, library internals) ကို
+  // client သို့ မပြန် — generic message သာ · အသေးစိတ်ကို server log သို့သာ ရေးသည်
+  console.error('[error]', req.method, req.originalUrl, err instanceof Error ? (err.stack || err.message) : err);
+  res.status(500).json({ error: 'Server error' });
 });
 
-const PORT = parseInt(process.env.PORT || '3001', 10);
+let PORT = parseInt(process.env.PORT || '3001', 10);
+// 🔧 Guard — PORT=0 / မမှန်ကန်တဲ့ တန်ဖိုး (ဥပမာ desktop app environment က inject လုပ်တာ)
+// ဆိုလိုင် server က random port မှာ ပြေးပြီး Vite proxy (localhost:3001) ချိတ်မိမှာ မဟုတ် →
+// browser မှ API request အားလုံး 500 ဖြစ်သည် (login "Request failed (500)") — default 3001 ကို ပြန်သုံးသည်
+if (!PORT || PORT <= 0 || PORT > 65535) {
+  console.warn(`[port] invalid PORT="${process.env.PORT}" — falling back to 3001`);
+  PORT = 3001;
+}
 // test-only — SKIP_RATE_LIMITS=1 ဖြင့် rate limit / brute-force lock အားလုံး ကျော်သည်
-if (process.env.SKIP_RATE_LIMITS === '1') globalThis.__skipRateLimits = true;
+if (process.env.SKIP_RATE_LIMITS === '1') {
+  globalThis.__skipRateLimits = true;
+  // 🔐 M-2 — ဤ flag သည် test အတွက်သာ — production တွင် မှားဖွင့်မိပါက rate-limit / brute-force
+  // lock အားလုံး ပိတ်သွားသည် → boot ချိန်တွင် သိသာစွာ သတိပေးသည်
+  if (process.env.NODE_ENV === 'production') {
+    console.warn('🚨🔴 [SECURITY] SKIP_RATE_LIMITS=1 ကို PRODUCTION တွင် ဖွင့်ထားသည် — rate limit / brute-force lock အားလုံး ပိတ်နေသည်! server/.env မှ ချက်ချင်း ဖယ်ပါ။');
+  } else {
+    console.warn('⚠️ [SECURITY] SKIP_RATE_LIMITS=1 ဖွင့်ထားသည် — rate limits ပိတ်နေသည် (test-only). Production တွင် ဘယ်တော့မှ မဖွင့်ပါနှင့်။');
+  }
+}
+// 🔐 M-5 — settings-table secrets encryption-at-rest (lib/secretCrypto.js) —
+// key မချိတ်ရသေးလျှင် ရပ်မနေပါ (backward compatible) — plaintext ဆက်သိမ်းပြီး သတိပေးသည်။
+// key ချိတ်ပြီးပါက SMTP/Telegram/MEGA/Gemini/ZIP-password များကို AES-256-GCM ဖြင့် သိမ်းသည်။
+// ဖန်တီးရန်: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+if (!encryptionKeyConfigured()) {
+  const msg = '⚠️ [SECURITY] SETTINGS_ENCRYPTION_KEY မချိတ်ရသေး — settings secrets (smtp_pass/tg_token/mega_password/gemini_api_key/zip_password) ကို plaintext သိမ်းနေမည် (M-5)။ server/.env တွင် key ထည့်ပါ။';
+  if (process.env.NODE_ENV === 'production') console.warn('🚨🔴 ' + msg);
+  else console.warn(msg);
+}
+// 🔐 M-11 — register CAPTCHA — TURNSTILE keys မချိတ်ရသေးလျှင် (production) သတိပေးသည် —
+// public register endpoint သည် bot account mass-creation ခံရနိုင်သည် (rate limit 30/hr/IP ရှိသော်လည်း)
+if (!captchaEnabled() && process.env.NODE_ENV === 'production') {
+  console.warn('🚨🟡 [SECURITY] TURNSTILE_SITE_KEY / TURNSTILE_SECRET_KEY မချိတ်ရသေး — public register တွင် CAPTCHA ပိတ်နေသည် (M-11) — bot account mass-creation ခံရနိုင်သည်။');
+}
 
 
 
@@ -542,6 +649,11 @@ async function start() {
   // AUTO_SETUP=true (Render / GitHub Actions Lighthouse စသည့် fresh DB) — boot ချိန်တွင်
   // schema + admin + defaults ကို idempotent လုပ်ပေးသည် (CI: lighthouse.yml က empty postgres ပေးသည်)
   if (process.env.AUTO_SETUP === 'true') {
+    // 🔐 M-2 — AUTO_SETUP=true သည် CI/fresh-DB အတွက်သာ — production တွင် boot ချိန်တိုင်း
+    // schema reset/ensure လုပ်နိုင်သည် → warning
+    if (process.env.NODE_ENV === 'production') {
+      console.warn('🚨🔴 [SECURITY] AUTO_SETUP=true ကို PRODUCTION တွင် ဖွင့်ထားသည် — boot ချိန်တိုင်း schema ensure/reset လုပ်သည်! server/.env မှ ဖယ်ပါ။');
+    }
     try {
       console.log('[auto-setup] AUTO_SETUP=true — ensuring schema + defaults…');
       await ensureSetup();
@@ -588,6 +700,8 @@ async function start() {
     // (plan_expiry_notifications ဇယားက duplicate မပို့စေရန် ကာကွယ်သည် — server restart ဖြစ်လျှင်လည်း လွတ်သွားသော သတိပေးချက် ရှိလျှင် ပို့ပေးသည်)
     runPlanExpiryReminders().catch(() => {});
     setInterval(() => runPlanExpiryReminders().catch(() => {}), 60 * 60 * 1000);
+    // View-log အဟောင်းများ ရှင်းလင်း — ၆ နာရီတစ်ခါ (L-7 — ယခင် 5%-probability နည်း အစား background job)
+    startViewLogCleanup();
   });
   // Graceful shutdown — MEGA session cleanup
   const shutdown = () => { console.log('shutting down…'); closeMega(); process.exit(0); };

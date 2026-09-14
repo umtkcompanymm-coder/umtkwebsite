@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { query, q1 } from '../db.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, revokeUserSessions } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
 import { isPrimaryAdmin, setZipPassword } from '../lib/zipPassword.js';
@@ -298,9 +298,12 @@ router.put('/users/:id', requirePerm('users.manage'), async (req, res) => {
 router.post('/users/:id/reset-password', requirePerm('users.manage'), async (req, res) => {
   const b = req.body || {};
   if (!b.password || b.password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  const targetId = parseInt(req.params.id, 10);
   const hash = await bcrypt.hash(b.password, 10);
-  await q1('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, parseInt(req.params.id, 10)]);
-  await logActivity(req.user, 'reset_password', 'user', parseInt(req.params.id, 10));
+  await q1('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, targetId]);
+  // 🔐 M-1 — admin က စကားဝှက် ပြန်သတ်မှတ်ပြီးနောက် ထို user ၏ session + remember-device tokens အားလုံး ရုပ်သိမ်း
+  await revokeUserSessions(targetId);
+  await logActivity(req.user, 'reset_password', 'user', targetId);
   // အဓိက admin ၏ စကားဝှက်ကို reset လုပ်ပါက backup ZIP password ကိုလည်း ထပ်တူပြုသည်
   if (await isPrimaryAdmin(parseInt(req.params.id, 10))) await setZipPassword(b.password);
   res.json({ ok: true });

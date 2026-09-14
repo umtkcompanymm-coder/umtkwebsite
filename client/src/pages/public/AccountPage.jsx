@@ -8,6 +8,8 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { useFavorites } from '../../hooks/useFavorites.js';
 import { api, timeAgo } from '../../api.js';
+// 🔐 M-11 — register CAPTCHA (Cloudflare Turnstile) — key မချိတ်ရသေးလျှင် ပိတ် (ဘာမှ မပြ)
+import TurnstileBox from '../../components/TurnstileBox.jsx';
 
 const Icon = ({ d, size = 18 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
@@ -58,6 +60,8 @@ export default function AccountPage() {
   const [regPhone, setRegPhone] = useState('');
   const [regPw, setRegPw] = useState('');
   const [regPw2, setRegPw2] = useState('');
+  // 🔐 M-11 — Turnstile token (invisible widget — server က siteverify ဖြင့် စစ်သည် · ပိတ်ထားလျှင် '')
+  const [captchaToken, setCaptchaToken] = useState('');
   const [searches, setSearches] = useState([]);
   const [inquiries, setInquiries] = useState([]);
 
@@ -122,6 +126,8 @@ export default function AccountPage() {
       await api.post('/api/auth/register', {
         full_name: regName.trim(), email: regEmail.trim(), phone: regPhone.trim(),
         password: regPw, account_type: 'customer',
+        // 🔐 M-11 — gate ဖွင့်ထားလျှင် Turnstile token ပါသည် · ပိတ်ထားလျှင် မပါ (server က မစစ်တော့)
+        'cf-turnstile-response': captchaToken || undefined,
       });
       setMsg(t('အကောင့် ဖွင့်ပြီးပါပြီ — ကြိုဆိုပါသည်'));
       setMode('login');
@@ -320,6 +326,8 @@ export default function AccountPage() {
               <button className="pl-btn" disabled={busy} type="submit">
                 {busy ? '…' : t('အကောင့် ဖွင့်မည်')}
               </button>
+              {/* 🔐 M-11 — Turnstile (invisible) — keys မချိတ်ရသေးလျင် ဘာမှ မပြ */}
+              <TurnstileBox onToken={setCaptchaToken} />
               <div className="pl-note">
                 <span>{t('အကောင့်ရှိပြီးသားလား?')}</span>
                 <button type="button" className="btn-link" onClick={() => { setMode('login'); setError(''); }}>{t('ဝင်ရန်')}</button>
