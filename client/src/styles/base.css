@@ -1629,7 +1629,9 @@ pre { max-width: 100%; overflow-x: auto; }
   background: transparent;
   border: none;
   border-radius: 8px;
-  color: var(--brand);
+  /* a11y (WCAG AA 4.5:1) — var(--brand) တိုက်ရိုက်သုံးလျှင် fresh setup primary sky #0284c7 သည် အဖြူပေါ် 4.09:1 သာ
+     (Lighthouse CI axe color-contrast fail) — map.css chip နည်းတူ နက်သောအရောင်နှင့် ရောသည် (theme မည်သည့်အရောင်ပဲ ဖြစ်စေ AA) */
+  color: color-mix(in srgb, var(--brand) 62%, #0f172a);
   font-size: 13px; font-weight: 600;
   font-family: inherit;
   line-height: 1.4;
@@ -1639,10 +1641,13 @@ pre { max-width: 100%; overflow-x: auto; }
 }
 .btn-link:hover {
   background: color-mix(in srgb, var(--brand) 8%, transparent);
-  color: var(--brand-600, var(--brand));
+  color: color-mix(in srgb, var(--brand) 52%, #0f172a);
 }
 .btn-link:active { transform: translateY(0.5px); }
 .btn-link:disabled { opacity: 0.5; cursor: not-allowed; }
+/* dark mode — နက်ရောင် mix က dark bg ပေါ် ဆုံးရှုံးသဖြင့် light brand-readable (#e2e8f0) ပြန်သုံး */
+.dark-mode .btn-link { color: var(--brand-readable); }
+.dark-mode .btn-link:hover { color: #fff; }
 .pl-terms svg { flex: 0 0 auto; margin-top: 1px; color: var(--success); }
 
 .pl-note { display: flex; justify-content: center; gap: 10px; margin-top: 18px; font-size: 12.5px; }
