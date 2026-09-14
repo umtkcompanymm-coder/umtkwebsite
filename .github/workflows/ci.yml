@@ -83,3 +83,26 @@ jobs:
 
       - name: Audit all dependency trees (root/server/client, with allowlist)
         run: node scripts/audit-allowlist.mjs
+
+  # Audit-report PDF freshness guard: docs/Audit-Report-2026-09-09.md ကို ပြင်ပြီး
+  # PDF regenerate မလုပ်ရသေးလျှင် (PDF commit က md commit ထက် အဟောင်းဖြစ်နေလျှင်) CI က ဖမ်းသည်။
+  # npm install မလို (node:child_process သာ သုံးသည်) — job တစ်ခုလုံး ~5s။
+  # Docs: server/scripts/check-audit-pdf.mjs · regenerate: cd server && npm run pdf:audit
+  audit-pdf-fresh:
+    name: Audit PDF freshness (md ↔ pdf)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout (full history — last-touch commit dates အတွက်)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Check PDF is not older than the markdown source
+        working-directory: server
+        run: npm run test:pdf

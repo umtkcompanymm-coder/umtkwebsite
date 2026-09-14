@@ -1,5 +1,8 @@
-// One-off: render docs/Audit-Report-2026-09-09.md → Burmese PDF (Pyidaungsu font)
-// Usage: node server/scripts/gen-audit-pdf.mjs
+// Render docs/Audit-Report-2026-09-09.md → Burmese PDF (Pyidaungsu font)
+// Usage:
+//   npm run pdf:audit            (server/ ထဲမှ) — md မှ PDF အသစ် ဆွဲ
+//   node scripts/gen-audit-pdf.mjs
+// CI freshness check — scripts/check-audit-pdf.mjs က `mdToHtml()` ကို ပြန်သုံးသည်
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -10,9 +13,6 @@ const MD = path.join(ROOT, 'docs', 'Audit-Report-2026-09-09.md');
 const FONT = path.join(ROOT, 'server', 'assets', 'fonts', 'Pyidaungsu-2.5.3_Regular.ttf');
 const OUT = path.join(ROOT, 'docs', 'Audit-Report-2026-09-09.pdf');
 
-// Windows checkout တွင် CRLF ဖြစ်နိုင်သဖြင့် — `.*`+`$` regex များ မကိုက်မီ LF သို့ သမဝါယမ (normalize)
-const md = readFileSync(MD, 'utf8').replace(/\r\n/g, '\n');
-
 // minimal markdown → HTML
 function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 function inline(s) {
@@ -20,44 +20,53 @@ function inline(s) {
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
     .replace(/`([^`]+)`/g, '<code>$1</code>');
 }
-const lines = md.split('\n');
-let html = '';
-let inTable = false, inList = false;
-for (let i = 0; i < lines.length; i++) {
-  const l = lines[i];
-  if (l.startsWith('|') && l.endsWith('|') && inTable) {
-    const cells = l.split('|').slice(1, -1).map((c) => c.trim());
-    if (cells.every((c) => /^:?-{2,}:?$/.test(c))) continue;
-    html += '<tr>' + cells.map((c) => `<td>${inline(c)}</td>`).join('') + '</tr>';
-    continue;
-  }
-  if (l.startsWith('|')) {
+
+// Windows checkout တွင် CRLF ဖြစ်နိုင်သဖြင့် — `.*`+`$` regex များ မကိုက်မီ LF သို့ သမဝါယမ (normalize)
+export function mdToHtml(mdRaw) {
+  const md = String(mdRaw ?? '').replace(/\r\n/g, '\n');
+  const lines = md.split('\n');
+  let html = '';
+  let inTable = false, inList = false;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (l.startsWith('|') && l.endsWith('|') && inTable) {
+      const cells = l.split('|').slice(1, -1).map((c) => c.trim());
+      if (cells.every((c) => /^:?-{2,}:?$/.test(c))) continue;
+      html += '<tr>' + cells.map((c) => `<td>${inline(c)}</td>`).join('') + '</tr>';
+      continue;
+    }
+    if (l.startsWith('|')) {
+      if (inList) { html += '</ul>'; inList = false; }
+      inTable = true;
+      html += '<table><thead><tr>' + l.split('|').slice(1, -1).map((c) => `<th>${inline(c.trim())}</th>`).join('') + '</tr></thead><tbody>';
+      continue;
+    }
+    if (inTable) { html += '</tbody></table>'; inTable = false; }
+    if (/^#{1,3} /.test(l)) {
+      if (inList) { html += '</ul>'; inList = false; }
+      const m = l.match(/^(#{1,3}) (.*)$/);
+      const lvl = m[1].length;
+      html += `<h${lvl}>${inline(m[2])}</h${lvl}>`;
+      continue;
+    }
+    if (/^- /.test(l)) {
+      if (!inList) html += '<ul>';
+      inList = true;
+      html += `<li>${inline(l.slice(2))}</li>`;
+      continue;
+    }
     if (inList) { html += '</ul>'; inList = false; }
-    inTable = true;
-    html += '<table><thead><tr>' + l.split('|').slice(1, -1).map((c) => `<th>${inline(c.trim())}</th>`).join('') + '</tr></thead><tbody>';
-    continue;
+    if (l.trim() === '') continue;
+    if (l.startsWith('> ')) { html += `<blockquote>${inline(l.slice(2))}</blockquote>`; continue; }
+    html += `<p>${inline(l)}</p>`;
   }
-  if (inTable) { html += '</tbody></table>'; inTable = false; }
-  if (/^#{1,3} /.test(l)) {
-    if (inList) { html += '</ul>'; inList = false; }
-    const m = l.match(/^(#{1,3}) (.*)$/);
-    const lvl = m[1].length;
-    html += `<h${lvl}>${inline(m[2])}</h${lvl}>`;
-    continue;
-  }
-  if (/^- /.test(l)) {
-    if (!inList) html += '<ul>';
-    inList = true;
-    html += `<li>${inline(l.slice(2))}</li>`;
-    continue;
-  }
-  if (inList) { html += '</ul>'; inList = false; }
-  if (l.trim() === '') continue;
-  if (l.startsWith('> ')) { html += `<blockquote>${inline(l.slice(2))}</blockquote>`; continue; }
-  html += `<p>${inline(l)}</p>`;
+  if (inTable) html += '</tbody></table>';
+  if (inList) html += '</ul>';
+  return html;
 }
-if (inTable) html += '</tbody></table>';
-if (inList) html += '</ul>';
+
+const md = readFileSync(MD, 'utf8');
+const html = mdToHtml(md);
 
 const full = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
 @font-face { font-family: 'Pyidaungsu'; src: url('file:///${FONT.replace(/\\/g, '/')}'); font-weight: normal; }

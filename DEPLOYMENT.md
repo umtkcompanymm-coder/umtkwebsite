@@ -277,6 +277,8 @@ EOF
 ## 🧾 Deploy-time Security Checklist (Audit #6 / #10)
 
 > Audit Report ၏ Production Checklist အသုံးအနှုန်းများ — deploy လုပ်တိုင်း ဤစာရင်းအတိုင်း စစ်ပါ။
+>
+> ⚡ **SSH ဝင်ပြီး copy-paste လုပ်ရလွယ်သော command runbook** — [docs/Deploy-Runbook.md](docs/Deploy-Runbook.md) (#6/#10/#17 + one-shot summary script)
 
 ### #6 — Environment config (JWT_SECRET · DB_SSL · SITE_URL/SITE_URLS)
 

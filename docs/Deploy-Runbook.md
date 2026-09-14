@@ -1,0 +1,86 @@
+# 🚀 Deploy Runbook — Checklist #6 / #10 / #17 (server ပေါ် လက်တွေ့ စစ်ရန်)
+
+> SSH ဝင်ပြီး အစီအစဉ်တိုင်း copy-paste လုပ်ပါ · `DOMAIN` ကို သင့် domain ဖြင့် အစားထိုးပါ ·
+> App path `/opt/realestate` (တခြားနေရာ ထားလျှင် လိုက်ပြောင်းပါ) · အသေးစိတ် — `DEPLOYMENT.md` "Deploy-time Security Checklist"
+
+```bash
+DOMAIN=umtkrealestate.com          # 👈 ပြင်ပါ
+APP=/opt/realestate
+```
+
+## 0️⃣ အရင်ဆုံး — App ရှင်သန်မှု
+
+```bash
+pm2 status | grep re-app                          # 🟢 online
+curl -sk https://$DOMAIN/api/health               # {"ok":true,...}
+pm2 logs re-app --lines 200 --nostream | grep -iE "warn|error"   # warning များ ဖတ် (အောက်မှာ ဆက်စစ်)
+```
+
+## 1️⃣ Checklist #6 — Environment config
+
+```bash
+# JWT_SECRET — setup.sh က auto-generate လုပ်ပြီးသား ဖြစ်ရမည် (hex 96 chars)
+grep '^JWT_SECRET=' $APP/server/.env | wc -c      # ≥ 100 ရမည် (နည်း/ပျောက်နေလျှင် fail-fast boot မဝင်)
+
+# SITE_URL / SITE_URLS — https:// နှင့် စရမည်
+grep -E '^SITE_URL' $APP/server/.env              # https://$DOMAIN · https://www.$DOMAIN
+
+# SETTINGS_ENCRYPTION_KEY (M-5) — မရှိသေးလျှင် ထည့်ပါ (⚠️ တစ်ကြိမ် သတ်မှတ်ပြီး မပြောင်းပါနှင့်)
+grep -c '^SETTINGS_ENCRYPTION_KEY=' $APP/server/.env          # 0 ဆိုလျှင် အောက်မှ key ဖြင့် ထည့်
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # key ဖန်တီး → .env ထဲ ထည့်
+pm2 logs re-app --nostream --lines 300 | grep -i "SETTINGS_ENCRYPTION_KEY"    # restart ပြီး warning မထွက်ရမည်
+
+# TURNSTILE keys (M-11) — server ၂ ခု + client build ၁ ခု
+grep -E '^TURNSTILE_(SITE|SECRET)_KEY=' $APP/server/.env      # နှစ်ခုလုံး ရှိရမည် (#17 ဖွင့်ထားပါက)
+grep '^VITE_TURNSTILE_SITE_KEY=' $APP/client/.env             # client build က ဤ var ဖြင့် တည်ဆောက်ရမည်
+```
+
+**.env ပြင်ပြီးတိုင်း** → `pm2 restart re-app` · client env ပြောင်းလျှင် client ကို **build အသစ်** deploy ရမည်။
+
+## 2️⃣ Checklist #10 — HTTPS-only + HSTS
+
+```bash
+# HTTP → HTTPS redirect (setup.sh --with-ssl က certbot --redirect ဖြင့် စီစဉ်ပြီးသား ဖြစ်ရမည်)
+curl -sI http://$DOMAIN | head -3                 # HTTP/1.1 301 · Location: https://$DOMAIN/ ရမည်
+
+# HSTS header — ⚠️ TRUST_PROXY=true မထားလျှင် မထွက်ပါ (helmet က secure request မှသာ ပြန်သည်)
+grep '^TRUST_PROXY=' $APP/server/.env             # true ဖြစ်ရမည် (rate-limit IP မှန်ရန်လည်း လို)
+pm2 restart re-app                                # ပြောင်းလျှင် restart
+curl -skI https://$DOMAIN | grep -i strict        # strict-transport-security: max-age=… ရမည်
+
+# လက်မှတ် auto-renewal (90 ရက်)
+systemctl list-timers | grep certbot              # timer ရှိရမည်
+sudo certbot renew --dry-run                      # success ရမည်
+```
+
+## 3️⃣ Checklist #17 — Turnstile live keys
+
+```bash
+# config endpoint — keys ချိတ်ထားလျှင် on:true ပြန်ရမည် (boot တစ်ကြိမ် ဖတ်သဖြင့် restart လိုနိုင်)
+curl -sk https://$DOMAIN/api/auth/captcha-config  # {"on":true,"siteKey":"0x4…"} ရမည်
+
+# fail-closed စမ်းသပ် — CAPTCHA ဖွင့်ထားစဉ် token မပါ register → 400 captcha_failed ရမည်
+curl -sk -X POST https://$DOMAIN/api/auth/register \
+  -H 'Content-Type: application/json' -d '{"full_name":"probe"}' | head -c 120
+
+# browser စမ်းသပ် — register form ဖွင့် → DevTools Network တွင် challenges.cloudflare.com request မြင်ရမည်
+```
+
+> Keys မချိတ်ရသေးလျှင် `on:false` — register CAPTCHA ပိတ် (bot ခံရနိုင်) — Cloudflare Dashboard (free) မှ live keys ယူပါ။
+
+## 4️⃣ One-shot summary — အားလုံး တစ်ပြိုင်တည်း
+
+```bash
+bash -c '
+echo "== 1.health ==";  curl -sk https://'$DOMAIN'/api/health | head -c 60; echo
+echo "== 2.redirect =="; curl -sI http://'$DOMAIN' | grep -i "^location"
+echo "== 3.hsts ==";    curl -skI https://'$DOMAIN' | grep -i strict
+echo "== 4.captcha =="; curl -sk https://'$DOMAIN'/api/auth/captcha-config | head -c 100; echo
+echo "== 5.env (6 ရမည်) =="; grep -cE "^(JWT_SECRET|SITE_URL|TRUST_PROXY|SETTINGS_ENCRYPTION_KEY|TURNSTILE_SITE_KEY|TURNSTILE_SECRET_KEY)=" '$APP'/server/.env'
+```
+
+**အစိမ်း အားလုံးရှိမှ deploy ပြီးမြောက်ပါသည်** — `{ok:true}` · `Location: https://` · `max-age` · `on:true` · `6`
+
+---
+
+*Runbook — audit checklist #6/#10/#17 လက်တွေ့ စစ်ဆေးရန် (2026-09-14) · အသေးစိတ် ရှင်းလင်းချက် — `DEPLOYMENT.md`*
