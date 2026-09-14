@@ -5,6 +5,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import bcrypt from 'bcryptjs';
 import { pool } from '../db.js';
+// 🔐 M-5 — seed စဉ် zip_password ကို စာဝှက်သိမ်းရန် (SETTINGS_ENCRYPTION_KEY မချိတ်ရသေးလျှင် plaintext passthrough)
+import { encryptSecret } from './secretCrypto.js';
 import { runMigrations } from '../migrations/runner.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
