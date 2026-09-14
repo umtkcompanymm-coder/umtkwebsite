@@ -63,6 +63,49 @@
 }
 .site-links .admin-link svg { width: 17px; height: 17px; }
 .site-links .admin-link:hover { background: var(--brand); color: #fff; text-decoration: none; }
+
+/* 🔔 CustomerBell — public site notification bell (customer ဝင်ထားလျှင်) ·
+   admin-link pill နှင့် တစ်မျိုးတည်း ချိန်ညှိ */
+.cust-bell {
+  position: relative; margin-left: 6px;
+  border: 1.5px solid var(--brand); color: var(--brand-600);
+  border-radius: 999px; padding: 7px 10px;
+  background: var(--brand-50); cursor: pointer;
+  display: inline-flex; align-items: center;
+  transition: background .15s ease, color .15s ease;
+}
+.cust-bell svg { width: 17px; height: 17px; display: block; }
+.cust-bell:hover { background: var(--brand); color: #fff; }
+.cust-bell-badge {
+  position: absolute; top: -5px; right: -5px;
+  min-width: 17px; height: 17px; padding: 0 4px;
+  background: var(--danger, #dc2626); color: #fff;
+  border-radius: 999px; font-size: 11px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+}
+.cust-bell-panel {
+  position: fixed; top: 64px; right: 16px; width: min(360px, calc(100vw - 24px));
+  max-height: min(480px, calc(100vh - 90px)); overflow: auto; z-index: 9999;
+  background: var(--surface, #fff); color: var(--text-1, #0f172a);
+  border: 1px solid var(--border-2, rgba(148,163,184,.35)); border-radius: 14px;
+  box-shadow: 0 12px 40px rgba(15, 23, 42, .18);
+  opacity: 0; transform: translateY(-6px); pointer-events: none;
+  transition: opacity .16s ease, transform .16s ease;
+}
+.cust-bell-panel.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
+.cust-bell-head {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 12px; border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; background: var(--surface, #fff); z-index: 1;
+}
+.cust-bell-head svg { width: 16px; height: 16px; color: var(--brand-600); }
+.cust-bell-body { padding: 6px 0; }
+.cust-bell-item {
+  padding: 9px 12px; cursor: pointer; transition: background .12s ease;
+}
+.cust-bell-item:hover { background: var(--bg-2, rgba(148,163,184,.08)); }
+.dark-mode .cust-bell-panel { background: var(--surface-2, #1e293b); color: var(--text-1); }
+.dark-mode .cust-bell-head { background: var(--surface-2, #1e293b); }
 .site-links .lang-toggle {
   margin-left: 6px;
   border: 1.5px solid var(--border, #cbd5e1);
@@ -1267,6 +1310,28 @@
 }
 
 .site-filters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 22px; }
+
+/* 🔔 + 💾 Listing tools — ချုံ့ထားချိန် slim pill ၂ လုံး တစ်တန်းတည်း (ဗလာ card ကြီး ၂ ခု မဆင်ရန်) ·
+   နှိပ်လျှင် ကိုယ့်အောက်မှာ compact panel ချဲ့ · panel ပွင့်နေချိန် တစ်တန်းလုံး ဒေါင်လိုက် စီ */
+.listing-tools { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 18px; }
+.listing-tools > .tool-panel + .tool-pill, .listing-tools > .tool-pill + .tool-panel { margin-top: 0; }
+.listing-tools .tool-panel { flex-basis: 100%; }
+.tool-pill {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 8px 16px; border-radius: 999px;
+  border: 1px solid var(--border-2, rgba(148,163,184,.35));
+  background: var(--surface-2, rgba(148,163,184,.08));
+  color: var(--text-1, inherit); font: inherit; font-weight: 600; font-size: .95em;
+  cursor: pointer; transition: border-color .15s ease, background .15s ease;
+}
+.tool-pill:hover { border-color: var(--brand, #f59e0b); background: color-mix(in srgb, var(--brand, #f59e0b) 8%, transparent); }
+.tool-pill[aria-expanded="true"] { border-color: var(--brand, #f59e0b); background: color-mix(in srgb, var(--brand, #f59e0b) 10%, transparent); }
+.tool-caret { opacity: .6; font-size: .8em; }
+.tool-panel {
+  flex-basis: 100%; padding: 14px 16px; border-radius: 12px;
+  border: 1px solid var(--border-2, rgba(148,163,184,.35));
+  background: var(--surface-2, rgba(148,163,184,.06));
+}
 /* Mobile — admin filter bar ကဲ့သို့ dropdown/input အကုန် အကျယ်တူ ညီညာသော ၂ ကော်လံ၊
    ရှာဖွေရန် box က အပြည့် ၁ တန်း (mixed flex-basis 120-220px ကြောင့် row အလိုက်
    အကျယ်မညီတာကို ရှောင် — 320/414/480px စသည်တွင် မညီသော rows တွေ့ခဲ့) */

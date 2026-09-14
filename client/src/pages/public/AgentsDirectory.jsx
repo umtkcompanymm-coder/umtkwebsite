@@ -12,13 +12,24 @@ export default function AgentsDirectory() {
   const [items, setItems] = useState(null);
   const [error, setError] = useState('');
   const [tick, setTick] = useState(0);
+  // 🔍 Filter/sort — q (ရှာ) · verified · sort = listings|views|newest|name
+  const [q, setQ] = useState('');
+  const [verified, setVerified] = useState(false);
+  const [sort, setSort] = useState('listings');
 
   useEffect(() => {
     setError('');
-    api.get('/api/public/agents')
-      .then((r) => setItems(r.items || []))
-      .catch((e) => setError(e.message || 'Error'));
-  }, [tick]);
+    const p = new URLSearchParams();
+    if (q.trim()) p.set('q', q.trim());
+    if (verified) p.set('verified', '1');
+    p.set('sort', sort);
+    const timer = setTimeout(() => {
+      api.get(`/api/public/agents?${p.toString()}`)
+        .then((r) => setItems(r.items || []))
+        .catch((e) => setError(e.message || 'Error'));
+    }, q ? 300 : 0); // typing အတွင်း request ဖြုန်မှု ရှောင်ရန် debounce
+    return () => clearTimeout(timer);
+  }, [tick, q, verified, sort]);
 
   const retry = useCallback(() => { setItems(null); setTick((n) => n + 1); }, []);
 
@@ -35,6 +46,28 @@ export default function AgentsDirectory() {
       <p className="muted text-sm" style={{ marginTop: 6 }}>
         {t('ပြင်ပ Company/Agency/Agent များ — ⭐ Paid အကျိုးဆောင်ကို ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်သည်')}
       </p>
+
+      {/* 🔍 Filter bar — ရှာ + verified + sort */}
+      <div className="row" style={{ gap: 10, flexWrap: 'wrap', marginTop: 14, alignItems: 'center' }}>
+        <input
+          className="input"
+          style={{ flex: '1 1 200px', maxWidth: 300 }}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={t('အကျိုးဆောင်/ကုမ္ပဏီ ရှာရန်…')}
+          aria-label={t('အကျိုးဆောင် ရှာရန်')}
+        />
+        <label className="row" style={{ gap: 6, alignItems: 'center', cursor: 'pointer' }}>
+          <input type="checkbox" checked={verified} onChange={(e) => setVerified(e.target.checked)} />
+          <span className="text-sm">✔️ {t('အတည်ပြုပြီးသား')}</span>
+        </label>
+        <select className="input" style={{ width: 'auto' }} value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('စီစဉ်ရန်')}>
+          <option value="listings">🏆 {t('စာရင်း အများဆုံး')}</option>
+          <option value="views">👁 {t('ကြည့်ရှုမှု အများဆုံး')}</option>
+          <option value="newest">🆕 {t('အသစ်ဆုံး')}</option>
+          <option value="name">🔤 {t('အမည်အလိုက်')}</option>
+        </select>
+      </div>
 
       {items.length === 0 ? (
         <EmptyState compact icon="🏪" title={t('အကျိုးဆောင် မရှိသေးပါ')} hint={t('မကြာမီ ထပ်ထည့်ပါမည်')} />

@@ -77,6 +77,8 @@ export default function Login() {
   const [lim, setLim] = useState(null);
   const [busy, setBusy] = useState(false);
   // register wizard — Step 1: အကောင့် · Step 2: ကုမ္ပဏီ/အေဂျင်စီ + အတည်ပြု
+  // 🎭 regType — 'customer' (default — ဝယ်သူ/ငှားသူ · field ၃ ခုသာ) | 'agent' (၂-ဆင့် wizard)
+  const [regType, setRegType] = useState('customer');
   const [regStep, setRegStep] = useState(1);
   const [reg, setReg] = useState({ full_name: '', email: '', phone: '', agency_name: '', password: '' });
   const [regShowPw, setRegShowPw] = useState(false);
@@ -96,10 +98,15 @@ export default function Login() {
     return () => clearInterval(iv);
   }, [resendCounting]);
 
-  if (!loading && user) return <Navigate to={user.role === 'agent' ? '/portal' : '/app'} replace />;
+  // 🎭 customer ဝင်ထားလျှင် /account (public site) · agent → /portal · staff/admin → /app
+  if (!loading && user) return <Navigate to={user.role === 'agent' ? '/portal' : user.role === 'customer' ? '/account' : '/app'} replace />;
 
   // 📱 phone-first register — email optional (server မှ username ကို ဖုန်းမှ ဖန်တီးသည်)
   const emailValid = !reg.email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim());
+  // Customer — field ၃ ခု (အမည် · email · စကားဝှက်) — ဖုန်း မလို (server customer flow)
+  const custValid = !!(reg.full_name.trim()
+    && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim())
+    && reg.password.length >= 8);
   const step1Valid = !!(reg.full_name.trim()
     && emailValid
     && myanmarPhoneOk(reg.phone)
@@ -176,9 +183,12 @@ export default function Login() {
     e.preventDefault();
     setError(''); setMsg(''); setBusy(true);
     try {
+      // 🎭 regType — customer = field ၃ ခု (ဖုန်း/agency မပါ) · agent = ၂-ဆင့် wizard အပြည့်အစုံ
+      const isCust = regType === 'customer';
       const res = await api.post('/api/auth/register', {
+        account_type: isCust ? 'customer' : 'agent',
         full_name: reg.full_name.trim(), email: reg.email.trim(), phone: reg.phone.trim(),
-        agency_name: reg.agency_name.trim(), password: reg.password,
+        agency_name: isCust ? '' : reg.agency_name.trim(), password: reg.password,
         // 🔐 M-11 — gate ဖွင့်ထားလျှင် Turnstile token ပါသည် · ပိတ်ထားလျှင် '' (server က မစစ်တော့)
         'cf-turnstile-response': captchaToken || undefined,
       });
@@ -191,8 +201,9 @@ export default function Login() {
         return;
       }
       // register က auto-login session cookie ထားပြီးသား — user state ကို /me မှ ပြန်ဖတ် (stale redirect ရှောင်)
-      await refreshUser();
-      navigate('/portal');
+      const u = await refreshUser();
+      // 🎭 customer → /account (bell + saved searches) · agent → /portal (listing back-office)
+      navigate(u?.role === 'customer' ? '/account' : '/portal');
     } catch (err) { applyErr(err); }
     finally { setBusy(false); }
   };
@@ -372,6 +383,58 @@ export default function Login() {
 
             {mode === 'register' && (
               <>
+                {/* 🎭 အကောင့်အမျိုးအစား — Customer (default · ဖောက်သည် အများစု) / Agent */}
+                <div className="pl-acct-types" role="radiogroup" aria-label={t('အကောင့်အမျိုးအစား')}>
+                  <button type="button" role="radio" aria-checked={regType === 'customer'}
+                    className={`pl-acct-type${regType === 'customer' ? ' active' : ''}`}
+                    onClick={() => { setRegType('customer'); setError(''); }}>
+                    <span className="pl-acct-ic">👤</span>
+                    <span className="pl-acct-name">{t('ဝယ်သူ / ငှားသူ')}</span>
+                    <span className="pl-acct-desc">{t('စာရင်းကြည့် · ❤️ သိမ်း · 🔔 အကြောင်းကြားချက်')}</span>
+                  </button>
+                  <button type="button" role="radio" aria-checked={regType === 'agent'}
+                    className={`pl-acct-type${regType === 'agent' ? ' active' : ''}`}
+                    onClick={() => { setRegType('agent'); setRegStep(1); setError(''); }}>
+                    <span className="pl-acct-ic">🏪</span>
+                    <span className="pl-acct-name">{t('ကုမ္ပဏီ / အကျိုးဆောင်')}</span>
+                    <span className="pl-acct-desc">{t('စာရင်းတင်ရန် — Portal အသုံးပြုသည်')}</span>
+                  </button>
+                </div>
+
+                {regType === 'customer' ? (
+                  /* ─── Customer — field ၃ ခု (စက္ကန့် ၃၀) ─── */
+                  <form onSubmit={submitRegister}>
+                    <div className="field">
+                      <label htmlFor="pl-c-name">{t('အမည် (အပြည့်အစုံ)')} *</label>
+                      <FIELD icon={I.user} id="pl-c-name" className="input" value={reg.full_name} onChange={set(setReg)('full_name')} autoFocus autoComplete="name" placeholder={t('ဦးမောင်မောင်')} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="pl-c-email">{t('Email')} *</label>
+                      <FIELD icon={I.mail} id="pl-c-email" className="input" type="email" value={reg.email} onChange={set(setReg)('email')} autoComplete="email" placeholder="you@example.com" />
+                      {reg.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim()) && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('Email မှန်ကန်စွာ ထည့်ပါ')}</div>}
+                    </div>
+                    <div className="field">
+                      <label htmlFor="pl-c-password">{t('စကားဝှက် (အနည်းဆုံး 8 လုံး)')} *</label>
+                      <div className="pl-input">
+                        <span className="pl-input-icon">{I.lock}</span>
+                        <input id="pl-c-password" type={regShowPw ? 'text' : 'password'} value={reg.password} onChange={set(setReg)('password')} autoComplete="new-password" placeholder="••••••••" />
+                        <button type="button" className="pl-eye" onClick={() => setRegShowPw(!regShowPw)} aria-label={regShowPw ? t('စကားဝှက် ဖွက်ရန်') : t('စကားဝှက် ပြရန်')}>
+                          {regShowPw ? I.eyeOff : I.eye}
+                        </button>
+                      </div>
+                    </div>
+                    <button type="submit" className="pl-btn" disabled={!custValid || busy}>
+                      {busy ? '⏳ …' : t('📝 အကောင့်ဖွင့်မည်')}
+                    </button>
+                    <div className="pl-terms">
+                      {I.check} {t('အခမဲ့ — စက္ကန့် ၃၀ အတွင်း ပြီးမည်')}
+                    </div>
+                    {/* 🔐 M-11 — Turnstile (invisible) */}
+                    <TurnstileBox onToken={setCaptchaToken} />
+                  </form>
+                ) : (
+                /* ─── Agent — ၂-ဆင့် wizard (ယခင်အတိုင်း) ─── */
+                  <>
                 {/* Step indicator */}
                 <div className="pl-steps">
                   <button type="button" aria-current={regStep === 1 ? 'step' : undefined}
@@ -446,6 +509,8 @@ export default function Login() {
                     <div className="pl-terms">
                       {I.check} {t('အကောင့်ဖွင့်ပြီးသည်နှင့် ချက်ချင်း စာရင်းတင်နိုင်သည်')}
                     </div>
+                  </>
+                )}
                   </>
                 )}
               </>

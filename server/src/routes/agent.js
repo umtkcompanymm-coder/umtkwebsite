@@ -16,6 +16,7 @@ import { logActivity } from '../lib/audit.js';
 import { recordPropertyChanges } from '../lib/history.js';
 import { makePhotoThumb } from '../lib/images.js';
 import { PHOTOS_COL, COVER_POS_COL } from '../lib/media.js';
+import { notifySavedSearchMatches } from '../lib/propertyAlerts.js';
 import { upload, UPLOAD_DIR, fixMojibake, imageToDbPayload, MAX_DB_PROPERTY_PHOTO, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import {
   pickProperty, applyPolygonAreas, findDuplicateProperty, dupMsg,
@@ -206,6 +207,8 @@ router.post('/properties', async (req, res) => {
     if (upd) row.code = upd.code;
   }
   if (body.polygon) await applyPolygonAreas(row.id, body.polygon);
+  // 🔔 Saved-search matching — စာရင်းအသစ် နှင့် ကိုက်ညီသော saved searches ရှင်များထံ in-app notification (best-effort · response မနှောင့်)
+  notifySavedSearchMatches(row).catch(() => {});
   await syncPropertyAds(req, row.id, req.body || {}, { price: row.price, currency: row.currency, agent_name: row.agent_name, agent_phone: row.agent_phone });
   await logActivity(req.user, 'agent_create_property', 'property', row.id, { code: row.code, title: row.title });
   res.status(201).json({ property: row });

@@ -224,7 +224,10 @@ export default function AdminLayout() {
   }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleMod = (id) => {
     setOpenMods((m) => {
-      const n = { ...m, [id]: !m[id] };
+      // 🎯 Accordion — module အသစ် ဖွင့်လျှင် ကျန်များ အားလုံး အလိုအလျောက် ပိတ် (toggles မှာသာ ·
+      // page navigation auto-expand က သူ့ဘာသာ ဆက်လုပ်သည်) · ပိတ်ရုံသာ နှိပ်လျှင် အားလုံး ပိတ်
+      const opening = !m[id];
+      const n = opening ? { [id]: true } : {};
       try { localStorage.setItem(LS_KEY, JSON.stringify(n)); } catch {}
       return n;
     });

@@ -57,6 +57,7 @@ const SiteAbout = lazy(() => import('./pages/public/SiteAbout.jsx'));
 const PlacementPage = lazy(() => import('./pages/public/PlacementPage.jsx'));
 const SiteKnowledge = lazy(() => import('./pages/public/SiteKnowledge.jsx'));
 const LoanCalculator = lazy(() => import('./pages/public/LoanCalculator.jsx'));
+const ComparePage = lazy(() => import('./pages/public/ComparePage.jsx'));
 const AgentProfile = lazy(() => import('./pages/public/AgentProfile.jsx'));
 const AgentsDirectory = lazy(() => import('./pages/public/AgentsDirectory.jsx'));
 // 🏪 Public Marketplace — Agent/Company Portal (ပြင်ပ အကျိုးဆောင်များအတွက်)
@@ -161,6 +162,7 @@ export default function App() {
         <Route path="about" element={<Page><SiteAbout /></Page>} />
         <Route path="knowledge" element={<Page><SiteKnowledge /></Page>} />
         <Route path="loan-calculator" element={<Page><LoanCalculator /></Page>} />
+        <Route path="compare" element={<Page><ComparePage /></Page>} />
         <Route path="agents" element={<Page><AgentsDirectory /></Page>} />
         <Route path="agent/:id" element={<Page><AgentProfile /></Page>} />
         <Route path="ad/:placement" element={<Page><PlacementPage /></Page>} />

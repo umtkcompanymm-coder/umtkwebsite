@@ -167,6 +167,24 @@ export default function PropertyDetail() {
     } catch (e) { toast(e.message, 'error'); }
   };
 
+  // ⭐ ထိပ်တန်း (Featured) — Admin ဘက်မှ သတ်မှတ်/ဖြုတ် (ရက်စွဲ ရွေး — 30/60/90 ရက် · သို့မဟုတ် ဖြုတ်)
+  // ⭐ ထိပ်တန်း — `p` (line အောက်တွင် declare) မတိုင်မီ ဖန်တီးမိသဖြင့် TDZ crash ဖြစ်ခဲ့သည် —
+  // helper function အဖြစ် ရေး (hoisted) · render တွင် `p` ရနိုင်မှ ခေါ်သည်
+  const isFeaturedOf = (prop) => Boolean(prop?.featured_until && new Date(prop.featured_until) > new Date());
+  const toggleFeatured = async (days) => {
+    try {
+      if (days === null) {
+        await api.patch(`/api/properties/${id}/featured`, { featured_until: null });
+        toast(t('ထိပ်တန်း ဖြုတ်ပြီးပါပြီ'));
+      } else {
+        const until = new Date(Date.now() + days * 86400000).toISOString();
+        await api.patch(`/api/properties/${id}/featured`, { featured_until: until });
+        toast(t('⭐ ထိပ်တန်း သတ်မှတ်ပြီးပါပြီ'));
+      }
+      load();
+    } catch (e) { toast(e.message, 'error'); }
+  };
+
   const delMedia = async (m) => {
     if (!(await confirm({ title: t('ဖိုင် ဖျက်မည်'), message: `"${m.original_name}" ${t('ကို ဖျက်မည်လား?')}`, danger: true, okText: t('ဖျက်မည်') }))) return;
     try {
@@ -230,6 +248,7 @@ export default function PropertyDetail() {
 
   if (!data) return <PageSkeleton variant="detail" />;
   const p = data.property;
+  const isFeatured = isFeaturedOf(p); // ⭐ p declare ပြီးမှ တွက် (TDZ bug fix)
   const photos = data.media.filter((m) => m.kind === 'photo');
   const videos = data.media.filter((m) => m.kind === 'video');
   const docs = data.media.filter((m) => m.kind === 'document');
@@ -254,6 +273,17 @@ export default function PropertyDetail() {
           <button className={`btn btn-outline ${p.is_active ? '' : 'danger-outline'}`} onClick={toggleActive} title={t('Website တွင် ပြမပြ ချိန်ရန်')}>
             {p.is_active ? t('🔓 အရောင်းဖွင့်ထား') : t('🔒 အရောင်းပိတ်ထား')}
           </button>
+          {/* ⭐ ထိပ်တန်း — Admin ထိန်းချုပ်မှု (agent portal နည်းတူ) */}
+          {isFeatured ? (
+            <button className="btn btn-outline" style={{ borderColor: '#f59e0b', color: '#b45309' }} onClick={() => toggleFeatured(null)} title={`${t('ထိပ်တန်း သက်တမ်း')}: ${new Date(p.featured_until).toLocaleDateString()}`}>
+              ⭐ {t('ထိပ်တန်း ဖြုတ်ရန်')}
+            </button>
+          ) : (
+            <span className="row" style={{ gap: 4 }}>
+              <button className="btn btn-outline" onClick={() => toggleFeatured(30)} title={t('30 ရက် ထိပ်တန်း ထားမည်')}>⭐ 30d</button>
+              <button className="btn btn-outline" onClick={() => toggleFeatured(90)} title={t('90 ရက် ထိပ်တန်း ထားမည်')}>⭐ 90d</button>
+            </span>
+          )}
           <Link to={`/app/properties/${id}/edit`} className="btn btn-outline"><IconEdit /> {t('ပြင်ရန်')}</Link>
           <button className="btn btn-danger-outline" onClick={del}><IconTrash /> {t('ဖျက်ရန်')}</button>
         </div>

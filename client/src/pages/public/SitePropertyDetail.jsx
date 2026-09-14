@@ -279,6 +279,12 @@ export default function SitePropertyDetail() {
             <span className="badge badge-available">{p.purpose === 'rent' ? t('ငှားရန်') : p.purpose === 'both' ? t('ရောင်း/ငှား') : t('ရောင်းရန်')}</span>
             <span className={`badge badge-${p.type}`}>{TYPE_LABELS[p.type]}</span>
             <span className="badge badge-pending">{p.code}</span>
+            {/* 🆕 New Projects — pre-sale/တည်ဆောက်နေမှု badge */}
+            {p.project_status && (
+              <span className="badge" style={{ background: '#ede9fe', color: '#5b21b6' }}>
+                {p.project_status === 'pre_sale' ? `🏗️ ${t('ကြိုတင်အရောင်း')}` : p.project_status === 'under_construction' ? `🚧 ${t('တည်ဆောက်နေဆဲ')}` : `✅ ${t('ပြီးစီးပြီး')}`}
+              </span>
+            )}
             <span className="badge" style={{ background: 'var(--bg)', color: 'var(--text-3)' }}>🕒 {timeAgo(p.updated_at)}</span>
             <button type="button" className={`btn btn-sm ${has(p.id) ? 'btn-accent' : 'btn-outline'}`}
               onClick={() => toggle(p.id)}
@@ -340,6 +346,7 @@ export default function SitePropertyDetail() {
                 p.doc_type && { Icon: IconDoc, color: '#f87171', label: t('စာရွက်စာတမ်း'), value: p.doc_type },
                 p.price_per_sqft && Number(p.price_per_sqft) > 0 && { Icon: IconMoney, color: '#007a2d', label: t('1 sqft ဈေး'), value: `${(Number(p.price_per_sqft) / 100000).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${t('သိန်း')}` },
                 p.features && typeof p.features === 'object' && Object.keys(p.features).length > 0 && { Icon: IconSparkle, color: '#f59e0b', label: t('Features'), value: Object.entries(p.features).filter(([,v]) => v).map(([k]) => k).join(', ') },
+                p.payment_plan && { Icon: IconMoney, color: '#0ea5e9', label: t('အရစ်ကျ စနစ်'), value: p.payment_plan },
               ].filter(Boolean).map((s) => (
                 <div key={s.label} className="spec-card">
                   <span className="spec-card-icon" style={{ color: s.color }} aria-hidden="true"><s.Icon width={20} height={20} /></span>

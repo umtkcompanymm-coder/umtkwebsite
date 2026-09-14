@@ -271,12 +271,13 @@ export default function AccountPage() {
         </aside>
 
         <div className="pl-form">
+          {/* 🎭 Register ကို /login (တံခါးတစ်ခုတည်း) မှ လုပ်သည် — Customer/Agent ရွေးရန် · ဤ page က ဝင်ရန်/အကောင့် သာ */}
           <div className="pl-tabs">
-            <button type="button" className={`pl-tab${mode === 'login' ? ' active' : ''}`} onClick={() => { setMode('login'); setError(''); setMsg(''); }}>
+            <button type="button" className="pl-tab active">
               {t('ဝင်ရန်')}
             </button>
-            <button type="button" className={`pl-tab${mode === 'register' ? ' active' : ''}`} onClick={() => { setMode('register'); setError(''); setMsg(''); }}>
-              {t('အကောင့် ဖွင့်ရန်')}
+            <button type="button" className="pl-tab" onClick={() => nav('/login')}>
+              {t('အကောင့် ဖွင့်ရန်')} →
             </button>
           </div>
 
@@ -298,41 +299,15 @@ export default function AccountPage() {
               </div>
             </form>
           ) : mode === 'register' ? (
-            <form onSubmit={onRegister} noValidate>
+            /* 🎭 Register flow ကို /login (တံခါးတစ်ခုတည်း) သို့ ရွှေ့ပြီး — ဤ branch က legacy link သာ */
+            <div style={{ textAlign: 'center', padding: '20px 4px', lineHeight: 1.9 }}>
               <h2 className="pl-form-h">{t('အကောင့်အသစ် ဖွင့်မည်')}</h2>
-              <div className="field">
-                <label htmlFor="acct-reg-name">{t('အမည်')} *</label>
-                <FIELD icon={I.user} id="acct-reg-name" className="input" value={regName} onChange={(e) => setRegName(e.target.value)} autoComplete="name" placeholder={t('သင့်အမည်')} />
-              </div>
-              <div className="field">
-                <label htmlFor="acct-reg-email">Email *</label>
-                <FIELD icon={I.mail} id="acct-reg-email" className="input" type="email" value={regEmail} onChange={(e) => setRegEmail(e.target.value)} autoComplete="email" placeholder="you@example.com" />
-              </div>
-              <div className="field">
-                <label htmlFor="acct-reg-phone">{t('ဖုန်း')}</label>
-                <FIELD icon={I.phone} id="acct-reg-phone" className="input" value={regPhone} onChange={(e) => setRegPhone(e.target.value)} autoComplete="tel" placeholder="09…" />
-              </div>
-              <div className="field">
-                <label htmlFor="acct-reg-pw">{t('စကားဝှက်')} *</label>
-                <FIELD icon={I.lock} id="acct-reg-pw" className="input" type={showPw ? 'text' : 'password'} value={regPw} onChange={(e) => setRegPw(e.target.value)} autoComplete="new-password" placeholder={t('အနည်းဆုံး 8 လုံး')} />
-              </div>
-              <div className="field">
-                <label htmlFor="acct-reg-pw2">{t('စကားဝှက် ထပ်ရိုက်ပါ')} *</label>
-                <FIELD icon={I.lock} id="acct-reg-pw2" className="input" type={showPw ? 'text' : 'password'} value={regPw2} onChange={(e) => setRegPw2(e.target.value)} autoComplete="new-password" placeholder="••••••••" />
-              </div>
-              <label className="acct-showpw" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, margin: '2px 0 12px' }}>
-                <input type="checkbox" checked={showPw} onChange={(e) => setShowPw(e.target.checked)} /> {t('စကားဝှက် ပြရန်')}
-              </label>
-              <button className="pl-btn" disabled={busy} type="submit">
-                {busy ? '…' : t('အကောင့် ဖွင့်မည်')}
-              </button>
-              {/* 🔐 M-11 — Turnstile (invisible) — keys မချိတ်ရသေးလျင် ဘာမှ မပြ */}
-              <TurnstileBox onToken={setCaptchaToken} />
-              <div className="pl-note">
-                <span>{t('အကောင့်ရှိပြီးသားလား?')}</span>
+              <p className="text-sm muted" style={{ margin: '0 0 14px' }}>{t('အကောင့်ဖွင့်စာမျက်နှာကို /login တွင် ပေါင်းစည်းပြီးပါပြီ — Customer / ကုမ္ပဏီ ရွေးဖွင့်နိုင်သည်')}</p>
+              <Link to="/login" className="pl-btn" style={{ justifyContent: 'center' }}>{t('အကောင့်ဖွင့်ရန် သွားမည်')} →</Link>
+              <div className="pl-note" style={{ marginTop: 12 }}>
                 <button type="button" className="btn-link" onClick={() => { setMode('login'); setError(''); }}>{t('ဝင်ရန်')}</button>
               </div>
-            </form>
+            </div>
           ) : (
             <form onSubmit={onLogin} noValidate>
               <h2 className="pl-form-h">{t('ပြန်လည်ဝင်ရောက်ရန်')}</h2>
@@ -355,7 +330,7 @@ export default function AccountPage() {
               </div>
               <div className="pl-note">
                 <span>{t('အကောင့် မရှိသေးဘူးလား?')}</span>
-                <button type="button" className="btn-link" onClick={() => { setMode('register'); setError(''); }}>{t('အခမဲ့ ဖွင့်မည်')}</button>
+                <Link to="/login" className="btn-link">{t('အခမဲ့ ဖွင့်မည်')}</Link>
               </div>
             </form>
           )}

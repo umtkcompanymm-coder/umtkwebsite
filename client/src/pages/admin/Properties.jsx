@@ -79,6 +79,7 @@ const MAPPABLE_FIELDS = [
   { key: 'township', label: 'မြို့နယ် (township)' },
   { key: 'region', label: 'တိုင်း/ပြည်နယ် (region)' },
   { key: 'ward_village', label: 'ရပ်ကွက်/ကျေးရွာ (ward_village)' },
+  { key: 'street', label: 'လမ်း (street)' },
   { key: 'address', label: 'လိပ်စာ (address)' },
   { key: 'bedrooms', label: 'အိပ်ခန်း (bedrooms)' },
   { key: 'bathrooms', label: 'ရေချိုးခန်း (bathrooms)' },
@@ -103,6 +104,8 @@ const MAPPABLE_FIELDS = [
   { key: 'tags', label: 'Tags (tags)' },
   { key: 'entry_date', label: 'Data သွင်းသည့်နေ့ (entry_date)' },
   { key: 'description', label: 'ဖော်ပြချက် (description)' },
+  { key: 'project_status', label: 'Project အခြေအနေ (project_status)' },
+  { key: 'payment_plan', label: 'အရစ်ကျ စနစ် (payment_plan)' },
 ];
 
 // ---------- PDF Export — ကော်လံ ရွေးချယ်မှု (download/email မလုပ်မီ) ----------
@@ -145,6 +148,7 @@ const FIELD_ALIASES = {
   township: ['township', 'မြို့နယ်'],
   region: ['region', 'Region', 'တိုင်း'],
   ward_village: ['ward_village', 'ရပ်ကွက်/ကျေးရွာ', 'ရပ်ကွက်', 'ကျေးရွာ'],
+  street: ['street', 'လမ်း', 'လမ်းအမည်'],
   address: ['address', 'လိပ်စာ'],
   bedrooms: ['bedrooms', 'အိပ်ခန်း'],
   bathrooms: ['bathrooms', 'ရေချိုးခန်း'],
@@ -169,6 +173,8 @@ const FIELD_ALIASES = {
   tags: ['tags', 'Tags'],
   entry_date: ['entry_date', 'နေ့စွဲ', 'ရက်စွဲ', 'Dataသွင်းသည့်နေ့'],
   description: ['description', 'ဖော်ပြချက်'],
+  project_status: ['project_status', 'Project အခြေအနေ'],
+  payment_plan: ['payment_plan', 'အရစ်ကျ'],
 };
 
 // Excel headers ထဲမှ field အတွက် အကောင်းဆုံး ကိုက်ညီသော column ကို ရှာ
@@ -395,7 +401,11 @@ export default function Properties() {
       form.append('mapping', JSON.stringify(importMapping));
       const res = await api.upload('/api/properties/import', form);
       setImportResult(res);
-      if (res.created) { toast(`${t('အိမ်ခြံမြေ')} ${res.created} ${t('ခု တင်သွင်းပြီးပါပြီ')}`); load(); }
+      const parts = [`${t('တင်သွင်းပြီး')} ${res.created || 0}`];
+      if (res.duplicatesCount) parts.push(`${t('ထပ်နေ (ကျော်လိုက်)')} ${res.duplicatesCount}`);
+      if (res.errors?.length) parts.push(`${t('အမှား')} ${res.errors.length}`);
+      toast(parts.join(' · '), res.created ? 'success' : 'warning');
+      if (res.created || res.duplicatesCount) load();
     } catch (e) {
       toast(e.message, 'error');
     } finally {
@@ -772,13 +782,20 @@ export default function Properties() {
       <Modal open={showImport} onClose={resetImport}
         title={t('Excel/CSV တင်သွင်းရန်')} size="lg" footer={
           <div className="row">
-            <button className="btn btn-ghost" disabled={importBusy} onClick={resetImport}>{t('ပိတ်မည်')}</button>
-            {importStep === 2 && <button className="btn btn-outline" disabled={importBusy} onClick={() => setImportStep(1)}>{t('နောက်ပြန်')}</button>}
-            {importStep === 1
-              ? <button className="btn btn-primary" disabled={!importFile || importBusy} onClick={previewImport}>{importBusy ? t('ဖတ်နေသည်…') : t('နောက်တစ်ဆင့် →')}</button>
-              : <button className="btn btn-primary" disabled={importBusy || !importMapping.title || !!importResult?.created} onClick={doImport}>
-                  {importBusy ? t('တင်သွင်းနေသည်…') : t('တင်သွင်းမည်')}
-                </button>}
+            {/* ✅ Finished — import ပြီးပါက ဒီခလုတ်သာ ပေါ်မည် · နှိပ်လျှင် box ပိတ် */}
+            {importResult ? (
+              <button className="btn btn-primary" onClick={resetImport}>✓ {t('ပြီးပါပြီ (Finished)')}</button>
+            ) : (
+              <>
+                <button className="btn btn-ghost" disabled={importBusy} onClick={resetImport}>{t('ပိတ်မည်')}</button>
+                {importStep === 2 && <button className="btn btn-outline" disabled={importBusy} onClick={() => setImportStep(1)}>{t('နောက်ပြန်')}</button>}
+                {importStep === 1
+                  ? <button className="btn btn-primary" disabled={!importFile || importBusy} onClick={previewImport}>{importBusy ? t('ဖတ်နေသည်…') : t('နောက်တစ်ဆင့် →')}</button>
+                  : <button className="btn btn-primary" disabled={importBusy || !importMapping.title} onClick={doImport}>
+                      {importBusy ? t('တင်သွင်းနေသည်…') : t('တင်သွင်းမည်')}
+                    </button>}
+              </>
+            )}
           </div>
         }>
         <div className="stepper mb-3">
@@ -879,21 +896,52 @@ export default function Properties() {
 
         {importResult && (
           <div className="mt-4">
-            <div className={`badge ${importResult.created ? 'badge-completed' : 'badge-cancelled'}`}>
-              {t('တင်သွင်းပြီး')}: {importResult.created}
+            {/* 📊 Result summary — Upload / Duplicate / Error ရေတွက်ချက် ၃ လုံး */}
+            <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span className="badge badge-completed" style={{ fontSize: 13, padding: '6px 12px' }}>
+                ✅ {t('အသစ် တင်သွင်းပြီး')}: <b>{importResult.created || 0}</b>
+              </span>
+              <span className="badge" style={{ fontSize: 13, padding: '6px 12px', background: '#fef3c7', color: '#92400e' }}>
+                ⏭️ {t('ထပ်နေလို့ မတင်ရသေး')}: <b>{importResult.duplicatesCount ?? (importResult.duplicates || []).length}</b>
+              </span>
+              <span className={`badge ${(importResult.errors || []).length ? 'badge-cancelled' : ''}`} style={{ fontSize: 13, padding: '6px 12px', ...( !(importResult.errors || []).length && { background: 'var(--surface-2)', color: 'var(--text-2)' } ) }}>
+                ❌ {t('အမှား')}: <b>{(importResult.errors || []).length}</b>
+              </span>
             </div>
             {importResult.autoTitled > 0 && (
               <div className="text-sm mt-1" style={{ color: 'var(--brand-600)' }}>
                 ℹ️ {t('ခေါင်းစဉ် ဗလာဖြစ်နေသော')} {importResult.autoTitled} {t('ခုကို ဒေတာအရ အလိုအလျောက် ဖန်တီးပေးပါသည်')}
               </div>
             )}
-            {importResult.errors.length > 0 && (
-              <div className="mt-2">
-                <div className="bold text-sm text-2 mb-2">{t('အမှားများ')} ({importResult.errors.length}):</div>
-                {importResult.errors.slice(0, 10).map((e, i) => (
-                  <div key={i} className="text-sm" style={{ color: 'var(--danger-readable)' }}>Row {e.row}: {e.message}</div>
-                ))}
-              </div>
+            {(importResult.duplicates || []).length > 0 && (
+              <details className="mt-2">
+                <summary className="bold text-sm text-2" style={{ cursor: 'pointer' }}>
+                  ⏭️ {t('ထပ်နေသော စာရင်းများ')} ({importResult.duplicates.length}) {t('— ကြည့်ရန် နှိပ်ပါ')}
+                </summary>
+                <div className="mt-1" style={{ maxHeight: 140, overflowY: 'auto' }}>
+                  {importResult.duplicates.slice(0, 30).map((d, i) => (
+                    <div key={i} className="text-sm" style={{ color: 'var(--text-2)' }}>Row {d.row}: {d.code} — {d.title}</div>
+                  ))}
+                  {importResult.duplicates.length > 30 && (
+                    <div className="text-xs muted mt-1">{t('… နှင့် အခြား')} {importResult.duplicates.length - 30}</div>
+                  )}
+                </div>
+              </details>
+            )}
+            {(importResult.errors || []).length > 0 && (
+              <details className="mt-2">
+                <summary className="bold text-sm text-2" style={{ cursor: 'pointer', color: 'var(--danger-readable)' }}>
+                  ❌ {t('အမှားများ')} ({importResult.errors.length}) {t('— ကြည့်ရန် နှိပ်ပါ')}
+                </summary>
+                <div className="mt-1" style={{ maxHeight: 140, overflowY: 'auto' }}>
+                  {importResult.errors.slice(0, 30).map((e, i) => (
+                    <div key={i} className="text-sm" style={{ color: 'var(--danger-readable)' }}>Row {e.row}: {e.message}</div>
+                  ))}
+                  {importResult.errors.length > 30 && (
+                    <div className="text-xs muted mt-1">{t('… နှင့် အခြား')} {importResult.errors.length - 30}</div>
+                  )}
+                </div>
+              </details>
             )}
           </div>
         )}

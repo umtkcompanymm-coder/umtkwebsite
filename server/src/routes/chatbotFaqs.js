@@ -100,4 +100,65 @@ router.delete('/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---- 📚 Learning — မဖြေနိုင်သော မေးခွန်းများ (human-in-the-loop) ----
+// chatbot_logs မှ — answered=false ၏ မေးခွန်းများကို group စု၍ အကြိမ်ရေ စီပြသည်
+// Admin က — (a) အဖြေရေးပြီး one-click FAQ ထည့် · (b) dismiss (spam/မလိုအပ်)
+// ⚠️ /learning routes များကို /:id မတိုင်မီ ထားရမည် — Express က အစဉ်လိုက် ကိုက်သည်
+router.get('/learning/unanswered', async (req, res) => {
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 30));
+  const { rows } = await query(
+    `SELECT question,
+            COUNT(*)::int AS count,
+            MAX(created_at) AS last_asked,
+            MIN(created_at) AS first_asked
+     FROM chatbot_logs
+     WHERE answered = false AND dismissed = false
+       AND char_length(question) >= 4
+     GROUP BY question
+     ORDER BY count DESC, last_asked DESC
+     LIMIT $1`,
+    [limit]
+  );
+  // ရှိပြီးသား FAQ နှင့် ကိုက်ညီမှု ရှာ — keywords ထဲ ပါလျှင် "ဖြေပြီးသား" သဘော (yen FAQ ထည့်ပြီးနောက် 旧的 log များ)
+  const faqs = (await query(`SELECT id, question, keywords FROM chatbot_faqs WHERE active = true`)).rows;
+  const items = rows.map((r) => {
+    const q = r.question.toLowerCase();
+    const coveredBy = faqs.find((f) => {
+      const hay = `${f.question} ${f.keywords || ''}`.toLowerCase();
+      return q.split(/[\s၊။,!?"']+/).filter((x) => x.length >= 2).some((tok) => hay.includes(tok));
+    });
+    return { ...r, covered_by_faq: coveredBy ? { id: coveredBy.id, question: coveredBy.question } : null };
+  });
+  res.json({ items });
+});
+
+// Dismiss — spam/မလိုအပ်သော မေးခွန်း — နောက်ထပ် မပြတော့ (log ကို မဖျက် — မှတ်တမ်း ရှိနေရန်)
+router.post('/learning/dismiss', async (req, res) => {
+  const question = String(req.body?.question || '').trim().slice(0, 500);
+  if (!question) return res.status(400).json({ error: 'question required' });
+  const r = await q1(
+    `UPDATE chatbot_logs SET dismissed = true
+     WHERE question = $1 AND answered = false AND dismissed = false`,
+    [question]
+  );
+  await logActivity(req.user, 'dismiss_chatbot_question', 'chatbot_log', null, { question, updated: r?.rowCount ?? r?.count ?? 0 });
+  res.json({ ok: true });
+});
+
+// 🔥 လူကြိုက်များသော မေးခွန်းများ (answered ပါ အပါ — chips ရွေးရန် အကြံပြုချက်)
+router.get('/learning/popular', async (req, res) => {
+  const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 10));
+  const { rows } = await query(
+    `SELECT question, COUNT(*)::int AS count,
+            BOOL_OR(answered) AS ever_answered
+     FROM chatbot_logs
+     WHERE dismissed = false AND char_length(question) >= 4
+     GROUP BY question
+     ORDER BY count DESC, MAX(created_at) DESC
+     LIMIT $1`,
+    [limit]
+  );
+  res.json({ items: rows });
+});
+
 export default router;

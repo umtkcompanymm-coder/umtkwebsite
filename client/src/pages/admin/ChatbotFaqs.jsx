@@ -5,7 +5,7 @@ import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import Modal from '../../components/Modal.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 
-function FaqFormModal({ open, onClose, editing, onSaved }) {
+function FaqFormModal({ open, onClose, editing, onSaved, preset }) {
   const { t } = useLang();
   const { toast } = useToast();
   const [form, setForm] = useState({ question: '', keywords: '', answer: '', sort_order: 0, active: true });
@@ -13,7 +13,15 @@ function FaqFormModal({ open, onClose, editing, onSaved }) {
 
   useEffect(() => {
     if (open) {
-      setForm(editing
+      setForm(preset
+        ? { // 📚 learning — မေးခွန်းကို ကြိုထည့်ပြီးသား
+            question: preset.question || '',
+            keywords: preset.keywords || '',
+            answer: '',
+            sort_order: 0,
+            active: true,
+          }
+        : editing
         ? {
             question: editing.question,
             keywords: editing.keywords || '',
@@ -23,7 +31,7 @@ function FaqFormModal({ open, onClose, editing, onSaved }) {
           }
         : { question: '', keywords: '', answer: '', sort_order: 0, active: true });
     }
-  }, [open, editing]);
+  }, [open, editing, preset]);
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -86,6 +94,11 @@ export default function ChatbotFaqs() {
   const [chipBusy, setChipBusy] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState(null);
+  // 📚 Learning state — မဖြေနိုင်သော မေးခွန်းများ + လူကြိုက်များသော မေးခွန်းများ
+  const [unanswered, setUnanswered] = useState([]);
+  const [popular, setPopular] = useState([]);
+  const [showLearning, setShowLearning] = useState(true);
+  const [preset, setPreset] = useState(null); // learning မှ FAQ အသစ် ဖွင့်ရာမှာ မေးခွန်း ကြိုထည့်
 
   const load = useCallback(async () => {
     try {
@@ -101,8 +114,28 @@ export default function ChatbotFaqs() {
     } catch (e) { /* optional */ }
   }, []);
 
+  // 📚 Learning — မဖြေနိုင်သော မေးခွန်းများ + popular
+  const loadLearning = useCallback(async () => {
+    try {
+      const [u, p] = await Promise.all([
+        api.get('/api/chatbot-faqs/learning/unanswered?limit=30'),
+        api.get('/api/chatbot-faqs/learning/popular?limit=10'),
+      ]);
+      setUnanswered(u.items || []);
+      setPopular(p.items || []);
+    } catch { /* optional — table ရှိနေမှသာ */ }
+  }, []);
+
   useEffect(() => { load(); }, [load]);
   useEffect(() => { loadChips(); }, [loadChips]);
+  useEffect(() => { loadLearning(); }, [loadLearning]);
+
+  // 📚 Learning actions — FAQ အသစ် ဖွင့် (မေးခွန်း ကြိုထည့်) · dismiss
+  const openLearningFaq = (q) => { setPreset({ question: q.question, keywords: '' }); setEditing(null); setShowForm(true); };
+  const dismissQuestion = async (q) => {
+    try { await api.post('/api/chatbot-faqs/learning/dismiss', { question: q.question }); toast(t('ဖယ်ရှားပြီးပါပြီ')); loadLearning(); }
+    catch (e) { toast(e.message, 'error'); }
+  };
 
   const saveChips = async (next) => {
     setChips(next);
@@ -145,7 +178,39 @@ export default function ChatbotFaqs() {
           <h1 style={{ marginBottom: 2 }}>{t('🤖 AI Chatbot FAQ')}</h1>
           <div className="muted text-sm">{t('Website AI စကားပြော မှာ မေးတတ်တဲ့ မေးခွန်းများနှင့် အဖြေများကို စီမံရန် — သိမ်းလိုက်တာနဲ့ ချက်ချင်း သက်ရောက်ပါမည်')}</div>
         </div>
-        <button className="btn btn-primary" onClick={() => { setEditing(null); setShowForm(true); }}>{t('❓ FAQ အသစ်')}</button>
+        <button className="btn btn-primary" onClick={() => { setEditing(null); setPreset(null); setShowForm(true); }}>{t('❓ FAQ အသစ်')}</button>
+      </div>
+
+      {/* 📚 Learning — မဖြေနိုင်သော မေးခွန်းများ (human-in-the-loop) — သုံးစွဲသူ မေးသမျှ မှတ်တမ်း၊ အဖြေမဲ့များ ဒီမှာ အဖြေရေးပြီး FAQ ဖြစ်စေ */}
+      <div className="card card-pad" style={{ marginBottom: 16 }}>
+        <div className="row-between" style={{ marginBottom: unanswered.length ? 12 : 0 }}>
+          <div className="row" style={{ gap: 8 }}>
+            <h2 style={{ marginBottom: 0, fontSize: 15 }}>📚 {t('မဖြေနိုင်သော မေးခွန်းများ')}</h2>
+            {unanswered.length > 0 && <span className="badge" style={{ background: 'var(--danger)', color: '#fff' }}>{unanswered.length}</span>}
+          </div>
+          <button type="button" className="btn btn-sm btn-outline" onClick={() => setShowLearning((v) => !v)}>{showLearning ? '▴' : '▾'}</button>
+        </div>
+        {!showLearning ? null : unanswered.length === 0 ? (
+          <div className="text-sm muted" style={{ padding: '6px 2px' }}>🎉 {t('မဖြေနိုင်သော မေးခွန်း မရှိပါ — chatbot က အားလုံးကို ဖြေနိုင်နေပါသည်')}</div>
+        ) : (
+          <div className="col" style={{ gap: 8 }}>
+            {unanswered.map((q) => (
+              <div key={q.question} className="row-between" style={{ gap: 10, padding: '8px 10px', background: 'var(--bg-2, rgba(255,255,255,0.03))', borderRadius: 8, flexWrap: 'wrap' }}>
+                <div className="col" style={{ gap: 2, minWidth: 200, flex: 1 }}>
+                  <span className="text-sm">❓ {q.question}</span>
+                  <span className="text-xs muted">
+                    {t('မေးသည်')} {q.count}× · {new Date(q.last_asked).toLocaleDateString()}
+                    {q.covered_by_faq && <> · ✅ {t('FAQ ဖြင့် ဖုံးစပ်ပြီး')}: {q.covered_by_faq.question}</>}
+                  </span>
+                </div>
+                <div className="row" style={{ gap: 6 }}>
+                  <button className="btn btn-sm btn-primary" onClick={() => openLearningFaq(q)}>＋ {t('FAQ အဖြစ် ထည့်')}</button>
+                  <button className="btn btn-sm btn-outline" onClick={() => dismissQuestion(q)} title={t('Spam/မလိုအပ် — နောက်ထပ် မပြတော့')}>{t('ဖျောက်မည်')}</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="card" style={{ overflow: 'hidden' }}>
@@ -195,9 +260,10 @@ export default function ChatbotFaqs() {
 
       <FaqFormModal
         open={showForm}
-        onClose={() => { setShowForm(false); setEditing(null); }}
+        onClose={() => { setShowForm(false); setEditing(null); setPreset(null); }}
         editing={editing}
-        onSaved={() => { setShowForm(false); setEditing(null); load(); }}
+        preset={preset}
+        onSaved={() => { setShowForm(false); setEditing(null); setPreset(null); load(); loadLearning(); }}
       />
 
       {/* Suggestion chips — chat widget မှာ ပြမည့် မေးခွန်း ခလုတ်များ */}
@@ -238,6 +304,20 @@ export default function ChatbotFaqs() {
         </div>
         <div className="text-xs muted" style={{ marginTop: 8 }}>{t('"📞 ဆက်သွယ်ရန်" က အမြဲ ပထမဆုံး ပြမည် — ဖျက်၍ မရပါ')}</div>
       </div>
+
+      {/* 🔥 လူကြိုက်များသော မေးခွန်းများ — သုံးစွဲသူ အများဆုံး မေးသည်များ (chips ရွေးရန် အကြံပြုချက်) */}
+      {popular.length > 0 && (
+        <div className="card card-pad" style={{ marginTop: 16 }}>
+          <h2 style={{ marginBottom: 10, fontSize: 15 }}>🔥 {t('လူကြိုက်များသော မေးခွန်းများ')}</h2>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+            {popular.map((q) => (
+              <span key={q.question} className="ai-chip" style={{ gap: 6, cursor: 'default' }} title={q.ever_answered ? t('ဖြေနိုင်သည်') : t('မဖြေနိုင်သေး')}>
+                {q.question} <b style={{ opacity: 0.7 }}>{q.count}×</b>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
     </>
   );
 }

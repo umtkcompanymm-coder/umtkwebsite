@@ -81,6 +81,14 @@ app.use(helmet({
     },
   },
   crossOriginEmbedderPolicy: false,
+  // 🗺️ OSM tile policy (operations.osmfoundation.org/policies/tiles §3.1) — web page များမှ
+  // tile.openstreetmap.org သို့ တောင်းဆိုရာတွင် valid HTTP Referer ပါရမည်။ helmet ၏ default
+  // `Referrer-Policy: no-referrer` ဖြင့် browser က Referer လုံးဝ မပို့သဖြင့် production site
+  // (ဥပမာ www.umtkrealestate.com) မှ tile တောင်းဆိုမှု အားလုံးကို OSM က 403 "osm.wiki/Blocked"
+  // ဖြင့် ပိတ်လိုက်သည်။ `strict-origin-when-cross-origin` — same-origin တွင် အပြည့်အစုံ ·
+  // cross-origin (tile server) တွင် origin သာ (https://www.umtkrealestate.com) ပို့ —
+  // privacy ကောင်းစေရန်နှင့် OSM policy နှစ်ခုလုံး ကိုက်ညီသည်။
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
 }));
 
 // CORS — whitelist origin များသာ (site ကိုယ်တိုင် + dev server) — ကျန် origin များမှ API ခေါ်လို့မရ

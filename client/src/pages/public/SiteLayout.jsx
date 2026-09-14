@@ -8,6 +8,7 @@ import ThemeBar from '../../components/ThemeBar.jsx';
 import AIChatWidget from '../../components/AIChatWidget.jsx';
 import { IconUser, IconMenu, IconX, IconShield, IconPin, IconMoney, IconClock, IconHeart, IconGlobe, IconAgent, IconSettings } from '../../components/Icons.jsx';
 import { useFavorites } from '../../hooks/useFavorites.js';
+import CustomerBell from '../../components/CustomerBell.jsx';
 
 // Website အကြောင်းအရာ အကျယ် — Administration → ဆက်တင်မှ ရွေးနိုင်သည် (site_width)
 // --site-width ကို root မှာ inline ထားလို့ site.css ရှိ max-width အားလုံး ချက်ချင်း သက်ရောက်သည် (flash မရှိ)
@@ -81,11 +82,15 @@ export default function SiteLayout() {
             <NavLink to="/favorites" className={({ isActive }) => `nav-fav${isActive ? ' active' : ''}`} title={t('သိမ်းထားသော စာရင်းများ')}>
               <IconHeart aria-hidden="true" />{favIds.length > 0 ? <span className="fav-count">{favIds.length}</span> : null}
             </NavLink>
-            {/* ဝင်ရန် — customer ဝင်ထားလျှင် အကောင့်လင့် · မဟုတ်လျှင် ကုမ္ပဏီ/အကျိုးဆောင် Portal login (staff/admin — /login ကို တိုက်ရိုက် သုံးသည်) */}
+            {/* ဝင်ရန် — customer ဝင်ထားလျှင် 🔔 bell + အကောင့်လင့် · မဝင်ရသေးလျှင် “ဝင်ရန်” pill တစ်လုံးတည်း
+                (/login တွင် register tab — Customer/Agent ရွေးလျှင် ရသည်) */}
             {user && user.role === 'customer' ? (
-              <Link to="/account" className="admin-link" title={t('အကောင့်')}><IconUser /> {user.full_name || user.username}</Link>
+              <>
+                <CustomerBell />
+                <Link to="/account" className="admin-link" title={t('အကောင့်')}><IconUser /> {user.full_name || user.username}</Link>
+              </>
             ) : (
-              <Link to="/login" className="admin-link" title="Login"><IconUser /> {t('ဝင်ရန်')}</Link>
+              <Link to="/login" className="admin-link" title={t('ဝင်ရန် (သို့) အကောင့်ဖွင့်ရန်')}><IconUser /> {t('ဝင်ရန်')}</Link>
             )}
           </div>
           <ThemeBar topbar />
@@ -105,9 +110,12 @@ export default function SiteLayout() {
           <NavLink to="/contact" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('ဆက်သွယ်ရန်')}</NavLink>
           <NavLink to="/favorites" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}><IconHeart aria-hidden="true" /> {t('သိမ်းထားသော စာရင်းများ')}{favIds.length > 0 ? ` (${favIds.length})` : ''}</NavLink>
           {user && user.role === 'customer' ? (
-            <Link to="/account" className="admin-link" onClick={() => setMenuOpen(false)}><IconUser /> {user.full_name || user.username}</Link>
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 4px' }}><CustomerBell /><span className="text-sm muted">{t('အသိပေးချက်များ')}</span></div>
+              <Link to="/account" className="admin-link" onClick={() => setMenuOpen(false)}><IconUser /> {user.full_name || user.username}</Link>
+            </>
           ) : (
-            <Link to="/login" className="admin-link" onClick={() => setMenuOpen(false)}><IconUser /> {t('ဝင်ရန်')}</Link>
+            <Link to="/login" className="admin-link" title={t('ဝင်ရန် (သို့) အကောင့်ဖွင့်ရန်')} onClick={() => setMenuOpen(false)}><IconUser /> {t('ဝင်ရန်')}</Link>
           )}
           {/* ဘာသာစကား ပြောင်းရန် — footer မသွားရဘဲ ချက်ချင်း */}
           <div className="mobile-lang">

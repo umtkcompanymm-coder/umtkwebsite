@@ -53,6 +53,15 @@ export default function NotificationsBell() {
 
   const canFollow = can(perms, 'clients.view');
   const canInq = can(perms, 'inquiries.manage');
+  // 🔔 Customer saved-search notifications — login ဝင်ထားသူအားလုံး (staff/admin အပါအဝင် — saved search သိမ်းထားလျှင်)
+  const [savedNotifs, setSavedNotifs] = useState([]);
+  const [savedUnread, setSavedUnread] = useState(0);
+
+  const loadSaved = () => {
+    api.get('/api/saved-searches/notifications')
+      .then((r) => { setSavedNotifs(r.items || []); setSavedUnread(r.unread || 0); })
+      .catch(() => {});
+  };
 
   const loadFollow = () => {
     if (!canFollow) return;
@@ -82,9 +91,24 @@ export default function NotificationsBell() {
       .catch(() => {});
   };
 
-  const reload = () => { loadFollow(); loadInq(); };
+  const reload = () => { loadFollow(); loadInq(); loadSaved(); };
 
   useEffect(() => { reload(); }, [canFollow, canInq]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    // 🔔 Saved-search notifications — login user ရှိလျှင် ၃၀ စက္ကန့်တိုင်း စစ် (hidden tab တွင် ရပ်)
+    if (!user) return;
+    let t = null;
+    const start = () => { t = setInterval(loadSaved, 30000); };
+    const stop = () => { clearInterval(t); t = null; };
+    const onVis = () => { if (document.hidden) { stop(); } else { loadSaved(); start(); } };
+    if (!document.hidden) start();
+    document.addEventListener('visibilitychange', onVis);
+    return () => { stop(); document.removeEventListener('visibilitychange', onVis); };
+  }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const markSavedRead = async () => {
+    try { await api.post('/api/saved-searches/notifications/read', {}); loadSaved(); } catch { /* silent */ }
+  };
   useEffect(() => {
     if (!canFollow && !canInq) return;
     // F-4 — hidden tab တွင် polling ရပ် (network ဖြုန်းမှု ရှောင်ရန်) — ပြန်မြင်လျှင် ချက်ချင်း စစ်ပြီး ဆက်လည်ပတ်
@@ -112,7 +136,7 @@ export default function NotificationsBell() {
     return () => window.removeEventListener('close-notifications', close);
   }, []);
 
-  const count = followups.length + inquiries.length;
+  const count = followups.length + inquiries.length + savedUnread;
   const overdueCount = followups.filter((i) => i.due_date && i.due_date < today()).length;
 
   // Login ပြီးနောက် session တစ်ခုအတွင်း တစ်ကြိမ်သာ အလိုအလျောက် ပေါ်စေသည် — ပိတ်ပြီးသားဆိုလျှင်
@@ -134,7 +158,7 @@ export default function NotificationsBell() {
     } catch (e) { toast(e.message, 'error'); }
   };
 
-  if (!canFollow && !canInq) return null;
+  if (!canFollow && !canInq && !user) return null;
 
   return (
     <>
@@ -166,6 +190,41 @@ export default function NotificationsBell() {
         </div>
 
         <div className="followup-panel-body">
+          {/* 🔔 Saved-search matches — customer notifications */}
+          {user && <div className="noti-sec">
+            <div className="noti-sec-head">
+              <div className="row" style={{ gap: 6 }}>
+                <IconBell />
+                <span className="bold">{t('ကိုက်ညီသော စာရင်းများ')}</span>
+              </div>
+              <div className="row" style={{ gap: 6 }}>
+                {savedUnread > 0 && <span className="badge" style={{ background: 'var(--danger)', color: '#fff' }}>{t('အသစ်')} {savedUnread}</span>}
+                {savedUnread > 0 && <button type="button" className="noti-more" style={{ background: 'none', border: 'none', cursor: 'pointer' }} onClick={markSavedRead}>{t('အားလုံး ဖတ်ပြီး')}</button>}
+              </div>
+            </div>
+            {!savedNotifs.length && <div className="text-sm muted" style={{ padding: '4px 2px' }}>🏠 {t('ကိုက်ညီမှု မရှိသေးပါ — filter သိမ်းထားလျှင် စာရင်းအသစ် ပေါ်တိုင်း ဤနေရာတွင် ပေါ်မည်')}</div>}
+            {savedNotifs.slice(0, 6).map((n) => {
+              const pl = n.payload || {};
+              const openProp = () => { closeDrawer(); navigate(`/properties/${pl.property_id || ''}`); };
+              return (
+                <div key={n.id} role="button" tabIndex={0} className="followup-item noti-item-link" onClick={openProp}
+                  onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openProp(); } }}
+                  style={{ cursor: 'pointer', opacity: n.read_at ? 0.75 : 1 }}>
+                  <div className="row-between" style={{ gap: 8 }}>
+                    <div className="col" style={{ gap: 1, minWidth: 0 }}>
+                      <div className="bold text-sm" style={{ lineHeight: 1.4 }}>🏠 {pl.title || t('စာရင်းအသစ်')}</div>
+                      <div className="text-xs muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {pl.search_name ? `🔔 ${pl.search_name}` : t('သိမ်းထားသော ရှာဖွေမှုနှင့် ကိုက်ညီ')}
+                      </div>
+                    </div>
+                    {!n.read_at && <span className="badge" style={{ background: 'var(--danger)', color: '#fff' }}>{t('အသစ်')}</span>}
+                  </div>
+                  <div className="noti-item-go">{t('စာရင်းကြည့်ရန်')} →</div>
+                </div>
+              );
+            })}
+          </div>}
+
           {/* Follow-up section */}
           {canFollow && <div className="noti-sec">
             <div className="noti-sec-head">

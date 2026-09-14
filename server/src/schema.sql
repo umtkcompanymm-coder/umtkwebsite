@@ -180,6 +180,8 @@ CREATE TABLE IF NOT EXISTS properties (
   price_per_sqft NUMERIC(15,2),          -- 1 စတုရန်းပေ ဈေးနှုန်း
   tags TEXT[] DEFAULT '{}',
   features JSONB,
+  project_status TEXT DEFAULT '',               -- '' | pre_sale | under_construction | completed (New Projects — condo/development)
+  payment_plan TEXT DEFAULT '',                 -- installment/payment plan အကြောင်းအရာ (free text — '30% down · 24 months' စသည်)
   entry_date DATE,                        -- Data သွင်းသည့်နေ့ (Last Update အတွက် အခြေခံ)
   fb_url TEXT DEFAULT '',                  -- Social Media ကြော်ငြာလင့် (ဤအိမ်ခြံမြေ သီးသန့်)
   tiktok_url TEXT DEFAULT '',
@@ -286,6 +288,18 @@ CREATE TABLE IF NOT EXISTS customer_saved_searches (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_saved_searches_user ON customer_saved_searches (user_id);
+
+-- Customer in-app notifications — saved search matching · announcements · system messages
+-- (🔔 NotificationsBell — customer user များအတွက် — saved search နှင့် ကိုက်ညီသော စာရင်းအသစ်)
+CREATE TABLE IF NOT EXISTS customer_notifications (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type TEXT NOT NULL DEFAULT 'system',             -- new_listing_match | announcement | system
+  payload JSONB NOT NULL DEFAULT '{}',             -- { property_id, title, search_id, search_name, ... }
+  read_at TIMESTAMPTZ,                             -- null = မဖတ်ရသေး
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_customer_notifications_user ON customer_notifications (user_id, created_at DESC);
 
 -- Clients (CRM)
 CREATE TABLE IF NOT EXISTS clients (
@@ -744,6 +758,20 @@ CREATE TABLE IF NOT EXISTS chatbot_faqs (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_chatbot_faqs_active ON chatbot_faqs (active, sort_order, id);
+
+-- 📚 Chatbot learning logs — သုံးစွဲသူ မေးခွန်း မှတ်တမ်း (migration 017)
+-- Human-in-the-loop learning — Admin dashboard "မဖြေနိုင်သော မေးခွန်းများ" panel အတွက်
+-- Privacy — မေးခွန်း text + match result သာ သိမ်း (user identity / IP မသိမ်း)
+CREATE TABLE IF NOT EXISTS chatbot_logs (
+  id SERIAL PRIMARY KEY,
+  question TEXT NOT NULL,                          -- သုံးစွဲသူ မေးခွန်း (normalized — trim · 500 char max)
+  matched_faq_id INTEGER REFERENCES chatbot_faqs(id) ON DELETE SET NULL,  -- ကိုက်သော FAQ (null = မကိုက်)
+  answered BOOLEAN NOT NULL DEFAULT false,         -- bot က အဖြေပေးနိုင်ခဲ့လား (FAQ/article/feature မှ)
+  dismissed BOOLEAN NOT NULL DEFAULT false,        -- Admin က "မလိုအပ်တော့" အမှတ်အသား
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_chatbot_logs_unanswered ON chatbot_logs (dismissed, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_chatbot_logs_question ON chatbot_logs (question);
 
 -- ============================================================
 -- 005 — Remember Device (OTP/2FA ခဏခဏ မမေးရအောင်)

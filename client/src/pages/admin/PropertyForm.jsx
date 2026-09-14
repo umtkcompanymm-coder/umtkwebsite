@@ -34,6 +34,7 @@ const EMPTY = {
   latitude: '', longitude: '', google_map_url: '',
   fb_url: '', tiktok_url: '', youtube_url: '', instagram_url: '', linkedin_url: '', x_url: '',
   bedrooms: '', bathrooms: '', floors: '', facing: '',
+  project_status: '', payment_plan: '',   // 🆕 New Projects — pre-sale/တည်ဆောက်နေမှု + installment plan
   owner_name: '', owner_phone: '', agent_name: '', agent_phone: '', tags: [], features: [],
 };
 
@@ -492,7 +493,7 @@ export default function PropertyForm({ initial = null, importMode = false, impor
     if (!form.title.trim()) { toast(t('ခေါင်းစဉ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return; }
     if (!form.region && !newOpts.region) { toast(t('တိုင်း/ပြည်နယ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return; }
     if (!form.township && !newOpts.township) { toast(t('မြို့နယ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return; }
-    if (!form.ward_village && !newOpts.ward_village) { toast(t('ရပ်ကွက်/ကျေးရွာ ထည့်ရပါမည်'), 'warning'); setTab('info'); return; }
+    // ရပ်ကွက်/ကျေးရွာ — မထည့်မနေရ မဟုတ် (တချို့ စာရင်းမှာ ရပ်ကွက် မရှိ/မသိရလို့) — ကျော်လိုက်သည်
     if (addingAgent && !newAgent.name.trim()) { toast(t('အကျိုးဆောင်သစ် အမည် ထည့်ပါ'), 'warning'); setTab('extras'); return; }
     if (addingOpt && !String(newOpts[addingOpt] || '').trim()) { toast(t('အသစ်ထည့်မည့် အမည် ထည့်ပါ'), 'warning'); setTab('info'); return; }
     setBusy(true);
@@ -899,7 +900,7 @@ export default function PropertyForm({ initial = null, importMode = false, impor
                   <input className="input" value={form.building_name} onChange={(e) => set('building_name', e.target.value)} placeholder={t('ဥပမာ — ရွှေလှိုင်အိမ်ရာ')} />
                 </div>
                 <div className="field">
-                  <label>{t('ရပ်ကွက် / ကျေးရွာ')} <span style={{ color: 'var(--danger-readable, #ef4444)' }}>*</span></label>
+                  <label>{t('ရပ်ကွက် / ကျေးရွာ')} <span className="text-xs muted">({t('ရွေးချယ်')})</span></label>
                   <SearchableSelect
                     options={allWards}
                     value={newOpts.ward_village || form.ward_village}
@@ -1050,6 +1051,22 @@ export default function PropertyForm({ initial = null, importMode = false, impor
                 </div>
                 <div className="field"><label>{t('ပိုင်ရှင်အမည်')}</label><input className="input" value={form.owner_name} onChange={(e) => set('owner_name', e.target.value)} /></div>
                 <div className="field"><label>{t('ပိုင်ရှင်ဖုန်း')}</label><input className="input" value={form.owner_phone} onChange={(e) => set('owner_phone', e.target.value)} /></div>
+              </div>
+              {/* 🆕 New Projects — condo/development listings အတွက် project status + installment plan */}
+              <div className="grid grid-2 grid-stack">
+                <div className="field">
+                  <label>{t('Project အခြေအနေ')} <span className="text-xs muted">({t('condo/development များ အတွက်')})</span></label>
+                  <select className="input" value={form.project_status} onChange={(e) => set('project_status', e.target.value)}>
+                    <option value="">{t('— မဟုတ်ပါ —')}</option>
+                    <option value="pre_sale">{t('ကြိုတင်အရောင်း (Pre-sale)')}</option>
+                    <option value="under_construction">{t('တည်ဆောက်နေဆဲ')}</option>
+                    <option value="completed">{t('ပြီးစီးပြီး')}</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>{t('အရစ်ကျ စနစ်')} <span className="text-xs muted">({t('ဥပမာ — 30% ရှေ့ငွေ · 24 လ')})</span></label>
+                  <input className="input" value={form.payment_plan} onChange={(e) => set('payment_plan', e.target.value)} placeholder={t('ဥပမာ — 30% ရှေ့ငွေ · 24 လ')} />
+                </div>
               </div>
               <div className="card-title" style={{ marginTop: 18 }}>{t('📣 Social Media ကြော်ငြာလင့်များ')} <span className="text-xs muted">({t('ဤအိမ်ခြံမြေ သီးသန့် — Website အသေးစိတ်မှာ ပြမည်')})</span></div>
               <SocialEditor rows={PROPERTY_SOCIAL_ROWS} form={form} set={set} />

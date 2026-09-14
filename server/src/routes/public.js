@@ -131,9 +131,14 @@ router.post('/knowledge/:id/view', async (req, res) => {
 
 // ---------------- PUBLIC PROPERTIES LIST ----------------
 router.get('/properties', async (req, res) => {
-  const { q, type, purpose, township, region, ward, land_type, doc_type, min_price, max_price, featured, exclude_featured, sort = 'created_at', dir = 'desc', limit = 12, page = 1 } = req.query;
+  const { q, type, purpose, township, region, ward, land_type, doc_type, min_price, max_price, featured, exclude_featured, ids, project_status, sort = 'created_at', dir = 'desc', limit = 12, page = 1 } = req.query;
   const where = ["p.is_active = true", "p.status = 'available'"];
   const params = [];
+  // ⚖️ Compare page — ?ids=1,2,3 → ဤ id များသာ (နှိုင်းယှဉ်ရန် · active+available အတိုင်း)
+  if (ids) {
+    const idList = String(ids).split(',').map((s) => parseInt(s, 10)).filter((n) => Number.isInteger(n) && n > 0).slice(0, 20);
+    if (idList.length) { where.push(`p.id = ANY($${params.length + 1}::int[])`); params.push(idList); }
+  }
   if (q) {
     where.push(`(p.title ILIKE $${params.length+1} OR p.code ILIKE $${params.length+1} OR p.region ILIKE $${params.length+1} OR p.township ILIKE $${params.length+1} OR p.ward_village ILIKE $${params.length+1} OR p.address ILIKE $${params.length+1}
       OR p.description ILIKE $${params.length+1} OR EXISTS (SELECT 1 FROM unnest(p.tags) t WHERE t ILIKE $${params.length+1}))`);
@@ -146,6 +151,8 @@ router.get('/properties', async (req, res) => {
   if (township) { where.push(`p.township ILIKE $${params.length+1}`); params.push(`%${township}%`); }
   if (region) { where.push(`p.region ILIKE $${params.length+1}`); params.push(`%${region}%`); }
   if (ward) { where.push(`p.ward_village ILIKE $${params.length+1}`); params.push(`%${ward}%`); }
+  // 🆕 New Projects — project_status=pre_sale|under_construction|completed filter
+  if (project_status) { where.push(`p.project_status = $${params.length+1}`); params.push(project_status); }
   if (min_price) { where.push(`(COALESCE(p.price,0) >= $${params.length+1})`); params.push(parseFloat(min_price)); }
   if (max_price) { where.push(`(COALESCE(p.price,0) <= $${params.length+1})`); params.push(parseFloat(max_price)); }
   // ⭐ ထိပ်တန်း (Featured) — `featured=1` → သက်ဝင်နေသော စာရင်းများသာ · `exclude_featured=1` →
@@ -158,6 +165,8 @@ router.get('/properties', async (req, res) => {
   }
   const lim = Math.min(parseInt(limit, 10) || 12, 500);
   const off = (Math.max(parseInt(page, 10) || 1, 1) - 1) * lim;
+  // ids ဖြင့် ရှာလျှင် count/township/region ဆိုင်ရာ facets မလို — မြင်သာစေရန် flag သာ
+  if (ids) { params.limitHint = lim; }
   // round-trip နှေးခြင်းကို လျှော့ရန် — query ၅ ခုလုံး parallel (Promise.all) ပြေးသည်
   // (အရင်က count → rows → townships → regions → wardRows ဆင့်ပြေးလို့ listing တစ်ခုတည်းက 5× ကြာခဲ့သည်)
   const [count, rows, townships, regions, wardRows, regionTownshipRows] = await Promise.all([
@@ -167,7 +176,7 @@ router.get('/properties', async (req, res) => {
          p.land_type, p.doc_type,
          p.area_value, p.area_unit, p.area_computed, p.area_computed_unit, p.township, p.region, p.address, p.ward_village,
          p.description, p.bedrooms, p.bathrooms, p.floors, p.facing, p.latitude, p.longitude, p.polygon,
-         p.polygon_area_acres, p.polygon_area_sqft, p.tags, p.views, p.updated_at, p.created_at,
+         p.polygon_area_acres, p.polygon_area_sqft,         p.tags, p.views, p.updated_at, p.created_at, p.project_status, p.payment_plan,
          p.featured_until,
          COALESCE((SELECT full_name FROM users WHERE id = p.updated_by), (SELECT full_name FROM users WHERE id = p.created_by), '') AS last_editor_name,
          (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
@@ -281,6 +290,7 @@ async function searchSiteContent(q, propertyIntent = false) {
       }
       if (best && bestScore > 0) {
         out.answer = `❓ ${best.question}\n\n${best.answer}`;
+        out.matchedFaqId = best.id; // 📚 learning log — ဘယ် FAQ က ဖြေသလဲ
         return out;
       }
     }
@@ -470,6 +480,23 @@ router.post('/ai/search', aiSearchLimit, async (req, res) => {
     const featureAnswer = content && content.featureAnswer;
     const items = (contentHit && !propertyIntent) ? [] : (featureAnswer && !hasFilter) ? [] : rows;
 
+    // 📚 Chatbot learning — မေးခွန်းတိုင်း မှတ်တမ်း (အဆင့် ၁ — conversation logging)
+    // answered = FAQ နှင့် ကိုက် / content answer ရှိ / feature explanation ရှိ —
+    // မကိုက်လျှင် (property search သာ ရှိ) "မဖြေနိုင်" အဖြစ် မှတ် — Admin panel တွင် ပြမည်
+    if (raw.length >= 4 && raw.length <= 500) {
+      try {
+        await q1(
+          `INSERT INTO chatbot_logs (question, matched_faq_id, answered)
+           VALUES ($1, $2, $3)`,
+          [
+            raw.slice(0, 500),
+            content?.matchedFaqId || null,
+            Boolean(content?.answer || featureAnswer),
+          ]
+        );
+      } catch { /* learning log — fail လုပ်လျှင် search ကို မထိခိုက်စေ */ }
+    }
+
     res.json({ query: raw, filters, count: items.length, items, content });
   } catch (e) {
     return sendServerError(res, e, 'public');
@@ -631,6 +658,23 @@ router.get('/ai/price-compare', async (req, res) => {
 // ---------------- PUBLIC AGENT PROFILES (Public Marketplace) ----------------
 // ပြင်ပ Agent/Company အကောင့်များ — လက်ရှိ တက်ကြွသော စာရင်းရှိသူများသာ စာရင်းတွင် ပေါ်သည်
 router.get('/agents', async (req, res) => {
+  // 🔍 Filter/sort — q (အမည်/agency ရှာ) · verified=1 · sort = listings|views|newest|name (default listings)
+  const { q, verified, sort = 'listings' } = req.query;
+  const where = ["u.role = 'agent'", 'u.active = true',
+    'EXISTS (SELECT 1 FROM properties p WHERE p.owner_user_id = u.id AND p.is_active = true)'];
+  const params = [];
+  if (q) {
+    where.push(`(u.full_name ILIKE $${params.length + 1} OR u.agency_name ILIKE $${params.length + 1})`);
+    params.push(`%${q}%`);
+  }
+  if (verified === '1') where.push('u.agent_verified = true');
+  const SORTS = {
+    listings: 'listing_count DESC, u.id',
+    views: 'total_views DESC, u.id',
+    newest: 'u.created_at DESC, u.id',
+    name: 'u.full_name ASC, u.id',
+  };
+  const orderBy = SORTS[sort] || SORTS.listings;
   const rows = await query(
     `SELECT u.id, u.full_name, u.agency_name, u.agent_verified, u.phone, u.avatar,
             u.plan_tier, u.plan_until,
@@ -638,10 +682,10 @@ router.get('/agents', async (req, res) => {
             (SELECT COALESCE(SUM(p.views),0)::int FROM properties p WHERE p.owner_user_id = u.id) AS total_views,
             u.created_at
      FROM users u
-     WHERE u.role = 'agent' AND u.active = true
-       AND EXISTS (SELECT 1 FROM properties p WHERE p.owner_user_id = u.id AND p.is_active = true)
-     ORDER BY listing_count DESC, u.id
-     LIMIT 200`
+     WHERE ${where.join(' AND ')}
+     ORDER BY ${orderBy}
+     LIMIT 200`,
+    params
   );
   const cfg = await getMonetizationConfig();
   for (const a of rows.rows) {

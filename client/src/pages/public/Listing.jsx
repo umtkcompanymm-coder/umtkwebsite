@@ -53,25 +53,27 @@ function SaveSearchBox({ params }) {
     } catch (err) { toast(err.data?.error || err.message, 'error'); } finally { setBusy(false); }
   };
   return (
-    <div className="card card-pad mb-4">
-      <button type="button" className="card-title" style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '1.05em', textAlign: 'left' }}
-        onClick={() => { setOpen((o) => !o); if (!open) setName(current); }} aria-expanded={open}>
-        💾 {t('ရှာဖွေမှု သိမ်းမည်')} {open ? '▴' : '▾'}
+    // 💾 ချုံ့ထားချိန် — ပုံစံသစ် slim pill (တစ်တန်းတည်း) · ဖွင့်လျှင် — compact panel (form ပါ)
+    <>
+      <button type="button" className="tool-pill" onClick={() => { setOpen((o) => !o); if (!open) setName(current); }} aria-expanded={open}>
+        💾 {t('ရှာဖွေမှု သိမ်းမည်')} <span className="tool-caret">{open ? '▴' : '▾'}</span>
       </button>
       {open && (
-        <form onSubmit={save} className="mt-3">
-          <p className="text-sm muted" style={{ marginTop: 0 }}>{t('လက်ရှိ စစ်ထုတ်မှုများကို သိမ်းပြီး — /account တွင် တစ်ချက်နှိပ်ရုံဖြင့် ပြန်ရှာနိုင်သည်')}</p>
-          <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
-            <div className="field" style={{ flex: '1 1 260px' }}>
-              <label htmlFor="ss-name">{t('ရှာဖွေမှု အမည် *')}</label>
-              <input id="ss-name" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={current} maxLength={80} />
+        <div className="tool-panel">
+          <form onSubmit={save}>
+            <p className="text-sm muted" style={{ marginTop: 0 }}>{t('လက်ရှိ စစ်ထုတ်မှုများကို သိမ်းပြီး — /account တွင် တစ်ချက်နှိပ်ရုံဖြင့် ပြန်ရှာနိုင်သည်')}</p>
+            <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+              <div className="field" style={{ flex: '1 1 260px' }}>
+                <label htmlFor="ss-name">{t('ရှာဖွေမှု အမည် *')}</label>
+                <input id="ss-name" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={current} maxLength={80} />
+              </div>
             </div>
-          </div>
-          <div className="text-xs muted mt-2">{t('ရွေးချယ်ထားသော')}: {current}</div>
-          <button className="btn btn-primary mt-2" disabled={busy}>{busy ? t('သိမ်းနေသည်…') : t('သိမ်းမည်')}</button>
-        </form>
+            <div className="text-xs muted mt-2">{t('ရွေးချယ်ထားသော')}: {current}</div>
+            <button className="btn btn-primary mt-2" disabled={busy}>{busy ? t('သိမ်းနေသည်…') : t('သိမ်းမည်')}</button>
+          </form>
+        </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -99,31 +101,33 @@ function AlertBox({ townships, regions, type, purpose, township, region }) {
     } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
   };
   return (
-    <div className="card card-pad mb-4">
-      <button type="button" className="card-title" style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '1.05em', textAlign: 'left' }}
-        onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        🔔 {t('စာရင်းအသစ် အကြောင်းကြားချက်')} {open ? '▴' : '▾'}
+    // 🔔 ချုံ့ထားချိန် — slim pill (save-search pill နှင့် တစ်တန်းတည်း တွဲပြ) · ဖွင့်လျှင် — compact panel
+    <>
+      <button type="button" className="tool-pill" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        🔔 {t('စာရင်းအသစ် အကြောင်းကြားချက်')} <span className="tool-caret">{open ? '▴' : '▾'}</span>
       </button>
       {open && (
-        <form onSubmit={submit} className="mt-3">
-          <p className="text-sm muted" style={{ marginTop: 0 }}>{t('လက်ရှိ စစ်ထုတ်မှုများနှင့် ကိုက်ညီသော စာရင်းအသစ် ပေါ်တိုင်း အီးမေးလ်ဖြင့် အကြောင်းကြားပါမည်')}</p>
-          <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
-            <div className="field" style={{ flex: '1 1 220px' }}>
-              <label htmlFor="al-email">{t('အီးမေးလ် *')}</label>
-              <input id="al-email" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
+        <div className="tool-panel">
+          <form onSubmit={submit}>
+            <p className="text-sm muted" style={{ marginTop: 0 }}>{t('လက်ရှိ စစ်ထုတ်မှုများနှင့် ကိုက်ညီသော စာရင်းအသစ် ပေါ်တိုင်း အီးမေးလ်ဖြင့် အကြောင်းကြားပါမည်')}</p>
+            <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+              <div className="field" style={{ flex: '1 1 220px' }}>
+                <label htmlFor="al-email">{t('အီးမေးလ် *')}</label>
+                <input id="al-email" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
+              </div>
+              <div className="field" style={{ flex: '1 1 160px' }}>
+                <label>{t('ဈေးအများဆုံး (သိန်း)')}</label>
+                <input className="input" type="number" min="1" value={maxLakh} onChange={(e) => setMaxLakh(e.target.value)} placeholder="5000" />
+              </div>
             </div>
-            <div className="field" style={{ flex: '1 1 160px' }}>
-              <label>{t('ဈေးအများဆုံး (သိန်း)')}</label>
-              <input className="input" type="number" min="1" value={maxLakh} onChange={(e) => setMaxLakh(e.target.value)} placeholder="5000" />
+            <div className="text-xs muted mt-2">
+              {t('ရွေးချယ်ထားသော')}: {purpose ? `${t('ရည်ရွယ်ချက်')}: ${purpose === 'sale' ? t('ရောင်းရန်') : purpose === 'rent' ? t('ငှားရန်') : purpose} · ` : ''}{type ? `${t('အမျိုးအစား')}: ${type} · ` : ''}{region ? `${region} · ` : ''}{township || t('မြို့နယ် အားလုံး')}
             </div>
-          </div>
-          <div className="text-xs muted mt-2">
-            {t('ရွေးချယ်ထားသော')}: {purpose ? `${t('ရည်ရွယ်ချက်')}: ${purpose === 'sale' ? t('ရောင်းရန်') : purpose === 'rent' ? t('ငှားရန်') : purpose} · ` : ''}{type ? `${t('အမျိုးအစား')}: ${type} · ` : ''}{region ? `${region} · ` : ''}{township || t('မြို့နယ် အားလုံး')}
-          </div>
-          <button className="btn btn-primary mt-2" disabled={busy}>{busy ? t('စာရင်းသွင်းနေသည်…') : '🔔 ' + t('အကြောင်းကြားချက် ရယူမည်')}</button>
-        </form>
+            <button className="btn btn-primary mt-2" disabled={busy}>{busy ? t('စာရင်းသွင်းနေသည်…') : '🔔 ' + t('အကြောင်းကြားချက် ရယူမည်')}</button>
+          </form>
+        </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -164,6 +168,7 @@ export default function Listing() {
   const purpose = params.get('purpose') || '';
   const land_type = params.get('land_type') || '';
   const doc_type = params.get('doc_type') || '';
+  const project_status = params.get('project_status') || '';
   const township = params.get('township') || '';
   const region = params.get('region') || '';
   const ward = params.get('ward') || '';
@@ -192,6 +197,7 @@ export default function Listing() {
       if (purpose) p.set('purpose', purpose);
       if (land_type) p.set('land_type', land_type);
       if (doc_type) p.set('doc_type', doc_type);
+      if (project_status) p.set('project_status', project_status);
       if (township) p.set('township', township);
       if (region) p.set('region', region);
       if (ward) p.set('ward', ward);
@@ -210,7 +216,7 @@ export default function Listing() {
         setTownshipByRegion(res.townshipByRegion || {});
       } catch { setItems([]); } finally { setLoading(false); }
     })();
-  }, [q, type, purpose, land_type, doc_type, township, region, ward, min_price, max_price, sort]);
+  }, [q, type, purpose, land_type, doc_type, project_status, township, region, ward, min_price, max_price, sort]);
 
   // မြေပုံပေါ်တွင် ပြသရန် — နေရာရှိသော အိမ်ခြံမြေအားလုံး (filter များ လိုက်နာ)
   useEffect(() => {
@@ -222,6 +228,7 @@ export default function Listing() {
       if (purpose) p.set('purpose', purpose);
       if (land_type) p.set('land_type', land_type);
       if (doc_type) p.set('doc_type', doc_type);
+      if (project_status) p.set('project_status', project_status);
       if (township) p.set('township', township);
       if (region) p.set('region', region);
       if (ward) p.set('ward', ward);
@@ -233,11 +240,11 @@ export default function Listing() {
       } catch { if (!cancelled) setAllMap([]); }
     })();
     return () => { cancelled = true; };
-  }, [q, type, purpose, land_type, doc_type, township, region, ward, min_price, max_price]);
+  }, [q, type, purpose, land_type, doc_type, project_status, township, region, ward, min_price, max_price]);
 
   // filter/search ပြောင်းတိုင်း အပေါ်ဆုံးသို့ — ရလဒ်စာရင်း တိုသွားပါက browser က scroll ကို
   // အောက်ဆုံးသို့ clamp လုပ်တတ်သည် (အောက်ရောက်နေချိန် ရှာလျှင် အောက်ဆုံးကို မြင်နေရသည်)
-  useEffect(() => { window.scrollTo(0, 0); }, [q, type, purpose, land_type, doc_type, township, region, ward, min_price, max_price, sort]);
+  useEffect(() => { window.scrollTo(0, 0); }, [q, type, purpose, land_type, doc_type, project_status, township, region, ward, min_price, max_price, sort]);
 
   const loadMore = async () => {
     const next = page + 1;
@@ -286,8 +293,11 @@ export default function Listing() {
           </div>
         )}
 
-        <AlertBox townships={townships} regions={regions} type={type} purpose={purpose} township={township} region={region} />
-        <SaveSearchBox params={params} />
+        {/* 🔔 + 💾 tools — ချုံ့ထားချိန် pill ၂ လုံး တစ်တန်းတည်း · နှိပ်လျှင် panel ချဲ့ */}
+        <div className="listing-tools">
+          <AlertBox townships={townships} regions={regions} type={type} purpose={purpose} township={township} region={region} />
+          <SaveSearchBox params={params} />
+        </div>
 
         <div className="site-filters">
           <input className="input" style={{ flex: '2 1 220px' }} placeholder={t('ရှာရန်… (မြို့နယ်/ရပ်ကွက် အပါအဝင်)')} aria-label={t('ရှာရန်')} value={qInput}
@@ -295,6 +305,7 @@ export default function Listing() {
           <SearchableSelect style={{ flex: '1 1 140px' }} options={[{ value: 'house', label: t('အိမ်') }, { value: 'land', label: t('မြေကွက်') }, { value: 'condo', label: t('ကွန်ဒို') }, { value: 'farm', label: t('ခြံ/လယ်မြေ') }, { value: 'shop', label: t('ဆိုင်') }, { value: 'office', label: t('ရုံး') }]} value={type} onChange={(v) => setParam('type', v)} emptyLabel={t('အမျိုးအစားအားလုံး')} placeholder={t('အမျိုးအစား')} />
           <SearchableSelect style={{ flex: '1 1 140px' }} options={[{ value: 'sale', label: t('ရောင်းရန်') }, { value: 'rent', label: t('ငှားရန်') }]} value={purpose} onChange={(v) => setParam('purpose', v)} emptyLabel={t('ရောင်း/ငှားအားလုံး')} placeholder={t('ရည်ရွယ်ချက်')} />
           <SearchableSelect style={{ flex: '1 1 150px' }} options={LAND_TYPE_OPTIONS} value={land_type} onChange={(v) => setParam('land_type', v)} emptyLabel={t('မြေအမျိုးအစားအားလုံး')} placeholder={t('မြေအမျိုးအစား')} />
+          <SearchableSelect style={{ flex: '1 1 150px' }} options={[{ value: 'pre_sale', label: `🏗️ ${t('ကြိုတင်အရောင်း')}` }, { value: 'under_construction', label: `🚧 ${t('တည်ဆောက်နေဆဲ')}` }, { value: 'completed', label: `✅ ${t('ပြီးစီးပြီး')}` }]} value={project_status} onChange={(v) => setParam('project_status', v)} emptyLabel={t('Project အားလုံး')} placeholder={t('Project အခြေအနေ')} />
           <SearchableSelect style={{ flex: '1 1 150px' }} options={DOC_TYPE_OPTIONS} value={doc_type} onChange={(v) => setParam('doc_type', v)} emptyLabel={t('စာရွက်စာတမ်းအားလုံး (ဂရံ)')} placeholder={t('စာရွက်စာတမ်း')} />
           <SearchableSelect style={{ flex: '1 1 140px' }} options={regions.map((x) => ({ value: x, label: x }))} value={region} onChange={(r) => {
             const p = new URLSearchParams(params);
