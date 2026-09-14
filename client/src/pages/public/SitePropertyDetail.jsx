@@ -110,7 +110,7 @@ export default function SitePropertyDetail() {
   // အပေါ်မှ စပြ (logo ပေါ်သည်) — landscape ပုံကျ cover_pos အတိုင်း
   const [heroPortrait, setHeroPortrait] = useState(false);
   const [compare, setCompare] = useState(null); // ဈေးနှိုင်းယှဉ် (အမျိုးအစားတူ + အကျယ်အလိုက်)
-  // 🚩 Report — scam/မှားယွင်းမှု သတင်းပို့ (anti-scam) — admin ReportsPage (/app/property-reports) သို့ ဝင်သည်
+  // 🚩 Report — scam/မှားယွင်းမှု သတင်းပို့ (anti-scam) — admin PropertyReportsPage (/app/property-reports) သို့ ဝင်သည်
   const [reportOpen, setReportOpen] = useState(false);
   const [reportForm, setReportForm] = useState({ reason: '', details: '', name: '', phone: '' });
   const [reportBusy, setReportBusy] = useState(false);

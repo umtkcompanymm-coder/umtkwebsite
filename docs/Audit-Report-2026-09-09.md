@@ -132,7 +132,7 @@ httpOnly session cookie + JWT (jti) + DB re-check + idle timeout + device tokens
 |---|---|---|
 | F-1 | `verify-otp` သည် username ကို `.trim()` မလုပ် — client က space ပါပို့လျှင် OTP verify fail (resend-otp မှာ trim ရှိ) — minor inconsistency | Low |
 | F-2 | `getBrand()` ပထမဆုံး fail ဖြစ်လျှင် cache က stale ဆက်သုံး၍ request တိုင်း DB retry (perf) — `at` timestamp ကို fail ချိန်တွင်လည်း set သင့် | Low |
-| F-3 | `register` → phone-only agent ကို username `u09…` auto-generate — client က ထို username ကို login form တွင် မသိလျှင် (OTP required ဖြစ်ချိန်) ဝင်ရခက် — UI တွင် username ပြသရန် စစ်ပါ | Low |
+| ~~F-3~~ ✅ **စစ်ပြီး — ပြဿနာ မရှိ (2026-09-14)** — server က register response (`otp_required` 202) တွင် `username` ပြန်ပေးပြီး · client Login.jsx က OTP step ၌ `📋 အကောင့်ဖွင့်ရန် နီးစပ်ပါပြီ — <username>` ဟု ပြသသည် — phone-only user လည်း မိမိ username သိမြင်ရသည်
 | F-4 | NotificationsBell သည် 30s regular polling — hidden tab တွင်ပါ fetch (network waste) · `visibilitychange` ဖြင့် pause သင့် | Low |
 | F-5 | `settings.js` code_prefix change — `WHERE code ~ $2` regex — old prefix ထဲ regex metachar ပါလျှင် escape လုပ်ထားသည် (escapeRegExp) ✅ | — |
 
@@ -161,19 +161,19 @@ httpOnly session cookie + JWT (jti) + DB re-check + idle timeout + device tokens
 
 - **Dead:** `server/migrations/005_remember_device.sql`, `006_agency_logo.sql`, `007_phone_ready.sql` (runner မှ မခေါ် — schema.sql တွင် ပြီးသား)။
 - **Duplicate:** `docs/` vs `client/public/docs/` HTML reports + `print.js`။
-- **Duplicate:** `client/src/lib/myanmarText.js` vs `server/src/lib/myanmarText.js` (နှစ်နေရာ — sync risk, shared/ သို့ ရွှေ့နိုင်)။
+- ~~**Duplicate:** `client/src/lib/myanmarText.js` vs `server/src/lib/myanmarText.js`~~ ✅ **ပြင်ပြီး (2026-09-14)** — `shared/myanmarText.js` (myanmarOnly + hasForeignLetters) တစ်နေရာတည်း · နှစ်ဖက် shim re-export (H-3 catalog pattern အတိုင်း)
 - **Duplicate:** one-off audit/e2e scripts root (`server/e2e-*.mjs`, `dark-audit*.mjs`, `full-ui-audit.mjs`…) — scripts/ သို့။
-- **Not duplicate (နှစ်ခုစလုံး အသုံးဝင်):** `Reports.jsx` (dashboard) vs `ReportsPage.jsx` (property reports) · `AdminPanel.jsx` vs သီးခြား admin pages — naming ကြောင့် ရှုပ်ထွေးနိုင် — rename သင့် (ReportsPage → PropertyReportsPage)။
+- ~~**Not duplicate (နှစ်ခုစလုံး အသုံးဝင်):** `Reports.jsx` (dashboard) vs `ReportsPage.jsx` (property reports)~~ ✅ **ပြင်ပြီး (2026-09-14)** — `ReportsPage.jsx` → `PropertyReportsPage.jsx` rename (git mv · App.jsx route + component name လိုက်ပြင်) — naming ရှုပ်ထွေးမှု ရှင်း
 - **Duplicated logic:** `normalizeIdentifier` (auth.js) နှင့် `normalizeMyanmarPhone` (sms.js) — phone normalization နေရာနှစ်ခု။
 
 ---
 
 ## K. Dependency Problems
 
-- Server: **8 vulns** (2 high — nodemailer, sharp; 6 moderate — qs/express, adm-zip, uuid/exceljs)။
+- Server: **8 vulns** (2 high — nodemailer, sharp; 6 moderate — qs/express, adm-zip, uuid/exceljs) — ✅ **ပြင်ပြီး** — nodemailer ^9 · sharp ^0.35 · qs/uuid overrides (H-1) · adm-zip ကို @zip.js/zip.js ဖြင့် အစားထိုးပြီး (prod src တွင် မကျန် · test မှသာ reference ကျန်)
 - Client: **7 vulns** (5 moderate, 2 high — react-router-dom chain) — browser-side impact နည်း။
 - Root `package.json` — zod only, workspaces [] — unused workspace setup။
-- နောက်ထပ်: `puppeteer` 25.x (large) · `@zip.js/zip.js` + `adm-zip` နှစ်မျိုးလုံး zip lib (တစ်ခုတည်း လုံလောက်နိုင်) — bundle dedupe။
+- နောက်ထပ်: ~~`puppeteer` 25.x (large)~~ ✅ **စစ်ပြီး — runtime dep ဖြစ်နေသည် (2026-09-14)** — help manual PDF (routes/help.js → manual-pdf.js → pdf-html.js) မှ prod တွင် တိုက်ရိုက် သုံးသဖြင့် dependencies တွင်သာ မှန်ကန် · render.yaml buildCommand က `node node_modules/puppeteer/install.mjs` ဖြင့် browser ထည့်သည် · ~~adm-zip + zip.js နှစ်မျိုး~~ adm-zip ဖယ်ရှားပြီး
 
 ---
 
@@ -184,7 +184,7 @@ httpOnly session cookie + JWT (jti) + DB re-check + idle timeout + device tokens
 | Login (username/email/phone) + OTP (email/SMS/Telegram/Authenticator) + Remember-device | ✅ Strong — rate-limited, enumeration-resistant |
 | Session — httpOnly cookie, jti session rows, DB re-check, idle 12h, absolute 7d | ✅ Strong |
 | Logout — server-side session delete + CSRF rotate | ✅ |
-| Password reset — hashed 1h token, enumeration-safe | ✅ (reset endpoint rate-limit မရှိ — token 256-bit မို့ risk နည်း) |
+| Password reset — hashed 1h token, enumeration-safe | ✅ (rate-limit ထည့်ပြီး — 2026-09-14: `POST /reset-password` per-IP ၁ နာရီ/၁၀ · token 256-bit မို့ brute-force မဖြစ်နိုင်သော်လည်း probing ကန့်သတ်) |
 | Role gate — `requireRole` / `requireAgent` / `requirePerm` (DB-fresh role) | ✅ Solid |
 | Permission model — group ∪ per-user, admin-only deletes enforced server-side | ✅ Solid (catalog drift H-3 မှလွဲ) |
 | **Password change → session revoke** | ❌ M-1 — မလုပ် |

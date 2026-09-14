@@ -8,7 +8,7 @@ import { IconTrash } from '../../components/Icons.jsx';
 // 🚩 Listing reports (scam/spam ကာကွယ်ရေး)
 // Website 🚩 Report ခလုတ်မှ ဝင်လာသော သတင်းပို့ချက်များ —
 // ဖြေရှင်းနိုင် (resolve) သို့မဟုတ် စာရင်း ဖျက် (takedown — scam အတည်ပြုလျှင်)
-export default function ReportsPage() {
+export default function PropertyReportsPage() {
   const { t } = useLang();
   const { toast } = useToast();
   const confirm = useConfirm();

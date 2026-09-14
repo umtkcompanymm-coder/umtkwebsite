@@ -10,7 +10,8 @@ const MD = path.join(ROOT, 'docs', 'Audit-Report-2026-09-09.md');
 const FONT = path.join(ROOT, 'server', 'assets', 'fonts', 'Pyidaungsu-2.5.3_Regular.ttf');
 const OUT = path.join(ROOT, 'docs', 'Audit-Report-2026-09-09.pdf');
 
-const md = readFileSync(MD, 'utf8');
+// Windows checkout တွင် CRLF ဖြစ်နိုင်သဖြင့် — `.*`+`$` regex များ မကိုက်မီ LF သို့ သမဝါယမ (normalize)
+const md = readFileSync(MD, 'utf8').replace(/\r\n/g, '\n');
 
 // minimal markdown → HTML
 function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }

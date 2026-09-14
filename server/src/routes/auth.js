@@ -68,6 +68,9 @@ const otpFailTracker = trackFailures({
 });
 // forgot-password — email ကို spam မပို့ရအောင် IP အလိုက် ကန့်သတ်
 const forgotLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 5, keyPrefix: 'forgot', message: 'ပြန်လည်သတ်မှတ်ရန် တောင်းဆိုမှု များလွန်းသည် — ၁ နာရီအကြာတွင် ပြန်ကြိုးစားပါ' });
+// reset link တိုက်စစ်မှု (POST /reset-password) — token 256-bit မို့ brute-force မဖြစ်နိုင်သော်လည်း
+// (audit L-table note) ဖမ်းဆီးထားသော/ကူးထားသော link ဖြင့် အစမ်းသပ် probing ကို ကန့်သတ်သည် (၁ နာရီ/၁၀ · per-IP)
+const resetPwLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 10, keyPrefix: 'reset-pw', message: 'စကားဝှက်ပြန်သတ်မှတ်မှု ကြိုးစားမှု များလွန်းသည် — ၁ နာရီအကြာတွင် ပြန်ကြိုးစားပါ' });
 // OTP resend — 30 စက္ကန့်တစ်ခါသာ ပြန်ပို့ခွင့် (SMS/email cost ကာကွယ် + spam မဖြစ်စေရန်)
 const resendOtpLimit = rateLimit({ windowMs: 30 * 1000, max: 1, keyPrefix: 'resend-otp', message: 'Code ပြန်ပို့ရန် ခဏစောင့်ပါ — 30 စက္ကန့်အကြာ ပြန်ကြိုးစားပါ' });
 
@@ -530,7 +533,7 @@ router.post('/forgot-password', forgotLimit, async (req, res) => {
 });
 
 // Reset link မှ စကားဝှက်အသစ် သတ်မှတ်
-router.post('/reset-password', async (req, res) => {
+router.post('/reset-password', resetPwLimit, async (req, res) => {
   const { token, new_password } = req.body || {};
   if (!token || !new_password || new_password.length < 8) {
     return res.status(400).json({ error: 'Link မှန်ကန်မှု သို့မဟုတ် စကားဝှက် (အနည်းဆုံး 8 လုံး) စစ်ပါ' });

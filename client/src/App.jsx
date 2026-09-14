@@ -67,7 +67,7 @@ const PortalInquiries = lazy(() => import('./pages/portal/PortalInquiries.jsx'))
 const PortalSettings = lazy(() => import('./pages/portal/PortalSettings.jsx'));
 const PortalSocialImport = lazy(() => import('./pages/portal/PortalSocialImport.jsx'));
 // Admin — ပြင်ပ စာရင်း/လိုအပ်ချက် စီမံမှု (public marketplace)
-const ReportsPage = lazy(() => import('./pages/admin/ReportsPage.jsx'));
+const PropertyReportsPage = lazy(() => import('./pages/admin/PropertyReportsPage.jsx'));
 const WantedPage = lazy(() => import('./pages/admin/WantedPage.jsx'));
 
 function PageLoader({ variant }) {
@@ -206,7 +206,7 @@ export default function App() {
         <Route path="knowledge" element={<RequirePerm perm="knowledge.manage"><Page variant="table"><Knowledge /></Page></RequirePerm>} />
         <Route path="chatbot" element={<RequirePerm perm="chatbot.manage"><Page variant="table"><ChatbotFaqs /></Page></RequirePerm>} />
         <Route path="announcements" element={<RequirePerm perm="announcements.manage"><Page variant="table"><Announcements /></Page></RequirePerm>} />
-        <Route path="property-reports" element={<RequirePerm perm="properties.edit"><Page variant="table"><ReportsPage /></Page></RequirePerm>} />
+        <Route path="property-reports" element={<RequirePerm perm="properties.edit"><Page variant="table"><PropertyReportsPage /></Page></RequirePerm>} />
         <Route path="wanted" element={<RequirePerm perm="wanted.manage"><Page variant="table"><WantedPage /></Page></RequirePerm>} />
       </Route>
 
