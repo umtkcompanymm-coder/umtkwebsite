@@ -304,6 +304,13 @@ async function buildFullZipBuffer({ note = '', password = '' } = {}) {
 
 // Encrypted/unencrypted ZIP ဖတ်ခြင်း — backup.json + uploads ဖိုင်များ ပြန်ထုတ်
 // password မှားလျှင် (သို့) ZIP ပျက်နေလျှင် → throw (caller က ကိုင်တွယ်သည်)
+//
+// 🔐 L-6 — ZIP password verification (restore ဘက်):
+// Backup သည် WinZIP AES-256 (zip.js `password` option) ဖြင့် ကာကွယ်ထားပြီး — entry.getData()
+// ခေါ်တိုင်း AES HMAC auth tag ကို အတည်ပြုသည်။ စကားဝှက် မှားလျှင် decrypt/auth fail → throw
+// → ဤ function က null backup ပြန်ပြီး caller က 400 (စကားဝှက် မှားနေပါသည်) ပြန်သည် —
+// ဆိုလိုသည်မှာ မှားယွင်းသော စကားဝှက်ဖြင့် restore လုပ်၍ မရ (tamper လုပ်ထားသော ZIP လည်း
+// auth tag ကြောင့် မဖွင့်နိုင်)။ unencrypted (အဟောင်း) ZIP များ ဆက်လည်ပတ်ရန် '' ဖြင့် ပြန်စမ်းသည်။
 async function extractFullZip(buf, password = '') {
   const zipReader = new ZipReader(new BlobReader(new Blob([buf])), password ? { password } : {});
   try {
@@ -643,6 +650,9 @@ router.post('/restore', upload.single('file'), verifyUploadContent, async (req, 
   try {
     if (isZip) {
       // Full backup (ZIP — admin စကားဝှက်ဖြင့် ကာကွယ်ထားနိုင်) — backup.json ဖတ်၍ DB restore ပြီး
+      // 🔐 L-6 — password verify ပုံ — extractFullZip() က zip.js AES HMAC auth tag ဖြင့် စကားဝှက်
+      // အတည်ပြုသည် (မှားလျှင် throw → အောက်တွင် 400 ပြန်) · အစီအစဉ် — '' (unencrypted/အဟောင်း) ဖြင့်
+      // အရင်စမ်း → မရလျှင် settings မှ admin စကားဝှက် (getZipPassword) ဖြင့် ပြန်စမ်း → မရလျှင် 400
       // uploads/ ဖိုင်များ ပြန်ထည့် · password မရှိသော (အဟောင်း) ZIP များလည်း ဖွင့်နိုင်
       let ext = null;
       try { ext = await extractFullZip(req.file.buffer, ''); } catch { ext = null; }
@@ -684,6 +694,9 @@ router.post('/restore', upload.single('file'), verifyUploadContent, async (req, 
 });
 
 // Restore #2 — စာရင်းထဲက backup ကို ဖိုင်ရွေးစရာမလိုဘဲ တိုက်ရိုက် ပြန်သွင်းခြင်း
+// 🔐 L-6 — ဤ path သည် local `backups/` ထဲက JSON file (server ကိုယ်တိုင် ဖန်တီးထားသော) ကိုသာ
+// ဖတ်သည် — ZIP/password မပါ (ZIP များကို `POST /restore` (upload) မှသာ လက်ခံသည်)။
+// server-local ဖိုင် ဖြစ်သောကြောင့် အခြားသူ စကားဝှက်ထည့်ပြင်၍ မရ — password verify မလို။
 router.post('/:id/restore', async (req, res) => {
   const row = await q1('SELECT * FROM backups WHERE id = $1', [parseInt(req.params.id, 10)]);
   if (!row) return res.status(404).json({ error: 'Backup not found' });
