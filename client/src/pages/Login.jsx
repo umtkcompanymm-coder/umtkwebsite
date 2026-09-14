@@ -453,11 +453,18 @@ export default function Login() {
 
             <div className="pl-note">
               <Link to="/" className="pl-note-link">🏠 {t('Website ပင်မစာမျက်နှာ')}</Link>
-              {mode !== 'register' && (
+              {mode !== 'register' ? (
                 <>
                   <span>·</span>
                   <button type="button" className="pl-note-link" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }} onClick={() => { setMode('register'); setRegStep(1); setError(''); setMsg(''); }}>
                     {t('🏪 ကုမ္ပဏီ/အကျိုးဆောင် အကောင့်အသစ်')}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span>·</span>
+                  <button type="button" className="pl-note-link" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }} onClick={() => { setMode('login'); setRegStep(1); setError(''); setMsg(''); }}>
+                    {t('အကောင့်ရှိပြီးသား — ဝင်ရန်')}
                   </button>
                 </>
               )}

@@ -382,12 +382,12 @@
 .site-page .feat-strip .prop-card .pc-img {
   border-radius: 16px 16px 0 0;
 }
-/* image အပေါ်နား — gold accent stripe (3px gradient line) · top: 0 (အပေါ်မှာ flush — gap မရှိ) ·
-   z-index 1 — neon ring (z2) က stripe ပေါ်တွင် ဆွဲသည်: comet ရောက်ချိန် အလင်းက ထိပ်မှာ ပေါ်ပြီး
-   ထောင့် curve မပျောက် · comet မရောက်ချိန် ring band က transparent ဖြစ်၍ stripe က ပေါ်နေသည် */
+/* image အပေါ်နား — gold accent stripe (5px gradient line) · top: 0 (အပေါ်မှာ flush — gap မရှိ) ·
+   z-index 3 — stripe က neon ring (z2) အပေါ်မှာ ရှိသည်: comet ထိပ်ဘောင် ဖြတ်သွားချိန် မီးက stripe
+   အောက်မှာ ဖြတ်သွားပြီး ရွှေလိုင်း အမြဲ ထင်ရှားစွာ ပေါ်နေသည် (star z3 · logo z3 နှင့် အဆင့်တူ) */
 .site-page .feat-strip .prop-card .pc-img::before {
   content: '';
-  position: absolute; top: 0; left: 0; right: 0; height: 5px; z-index: 1;
+  position: absolute; top: 0; left: 0; right: 0; height: 5px; z-index: 3;
   background: linear-gradient(90deg, #fde68a, #f59e0b 50%, #d97706);
   pointer-events: none;
 }
