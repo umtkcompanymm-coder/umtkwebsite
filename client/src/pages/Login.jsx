@@ -80,6 +80,8 @@ export default function Login() {
   // 🎭 regType — 'agent' (default — ဦးစားပေး · ၂-ဆင့် wizard) | 'customer' (field ၃ ခုသာ)
   const [regType, setRegType] = useState('agent');
   const [regStep, setRegStep] = useState(1);
+  // 📧📞 Customer contact mode — 'email' | 'phone' (segmented switch — တစ်ခုတည်း ပြ)
+  const [custContact, setCustContact] = useState('email');
   const [reg, setReg] = useState({ full_name: '', email: '', phone: '', agency_name: '', password: '' });
   const [regShowPw, setRegShowPw] = useState(false);
   // 🔐 M-11 — Turnstile token (invisible widget — server က siteverify ဖြင့် စစ်သည် · ပိတ်ထားလျှင် '')
@@ -103,9 +105,12 @@ export default function Login() {
 
   // 📱 phone-first register — email optional (server မှ username ကို ဖုန်းမှ ဖန်တီးသည်)
   const emailValid = !reg.email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim());
-  // Customer — field ၃ ခု (အမည် · email · စကားဝှက်) — ဖုန်း မလို (server customer flow)
+  // Customer — ရွေးထားသော contact mode အတိုင်း validate (email mode = email · phone mode = ဖုန်း)
+  const phoneValid = !reg.phone.trim() || !!myanmarPhoneOk(reg.phone);
   const custValid = !!(reg.full_name.trim()
-    && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim())
+    && (custContact === 'email'
+      ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim())
+      : myanmarPhoneOk(reg.phone))
     && reg.password.length >= 8);
   const step1Valid = !!(reg.full_name.trim()
     && emailValid
@@ -404,14 +409,35 @@ export default function Login() {
                 {regType === 'customer' ? (
                   /* ─── Customer — field ၃ ခု (စက္ကန့် ၃၀) ─── */
                   <form onSubmit={submitRegister}>
+                    {/* 📧📞 Contact mode — Email / ဖုန်း ရွေးအရင် · ပြီးမှ အမည် (label မလို — toggle က ကိုယ်စား ပြ) */}
+                    <div className="pl-contact-toggle" role="tablist" aria-label={t('ဆက်သွယ်ရန်')}>
+                      <button type="button" role="tab" aria-selected={custContact === 'email'}
+                        className={`pl-contact-opt${custContact === 'email' ? ' active' : ''}`}
+                        onClick={() => setCustContact('email')}>
+                        {I.mail} {t('Email')}
+                      </button>
+                      <button type="button" role="tab" aria-selected={custContact === 'phone'}
+                        className={`pl-contact-opt${custContact === 'phone' ? ' active' : ''}`}
+                        onClick={() => setCustContact('phone')}>
+                        {I.phone} {t('ဖုန်းနံပါတ်')}
+                      </button>
+                    </div>
+                    {custContact === 'email' ? (
+                      <div className="field">
+                        <label htmlFor="pl-c-email">{t('Email')} *</label>
+                        <FIELD icon={I.mail} id="pl-c-email" className="input" type="email" value={reg.email} onChange={set(setReg)('email')} autoFocus autoComplete="email" placeholder="you@example.com" />
+                        {reg.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim()) && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('Email မှန်ကန်စွာ ထည့်ပါ')}</div>}
+                      </div>
+                    ) : (
+                      <div className="field">
+                        <label htmlFor="pl-c-phone">{t('ဖုန်းနံပါတ်')} *</label>
+                        <FIELD icon={I.phone} id="pl-c-phone" className="input" type="tel" value={reg.phone} onChange={set(setReg)('phone')} autoFocus autoComplete="tel" placeholder="09xxxxxxxxx" />
+                        {reg.phone && !phoneValid && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('ဖုန်းနံပါတ် မှန်ကန်စွာ ထည့်ပါ — 09xxxxxxxxx သို့မဟုတ် +959xxxxxxxxx')}</div>}
+                      </div>
+                    )}
                     <div className="field">
                       <label htmlFor="pl-c-name">{t('အမည် (အပြည့်အစုံ)')} *</label>
-                      <FIELD icon={I.user} id="pl-c-name" className="input" value={reg.full_name} onChange={set(setReg)('full_name')} autoFocus autoComplete="name" placeholder={t('ဦးမောင်မောင်')} />
-                    </div>
-                    <div className="field">
-                      <label htmlFor="pl-c-email">{t('Email')} *</label>
-                      <FIELD icon={I.mail} id="pl-c-email" className="input" type="email" value={reg.email} onChange={set(setReg)('email')} autoComplete="email" placeholder="you@example.com" />
-                      {reg.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim()) && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('Email မှန်ကန်စွာ ထည့်ပါ')}</div>}
+                      <FIELD icon={I.user} id="pl-c-name" className="input" value={reg.full_name} onChange={set(setReg)('full_name')} autoComplete="name" placeholder={t('ဦးမောင်မောင်')} />
                     </div>
                     <div className="field">
                       <label htmlFor="pl-c-password">{t('စကားဝှက် (အနည်းဆုံး 8 လုံး)')} *</label>

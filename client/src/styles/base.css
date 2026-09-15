@@ -1615,6 +1615,37 @@ pre { max-width: 100%; overflow-x: auto; }
 .pl-btn:hover:not(:disabled) svg { transform: translateX(3px); }
 
 /* 🎭 Register account-type selector — Customer (default) / Agent — ကတ် ၂ ခု */
+/* 📧📞 Customer contact mode — glass container + အဖြူ pill ပေါ် အစိမ်းရင့်စာလုံး (contrast မြင့်) */
+.pl-contact-toggle {
+  position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 5px;
+  background: linear-gradient(160deg, rgba(255,255,255,.14), rgba(255,255,255,.05));
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  border: 1px solid rgba(255,255,255,.28);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 4px 14px rgba(0,0,0,.18);
+  border-radius: 999px; padding: 5px; margin: 2px 0 14px;
+}
+.pl-contact-opt {
+  position: relative; z-index: 1;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 12px 12px; border-radius: 999px; border: none; cursor: pointer;
+  background: transparent; color: rgba(255,255,255,.92); font: inherit; font-size: 14.5px; font-weight: 600;
+  text-shadow: 0 1px 2px rgba(0,0,0,.35);
+  transition: color .18s, background .18s, box-shadow .18s;
+}
+.pl-contact-opt svg { width: 17px; height: 17px; flex-shrink: 0; opacity: .8; transition: opacity .18s; }
+.pl-contact-opt:hover { color: #fff; }
+.pl-contact-opt:hover svg { opacity: 1; }
+/* active — အဖြူ pill ပေါ် အစိမ်းရင့် စာလုံး — ကွက်ကွက် ကွဲ (green-on-green ပြဿနာ ဖြေရှင်း) */
+.pl-contact-opt.active {
+  /* dark-mode var override (--brand-700/800 → gray) ကျော်ရန် hex တိုက်ရိုက် — အဖြူ pill ပေါ် အစိမ်းရင့် အမြဲ */
+  color: #065f46;
+  font-weight: 800;
+  text-shadow: none;
+  background: linear-gradient(180deg, #ffffff, #f2faf5);
+  box-shadow: 0 3px 10px rgba(0,0,0,.28), inset 0 -2px 0 rgba(0,0,0,.06);
+}
+.pl-contact-opt.active svg { opacity: 1; stroke: #047857; color: #047857; }
 .pl-acct-types { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
 .pl-acct-type {
   display: flex; flex-direction: column; align-items: flex-start; gap: 3px;

@@ -412,11 +412,12 @@ router.post('/register', registerLimit, async (req, res) => {
   const mail = String(email || '').trim().toLowerCase();
   if (mail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return res.status(400).json({ error: 'Email မှန်ကန်စွာ ထည့်ပါ' });
   if (!isCustomer && (!phone || !String(phone).trim())) return res.status(400).json({ error: 'ဖုန်းနံပါတ် ထည့်ပါ' });
-  if (isCustomer && !mail) return res.status(400).json({ error: 'Email မှန်ကန်စွာ ထည့်ပါ' });
   if (!password || password.length < 8) return res.status(400).json({ error: 'စကားဝှက် အနည်းဆုံး 8 လုံး ထည့်ပါ' });
   const phoneRaw = String(phone || '').trim();
   const phoneNorm = phoneRaw ? normalizeMyanmarPhone(phoneRaw) : '';
   if (phoneRaw && !phoneNorm) return res.status(400).json({ error: 'ဖုန်းနံပါတ် မှန်ကန်စွာ ထည့်ပါ — 09xxxxxxxxx သို့မဟုတ် +959xxxxxxxxx' });
+  // 📱 Customer — email (သို့) ဖုန်းနံပါတ် — တစ်ခု ရှိရမည် (ဖုန်းသီးသန့် အကောင့် ခွင့်ပြု — username ကို ဖုန်းမှ ဖန်တီး)
+  if (isCustomer && !mail && !phoneNorm) return res.status(400).json({ error: 'Email (သို့) ဖုန်းနံပါတ် — တစ်ခုစောင့် ထည့်ပါ' });
   // username — email ရှိလျှင် email (ယခင် အပြုအမူ) · မရှိလျှင် ဖုန်းနံပါတ်မှ ဖန်တီး (u09xxxxxxxxx)
   const usernameBase = mail || `u${phoneNorm}`;
   // dup check — username/email + ဖုန်းနံပါတ် + email ကိုယ်တိုင်

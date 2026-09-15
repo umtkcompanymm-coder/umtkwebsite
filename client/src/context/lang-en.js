@@ -1355,6 +1355,9 @@ const EN = {
   // 🎭 Unified register — account-type selector
   'အကောင့်အမျိုးအစား': 'Account type',
   'အကောင့်အသစ် ဖွင့်မည်': 'Create new account',
+  'ဖုန်းနံပါတ်ဖြင့်လည်း ဖွင့်နိုင် — တစ်ခုစောင့် ထည့်ပါ': 'Phone also works — fill either one',
+  'Email မထည့်လျှင် ဖုန်း ထည့်ပါ': 'required if no email',
+  'ဖုန်းနံပါတ် မှန်ကန်စွာ ထည့်ပါ — 09xxxxxxxxx သို့မဟုတ် +959xxxxxxxxx': 'Enter a valid phone — 09xxxxxxxxx or +959xxxxxxxxx',
   'ဆက်မည်': 'Continue',
   'ဝယ်သူ / ငှားသူ': 'Buyer / Renter',
   'စာရင်းကြည့် · ❤️ သိမ်း · 🔔 အကြောင်းကြားချက်': 'Browse · ❤️ Save · 🔔 Alerts',
