@@ -267,10 +267,10 @@ if (dta) {
 // Leaflet ရဲ့ SVG attribute များမှာ CSS var() အလုပ်မလုပ်လို့ — theme အရောင်ကို ရလား၍ hex အဖြစ် ထည့်သုံးရန်
 // (မဟုတ်လျှင် ဆွဲထားသော ခြံကွက် မမြင်ရပါ)
 function brandColor() {
-  // --brand (company logo နှင့် လိုက်သော sky cyan) ကို hex အဖြစ် ဖတ်သည် —
-  // fallback မှာလဲ brand cyan (အဟောင်း အစိမ်း #166534 မဟုတ်)
+  // --brand (ကုမ္ပဏီ မူလအစိမ်း) ကို hex အဖြစ် ဖတ်သည် —
+  // fallback မှာလဲ မူလအရောင် (#007a2d — CSS base --brand နှင့် တူ)
   const v = getComputedStyle(document.documentElement).getPropertyValue('--brand').trim();
-  return v || '#0284c7';
+  return v || '#007a2d';
 }
 
 // နေရာမှတ် (Point) marker — inline SVG divIcon ဖြင့် ဆောက်သည်

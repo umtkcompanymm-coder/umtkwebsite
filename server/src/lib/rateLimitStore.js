@@ -11,11 +11,11 @@
 //  မထိခိုက်စေရန် (error ကို log လုပ်သည်)။
 // ============================================================
 import Redis from 'ioredis';
-import dotenv from 'dotenv';
+// ESM import hoisting ကြောင့် index.js ၏ load မပြေးမီ module တန်ဖိုးများ ဖတ်နိုင်သည် —
+// .env မှ REDIS_URL ရရှိရန် ဤ module ကိုယ်တိုင် load လုပ်သည် (db.js နှင့် တူ · idempotent)
+import { loadServerEnv } from './loadEnv.js';
 
-// ESM import hoisting ကြောင့် index.js ၏ dotenv.config() မပြေးမီ module တန်ဖိုးများ
-// ဖတ်နိုင်သည် — .env မှ REDIS_URL ရရှိရန် ဤ module ကိုယ်တိုင် load လုပ်သည် (db.js နှင့် တူ)
-dotenv.config();
+loadServerEnv();
 
 const REDIS_URL = process.env.REDIS_URL || '';
 

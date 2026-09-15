@@ -1677,8 +1677,8 @@ pre { max-width: 100%; overflow-x: auto; }
   background: transparent;
   border: none;
   border-radius: 8px;
-  /* a11y (WCAG AA 4.5:1) — var(--brand) တိုက်ရိုက်သုံးလျှင် fresh setup primary sky #0284c7 သည် အဖြူပေါ် 4.09:1 သာ
-     (Lighthouse CI axe color-contrast fail) — map.css chip နည်းတူ နက်သောအရောင်နှင့် ရောသည် (theme မည်သည့်အရောင်ပဲ ဖြစ်စေ AA) */
+  /* a11y (WCAG AA 4.5:1) — var(--brand) တိုက်ရိုက်သုံးလျှင် ပေါ့သော theme အရောင်များ (ဥပမာ ယခင် default sky #0284c7 — အဖြူပေါ် 4.09:1) တွင်
+     Lighthouse CI axe color-contrast fail ဖြစ်သည် — map.css chip နည်းတူ နက်သောအရောင်နှင့် ရောသည် (theme မည်သည့်အရောင်ပဲ ဖြစ်စေ AA) */
   color: color-mix(in srgb, var(--brand) 62%, #0f172a);
   font-size: 13px; font-weight: 600;
   font-family: inherit;

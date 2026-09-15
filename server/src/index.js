@@ -8,9 +8,11 @@ import helmet from 'helmet';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import dotenv from 'dotenv';
+import { loadServerEnv } from './lib/loadEnv.js';
 import { query, q1 } from './db.js';
 import { prerenderHomeShell } from './home-shell-parts.js';
+// ⚡ Homepage API preload (home route သီးသန့်) — စည်းမျဉ်းများ/URL များ: ./home-preloads.js
+import { homeApiPreloadTags } from './home-preloads.js';
 import { ensureSetup } from './lib/ensureSetup.js';
 import { precompressClientAssets, brotliStatic, sendHtmlBrotli } from './brotli-static.js';
 import { requireStrongSecret, requireAuth } from './middleware/auth.js';
@@ -24,7 +26,10 @@ import { captchaEnabled } from './lib/captcha.js';
 
 import sharp from 'sharp';
 
-dotenv.config();
+// .env ကို process env ထက် ဦးစားပေး load — စက်ပတ်ဝန်းကျင်တွင် PORT=0 ကဲ့သို့ တန်ဖိုး ကျန်နေလျှင်
+// API က random port ပေါ် တက်၍ client proxy (3001) နှင့် မကိုက်ပဲ API request အားလုံး 500 ဖြစ်သည်။
+// (db.js ကလည်း ခေါ်ပြီးသား — idempotent ဖြစ်၍ warning တစ်ကြိမ်သာ ထွက်သည်)
+loadServerEnv();
 
 // ⚠️ Safety net — မှားယွင်းသော request တစ်ခု (ဥပမာ id=NaN) ကြောင့် server တစ်ခုလုံး
 // crash မဖြစ်စေရန် — error ကို log လုပ်ပြီး ဆက်လက်လည်ပတ်သည် (log ဖြင့် နောက်ကြောင်း ရှာနိုင်သည်)
@@ -449,6 +454,7 @@ const DEFAULT_DESC = 'အိမ်၊ ခြံ၊ မြေ အရောင်�
 // stale index.html (မရှိတော့သော chunk နာမည်များ) ကို ဆက်ကျွေးပြီး "စာမျက်နှာ ဖွင့်၍မရပါ" ခဏခဏ ဖြစ်ခဲ့သည်
 let indexHtmlCache = null;
 let indexHtmlMtime = 0;
+
 function renderIndexHtml(brand, isHome = false) {
   try {
     const st = fs.statSync(path.join(CLIENT_DIST, 'index.html'));
@@ -511,7 +517,8 @@ function renderIndexHtml(brand, isHome = false) {
     // Client က React mount မတိုင်မီ brand ချက်ချင်းဖတ်ရန် — inline script ကို CSP (script-src 'self') က ပိတ်သောကြောင့်
     // meta tag ဖြင့် ထည့်သည် (meta သည် CSP နှင့် မထိခိုက်) — hero စာသား + footer/contact စာသား ပထမဆုံး render တည်းက
     // မှန်ရန် (CLS မဖြစ် — သေးသော short pages (/contact,/login) တွင် footer က viewport အတွင်း ရောက်နေသောကြောင့်)
-    .replace('</head>', `    <meta name="re-brand" content="${escHtml(JSON.stringify({ name: brand?.name || '', tagline: brand?.tagline || '', theme: brand?.theme || '', logo: brand?.logo || '', ...(brand?.extra || {}) }))}" />\n    <script type="application/ld+json">${jsonLd}</script>\n  </head>`);
+    // home သီးသန့် — API preload များကို head ထဲ ထည့် (client/index.html တွင် hardcode မထားတော့ပါ)
+    .replace('</head>', `${isHome ? `${homeApiPreloadTags()}\n` : ''}    <meta name="re-brand" content="${escHtml(JSON.stringify({ name: brand?.name || '', tagline: brand?.tagline || '', theme: brand?.theme || '', logo: brand?.logo || '', ...(brand?.extra || {}) }))}" />\n    <script type="application/ld+json">${jsonLd}</script>\n  </head>`);
 }
 
 // ---------------- Favicon: Google search result တွင် ကုမ္ပဏီ logo ပေါ်ရန် ----------------

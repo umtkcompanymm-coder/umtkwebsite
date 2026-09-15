@@ -8,11 +8,12 @@
 //   node src/migrations/cli.js stamp <ver> — mark a version as applied (for existing DBs)
 // ============================================================
 
-import dotenv from 'dotenv';
 import { pool } from '../db.js';
 import { runMigrations, rollbackLast, getMigrationStatus, stampMigration } from './runner.js';
+import { loadServerEnv } from '../lib/loadEnv.js';
 
-dotenv.config();
+// .env ကို process env ထက် ဦးစားပေး load (idempotent — ../db.js ကလည်း ခေါ်ပြီးသား)
+loadServerEnv();
 
 const [,, command, ...args] = process.argv;
 

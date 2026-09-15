@@ -283,7 +283,7 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
       if (onPick) {
         onPick({ lat, lng });
       } else if (map) {
-        const color = getComputedStyle(document.documentElement).getPropertyValue('--brand').trim() || '#0284c7';
+        const color = getComputedStyle(document.documentElement).getPropertyValue('--brand').trim() || '#007a2d';
         const svg = `<svg viewBox="0 0 24 34" width="24" height="34" xmlns="http://www.w3.org/2000/svg">
           <path d="M12 0.8C7.6 0.8 4 4.3 4 8.7 4 15.4 12 33.6 12 33.6S20 15.4 20 8.7C20 4.3 16.4 0.8 12 0.8z" fill="${color}" stroke="#ffffff" stroke-width="1.8" />
           <circle cx="12" cy="8.6" r="3.1" fill="#ffffff" opacity="0.95" />

@@ -56,7 +56,8 @@ let server = null;
 async function startServer() {
   server = spawn('node', ['src/index.js'], {
     cwd: __dirname,
-    env: { ...process.env, PORT: String(PORT) },
+    // DOTENV_NO_OVERRIDE — .env က PORT ကို လွှမ်းမိုးမည် မဟုတ် (ဤ script က PORT ကို ကိုယ်တိုင် ရွေးသည်)
+    env: { ...process.env, PORT: String(PORT), DOTENV_NO_OVERRIDE: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   server.stdout.on('data', (d) => process.env.EB_DEBUG && process.stdout.write(`[server] ${d}`));

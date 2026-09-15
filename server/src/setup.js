@@ -1,10 +1,11 @@
 // One-time setup: create database, apply schema, seed admin user + defaults.
 // Usage: npm run setup   (edit server/.env first)
 import pg from 'pg';
-import dotenv from 'dotenv';
+import { loadServerEnv } from './lib/loadEnv.js';
 import { ensureSetup } from './lib/ensureSetup.js';
 
-dotenv.config();
+// .env ကို process env ထက် ဦးစားပေး (DATABASE_URL သည် .env ထဲက တန်ဖိုး ဖြစ်ရမည်)
+loadServerEnv();
 
 const DATABASE_URL = process.env.DATABASE_URL;
 if (!DATABASE_URL) {

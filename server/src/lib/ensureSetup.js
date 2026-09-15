@@ -80,10 +80,12 @@ export async function ensureSetup() {
   }
 
   // 3) settings defaults (do not overwrite existing values)
+  //    primary_color — production (www.umtkrealestate.com) တွင် သတ်မှတ်ထားသော ကုမ္ပဏီအစိမ်း #007a2d သည် မူလအရောင် —
+  //    client CSS base (--brand) နှင့် lib/theme.js DEFAULT_THEME တို့နှင့် တသမတ်တည်း
   const defaults = {
     company_name: 'UMTK Real Estate',
     tagline: 'စေတနာကောင်းလျှင် ကံကောင်းမည်',
-    primary_color: '#0284c7',
+    primary_color: '#007a2d',
     accent_color: '#ef4444',
     font_scale: '1',
     font_family: 'pyidaungsu',
@@ -97,6 +99,9 @@ export async function ensureSetup() {
   // brand_align — မူလ default ကို 'center' အဖြစ် ပြောင်းသည် (အရင်က 'left' default ဖြင့် သိမ်းထားသော
   // စာရင်းများကိုပါ center ဖြစ်စေရန် — Admin က ကိုယ်တိုင် ရွေးထားလျှင် dropdown မှ ပြန်ပြောင်းနိုင်သည်)
   await pool.query(`UPDATE settings SET value = 'center' WHERE key = 'brand_align' AND value = 'left'`);
+  // ယခင် default အရောင် (sky cyan #0284c7) ဖြင့် ကျန်နေသော DB များကိုပါ မူလအစိမ်းသို့ ပြောင်းသည် —
+  // Admin ကိုယ်တိုင် ရွေးထားသော အခြားအရောင်များကို မထိပါ (brand_align 'left' → 'center' migration နည်းတူ)
+  await pool.query(`UPDATE settings SET value = '#007a2d' WHERE key = 'primary_color' AND LOWER(value) = '#0284c7'`);
 
   // 4) sample content — announcements (banner + news) + company intro (about).
   //    Seeded ONCE per database, guarded by a settings marker, so that:

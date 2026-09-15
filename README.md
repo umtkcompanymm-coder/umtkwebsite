@@ -20,7 +20,7 @@
 | 🌐 **Website (Customer View)** | အိမ်ခြံမြေစာရင်း ရှာဖွေ/စစ်ထုတ် · မြေပုံ · ကြော်ငြာ/သတင်း · ဆက်သွယ်ရန် (WhatsApp/Viber/Telegram/Gmail) · EN/MM ဘာသာပြန် · Dark Mode · PWA (ဖုန်းမှာ App လိုထည့်လို့ရ) |
 | 🤖 **AI လက်ထောက် / Chatbot** | Admin AI page (FAQ / ဈေးခန့်မှန်း) · Website chatbot — မေးလေ့ရှိမေးခွန်း (FAQ) CRUD · EN/MM အဖြေ · enable/disable · enabled FAQ များကို အရင်ဆုံး သုံး၍ ဖြေသည် |
 | ⚙️ **Administration** | Company Logo/အမည် · Theme အရောင် · Font (Pyidaungsu) · Website အကျယ် · Unit စာရင်းများ · မြို့နယ်/ရပ်ကွက်စာရင်း · အကျိုးဆောင်များ · Backup & Restore |
-| 🧪 **Automated Test** | `server/test` — node:test API/security tests (လက်ရှိ 92 tests — Auth / Permission / Properties CRUD / Upload Security / CSRF / Excel / Backup / Cloud / Views / Knowledge) |
+| 🧪 **Automated Test** | `server/test` — node:test API/security tests (လက်ရှိ 273 tests — Auth / Permission / Properties CRUD / Upload Security / CSRF / Excel / Backup / Cloud / Views / Knowledge / env-override) |
 
 ---
 
@@ -120,9 +120,9 @@ npm run dev        # Website on http://localhost:5173 (API ကို proxy လ�
 
 ```bash
 cd server
-npm test        # API tests (လက်ရှိ 92) — သီးခြား realestate_test DB တွင် run (production မထိ)
+npm test        # API tests (လက်ရှိ 273) — သီးခြား realestate_test DB တွင် run (production မထိ)
 cd ../client
-npm test        # UI/unit tests (46)
+npm test        # UI/unit tests (85)
 ```
 
 | Suite | စမ်းသပ်မှု |
@@ -202,6 +202,13 @@ pm2 save && pm2 startup
 | `JWT_SECRET` | Token လုံခြုံရေး key (random string) | *(မဖြစ်မနေ — production)* |
 | `MAX_UPLOAD_MB` | File upload အများဆုံး size | `200` |
 | `DB_SSL` | Cloud DB (Neon/Supabase) များအတွက် `true` | *(ထည့်ရန် မလို)* |
+| `DOTENV_NO_OVERRIDE` | platform က env ကို ထိန်းချုပ်သော host (Render/Heroku — `PORT` ကို သူတို့ပေးသည်) အတွက် `1` | *(ထည့်ရန် မလို)* |
+
+> 🔧 **`.env` နှင့် process env — ဘယ်ဟာ ဦးစားပေးလဲ:** မူလအားဖြင့် **`server/.env` ထဲက တန်ဖိုး** က ဦးစားပေးသည် (override)။
+> ဥပမာ — စက်ပတ်ဝန်းကျင် (shell/IDE/hosting panel) တွင် `PORT=0` ကျန်နေခဲ့လျှင် `.env` ထဲက `PORT=3001` ကိုသာ သုံးမည်။
+> (မဟုတ်လျှင် API က random port ပေါ် တက်၍ Vite proxy နှင့် မကိုက်ပဲ browser မှ API request အားလုံး 500 ဖြစ်တတ်သည်။)
+> လွှမ်းမိုးမှု တစ်ခုချင်းစီကို boot log တွင် `🟡 [env] PORT: process "0" → .env "3001"` ဖြင့် ဖော်ပြသည် (လျှို့ဝှက်တန်ဖိုးများ ဖုံးထား)။
+> Platform env ကို ဦးစားပေးလိုလျှင် `server/.env` တွင် `DOTENV_NO_OVERRIDE=1` ထားပါ (`server/src/lib/loadEnv.js`)။
 
 ### `client/.env`
 
@@ -284,7 +291,7 @@ Deploy ဘက်တွင် ပြင်သင့်သည်:
 2. **DB:** `npm install && npx puppeteer browsers install chrome && npm run setup && npm run seed`
 3. **Server:** `npm start` (http://localhost:3001) · **Client:** `cd ../client && npm install && npm run dev` (http://localhost:5173)
 4. **Login:** `admin` / `admin123` (ပထမဆုံး login ပြီး password ချက်ချင်း ပြောင်းပါ)
-5. **Test:** `cd server && npm test` (92 API/security tests) · `cd client && npm test` (46 UI tests) · `cd server && npm run test:a11y` (public browser accessibility checks) — production data မထိ၊ သီးခြား `realestate_test` DB တွင် run
+5. **Test:** `cd server && npm test` (273 API/security tests) · `cd client && npm test` (85 UI tests) · `cd server && npm run test:a11y` (public browser accessibility checks) — production data မထိ၊ သီးခြား `realestate_test` DB တွင် run
 
 **အရေးကြီးသော သိထားရမည့်အချက်များ:**
 

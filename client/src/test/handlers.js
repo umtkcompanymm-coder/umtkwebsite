@@ -68,7 +68,7 @@ const mockProperties = [
 const mockSettings = {
   company_name: 'UMTK Real Estate',
   tagline: 'စေတနာကောင်းလျှင် ကံကောင်းမည်',
-  primary_color: '#0284c7',
+  primary_color: '#007a2d',
   accent_color: '#ef4444',
   font_family: 'pyidaungsu',
   font_scale: '1',

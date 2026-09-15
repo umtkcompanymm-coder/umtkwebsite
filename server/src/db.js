@@ -1,7 +1,9 @@
 import pg from 'pg';
-import dotenv from 'dotenv';
+// .env ကို process env ထက် ဦးစားပေး load — pool မဆောက်မီ၊ module အစောဆုံးတွင်
+// (db.js သည် server တစ်ခုလုံး၏ dependency ဖြစ်၍ env override သည် အားလုံးထက် အရင် ပြေးသည်)
+import { loadServerEnv } from './lib/loadEnv.js';
 
-dotenv.config();
+loadServerEnv();
 
 const { Pool } = pg;
 

@@ -163,6 +163,10 @@ export async function startTestServer(env = {}) {
       PORT: String(port),
       JWT_SECRET: 'test-jwt-secret-0123456789abcdef0123456789abcdef',
       DB_SSL: process.env.DB_SSL || 'false',
+      // ⚠️ server/.env ၏ env-override ကို ပိတ်သည် — test သည် PORT/DATABASE_URL ကို
+      // ရည်ရွယ်ချက်ရှိရှိ အစားထိုးသည် (မပိတ်လျှင် .env က realestate DB နှင့် port 3001 ကို
+      // လွှမ်းမိုးမည် → test များ dev DB ကို ထိပြီး port လည်း တိုက်မိမည်)
+      DOTENV_NO_OVERRIDE: '1',
       // test ထဲ rate limit / brute-force lock မဖြစ်စေရန် (request အရေအတွက် များသည်)
       SKIP_RATE_LIMITS: '1',
       // test ထဲ email မပို့ — console သို့ ရေးသည် (register OTP အတည်ပြုမှု စမ်းသပ်နိုင်ရန်)

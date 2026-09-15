@@ -26,6 +26,9 @@
 /* Logo — logo ကို background ဖြူဖြူကြီး box ထဲ မထည့်တော့ဘဲ နောက်ခံပေါ်တွင် တိုက်ရိုက် ပြသည်
    (logo ပုံကိုယ်တိုင် ကိုယ်ပိုင် tile/ဒီဇိုင်း ပါလေ့ရှိ) — admin က logo_bg ထည့်ထားလျှင် ၎င်းကို သုံးသည် */
 .site-logo img {
+  /* header logo အရွယ် — Admin ဆက်တင် (--logo-size · SettingsContext/Settings) ကို **အကျယ်အားလုံးတွင်**
+     လိုက်နာသည်။ သေးသော မျက်နှာပြင်တွင်တော့ setting ကြီးလျှင် header မကြီးသွားစေရန် cap (အမြင့်ဆုံး) သာ
+     ချသည် — `min()` ဖြစ်၍ setting သေးလျှင် သေးသည့်အတိုင်း လိုက်နာသည် (42px ပုံသေ မဟုတ်တော့ပါ။) */
   width: var(--logo-size, 48px); height: var(--logo-size, 48px);
   border-radius: var(--logo-radius, 22%);
   padding: var(--logo-padding, 0px); box-sizing: border-box;
@@ -124,7 +127,8 @@
 @media (max-width: 1080px) {
   .site-nav-inner { gap: 12px; padding: 10px 16px; }
   .site-logo { font-size: calc(16px * var(--font-scale)); }
-  .site-logo img { width: 42px; height: 42px; }
+  /* ≤1080px — setting က 42px ထက် ကြီးလျှင် 42px (compact) · သေးလျှင် သေးသည့်အတိုင်း */
+  .site-logo img { width: min(var(--logo-size, 48px), 42px); height: min(var(--logo-size, 48px), 42px); }
   .site-links { gap: 2px; }
   .site-links a { padding: 6px 10px; font-size: calc(13px * var(--font-scale)); }
   .site-links .admin-link { padding: 6px 11px; }
@@ -160,7 +164,8 @@
   .site-nav-inner { gap: 12px; padding: 10px 14px; }
   .site-logo { flex: 1; min-width: 0; font-size: calc(15px * var(--font-scale)); }
   .site-logo span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .site-logo img { width: 42px; height: 42px; flex-shrink: 0; }
+  /* ≤760px — အလားတူ cap (compact ပုံစံ မပြောင်း) · logo သေးလျှင် သေးသည့်အတိုင်း လိုက်နာသည် */
+  .site-logo img { width: min(var(--logo-size, 48px), 42px); height: min(var(--logo-size, 48px), 42px); flex-shrink: 0; }
   /* desktop nav ကို ဝှက် — hamburger ဖြင့် ဖွင့်သည် */
   .site-links { display: none; }
   .site-menu-btn { display: inline-flex; width: 46px; height: 46px; }
