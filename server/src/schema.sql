@@ -164,7 +164,8 @@ CREATE TABLE IF NOT EXISTS properties (
   owner_name TEXT DEFAULT '',
   owner_phone TEXT DEFAULT '',
   agent_name TEXT DEFAULT '',               -- အကျိုးဆောင် အမည်
-  agent_phone TEXT DEFAULT '',              -- အကျိုးဆောင် ဖုန်း
+  agent_phone TEXT DEFAULT '',              -- အကျိုးဆောင်း ဖုန်း
+  agent_phone2 TEXT DEFAULT '',             -- အကျိုးဆောင် ဖုန်း ၂ (ကြော်ငြာ post တွင် နံပါတ် ၂ ခု ပါလေ့ရှိသည်)
   -- Myanmar land-record details
   building_name TEXT DEFAULT '',          -- အဆောက်အဦး/ အိမ်/ ကွင်းအမည်
   ward_village TEXT DEFAULT '',          -- ရပ်ကွက်/ ကျေးရွာ
@@ -211,6 +212,7 @@ ALTER TABLE properties ADD COLUMN IF NOT EXISTS doc_type TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS owner_status TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS agent_name TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS agent_phone TEXT DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS agent_phone2 TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS dim_length NUMERIC(14,4);
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS dim_width NUMERIC(14,4);
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS frontage_ft NUMERIC(14,4);

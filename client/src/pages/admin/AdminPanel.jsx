@@ -19,6 +19,7 @@ import UserAvatar from '../../components/UserAvatar.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { myanmarOnly } from '../../lib/myanmarText.js';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 // Full admin settings payload ဖြစ်မဖြစ် — server က admin (token ပါ) အား SMTP/notify_email ကဲ့သို့
 // admin-သာ fields အကုန်ပါသော full payload ကိုသာ ပေးသည် (public cache / brand cache တွင် မပါ)
@@ -44,7 +45,20 @@ export default function AdminPanel() {
   const { user } = useAuth();
   const perms = user?.permissions || [];
   const tabs = ADMIN_TABS.filter((t) => !t.perm || can(perms, t.perm));
-  const [tab, setTab] = useState(tabs[0]?.key || 'users');
+  // ?tab=email ကဲ့သို့ deep link (API Keys hub မှ ညွှန်သည်) — ခွင့်မရှိသော/မမှန်သော tab ဖြစ်လျှင် ပထမ tab
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [tab, setTab] = useState(() => {
+    const w = searchParams.get('tab');
+    return tabs.some((x) => x.key === w) ? w : (tabs[0]?.key || 'users');
+  });
+  // tab ပြောင်းတိုင်း ?tab= ကို အမှန်အတိုင်း ထားသည် — refresh လုပ်လျှင် မှန်သော tab ပြန်ရောက်ရန်
+  // (deep link /app/admin?tab=email ကဲ့သို့ လင့်များ အလုပ်လုပ်သည်)
+  const pickTab = (k) => {
+    setTab(k);
+    const n = new URLSearchParams(searchParams);
+    n.set('tab', k);
+    setSearchParams(n, { replace: true });
+  };
   return (
     <div>
       <div className="row-between mb-4">
@@ -55,7 +69,7 @@ export default function AdminPanel() {
       </div>
       <div className="tabs">
         {tabs.map((t) => (
-          <button key={t.key} className={`tab ${tab === t.key ? 'active' : ''}`} onClick={() => setTab(t.key)}>{t.icon} {tr(t.label)}</button>
+          <button key={t.key} className={`tab ${tab === t.key ? 'active' : ''}`} onClick={() => pickTab(t.key)}>{t.icon} {tr(t.label)}</button>
         ))}
       </div>
       {tab === 'users' && <UsersTab />}
@@ -1386,7 +1400,12 @@ export function SettingsTab() {
   const { t } = useLang();
   const h = useBrandForm();
   const { settings, form, set, save, saveMarkerColors, applyMoneyUnit, applySiteWidth, applyGlassEffect, applyGlassBlur, applyDarkMode } = h;
-  const [tab, setTab] = useState('brand');
+  // ?tab=api ကဲ့သို့ deep link (API Keys hub မှ အခြား tab သို့ ညွှန်ရန်) — မမှန်လျှင် 'brand'
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [tab, setTab] = useState(() => {
+    const w = searchParams.get('tab');
+    return SETTINGS_TABS.some((x) => x.key === w) ? w : 'brand';
+  });
   if (!isFullSettings(settings)) return <PageSkeleton variant="form" />;
   // ငွေလဲနှုန်း — settings တွင် JSON string အဖြစ် သိမ်း · ဖောင်ထဲ ပြန်ခွဲပြ (မပြောင်းလျှင် form သိမ်းချိန်တွင် မပျက်စေရန်)
   const rates = (() => { try { return JSON.parse(form.exchange_rates || '{}') || {}; } catch { return {}; } })();
@@ -1395,7 +1414,14 @@ export function SettingsTab() {
     set('exchange_rates', JSON.stringify(r));
   };
 
-  const switchTab = (k) => { setTab(k); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  // tab ပြောင်းတိုင်း ?tab= ကို အမှန်အတိုင်း ထားသည် — refresh/မျှဝေလင့် တွင် မှန်သော tab ရောက်ရန်
+  const switchTab = (k) => {
+    setTab(k);
+    const n = new URLSearchParams(searchParams);
+    n.set('tab', k);
+    setSearchParams(n, { replace: true });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   return (
     <div>
@@ -1619,84 +1645,269 @@ export function SettingsTab() {
   );
 }
 
-/* ---------------- API Keys (AI) — စနစ်ဆက်တင် (SettingsTab → 🔑 API Keys tab) ---------------- */
-function ApiKeysTab() {
+/* ---------------- 🔑 API Keys / ချိတ်ဆက်မှုများ Hub (SettingsTab → 🔑 API Keys tab) ---------------- */
+// တစ်နေရာတည်းမှ — ထည့် · စမ်း · သိမ်း · ရှင်း (Gemini · Telegram · Email/Mail API · MEGA · Maps)
+// key အားလုံးသည် settings table တစ်ခုတည်းတွင် (PUT /api/settings) — မူလစာမျက်နှာများနှင့် တူညီသော key
+//
+// 🔐 လုံခြုံရေး — secret များကို ဖောင်ထဲ မဆွဲမတင်ပါ ("write-only" UI):
+//   · သိမ်းထားပြီးသားဆို •••••••• + "သိမ်းပြီး" badge သာ ပြ (browser/DOM ထဲ plaintext မကျန်)
+//   · မရိုက်ဘဲ သိမ်းလျှင် ထို key ကို လုံးဝ မပို့ — server က သိမ်းထားပြီးသားကို ထိန်းထားသည်
+//   · "ဖျက်မည်" နှိပ်မှသာ __CLEAR__ sentinel ပို့၍ ရှင်းသည် (ဗလာ = မထိ)
+const HUB_SECRETS = ['gemini_api_key', 'tg_token', 'smtp_pass', 'mail_api_key', 'mega_password', 'google_maps_api_key'];
+const HUB_CLEAR = '__CLEAR__';
+
+export function ApiKeysTab() {
   const { t } = useLang();
   const { toast } = useToast();
-  const h = useBrandForm();
-  const { settings, form, set, save } = h;
-  const [testing, setTesting] = useState(false);
+  const navigate = useNavigate();
+  const { settings, refresh } = useSettings();
+  // ⚠️ server ကဲ့သို့ — secret များကို admin (role='admin') ကိုသာ ပြန်ပေးသည်။
+  // settings.manage ရှိသော admin-မဟုတ်သူ (manager) အတွက် value များ ဗလာ ပြန်လာမည် — ထိုအခါ
+  // badge ကို "မသတ်မှတ်ရသေး" ဟု မှားမပြရ (🔒 Admin သာ မြင်ရ) ဟု ပြသည်
+  const { user } = useAuth();
+  const seer = user?.role === 'admin';
+  const [open, setOpen] = useState('gemini');
+  const [busy, setBusy] = useState('');
+  // ဖောင်တန်ဖိုးများ — secret များ အတွက် ရိုက်ထားသည့် တန်ဖိုးသာ (သိမ်းထားပြီးသား တန်ဖိုး မပါ)
+  const [vals, setVals] = useState({});
+  const [typed, setTyped] = useState({}); // secret တစ်ခုကို လက်ရှိ ရိုက်ထားသည်/မထား
   if (!isFullSettings(settings)) return <PageSkeleton variant="form" />;
 
-  const testGemini = async () => {
-    setTesting(true);
-    try {
-      const res = await api.post('/api/settings/test-gemini', {
-        gemini_api_key: String(form.gemini_api_key || '').trim() || undefined,
-        gemini_model: String(form.gemini_model || '').trim() || undefined,
-      });
-      toast(res.message || t('✅ Gemini ချိတ်ဆက်မှု အောင်မြင်ပါပြီ'));
-    } catch (e) { toast(e.message, 'error'); }
-    finally { setTesting(false); }
+  const stored = (k) => String(settings?.[k] ?? '').trim();
+  // non-secret အကွက်များ — settings မှ ကြိုဖြည့် · secret များ — ရိုက်ထားသည့် တန်ဖိုးသာ
+  const val = (f) => (vals[f.k] !== undefined ? vals[f.k] : (f.secret ? '' : stored(f.k)));
+  const onChangeField = (f, v) => {
+    setVals((s) => ({ ...s, [f.k]: v }));
+    if (f.secret) setTyped((s) => ({ ...s, [f.k]: true }));
   };
 
-  const INTEGRATIONS = [
-    { icon: '📧', name: t('Email (SMTP App Password / Mail API Key)'), use: t('Customer မေးမြန်းချက်အသစ်ဝင်တိုင်း email ပို့ရန် / OTP'), where: t('Administration → "အီးမေးလ် အသိပေးချက်"') },
-    { icon: '💬', name: t('Telegram Bot Token'), use: t('မေးမြန်းချက် / OTP code Telegram သို့ ပို့ရန်'), where: t('Administration → "အီးမေးလ်" tab အောက်က Telegram အပိုင်း') },
-    { icon: '☁️', name: t('MEGA (Cloud Backup)'), use: t('backup ဖိုင်ကို MEGA သို့ အလိုအလျောက် တင်ရန်'), where: t('"Backup & Restore" စာမျက်နှာ → Cloud Backup') },
-    { icon: '🔔', name: t('Mail API (Brevo / SendGrid / Resend)'), use: t('SMTP ပိတ်ထားသော hosting တွင် email ပို့ရန်'), where: t('Administration → "အီးမေးလ်" tab → ပို့ပေးနည်း') },
+  // ဤ integration အတွက် ပို့မည့် body — secret မရိုက်လျှင် ထို key ကို လုံးဝ မပါစေ (သိမ်းထားပြီးသား မထိစေရ)
+  // ရိုက်ပြီး ပြန်ဖျက်လိုက်သူ (ဗလာ) ကို "မပြောင်း" ဟု ယူသည် — ရှင်းလိုလျှင် "🗑 ရှင်းမည်" ကို သီးသန့် နှိပ်ရမည်
+  const groupBody = (g) => {
+    const body = {};
+    for (const f of g.fields) {
+      if (f.secret) {
+        if (!typed[f.k]) continue;
+        const v = String(vals[f.k] ?? '').trim();
+        if (v === '') continue;
+        body[f.k] = v;
+      } else {
+        body[f.k] = String(val(f)).trim();
+      }
+    }
+    return body;
+  };
+
+  // သိမ်းထားပြီးသား secret ကို ရှင်းခြင်း (__CLEAR__ sentinel) — ဗလာ ပို့ခြင်းနှင့် မတူ
+  const clearSecret = async (g, f) => {
+    if (!window.confirm(t('သိမ်းထားပြီးသား တန်ဖိုးကို ရှင်းမည်လား?') + '\n' + f.label)) return;
+    setBusy('save:' + g.key);
+    try {
+      await api.put('/api/settings', { [f.k]: HUB_CLEAR }, { skipGuard: true });
+      toast(t('ရှင်းပြီးပါပြီ — ဤဆက်တင် ပြန်လည် သတ်မှတ်ရန် လိုအပ်ပါသည်'));
+      setTyped((s) => { const n = { ...s }; delete n[f.k]; return n; });
+      setVals((s) => { const n = { ...s }; delete n[f.k]; return n; });
+      refresh();
+    } catch (e) { toast(e.message, 'error'); }
+    finally { setBusy(''); }
+  };
+
+  const saveGroup = async (g) => {
+    const body = groupBody(g);
+    const hasSecret = Object.keys(body).some((k) => HUB_SECRETS.includes(k));
+    if (!Object.keys(body).length) { toast(t('ပြောင်းလဲမှု မရှိပါ — တန်ဖိုး ရိုက်ပြီးမှ သိမ်းပါ'), 'warning'); return; }
+    if (hasSecret && !window.confirm(t('Secret (key/password) ပြောင်းလဲမှုကို သိမ်းမည်လား?'))) return;
+    setBusy('save:' + g.key);
+    try {
+      const res = await api.put('/api/settings', body, { skipGuard: true });
+      const warn = res?.telegramWebhook && !res.telegramWebhook.ok ? ` — ⚠️ Telegram webhook: ${res.telegramWebhook.error}` : '';
+      toast(t('✅ သိမ်းပြီးပါပြီ — restart မလိုဘဲ ချက်ချင်း သက်ရောက်သည်') + warn, warn ? 'warning' : 'success');
+      // ရိုက်ထားသော secret များကို ရှင်းလိုက် (သိမ်းပြီးသားဆို badge က ပြမည်)
+      setTyped((s) => { const n = { ...s }; for (const f of g.fields) if (f.secret) delete n[f.k]; return n; });
+      setVals((s) => { const n = { ...s }; for (const f of g.fields) if (f.secret) delete n[f.k]; return n; });
+      refresh();
+    } catch (e) { toast(e.message, 'error'); }
+    finally { setBusy(''); }
+  };
+
+  const testGroup = async (g) => {
+    if (!g.test) return;
+    setBusy('test:' + g.key);
+    try {
+      let res = null;
+      if (g.test === 'gemini') {
+        res = await api.post('/api/settings/test-gemini', {
+          gemini_api_key: typed.gemini_api_key ? String(vals.gemini_api_key || '').trim() : undefined,
+          gemini_model: String(val({ k: 'gemini_model', secret: false }) || '').trim() || undefined,
+        });
+      } else if (g.test === 'telegram') {
+        res = await api.post('/api/settings/test-telegram', {
+          tg_token: typed.tg_token ? String(vals.tg_token || '').trim() : undefined,
+          tg_chat_id: String(val({ k: 'tg_chat_id', secret: false }) || '').trim(),
+        });
+      } else if (g.test === 'email') {
+        const b = {};
+        for (const f of g.fields) {
+          if (f.secret) { if (typed[f.k]) b[f.k] = String(vals[f.k] || '').trim(); }
+          else b[f.k] = String(val(f) || '').trim();
+        }
+        res = await api.post('/api/settings/test-email', b); // server က သိမ်းထားပြီးသား secret နှင့် ပေါင်းစမ်းသည်
+      } else if (g.test === 'mega') {
+        res = await api.post('/api/settings/test-mega', {
+          mega_email: String(val({ k: 'mega_email', secret: false }) || '').trim(),
+          mega_password: typed.mega_password ? String(vals.mega_password || '').trim() : undefined,
+        });
+      }
+      toast(res?.message || t('✅ စမ်းသပ်မှု အောင်မြင်ပါပြီ'));
+    } catch (e) { toast(e.message, 'error'); }
+    finally { setBusy(''); }
+  };
+
+  const fieldInput = (f) => {
+    if (f.select) {
+      return <SearchableSelect options={f.select} value={val(f)} onChange={(v) => onChangeField(f, v)} placeholder={f.label} />;
+    }
+    if (f.secret) {
+      const has = !!stored(f.k);
+      return (
+        <input type="password" className="input mono" value={vals[f.k] || ''} onChange={(e) => onChangeField(f, e.target.value)}
+          placeholder={has ? '•••••••• (သိမ်းပြီး — ပြောင်းလိုမှ ရိုက်ပါ)' : (f.placeholder || '••••••••')} autoComplete="new-password" />
+      );
+    }
+    return <input className="input mono" value={val(f)} onChange={(e) => onChangeField(f, e.target.value)} placeholder={f.placeholder || ''} />;
+  };
+
+  // Row တစ်ခုချင်း — ဖွင့်လျှင် အကွက်များ + စမ်း/သိမ်း/အပြည့်အစုံ link
+  const row = (g) => {
+    const isOpen = open === g.key;
+    const ready = !!stored(g.secretKey);
+    const TestIcon = { gemini: '🤖', telegram: '💬', email: '📧', mega: '☁️' }[g.test] || '🔌';
+    return (
+      <div key={g.key} style={{ border: '1px solid var(--border)', borderRadius: 10, overflow: 'hidden' }}>
+        <button type="button" onClick={() => setOpen(isOpen ? '' : g.key)} className="row-between"
+          style={{ width: '100%', gap: 10, padding: '10px 12px', background: 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
+          <div className="col" style={{ gap: 2, minWidth: 0, flex: 1 }}>
+            <span className="text-sm bold">{g.icon} {g.name}
+              {!seer
+                ? <span className="badge" style={{ marginLeft: 8 }}>{t('🔒 Admin သာ မြင်ရ')}</span>
+                : ready
+                  ? <span className="badge badge-available" style={{ marginLeft: 8 }}>{t('✅ သတ်မှတ်ပြီး')}</span>
+                  : <span className="badge badge-withdrawn" style={{ marginLeft: 8 }}>{t('⚠️ မသတ်မှတ်ရသေး')}</span>}
+            </span>
+            <span className="text-xs muted">{g.use}</span>
+          </div>
+          <span className="text-xs muted" style={{ whiteSpace: 'nowrap' }}>{isOpen ? t('ပိတ် ↑') : t('ဖွင့် ▾')}</span>
+        </button>
+        {isOpen && (
+          <div style={{ padding: '4px 12px 12px', borderTop: '1px solid var(--border)' }}>
+            {g.note && <div className="text-xs" style={{ margin: '10px 0', padding: '8px 10px', border: '1px dashed var(--border-2)', borderRadius: 8, background: 'var(--surface)' }}>{g.note}</div>}
+            <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', marginTop: 10 }}>
+              {g.fields.map((f) => (
+                <div className="field" key={f.k}>
+                  <label>{f.label}{f.secret && stored(f.k) ? <span className="text-xs muted"> — {t('သိမ်းထားပြီး')}</span> : null}</label>
+                  <div className="row" style={{ gap: 8 }}>
+                    {fieldInput(f)}
+                    {f.secret && stored(f.k) && !typed[f.k] && (
+                      <button className="btn btn-outline" type="button" disabled={busy === 'save:' + g.key}
+                        title={t('သိမ်းထားပြီးသား တန်ဖိုးကို ရှင်းမည်')} onClick={() => clearSecret(g, f)}>🗑</button>
+                    )}
+                  </div>
+                  {f.hint && <div className="hint">{f.hint}</div>}
+                </div>
+              ))}
+            </div>
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+              {g.test && (
+                <button className="btn btn-outline" disabled={busy === 'test:' + g.key} onClick={() => testGroup(g)}>
+                  {busy === 'test:' + g.key ? t('စမ်းနေသည်…') : `${TestIcon} ${t('စမ်းသပ်မည်')}`}
+                </button>
+              )}
+              <button className="btn btn-primary" disabled={busy === 'save:' + g.key || !typedSecretAny(g)} onClick={() => saveGroup(g)}>
+                {busy === 'save:' + g.key ? t('သိမ်းနေသည်…') : '💾 ' + t('သိမ်းမည်')}
+              </button>
+              {g.link && (
+                <button className="btn btn-outline" onClick={() => navigate(g.link.to)}>📍 {g.link.label}</button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  // အနည်းဆုံး တစ်ကွက် ပြောင်းထားမှ သိမ်း/ဖျက် ခလုတ် အလုပ်လုပ်စေရန်
+  function typedSecretAny(g) {
+    return g.fields.some((f) => (f.secret ? typed[f.k] : String(val(f)) !== stored(f.k)));
+  }
+
+  const GROUPS = [
+    {
+      key: 'gemini', icon: '🤖', name: 'AI — Gemini', secretKey: 'gemini_api_key', test: 'gemini',
+      use: t('Script Studio · FB/TikTok Script · AI ဖော်ပြချက် · Smart Search'),
+      fields: [
+        { k: 'gemini_api_key', label: 'Gemini API Key', secret: true, placeholder: 'AIza…', hint: t('aistudio.google.com/apikey တွင် အခမဲ့ ရယူနိုင်သည် · server/.env → GEMINI_API_KEY လည်း အလုပ်လုပ်သည် (ဤနေရာက ဦးစားပေး)') },
+        { k: 'gemini_model', label: 'Model', select: [{ value: 'gemini-2.5-flash', label: 'gemini-2.5-flash (အမြန် — မူလ)' }, { value: 'gemini-2.5-flash-lite', label: 'gemini-2.5-flash-lite (အသေး/ဈေးသက်သာ)' }, { value: 'gemini-2.5-pro', label: 'gemini-2.5-pro (ပိုတိကျ)' }], hint: t('env GEMINI_MODEL မရှိလျှင် ဤတန်ဖိုး သုံးမည်') },
+      ],
+    },
+    {
+      key: 'telegram', icon: '💬', name: t('Telegram Bot'), secretKey: 'tg_token', test: 'telegram',
+      use: t('OTP code · မေးမြန်းချက် အသိပေးချက် · Cloud Backup ကို Telegram သို့ ပို့ရန်'),
+      fields: [
+        { k: 'tg_token', label: t('Bot Token'), secret: true, placeholder: '123456789:AA…', hint: t('@BotFather → /newbot · သိမ်းလိုက်သည်နှင့် webhook + bot အမည် အလိုအလျောက် မှတ်ပုံတင်ပေးမည်') },
+        { k: 'tg_chat_id', label: 'Chat ID', placeholder: '-1001234567890', hint: t('OTP/အသိပေးချက် ရမည့် chat သို့ channel အမှတ် — မသိလျှင် @userinfobot သို့ /start ပို့ပါ') },
+      ],
+      link: { to: '/app/admin?tab=email', label: t('အီးမေးလ် tab → Telegram အပိုင်း') },
+    },
+    {
+      key: 'email', icon: '📧', name: t('Email (SMTP / Mail API)'), secretKey: 'mail_api_key', test: 'email',
+      use: t('Customer မေးမြန်းချက်အသစ် email အသိပေးချက် · OTP'),
+      fields: [
+        { k: 'mail_api', label: t('ပို့ပေးနည်း'), select: [{ value: '', label: 'Gmail/SMTP (smtp.gmail.com)' }, { value: 'brevo', label: 'Brevo API ⭐ (SMTP ပိတ်ထားသော hosting အတွက် — အခမဲ့ 300 စောင်/နေ့)' }, { value: 'sendgrid', label: 'SendGrid API' }, { value: 'resend', label: 'Resend API' }], hint: t('Mail API ရွေးလျှင် HTTPS ဖြင့် ပို့သည် (SMTP ထက် ဦးစားပေး)') },
+        { k: 'mail_api_key', label: 'Mail API Key', secret: true, placeholder: 'API key…', hint: t('Brevo → SMTP & API → API Keys · SendGrid/Resend → API Keys') },
+        { k: 'mail_from_email', label: t('ပို့မည့် လိပ်စာ (From Email)'), placeholder: 'info@company.com', hint: t('API provider တွင် အတည်ပြုထားသော လိပ်စာ — ဗလာလျှင် SMTP User သုံး') },
+        { k: 'smtp_host', label: 'SMTP Host', placeholder: 'smtp.gmail.com' },
+        { k: 'smtp_port', label: 'SMTP Port', placeholder: '587' },
+        { k: 'smtp_user', label: t('ပို့မည့် လိပ်စာ (SMTP User)'), placeholder: 'umtk.realestate@gmail.com' },
+        { k: 'smtp_pass', label: t('SMTP App Password'), secret: true, placeholder: 'abcd efgh ijkl mnop', hint: t('Gmail → App Password (space ပါလျှင်လည်း အလိုအလျောက် ဖြုတ်ပေးသည်) · အသိပေးချက် ဖွင့်/ပိတ်နှင့် လက်ခံမည့် email ကို ဤ tab တွင် သတ်မှတ်သည်') },
+      ],
+      link: { to: '/app/admin?tab=email', label: t('အပြည့်အစုံ (ဖွင့်/ပိတ် · လက်ခံမည့် email)') },
+    },
+    {
+      key: 'mega', icon: '☁️', name: 'MEGA (Cloud Backup)', secretKey: 'mega_password', test: 'mega',
+      use: t('backup ဖိုင်ကို MEGA သို့ အလိုအလျောက် တင်ရန်'),
+      fields: [
+        { k: 'mega_email', label: 'MEGA Email', placeholder: 'name@example.com' },
+        { k: 'mega_password', label: 'MEGA Password', secret: true, placeholder: '••••••••' },
+      ],
+      note: t('MEGA အပိုင်း အပြည့်အစုံ (ဖွင့်/ပိတ် · folder · အလိုအလျောက် backup အချိန်) ကို "Backup & Restore" စာမျက်နှာတွင် ဆက်လက် သတ်မှတ်နိုင်သည် — key များမှာ တူညီသည်'),
+      link: { to: '/app/backup', label: t('Backup & Restore →') },
+    },
+    {
+      // 📍 ကို emoji ဖြင့် — 🗺️ (U+1F5FA) သည် font တချို့တွင် glyph မရှိဘဲ အမဲကွက် ဖြစ်နေသည်
+      key: 'maps', icon: '📍', name: t('Google Maps API Key'), secretKey: 'google_maps_api_key', test: null,
+      use: t('မြေပုံ key များအတွက် နေရာ — လက်ရှိ မြေပုံများတွင် အသုံးမပြုသေးပါ'),
+      fields: [{ k: 'google_maps_api_key', label: 'Google Maps API Key', secret: true, placeholder: 'AIza…' }],
+      note: t('⚠️ လက်ရှိ မြေပုံများသည် key မလိုသော OpenStreetMap / CARTO / Esri tiles ဖြင့် ပြသသည် — ဤ key ကို ယခု အသုံးမပြုသေးပါ (သိမ်းထားနိုင်သည် · စာဝှက်ပြီး သိမ်းမည်)'),
+    },
   ];
 
   return (
     <div className="col" style={{ gap: 22 }}>
       <section>
-        <div className="section-title"><span className="s-icon">🤖</span> AI — Gemini
-          <span className="section-sub">{t('Script Studio · FB/TikTok Script · AI ဖော်ပြချက် · Smart Search — AI စာသားများအတွက် key')}</span>
+        <div className="section-title"><span className="s-icon">🔑</span> {t('API Keys / ချိတ်ဆက်မှုများ')}
+          <span className="section-sub">{t('System မှ သုံးသော key/password အားလုံး — ဤတစ်နေရာတည်းမှ ထည့် · စမ်း · သိမ်းနိုင်သည်')}</span>
         </div>
         <div className="card card-pad">
-          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
-            <div className="field">
-              <label>Gemini API Key</label>
-              <input type="password" className="input mono" value={form.gemini_api_key || ''} onChange={(e) => set('gemini_api_key', e.target.value)} placeholder="AIza…" autoComplete="new-password" />
-              <div className="hint">{t('aistudio.google.com/apikey တွင် အခမဲ့ ရယူနိုင်သည် — မပြောင်းလိုပါက ဗလာထားပါ (သိမ်းထားပြီးသား key ကို ထိန်းထားမည်) · server/.env → GEMINI_API_KEY လည်း အလုပ်လုပ်သည် — ဤနေရာက ဦးစားပေးသည်')}</div>
-            </div>
-            <div className="field">
-              <label>Model</label>
-              <SearchableSelect options={[{ value: 'gemini-2.5-flash', label: 'gemini-2.5-flash (အမြန် — မူလ)' }, { value: 'gemini-2.5-flash-lite', label: 'gemini-2.5-flash-lite (အသေး/ဈေးသက်သာ)' }, { value: 'gemini-2.5-pro', label: 'gemini-2.5-pro (ပိုတိကျ)' }]} value={form.gemini_model || 'gemini-2.5-flash'} onChange={(v) => set('gemini_model', v)} />
-              <div className="hint">{t('model ကို ဤနေရာမှ ပြောင်းနိုင်သည် (env GEMINI_MODEL မရှိလျှင် ဤတန်ဖိုး သုံးမည်)')}</div>
-            </div>
+          <div className="text-xs muted" style={{ marginBottom: 10, lineHeight: 1.8 }}>
+            🔐 {t('လုံခြုံရေး — သိမ်းထားပြီးသား key/password များကို ဤစာမျက်နှာတွင် ပြန်မပြပါ (•••••••• သာ)။ မရိုက်ဘဲ သိမ်းလျှင် ရှိပြီးသား တန်ဖိုးကို မထိပါ · "ဖျက်မည်" ကသာ ရှင်းသည်။ သိမ်းပြီးတာနှင့် server restart မလိုဘဲ ချက်ချင်း သက်ရောက်သည်။')}
+            {!seer && <div style={{ marginTop: 6 }}>ℹ️ {t('သင်သည် Admin မဟုတ်သဖြင့် သိမ်းထားပြီးသား key/password များကို server က မပြသပါ — badge ကို "🔒 Admin သာ မြင်ရ" ဟု ပြထားသည် (ရိုက်ထည့်၍ သိမ်းနိုင်ပါသည်)')}</div>}
           </div>
-          <div className="row" style={{ gap: 10, justifyContent: 'space-between', flexWrap: 'wrap', marginTop: 12 }}>
-            <div className="text-sm muted">{t('“ချိတ်ဆက်မှု စမ်းသပ်မည်” ဖြင့် key မှန်/မမှန် သိမ်းမထားဘဲ စမ်းနိုင်သည် — အောင်မြင်မှသာ “API Key သိမ်းမည်” နှိပ်ပါ။ သိမ်းပြီးတာနဲ့ server restart မလိုဘဲ ချက်ချင်း သက်ရောက်သည်')}</div>
-            <div className="row" style={{ gap: 8 }}>
-              <button className="btn btn-outline" disabled={testing} onClick={testGemini}>{testing ? t('စမ်းနေသည်…') : '🔌 ' + t('ချိတ်ဆက်မှု စမ်းသပ်မည်')}</button>
-              <button className="btn btn-primary" onClick={save}>{t('💾 API Key သိမ်းမည်')}</button>
-            </div>
-          </div>
+          <div className="col" style={{ gap: 8 }}>{GROUPS.map(row)}</div>
         </div>
       </section>
-
-      <section>
-        <div className="section-title"><span className="s-icon">🔌</span> {t('အခြား API / ချိတ်ဆက်မှုများ')}
-          <span className="section-sub">{t('System မှ သုံးသော အခြား API key များ — သက်ဆိုင်ရာ နေရာတွင် ထည့်ထားသည် (ဤနေရာ၌ မလို)')}</span>
-        </div>
-        <div className="card card-pad">
-          <div className="col" style={{ gap: 6 }}>
-            {INTEGRATIONS.map((it, i) => (
-              <div key={i} className="row-between" style={{ border: '1px solid var(--border)', borderRadius: 10, padding: '8px 12px', gap: 10, flexWrap: 'wrap' }}>
-                <div className="col" style={{ gap: 2, minWidth: 0, flex: 1 }}>
-                  <span className="text-sm bold">{it.icon} {it.name}</span>
-                  <span className="text-xs muted">{it.use}</span>
-                </div>
-                <span className="text-xs" style={{ color: 'var(--brand)', whiteSpace: 'nowrap' }}>📍 {it.where}</span>
-              </div>
-            ))}
-          </div>
-          <div className="text-xs muted" style={{ marginTop: 10, lineHeight: 1.8, padding: '8px 12px', border: '1px dashed var(--border-2)', borderRadius: 8, background: 'var(--surface)' }}>
-            💡 {t('System တွင် လက်ရှိ သုံးနေသော API များမှာ အထက်ပါ + Gemini (AI) သာဖြစ်သည် — key မရှိလျှင်လည်း AI မဟုတ်သော အင်္ဂါရပ်အားလုံး ပုံမှန် အလုပ်လုပ်သည်')}
-          </div>
-        </div>
-      </section>
+      <div className="text-xs muted" style={{ lineHeight: 1.8, padding: '8px 12px', border: '1px dashed var(--border-2)', borderRadius: 8, background: 'var(--surface)' }}>
+        💡 {t('key မရှိလျှင်လည်း AI/အီးမေးလ်/backup မဟုတ်သော အင်္ဂါရပ်အားလုံး ပုံမှန် အလုပ်လုပ်သည်')}
+      </div>
     </div>
   );
 }

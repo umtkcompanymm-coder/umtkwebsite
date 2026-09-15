@@ -9,7 +9,7 @@ import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { OPTION_DEFAULTS, UNIT_LABELS, TYPE_LABELS, STATUS_LABELS, mergeDropdowns, fmtNum } from '../../components/Labels.jsx';
+import { OPTION_DEFAULTS, UNIT_LABELS, TYPE_LABELS, STATUS_LABELS, mergeDropdowns, fmtNum, kyatToLakh, lakhToKyat } from '../../components/Labels.jsx';
 import SocialEditor, { PROPERTY_SOCIAL_ROWS } from '../../components/SocialEditor.jsx';
 import SocialContentModal from '../../components/SocialContentModal.jsx';
 import MediaUploader from '../../components/MediaUploader.jsx';
@@ -35,7 +35,7 @@ const EMPTY = {
   fb_url: '', tiktok_url: '', youtube_url: '', instagram_url: '', linkedin_url: '', x_url: '',
   bedrooms: '', bathrooms: '', floors: '', facing: '',
   project_status: '', payment_plan: '',   // 🆕 New Projects — pre-sale/တည်ဆောက်နေမှု + installment plan
-  owner_name: '', owner_phone: '', agent_name: '', agent_phone: '', tags: [], features: [],
+  owner_name: '', owner_phone: '', agent_name: '', agent_phone: '', agent_phone2: '', tags: [], features: [],
 };
 
 const OWNER_STATUSES = [['alive', 'အသက်ရှင်'], ['deceased', 'သေဆုံး']];
@@ -95,7 +95,7 @@ export default function PropertyForm({ initial = null, importMode = false, impor
     if (k === 'land') return Boolean(form.building_name || form.street || form.lot_no || form.parcel_no || form.land_type || form.doc_type || form.owner_status || form.address) || !String(form.ward_village || '').trim();
     if (k === 'desc') return Boolean(form.description || (form.tags || []).length);
     if (k === 'map') return Boolean(form.latitude || form.longitude || (polygon && polygon.length));
-    if (k === 'extra') return Boolean(form.bedrooms || form.bathrooms || form.floors || form.facing || form.agent_name || form.agent_phone || (form.ads || []).length);
+    if (k === 'extra') return Boolean(form.bedrooms || form.bathrooms || form.floors || form.facing || form.agent_name || form.agent_phone || form.agent_phone2 || (form.ads || []).length);
     return false;
   };
   const secIsOpen = (k) => secOpen[k] ?? secAuto(k);
@@ -265,7 +265,7 @@ export default function PropertyForm({ initial = null, importMode = false, impor
           linkedin_url: p.linkedin_url || '', x_url: p.x_url || '',
           bedrooms: p.bedrooms ?? '', bathrooms: p.bathrooms ?? '', floors: p.floors ?? '', facing: p.facing || '',
           owner_name: p.owner_name || '', owner_phone: p.owner_phone || '',
-          agent_name: p.agent_name || '', agent_phone: p.agent_phone || '',
+          agent_name: p.agent_name || '', agent_phone: p.agent_phone || '', agent_phone2: p.agent_phone2 || '',
           tags: p.tags || [], features: p.features && typeof p.features === 'object' && !Array.isArray(p.features) ? p.features : {},
         });
         setPolygon(p.polygon || null);
@@ -420,6 +420,21 @@ export default function PropertyForm({ initial = null, importMode = false, impor
 
   // ဧရိယာ/ယူနစ် ပြောင်းလိုက်ရင် 1sqft ဈေးကို auto ပြန်တွက်ပေး
   const setArea = (k, v) => setForm((f) => autoPerSqft({ ...f, [k]: v }));
+
+  // 1 စတုရန်းပေ ဈေး — DB တွင် ကျပ်ဖြင့်သာ သိမ်းပြီး input/hint တွင် "သိန်း" ဖြင့် ရိုက်/ပြသည်
+  // (MMK မဟုတ်သော ငွေကြေးများတွင်တော့ မူရင်းငွေကြေးဖြင့်သာ)
+  const perSqftDisplay = (kyat) => (form.currency === 'MMK' ? kyatToLakh(kyat) : (kyat === null || kyat === undefined ? '' : String(kyat)));
+  const setPerSqft = (v) => setForm((f) => ({ ...f, price_per_sqft: f.currency === 'MMK' ? lakhToKyat(v) : v }));
+  const perSqftHint = (kyat) => {
+    const empty = kyat === '' || kyat === null || kyat === undefined || isNaN(Number(kyat));
+    if (form.currency !== 'MMK') {
+      return empty
+        ? `တန်ဖိုးကို ${form.currency} ဖြင့် တိုက်ရိုက် ရိုက်ပါ`
+        : `= ${form.currency} ${Number(kyat).toLocaleString()} (တစ်စတုရန်းပေ)`;
+    }
+    if (empty) return t('ဈေးနှုန်းနှင့် ဧရိယာ ထည့်ပြီးပါက အလိုအလျောက် တွက်ပေးမည် (ဈေး ÷ စတုရန်းပေ) — ကိုယ်တိုင်လည်း ပြန်ပြင်နိုင်သည်');
+    return `= ${Number(kyat).toLocaleString()} ကျပ် (တစ်စတုရန်းပေ) · သိန်းဖြင့် ရိုက်ပါ (1 သိန်း = 100,000 ကျပ်)`;
+  };
 
   const displayPrice = (kyat, unit) => {
     if (kyat === '' || kyat === null || kyat === undefined) return '';
@@ -815,9 +830,10 @@ export default function PropertyForm({ initial = null, importMode = false, impor
                 )}
                 {(!importMode || hasVal(form.price_per_sqft)) && (
                 <div className="field">
-                  <label>{t('1 စတုရန်းပေ ဈေးနှုန်း')}</label>
-                  <MoneyInput value={form.price_per_sqft} onChange={(d) => set('price_per_sqft', d)} placeholder={t('ဥပမာ — 350,000')} />
-                  <div className="hint">{t('ဈေးနှုန်းနှင့် ဧရိယာ ထည့်ပြီးပါက အလိုအလျောက် တွက်ပေးမည် (ဈေး ÷ စတုရန်းပေ) — ကိုယ်တိုင်လည်း ပြန်ပြင်နိုင်သည်')}</div>
+                  <label>{t('1 စတုရန်းပေ ဈေးနှုန်း')} ({form.currency === 'MMK' ? t('သိန်း') : form.currency})</label>
+                  <MoneyInput decimals={form.currency === 'MMK' ? 2 : 0} value={perSqftDisplay(form.price_per_sqft)}
+                    onChange={setPerSqft} placeholder={form.currency === 'MMK' ? t('ဥပမာ — 12.92') : t('ဥပမာ — 350,000')} />
+                  <div className="hint">{perSqftHint(form.price_per_sqft)}</div>
                 </div>
                 )}
                 <div className="field">
@@ -1104,6 +1120,11 @@ export default function PropertyForm({ initial = null, importMode = false, impor
                   </div>
                 )}
                 <div className="field"><label>{t('အကျိုးဆောင် ဖုန်း')}</label><input className="input" value={form.agent_phone} onChange={(e) => set('agent_phone', e.target.value)} placeholder="09-…" disabled={!isPortal && addingAgent} /></div>
+                {/* 📞 ဒုတိယ ဆက်သွယ်ရန် နံပါတ် — ကြော်ငြာ post များတွင် နံပါတ် ၂ ခု ပါလေ့ရှိသည်
+                    (Social Post Import မှ အလိုအလျောက် ဖြည့်သည် · importMode တွင် တန်ဖိုးရှိမှသာ ပြ) */}
+                {(!importMode || hasVal(form.agent_phone2)) && (
+                  <div className="field"><label>{t('အကျိုးဆောင် ဖုန်း ၂')}</label><input className="input" value={form.agent_phone2} onChange={(e) => set('agent_phone2', e.target.value)} placeholder="09-…" disabled={!isPortal && addingAgent} /></div>
+                )}
               </div>
               <div className="card-title" style={{ marginTop: 18 }}>{t('📡 Online ကြော်ငြာမှတ်တမ်း')} <span className="text-xs muted">({t('ကြော်ငြာတင်သည့်ဆိုက်မှ Data သွင်းရန် — ဈေးနှုန်းသမိုင်း timeline တွင် မှတ်တမ်းဝင်မည် · အိမ်ခြံမြေတစ်ခုတွင် ကြော်ငြာ အများအပြား ထည့်နိုင်သည်')})</span></div>
               {form.ads.length === 0 && <div className="hint">{t('ကြော်ငြာမှတ်တမ်း မရှိသေးပါ — အောက်မှ')} "{t('➕ ကြော်ငြာ ထပ်ထည့်မည်')}" {t('နှိပ်၍ စတင်ပါ')}</div>}

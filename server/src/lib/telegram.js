@@ -99,6 +99,44 @@ export async function setTelegramWebhook(baseUrl, tokenOverride = '') {
 }
 
 /**
+ * Telegram ဆက်တင် စမ်းသပ်ခြင်း — မသိမ်းရသေးသော token/chat id ဖြင့်လည်း စမ်းနိုင်သည်
+ * (Admin ဆက်တင်မှ "🔌 စမ်းသပ်မည်" ခလုတ်အတွက် — token မှန်/မမှန် + chat သို့ စာ ရောက်/မရောက်)
+ * @param {string} tokenOverride — ဖောင်ထဲက token (ဗလာလျှင် DB/env သုံး)
+ * @param {string|number} chatId — စာ စမ်းပို့မည့် chat (ဗလာလျှင် token သာ စစ်)
+ * @returns {Promise<{ok: boolean, error?: string, message?: string, bot?: string, sent?: boolean}>}
+ */
+export async function testTelegramConnection(tokenOverride = '', chatId = '') {
+  const token = String(tokenOverride || '').trim() || await getBotToken();
+  if (!token) return { ok: false, error: 'Bot token မရှိပါ — @BotFather မှ token ရယူပြီး ထည့်ပါ' };
+  const apiBase = `https://api.telegram.org/bot${token}`;
+  try {
+    // ၁။ token မှန်/မမှန် + bot အမည်
+    const meRes = await fetch(`${apiBase}/getMe`, { signal: AbortSignal.timeout(15000) });
+    const me = await meRes.json().catch(() => ({}));
+    if (!me.ok) {
+      return { ok: false, error: `Token မမှန်ပါ: ${me.description || 'getMe မဖြေပါ'} (BotFather မှ token အပြည့်အစုံ ကူးထည့်ပါ)` };
+    }
+    const bot = me.result?.username ? `@${me.result.username}` : '';
+    if (!String(chatId || '').trim()) {
+      return { ok: true, bot, sent: false, message: `✅ Token မှန်ပါသည် (${bot || 'bot'}) — ဒါပေမဲ့ Chat ID မထည့်ရသေးသဖြင့် စာ မပို့နိုင်ပါ (ချိတ်ဆက်မှု အောင်မြင်ကြောင်း အတည်ပြုလိုလျှင် Chat ID ပါ ထည့်ပါ)` };
+    }
+    // ၂။ chat သို့ စမ်းသပ် message ပို့ (chat id မှန်/မမှန် + bot ကို chat ထဲ ထည့်ထားခြင်း ရှိ/မရှိ)
+    const sendRes = await fetch(`${apiBase}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: String(chatId).trim(), text: '✅ အိမ်ခြံမြေစနစ် — Telegram ချိတ်ဆက်မှု စမ်းသပ်ချက် အောင်မြင်ပါပြီ', parse_mode: 'HTML' }),
+    });
+    const sent = await sendRes.json().catch(() => ({}));
+    if (!sent.ok) {
+      return { ok: false, error: `Chat ID ${chatId} သို့ ပို့၍ မရပါ: ${sent.description || 'sendMessage မဖြေပါ'} (bot ကို chat/channel ထဲ ထည့်ပြီး /start နှိပ်ထားပါ)` };
+    }
+    return { ok: true, bot, sent: true, message: `✅ Telegram အောင်မြင်ပါပြီ — ${bot} မှ ${chatId} သို့ စမ်းသပ် message ပို့ပြီးပါပြီ (Telegram ဖွင့်ကြည့်ပါ)` };
+  } catch (e) {
+    return { ok: false, error: `Telegram သို့ ချိတ်ဆက်၍ မရပါ: ${e.message}` };
+  }
+}
+
+/**
  * Telegram Bot ဖြင့် message ပို့သည်
  * @param {number|string} chatId — Telegram chat ID
  * @param {string} text — message text

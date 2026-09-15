@@ -51,6 +51,8 @@ export default function AccountPage() {
   const [otpMethod, setOtpMethod] = useState('email');
   const [otpUser, setOtpUser] = useState('');
   const [otpCode, setOtpCode] = useState('');
+  // 🔧 Dev-only — server က `OTP_DEV_ECHO=1` (production မဟုတ်) ဖြစ်နေလျှင်သာ ရောက်လာသည် — production တွင် အမြဲ ''
+  const [devCode, setDevCode] = useState('');
   const [showPw, setShowPw] = useState(false);
 
   const [username, setUsername] = useState('');
@@ -100,7 +102,7 @@ export default function AccountPage() {
     setBusy(true);
     try {
       const res = await login(username.trim(), password);
-      if (res?.otp_required) { setOtpMethod(res.method || 'email'); setOtpUser(res.username); setMode('otp'); }
+      if (res?.otp_required) { setOtpMethod(res.method || 'email'); setOtpUser(res.username); setDevCode(res.dev_code || ''); setMode('otp'); }
       else nav('/favorites');
     } catch (err) { setError(err.data?.error || err.message || t('ဝင်ရန် မအောင်မြင်ပါ')); }
     finally { setBusy(false); }
@@ -123,12 +125,20 @@ export default function AccountPage() {
     if (regPw !== regPw2) { setError(t('စကားဝှက် နှစ်ခု တူညီရပါမည်')); return; }
     setBusy(true);
     try {
-      await api.post('/api/auth/register', {
+      const res = await api.post('/api/auth/register', {
         full_name: regName.trim(), email: regEmail.trim(), phone: regPhone.trim(),
         password: regPw, account_type: 'customer',
         // 🔐 M-11 — gate ဖွင့်ထားလျှင် Turnstile token ပါသည် · ပိတ်ထားလျှင် မပါ (server က မစစ်တော့)
         'cf-turnstile-response': captchaToken || undefined,
       });
+      // 🔐 register_otp_enabled ဖွင့်ထားပါက — session မရသေးဘဲ OTP step သို့ ရွှေ့သည် (Login.jsx နည်းတူ)
+      if (res?.otp_required) {
+        setOtpMethod(res.method || 'email');
+        setOtpUser(res.username || regEmail.trim());
+        setDevCode(res.dev_code || '');
+        setMode('otp');
+        return;
+      }
       setMsg(t('အကောင့် ဖွင့်ပြီးပါပြီ — ကြိုဆိုပါသည်'));
       setMode('login');
       // auto-login session cookie ရှိနှင့်ပြီးသား — user state ကို /me မှ ပြန်ဖတ်
@@ -294,6 +304,12 @@ export default function AccountPage() {
               <button className="pl-btn" disabled={busy || otpCode.length < 6} type="submit">
                 {busy ? '…' : t('အတည်ပြုမည်')}
               </button>
+              {/* 🔧 Dev-only hint — server မှ dev_code ပြန်လာလျှင်သာ (OTP_DEV_ECHO=1 · production တွင် မပေါ်) */}
+              {devCode && (
+                <div className="pl-note" style={{ color: 'var(--brand)', fontWeight: 600 }}>
+                  🔧 {t('Dev mode — OTP code:')} {devCode}
+                </div>
+              )}
               <div className="pl-note">
                 <button type="button" className="btn-link" onClick={() => { setMode('login'); setError(''); setOtpCode(''); }}>{t('← ပြန်ဝင်ရန်')}</button>
               </div>

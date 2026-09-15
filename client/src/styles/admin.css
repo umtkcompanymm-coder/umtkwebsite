@@ -803,9 +803,22 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
   padding: 10px;
   background: linear-gradient(to top, rgba(0,0,0,0.65) 0%, rgba(0,0,0,0.1) 50%, transparent 100%);
   opacity: 0;
+  /* ⚠️ မမြင်ရချိန်တွင် နှိပ်၍ မရရမည် — `opacity: 0` သာဖြစ်လျှင် hit-test ဖြစ်နေသဖြင့်
+     ဖုန်း/Touch တွင် ပုံ၏ ညာဘက်အောက်ထောင့်ကို ထိမိရင် ⭐ (မူလပုံ သတ်မှတ် — confirm မရှိ) /
+     🗑 (ဖျက်) များ မသိဘဲ အလုပ်လုပ်သွားသည် */
+  pointer-events: none;
   transition: opacity 0.25s ease;
 }
-.gallery-item:hover .g-overlay { opacity: 1; }
+/* Mouse hover · keyboard focus (:focus-within — tile တွင် tab ဖြင့် ရောက်လျှင်လည်း ပေါ်ရမည်) */
+.gallery-item:hover .g-overlay,
+.gallery-item:focus-within .g-overlay { opacity: 1; pointer-events: auto; }
+/* 📱 ဖုန်း/Tablet (hover မရှိ) ＋ 💻 Touch Laptop (any-pointer: coarse — mouse မပါဘဲ
+   လက်ချောင်းဖြင့်လည်း သုံးနိုင်) — ဤကိရိယာများတွင် hover ဖြင့် ဖော်ထုတ်လို့မရသဖြင့်
+   overlay ကို အမြဲ ပြသည် (နှိပ်နိုင်သည်) · လက်ချောင်းအတွက် ခလုတ်ကို 40px ထိ ကြီးစေသည် */
+@media (hover: none), (pointer: coarse), (any-pointer: coarse) {
+  .gallery-item .g-overlay { opacity: 1; pointer-events: auto; }
+  .gallery-item .g-overlay .del { width: 40px; height: 40px; border-radius: 12px; font-size: 18px; }
+}
 .gallery-item .g-overlay .del {
   margin-left: auto;
   background: rgba(220,38,38,0.85);

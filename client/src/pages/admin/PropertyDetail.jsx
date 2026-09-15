@@ -13,7 +13,7 @@ import { useSettings } from '../../context/SettingsContext.jsx';
 import Modal from '../../components/Modal.jsx';
 import MediaUploader from '../../components/MediaUploader.jsx';
 import MapDrawer from '../../components/MapDrawer.jsx';
-import { TYPE_LABELS, STATUS_LABELS, PURPOSE_LABELS, UNIT_LABELS, areaText, priceText, fmtNum, CLIENT_TYPE_LABELS, docMeta } from '../../components/Labels.jsx';
+import { TYPE_LABELS, STATUS_LABELS, PURPOSE_LABELS, UNIT_LABELS, areaText, priceText, fmtNum, perSqftText, CLIENT_TYPE_LABELS, docMeta } from '../../components/Labels.jsx';
 import { fmtDate, fmtDateTime, timeAgo, toYmd } from '../../api.js';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import MoneyInput from '../../components/MoneyInput.jsx';
@@ -382,7 +382,7 @@ export default function PropertyDetail() {
                 {p.owner_status && <div className="spec-item"><div className="k">{t('ပိုင်ရှင် အသက်ရှိ/သေဆုံး')}</div><div className="v">{p.owner_status === 'alive' ? t('အသက်ရှင်') : t('သေဆုံး')}</div></div>}
                 {p.dim_length && p.dim_width && <div className="spec-item"><div className="k">{t('အလျားအနံ')}</div><div className="v">{Number(p.dim_length)} × {Number(p.dim_width)} {t('ပေ')}</div></div>}
                 {p.frontage_ft && <div className="spec-item"><div className="k">{t('မျက်နှာစာ')}</div><div className="v">{Number(p.frontage_ft).toLocaleString()} {t('ပေ')}</div></div>}
-                {p.price_per_sqft && <div className="spec-item"><div className="k">{t('1 စတုရန်းပေ ဈေး')}</div><div className="v">{fmtNum(p.price_per_sqft, p.currency)}</div></div>}
+                {p.price_per_sqft && <div className="spec-item"><div className="k">{t('1 စတုရန်းပေ ဈေး')}</div><div className="v">{perSqftText(p.price_per_sqft, p.currency)}</div></div>}
               </div>
             </div>
           )}
@@ -407,11 +407,15 @@ export default function PropertyDetail() {
               <div className="col">
                 <div className="row-between"><span className="text-2">{t('အမည်')}</span><span className="bold">{p.owner_name || '—'}</span></div>
                 <div className="row-between"><span className="text-2">{t('ဖုန်း')}</span><span className="bold">{p.owner_phone || '—'}</span></div>
-                {(p.agent_name || p.agent_phone) && (
+                {(p.agent_name || p.agent_phone || p.agent_phone2) && (
                   <>
                     <div style={{ height: 1, background: 'var(--border)', margin: '2px 0' }} />
                     <div className="row-between"><span className="text-2">{t('အကျိုးဆောင်')}</span><span className="bold">{p.agent_name || '—'}</span></div>
                     <div className="row-between"><span className="text-2">{t('အကျိုးဆောင် ဖုန်း')}</span><span className="bold">{p.agent_phone || '—'}</span></div>
+                    {/* 📞 ဒုတိယနံပါတ် — Social Post Import မှ ရရှိသည် (မရှိလျှင် လုံးလုံး မပြ) */}
+                    {p.agent_phone2 && (
+                      <div className="row-between"><span className="text-2">{t('အကျိုးဆောင် ဖုန်း ၂')}</span><span className="bold">{p.agent_phone2}</span></div>
+                    )}
                   </>
                 )}
                 <div className="row-between"><span className="text-2">{t('ထည့်သွင်းသူ')}</span><span>{p.creator_name || '—'}</span></div>
@@ -452,15 +456,17 @@ export default function PropertyDetail() {
                     <div className="g-overlay">
                       <span className="text-xs" style={{ color: '#fff' }}>{m.caption}</span>
                       <div className="row" style={{ gap: 4, marginLeft: 'auto' }}>
+                        {/* aria-label ထည့်ထားသည် — button ထဲတွင် emoji သာပါသဖြင့် screen reader က
+                            "⭐" ဟုသာ ဖတ်မည် · ဖုန်း/Touch တွင် title tooltip လည်း မပေါ်ပါ */}
                         {m.is_cover && (
-                          <button className="del cover-pos-btn" title={t('မူလပုံ ပြသပုံ ချိန်ညှိရန်')}
+                          <button className="del cover-pos-btn" title={t('မူလပုံ ပြသပုံ ချိန်ညှိရန်')} aria-label={t('မူလပုံ ပြသပုံ ချိန်ညှိရန်')}
                             onClick={(e) => { e.stopPropagation(); setCoverPosFor(m); }}>🎯</button>
                         )}
                         {!m.is_cover && (
-                          <button className="del cover-btn" title={t('မူလပုံ သတ်မှတ်ရန်')}
+                          <button className="del cover-btn" title={t('မူလပုံ သတ်မှတ်ရန်')} aria-label={t('မူလပုံ သတ်မှတ်ရန်')}
                             onClick={(e) => { e.stopPropagation(); setCover(m); }}>⭐</button>
                         )}
-                        <button className="del" title={t('ဖျက်ရန်')} onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button>
+                        <button className="del" title={t('ဖျက်ရန်')} aria-label={t('ဖျက်ရန်')} onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button>
                       </div>
                     </div>
                   </div>

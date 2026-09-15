@@ -3,6 +3,7 @@ import { api } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import ImportConfidence from '../../components/ImportConfidence.jsx';
+import { perSqftText } from '../../components/Labels.jsx';
 import PropertyForm from '../admin/PropertyForm.jsx';
 
 // ============================================================
@@ -46,9 +47,10 @@ export default function PortalSocialImport() {
     { label: `${t('အိပ်ခန်း')}${parsed.bedrooms ? ` — ${parsed.bedrooms}` : ''}`, level: parsed.confidence.bedrooms || 'med', value: parsed.bedrooms != null },
     { label: t('နေရာ (တိုင်း/မြို့နယ်/ရပ်ကွက်)'), level: parsed.confidence.location || 'med', value: !!(parsed.region || parsed.township || parsed.ward_village) },
     { label: `${t('လမ်း')}${parsed.street ? ` — ${parsed.street}` : ''}`, level: parsed.confidence.street || 'med', value: !!parsed.street },
-    { label: `${t('1 စတုရန်းပေ ဈေး')}${parsed.price_per_sqft ? ` — ${Number(parsed.price_per_sqft).toLocaleString()}` : ''}`, level: parsed.confidence.price_per_sqft || 'med', value: parsed.price_per_sqft != null },
+    { label: `${t('1 စတုရန်းပေ ဈေး')}${parsed.price_per_sqft ? ` — ${perSqftText(parsed.price_per_sqft, 'MMK')}` : ''}`, level: parsed.confidence.price_per_sqft || 'med', value: parsed.price_per_sqft != null },
     { label: `${t('အကျိုးဆောင်')}${parsed.agent_name ? ` — ${parsed.agent_name}` : ''}`, level: parsed.confidence.agent_name || 'med', value: !!parsed.agent_name },
     { label: `${t('ဖုန်း')}${parsed.agent_phone ? ` — ${parsed.agent_phone}` : ''}`, level: parsed.confidence.phone || 'med', value: !!parsed.agent_phone },
+    { label: `${t('ဖုန်း ၂')}${parsed.agent_phone2 ? ` — ${parsed.agent_phone2}` : ''}`, level: parsed.confidence.phone2 || 'med', value: !!parsed.agent_phone2 },
   ] : null;
 
   return (
@@ -109,6 +111,7 @@ export default function PortalSocialImport() {
               ward_village: parsed.ward_village || '',
               street: parsed.street || '',
               agent_phone: parsed.agent_phone || '',
+              agent_phone2: parsed.agent_phone2 || '',
               agent_name: parsed.agent_name || '',
               description: parsed.description || '',
             }}

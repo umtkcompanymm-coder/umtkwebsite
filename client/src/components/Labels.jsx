@@ -161,6 +161,35 @@ export function docMeta(name) {
 // Lightbox ထဲတွင် browser ကိုယ်တိုင် preview ပြနိုင်သော ဖိုင်အမျိုးအစားများ
 export const PREVIEWABLE_DOCS = new Set(['pdf', 'svg', 'txt', 'jpg', 'jpeg', 'png', 'gif', 'webp']);
 
+// ---- 1 စတုရန်းပေ ဈေးနှုန်း — မြန်မာ့အလေ့အကျင့်အတိုင်း "သိန်း" ဖြင့်သာ ----
+// (ဈေးနှုန်း အလုံးစုံကဲ့သို့ သန်း/ကုဋေ မလိုအပ် — 1sqft ဈေးက သေးငယ်လို့ သိန်းက ဖတ်ရ အလွယ်ဆုံး)
+// 1 သိန်း = 100,000 ကျပ် · ဥပမာ 1,291,667 ကျပ် → 12.92 သိန်း
+export const KYAT_PER_LAKH = 100000;
+// ကျပ် → သိန်း (ဒဿမ ၂ နေရာအထိ) — input အတွက် ကြိုး string (12.916667 → '12.92')
+export function kyatToLakh(n, maxFrac = 2) {
+  if (n === null || n === undefined || n === '') return '';
+  const num = Number(n);
+  if (!isFinite(num)) return '';
+  return String(Number((num / KYAT_PER_LAKH).toFixed(maxFrac)));
+}
+// သိန်း → ကျပ် (ကိန်းပြည့်) — '12.92' → 1,292,000 (DB တွင် ကျပ်အဖြစ်သာ သိမ်းသည်)
+export function lakhToKyat(v) {
+  const num = Number(v);
+  if (v === '' || v === null || v === undefined || !isFinite(num)) return '';
+  return String(Math.round(num * KYAT_PER_LAKH));
+}
+// ပြသရန် စာသား — MMK → "12.92 သိန်း" · အခြားငွေကြေး → မူရင်းအတိုင်း
+export function perSqftText(n, currency = 'MMK') {
+  if (n === null || n === undefined || n === '') return '—';
+  const num = Number(n);
+  if (isNaN(num)) return '—';
+  if (currency === 'MMK') {
+    const lakh = (num / KYAT_PER_LAKH).toLocaleString('en-US', { maximumFractionDigits: 2 });
+    return `${lakh} သိန်း`;
+  }
+  return fmtNum(num, currency);
+}
+
 // ငွေပမာဏ ယူနစ် (သိန်း/ကုဋေ) ကို Administration → ဆက်တင်မှ ရွေးထားသည့်အတိုင်း — api.js နှင့် တစ်ပြေးညီ
 // (formatMMKAmount သည် module-level moneyUnit ကို ဖတ်သည် — နေရာတိုင်း ချက်ချင်း သက်ရောက်)
 export function fmtNum(n, currency = 'MMK') {

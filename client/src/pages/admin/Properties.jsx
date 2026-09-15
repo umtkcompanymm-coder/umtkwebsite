@@ -36,7 +36,7 @@ const MERGE_ROWS = [
   { key: 'land_type', label: 'မြေအမျိုးအစား', cols: ['land_type'] },
   { key: 'doc_type', label: 'စာရွက်စာတမ်း', cols: ['doc_type'] },
   { key: 'owner', label: 'ပိုင်ရှင်', cols: ['owner_name', 'owner_phone'] },
-  { key: 'agent', label: 'အကျိုးဆောင်', cols: ['agent_name', 'agent_phone'] },
+  { key: 'agent', label: 'အကျိုးဆောင်', cols: ['agent_name', 'agent_phone', 'agent_phone2'] },
   { key: 'bedrooms', label: 'အိပ်ခန်း', cols: ['bedrooms'] },
   { key: 'bathrooms', label: 'ရေချိုးခန်း', cols: ['bathrooms'] },
   { key: 'floors', label: 'အထပ်', cols: ['floors'] },
@@ -53,7 +53,8 @@ const mergeRowValue = (r, p) => {
   if (r.key === 'price') return p.price ? priceText(p) : dash;
   if (r.key === 'rent_price') return p.rent_price ? priceText({ ...p, price: null, rent_price: p.rent_price, purpose: 'rent' }) : dash;
   if (r.key === 'owner') return [p.owner_name, p.owner_phone].filter(Boolean).join(' · ') || dash;
-  if (r.key === 'agent') return [p.agent_name, p.agent_phone].filter(Boolean).join(' · ') || dash;
+  // အကျိုးဆောင် + ဖုန်း (၂ ခုရှိလျှင် နှစ်ခုလုံး — Social Post Import မှ ရရှိသည်)
+  if (r.key === 'agent') return [p.agent_name, p.agent_phone, p.agent_phone2].filter(Boolean).join(' · ') || dash;
   if (r.key === 'type') return TYPE_LABELS[p.type] || p.type || dash;
   if (r.key === 'status') return STATUS_LABELS[p.status] || p.status || dash;
   if (r.key === 'purpose') return PURPOSE_LABELS[p.purpose] || p.purpose || dash;
@@ -89,6 +90,7 @@ const MAPPABLE_FIELDS = [
   { key: 'owner_phone', label: 'ပိုင်ရှင်ဖုန်း (owner_phone)' },
   { key: 'agent_name', label: 'အကျိုးဆောင်အမည် (agent_name)' },
   { key: 'agent_phone', label: 'အကျိုးဆောင်ဖုန်း (agent_phone)' },
+  { key: 'agent_phone2', label: 'အကျိုးဆောင်ဖုန်း ၂ (agent_phone2)' },
   { key: 'building_name', label: 'အဆောက်အဦးအမည် (building_name)' },
   { key: 'lot_no', label: 'အကွက်အမှတ် (lot_no)' },
   { key: 'parcel_no', label: 'မြေကွက်အမှတ် (parcel_no)' },
@@ -123,6 +125,7 @@ const PDF_COLUMNS = [
   { key: 'views', label: 'ကြည့်ရှုမှု' },
   { key: 'agent_name', label: 'အကျိုးဆောင်' },
   { key: 'agent_phone', label: 'အကျိုးဆောင် ဖုန်း' },
+  { key: 'agent_phone2', label: 'အကျိုးဆောင် ဖုန်း ၂' },
   { key: 'owner_name', label: 'ပိုင်ရှင်' },
   { key: 'owner_phone', label: 'ပိုင်ရှင် ဖုန်း' },
   { key: 'transaction_count', label: 'အရောင်းအဝယ်' },
@@ -158,6 +161,7 @@ const FIELD_ALIASES = {
   owner_phone: ['owner_phone', 'ပိုင်ရှင်ဖုန်း'],
   agent_name: ['agent_name', 'အကျိုးဆောင်အမည်'],
   agent_phone: ['agent_phone', 'အကျိုးဆောင်ဖုန်း'],
+  agent_phone2: ['agent_phone2', 'အကျိုးဆောင်ဖုန်း ၂', 'အကျိုးဆောင်ဖုန်း၂', 'ဖုန်း ၂'],
   building_name: ['building_name', 'အဆောက်အဦးအမည်'],
   lot_no: ['lot_no', 'အကွက်အမှတ်'],
   parcel_no: ['parcel_no', 'မြေကွက်အမှတ်'],

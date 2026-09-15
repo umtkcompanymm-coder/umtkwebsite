@@ -8,11 +8,11 @@ import { requireAuth, getTokenFromReq, getSecret } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { upload, UPLOAD_DIR, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { logActivity } from '../lib/audit.js';
-import { resetTelegramTokenCache, setTelegramWebhook } from '../lib/telegram.js';
+import { resetTelegramTokenCache, setTelegramWebhook, testTelegramConnection } from '../lib/telegram.js';
 import { resetGeminiCache, testGeminiConnection } from '../lib/gemini.js';
 import { smtpConfig, mailApiConfig, sendMail, SMTP_PRIVATE_KEYS } from '../lib/mail.js';
 import { rescheduleCloudAutoBackup } from './backup.js';
-import { resetMegaCache } from '../lib/cloudBackup.js';
+import { resetMegaCache, cloudConfig, testMega } from '../lib/cloudBackup.js';
 import { sendServerError } from '../lib/httpError.js';
 import { optimizeLogo } from '../lib/images.js';
 import { shortCache, invalidatePublic } from '../lib/publicCache.js';
@@ -202,12 +202,19 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
     body.mail_api_key = String(body.mail_api_key).replace(/\s+/g, '');
   }
   // Cloud Backup လျှို့ဝှက်များ — tg_token / mega_password / gemini_api_key ဗလာပို့လျှင် သိမ်းထားပြီးသားကို မပြောင်း (space ဖြုတ်ပြီး သိမ်း)
-  for (const k of ['tg_token', 'mega_password', 'gemini_api_key']) {
+  // '__CLEAR__' = ရည်ရွယ်ချက်ရှိရှိ ရှင်းလင်းခြင်း (Admin ဆက်တင်မှ "ဖျက်မည်" ခလုတ်) — ဗလာ ပို့ခြင်းနှင့်
+  // မတူ — ဗလာက "မထိပါ"၊ sentinel က "ဖျက်ပါ" ဟု ခွဲထားသည် (မဟုတ်လျှင် အကောင့်ပြောင်းသည့်အခါ အဟောင်း ဆက်ကျန်)
+  for (const k of ['tg_token', 'mega_password', 'gemini_api_key', 'google_maps_api_key']) {
+    if (body[k] === CLEAR_SENTINEL) { body[k] = ''; continue; }
     if (body[k] === undefined || body[k] === '' || body[k] === null) {
       delete body[k];
     } else {
       body[k] = String(body[k]).replace(/\s+/g, '');
     }
+  }
+  // smtp_pass / mail_api_key လည်း အလားတူ (ဤနှစ်ခုကို အပေါ်တွင် သီးသန့် စစ်ထားသည် — sentinel ကို ဤနေရာမှ ကိုင်သည်)
+  for (const k of ['smtp_pass', 'mail_api_key']) {
+    if (body[k] === CLEAR_SENTINEL) body[k] = '';
   }
   // code_prefix ပြောင်းလျှင် — ရှိပြီးသား အိမ်ခြံမြေကုဒ်များကိုပါ လိုက်ပြောင်းပေး
   // (auto-format ကုဒ် "PREFIX-0001" ပုံစံများကို ပြောင်းသည် — Excel မှ စိတ်ကြိုက်ရိုက်ထည့်ထားသော ကုဒ်များကို မထိ)
@@ -320,6 +327,30 @@ function escapeRegExp(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+// သိမ်းထားပြီးသား mail/SMTP ဆက်တင်များ (secret များကို ပြန်ဖွဲ့ပြီး) — စမ်းသပ်မှုများအတွက်
+// fetch config function များသည် args မှသာ ဖတ်သဖြင့် "စမ်းသပ်မည်" နှိပ်တိုင်း secret ပြန်ရိုက်ရန် မလိုစေရ
+// (ဖောင်မှ ပို့လာသော တန်ဖိုး ရှိလျှင် ၎င်းက ဦးစားပေး — မသိမ်းရသေးသော တန်ဖိုးဖြင့်လည်း စမ်းနိုင်)
+// Admin ဆက်တင်မှ secret တစ်ခုကို ရှင်းလင်းရန် sentinel (ဗလာ = မထိပါ)
+const CLEAR_SENTINEL = '__CLEAR__';
+
+async function storedMailSettings() {
+  const { rows } = await query(
+    `SELECT key, value FROM settings WHERE key LIKE 'smtp_%' OR key LIKE 'mail_%' OR key IN ('notify_email', 'company_name')`
+  );
+  const s = {};
+  for (const r of rows) s[r.key] = r.value;
+  decryptSecretsInPlace(s); // smtp_pass / mail_api_key စာဝှက်ထားလျှင် ပြန်ဖြည်
+  return s;
+}
+
+// ဖောင်မှ ပို့လာသော တန်ဖိုး (ဗလာ/undefined မဟုတ်သော) ဖြင့် သိမ်းထားပြီးသား ဆက်တင်ကို ဖုံးသည်
+function mergeStored(stored, body) {
+  const over = Object.fromEntries(
+    Object.entries(body || {}).filter(([, v]) => v !== undefined && v !== null && v !== '')
+  );
+  return { ...stored, ...over };
+}
+
 // Gemini (AI) API key စမ်းသပ်ရန် — သိမ်းမထားဘဲ ဖောင်ထဲက key/model ဖြင့် စမ်းနိုင်သည်
 router.post('/test-gemini', requireAuth, requirePerm('settings.manage'), async (req, res) => {
   try {
@@ -332,23 +363,50 @@ router.post('/test-gemini', requireAuth, requirePerm('settings.manage'), async (
   }
 });
 
+// Telegram စမ်းသပ်ရန် — သိမ်းမထားဘဲ ဖောင်ထဲက token/chat id ဖြင့် စမ်းနိုင်သည်
+// (token မှန်/မမှန် + chat သို့ စာ ရောက်/မရောက် — bot အမည်ပါ ပြန်ပေးသည်)
+router.post('/test-telegram', requireAuth, requirePerm('settings.manage'), async (req, res) => {
+  const b = req.body || {};
+  const r = await testTelegramConnection(b.tg_token, b.tg_chat_id);
+  if (!r.ok) return res.status(400).json({ error: r.error });
+  res.json({ ok: true, message: r.message, bot: r.bot || '', sent: !!r.sent });
+});
+
 // Test email စမ်းပို့ — သိမ်းမထားဘဲ ဖောင်ထဲက တန်ဖိုးများနှင့် စမ်းနိုင်သည်
 // (Mail API ရွေးထားလျှင် API ဖြင့်၊ မရွေးလျှင် SMTP ဖြင့်)
 router.post('/test-email', requireAuth, requirePerm('settings.manage'), async (req, res) => {
   const b = req.body || {};
-  const cfg = mailApiConfig(b) || smtpConfig(b);
+  // သိမ်းထားပြီးသား ဆက်တင်အပေါ် ဖောင်တန်ဖိုးများ ဖုံး၍ စမ်းသည် — secret (SMTP password/
+  // API key) ကို မပြောင်းလိုဘဲ စမ်းလိုလျှင် ပြန်ရိုက်စရာ မလိုတော့ပါ (အရင် — ဗလာဆို စမ်းလို့မရ)
+  const merged = mergeStored(await storedMailSettings(), b);
+  const cfg = mailApiConfig(merged) || smtpConfig(merged);
   const isApi = !!(cfg && cfg.kind === 'api');
   if (!cfg) return res.status(400).json({ error: 'ပို့ပေးနည်း (Mail API သို့မဟုတ် SMTP) + user/API key ပြည့်စုံအောင် ဖြည့်ပါ' });
-  const to = (b.notify_email || '').trim() || (isApi ? cfg.fromEmail : cfg.auth.user);
+  const to = (merged.notify_email || '').trim() || (isApi ? cfg.fromEmail : cfg.auth.user);
   try {
     await sendMail(cfg, {
       to,
-      subject: `✅ ${b.company_name || 'အိမ်ခြံမြေစနစ်'} — အီးမေးလ်စမ်းသပ်မှု အောင်မြင်ပါပြီ`,
+      subject: `✅ ${merged.company_name || 'အိမ်ခြံမြေစနစ်'} — အီးမေးလ်စမ်းသပ်မှု အောင်မြင်ပါပြီ`,
       html: `<div style="font-family:Arial,sans-serif;padding:24px"><h2 style="color:#166534">✅ အီးမေးလ်စနစ် အလုပ်လုပ်ပါပြီ</h2><p>ဤစာကို မြင်ရပါက ${isApi ? 'Mail API' : 'SMTP'} ဆက်တင်များ မှန်ကန်ပါပြီ — Customer မေးမြန်းချက်အသစ်ဝင်တိုင်း ဤနေရာသို့ အလိုအလျောက် email ရောက်မည်ဖြစ်သည်။</p><p style="color:#64748b">ပို့သည့်အချိန်: ${new Date().toLocaleString()}</p></div>`,
     });
     res.json({ ok: true, message: `✅ Test email ပို့ပြီးပါပြီ — ${to} သို့ ဝင်ကြည့်ပါ (${isApi ? 'Mail API' : 'SMTP'})` });
   } catch (e) {
     res.status(400).json({ error: `ပို့၍မရပါ: ${e.message}` });
+  }
+});
+
+// MEGA (Cloud Backup) စမ်းသပ်ခြင်း — settings.manage ဖြင့် (Backup & Restore page ရဲ့
+// /api/backup/test-cloud သည် backup.manage လိုသဖြင့် ဤ Hub မှ ဆက်တင်ခွင့်ဖြင့်သာ စမ်းနိုင်ရန်)
+router.post('/test-mega', requireAuth, requirePerm('settings.manage'), async (req, res) => {
+  try {
+    const merged = mergeStored(await cloudConfig(), req.body || {});
+    if (!merged.mega_email || !merged.mega_password) {
+      return res.status(400).json({ error: 'MEGA email + password နှစ်ခုလုံး ဖြည့်ပါ' });
+    }
+    await testMega(merged);
+    res.json({ ok: true, message: '✅ MEGA ချိတ်ဆက်မှု အောင်မြင်ပါပြီ' });
+  } catch (e) {
+    res.status(400).json({ error: `MEGA စမ်းသပ်မှု မအောင်ပါ: ${e.message}` });
   }
 });
 

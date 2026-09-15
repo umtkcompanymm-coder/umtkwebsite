@@ -144,6 +144,10 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [],
   const phonesRaw = q.match(PHONE_RE) || [];
   const phones = [...new Set(phonesRaw.map((p) => p.replace(/[\s-]/g, '')))].filter((p) => p.length >= 9 && p.length <= 13);
   const agent_phone = phones[0] || '';
+  // 📞 ဒုတိယ ဆက်သွယ်ရန် နံပါတ် — မြန်မာ ကြော်ငြာ post များတွင် နံပါတ် ၂ ခု ရေးလေ့ရှိသည်
+  // ("☎09-780009337" + "☎09-420192490")။ မူလက ပထမနံပါတ်သာ သိမ်းသဖြင့် ဒုတိယနံပါတ်သည်
+  // description ထဲသာ ကျန်ခဲ့သည် — ယခု အိမ်ခြံမြေ record ထဲ သီးသန့် ရောက်သည်။
+  const agent_phone2 = phones[1] || '';
 
   // ---------- ဧရိယာ ----------
   let area_value = null;
@@ -353,6 +357,8 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [],
   const typeConf = type != null ? 'high' : 'low';
   const purposeConf = purpose != null ? 'high' : 'low';
   const phoneConf = agent_phone ? 'high' : 'low';
+  // ဒုတိယနံပါတ်သည် post တွင် တစ်ခါတစ်ရံ ဖုန်း/လိပ်စာ မှားတွဲမိသည့် အကြွင်းဖြစ်နိုင်သဖြင့် 'med' (ကိုယ်တိုင် စစ်ပါ)
+  const phone2Conf = agent_phone2 ? 'med' : 'low';
   const areaConf = (area_value != null || dim_length != null) ? 'high' : 'low';
   const locationConf = (township || region || ward_village) ? 'high' : 'low';
   const landTypeConf = land_type ? 'high' : 'low';
@@ -369,6 +375,7 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [],
     price,
     currency: price != null ? 'MMK' : null,
     agent_phone,
+    agent_phone2,
     phones,
     area_value,
     area_unit,
@@ -391,6 +398,7 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [],
       type: typeConf,
       purpose: purposeConf,
       phone: phoneConf,
+      phone2: phone2Conf,
       area: areaConf,
       location: locationConf,
       land_type: landTypeConf,

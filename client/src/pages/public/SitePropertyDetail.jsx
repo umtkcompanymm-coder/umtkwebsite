@@ -8,7 +8,7 @@ import SocialLinks from '../../components/SocialLinks.jsx';
 import ChatButtons, { intlPhone, chatMessage } from '../../components/ChatButtons.jsx';
 import PropertySocialLinks from '../../components/PropertySocialLinks.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
-import { TYPE_LABELS, priceText, areaText, docMeta } from '../../components/Labels.jsx';
+import { TYPE_LABELS, priceText, areaText, perSqftText, docMeta } from '../../components/Labels.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import ImgFallback from '../../components/ImgFallback.jsx';
@@ -344,7 +344,7 @@ export default function SitePropertyDetail() {
                 p.frontage_ft && { Icon: IconWidth, color: '#fb923c', label: t('မျက်နှာစာ'), value: `${Number(p.frontage_ft)} ${t('ပေ')}` },
                 p.land_type && { Icon: IconTag, color: '#818cf8', label: t('မြေအမျိုးအစား'), value: p.land_type },
                 p.doc_type && { Icon: IconDoc, color: '#f87171', label: t('စာရွက်စာတမ်း'), value: p.doc_type },
-                p.price_per_sqft && Number(p.price_per_sqft) > 0 && { Icon: IconMoney, color: '#007a2d', label: t('1 sqft ဈေး'), value: `${(Number(p.price_per_sqft) / 100000).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${t('သိန်း')}` },
+                p.price_per_sqft && Number(p.price_per_sqft) > 0 && { Icon: IconMoney, color: '#007a2d', label: t('1 sqft ဈေး'), value: perSqftText(p.price_per_sqft, p.currency) },
                 p.features && typeof p.features === 'object' && Object.keys(p.features).length > 0 && { Icon: IconSparkle, color: '#f59e0b', label: t('Features'), value: Object.entries(p.features).filter(([,v]) => v).map(([k]) => k).join(', ') },
                 p.payment_plan && { Icon: IconMoney, color: '#0ea5e9', label: t('အရစ်ကျ စနစ်'), value: p.payment_plan },
               ].filter(Boolean).map((s) => (

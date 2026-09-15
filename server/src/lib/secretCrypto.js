@@ -30,6 +30,9 @@ const KEY_CACHE = { key: null, computed: false };
 export const SECRET_KEYS = [
   'smtp_pass', 'mail_api_key', 'tg_token', 'mega_password', 'gemini_api_key',
   'zip_password', 'tg_webhook_secret',
+  // Admin ဆက်တင်မှ ထည့်နိုင်သော map key (အသုံးမပြုသေးသော်လည်း credential အဖြစ် သိမ်း —
+  // non-admin ကို ဖျောက်ပြီးသား · စာဝှက်ထားလျှင် DB dump ပေါက်ကြားလည်း ဖတ်မရ)
+  'google_maps_api_key',
 ];
 
 // scrypt salt — တစ်ခုတည်း ပုံသေ (per-value salt မဟုတ်) · GCM IV က per-value random ဖြစ်သည်

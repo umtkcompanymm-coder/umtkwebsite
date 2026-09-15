@@ -101,7 +101,9 @@ export default function SocialContentModal({ open, onClose, form }) {
         tone,
         language: 'my',
         brand: '',
-        phone: form.agent_phone || form.owner_phone || '',
+        // ဖုန်း ၂ ခုရှိလျှင် နှစ်ခုလုံး ထည့်သည် — AI script ထဲ ဒုတိယနံပါတ်ပါ ပါစေရန်
+        // (Social Post Import မှ form.agent_phone2 ကို ဖြည့်ပေးသည်)
+        phone: [form.agent_phone, form.agent_phone2].filter(Boolean).join(' / ') || form.owner_phone || '',
       };
       const j = await api.post('/api/ai/script-studio', payload, { skipGuard: true });
       setOut(j);

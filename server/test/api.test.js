@@ -2372,8 +2372,9 @@ describe('Social Post Import (agent portal)', () => {
     // ၁၀-၁၁) ရောင်းရန် · စာရွက်အမျိုးအစား
     assert.equal(p.purpose, 'sale');
     assert.equal(p.land_type, 'ဂရန်');
-    // ၁၂) ဆက်သွယ်ရန် — ဖုန်း ၂ ခုလုံး
+    // ၁၂) ဆက်သွယ်ရန် — ဖုန်း ၂ ခုလုံး (ဒုတိယနံပါတ်သည် listing record ထဲပါ ရောက်ရမည်)
     assert.equal(p.agent_phone, '09780009337');
+    assert.equal(p.agent_phone2, '09420192490', 'ဒုတိယ ဆက်သွယ်ရန် နံပါတ် — agent_phone2');
     assert.ok(p.phones.includes('09420192490'), `2nd phone, got ${JSON.stringify(p.phones)}`);
     // ၁၃-၁၅) အိပ်ခန်း (3 Master + 1 Single) · အထပ် (3RC) · မျက်နှာမူ (တောင်ဘက်လှည့်)
     assert.equal(p.bedrooms, 4);
@@ -2413,6 +2414,31 @@ describe('Social Post Import (agent portal)', () => {
     const list = await request(port, '/api/agent/properties?per_page=50', { cookie: agentCookie });
     assert.equal(list.status, 200);
     assert.ok((list.body.items || []).some((i) => i.id === prop.id), 'draft appears in own listings');
+  });
+
+  it('create — post ထဲက ဆက်သွယ်ရန် ဖုန်း ၂ ခုလုံး listing record ထဲ ရောက်ရမည် (agent_phone + agent_phone2)', async () => {
+    // user တောင်းဆိုချက် — မူလက ပထမနံပါတ်သာ သိမ်းသဖြင့် ဒုတိယနံပါတ်သည် description ထဲသာ ကျန်ခဲ့သည်
+    const text = [
+      'ရန်ကုန် သန်လျင် (၇)ရပ်ကွက် နှစ်ထပ်အိမ် အရောင်းဈေး ၄၅၀၀ သိန်း',
+      '☎09-111111111',
+      '☎09-222222222',
+    ].join('\n');
+    const r = await request(port, '/api/agent/social-import/create', {
+      method: 'POST', cookie: agentCookie, csrfCookie: agentCsrf, csrfHeader: agentCsrf, body: { text },
+    });
+    assert.equal(r.status, 201);
+    const prop = r.body.property;
+    assert.equal(prop.agent_phone, '09111111111', 'ပထမနံပါတ်');
+    assert.equal(prop.agent_phone2, '09222222222', 'ဒုတိယနံပါတ်သည်လည်း listing ထဲ ရောက်ရမည်');
+
+    // တစ်နံပါတ်သာ ပါသော post — agent_phone2 က '' ဖြစ်ရမည် (မဟုတ်လျှင် မူလနံပါတ် ထပ်လာမည်)
+    const soloText = 'ရန်ကုန် ဒလ (၉)ရပ်ကွက် မြေကွက်အရောင်း ဈေး ၁၂၀၀ သိန်း ☎09-333333333';
+    const r2 = await request(port, '/api/agent/social-import/create', {
+      method: 'POST', cookie: agentCookie, csrfCookie: agentCsrf, csrfHeader: agentCsrf, body: { text: soloText },
+    });
+    assert.equal(r2.status, 201);
+    assert.equal(r2.body.property.agent_phone, '09333333333');
+    assert.ok(!r2.body.property.agent_phone2, `နံပါတ် တစ်ခုသာရှိလျှင် agent_phone2 ဗလာ ဖြစ်ရမည် (got ${r2.body.property.agent_phone2})`);
   });
 
   it('duplicate import → 409', async () => {
@@ -4552,5 +4578,102 @@ describe('Login OTP gating — Agent/Customer exempt, staff 2FA မပျက်'
     const np = await login(port, 'noperm', 'noperm123');
     const r = await request(port, '/api/admin/otp-channel-audit', { cookie: np.cookie });
     assert.equal(r.status, 403);
+  });
+});
+
+// ============================================================
+//  🔑 API Keys Hub — Telegram စမ်းသပ် endpoint · secret ရှင်းလင်းခြင်း (__CLEAR__) ·
+//  google_maps_api_key စာဝှက်သိမ်းခြင်း · test-email သိမ်းထားပြီးသား ဆက်တင် merge
+//
+//  Admin ဆက်တင် Hub (SettingsTab → 🔑 API Keys) သည် key/password အားလုံးကို တစ်နေရာတည်းမှ
+//  ထည့်/စမ်း/သိမ်းနိုင်ရန် ဖြစ်သည် — ဤ suite က ထို လုပ်ဆောင်ချက်များ၏ server ဘက် ကတိများကို စစ်သည်။
+// ============================================================
+describe('🔑 API Keys Hub — test-telegram · secret clear · maps key encryption', () => {
+  const dbUrl = () => new URL(testDbUrl());
+  const withDb = async (fn) => {
+    const c = new pg.Client({ connectionString: dbUrl().toString() });
+    await c.connect();
+    try { return await fn(c); } finally { await c.end(); }
+  };
+  const rawSetting = async (key) => withDb(async (c) => {
+    const r = await c.query('SELECT value FROM settings WHERE key = $1', [key]);
+    return r.rows[0]?.value;
+  });
+  const putSettings = (body) => request(port, '/api/settings', {
+    method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body,
+  });
+  const adminSettings = async () => {
+    const r = await request(port, '/api/settings', { cookie: adminCookie });
+    return r.body.settings || {};
+  };
+
+  it('test-telegram — token မရှိလျှင် 400 (ရှင်းလင်းသော အမှား) · settings.manage မရှိသူ 403', async () => {
+    await putSettings({ tg_token: '__CLEAR__' }); // တခြား suite များမှ ကျန်နေနိုင်သော token ကို ရှင်း
+    const r = await request(port, '/api/settings/test-telegram', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body: {},
+    });
+    assert.equal(r.status, 400);
+    assert.match(r.body.error, /Bot token/);
+
+    // ခွင့်မရှိသူ (settings.manage မရှိ) — 403
+    const np = await login(port, 'noperm', 'noperm123');
+    const denied = await request(port, '/api/settings/test-telegram', {
+      method: 'POST', cookie: np.cookie, csrfCookie: np.csrf, csrfHeader: np.csrf, body: {},
+    });
+    assert.equal(denied.status, 403);
+  });
+
+  it('tg_token — စာဝှက် သိမ်းသည် · ဗလာ ပို့လျှင် မထိ · __CLEAR__ ဖြင့်သာ ရှင်းသည်', async () => {
+    const set = await putSettings({ tg_token: '123456789:AAH-test-token-value' });
+    assert.equal(set.status, 200);
+
+    // admin က ပြန်ဖတ်နိုင်သည်
+    assert.equal((await adminSettings()).tg_token, '123456789:AAH-test-token-value');
+    // 🔐 DB ထဲ plaintext မကျန်ရ — AES-256-GCM ciphertext (enc:v1§§ prefix)
+    assert.match(String(await rawSetting('tg_token')), /^enc:v1§§/, 'tg_token သည် DB ထဲ စာဝှက် သိမ်းရမည်');
+
+    // ဗလာ ပို့လျှင် သိမ်းထားပြီးသားကို မဖျက် (မူလ စည်းမျဉ်း)
+    await putSettings({ tg_token: '' });
+    assert.equal((await adminSettings()).tg_token, '123456789:AAH-test-token-value');
+
+    // __CLEAR__ sentinel ဖြင့် ရှင်း (Admin Hub ရဲ့ 🗑 ခလုတ်)
+    await putSettings({ tg_token: '__CLEAR__' });
+    assert.equal((await adminSettings()).tg_token, '');
+    assert.equal(String((await rawSetting('tg_token')) || ''), '', 'DB row ပါ ဗလာ ဖြစ်ရမည်');
+  });
+
+  it('google_maps_api_key — စာဝှက်သိမ်း · admin သာ မြင်ရ (staff ကို ဖျောက်ထားသည်)', async () => {
+    const set = await putSettings({ google_maps_api_key: 'AIzaSyTEST-maps-key-value' });
+    assert.equal(set.status, 200);
+
+    assert.equal((await adminSettings()).google_maps_api_key, 'AIzaSyTEST-maps-key-value');
+    assert.match(String(await rawSetting('google_maps_api_key')), /^enc:v1§§/, 'maps key သည်လည်း စာဝှက် သိမ်းရမည်');
+
+    // staff (admin မဟုတ်) ကို credential မပြရ — C-1 masking
+    const asStaff = await request(port, '/api/settings', { cookie: staffCookie });
+    assert.equal(String(asStaff.body.settings.google_maps_api_key || ''), '', 'non-admin ကို secret မပြရ');
+
+    await putSettings({ google_maps_api_key: '__CLEAR__' }); // cleanup
+  });
+
+  it('test-email — သိမ်းထားပြီးသား SMTP ဆက်တင်ကို ဖောင်ဗလာဖြင့် စမ်းနိုင်သည် (db merge)', async () => {
+    // ဖောင်က ဘာမှ မပို့ပါ — smtp_enabled/user/pass/notify_email အားလုံး သိမ်းထားပြီးသားထဲမှ ယူရမည်
+    await putSettings({
+      smtp_enabled: '1', smtp_host: 'smtp.invalid', smtp_port: '587',
+      smtp_user: 'hub.test@example.com', smtp_pass: 'hub-test-pass',
+      notify_email: 'hub-notify@example.com', mail_api: '', mail_api_key: '__CLEAR__',
+    });
+    const r = await request(port, '/api/settings/test-email', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body: {},
+    });
+    // merge မရှိလျှင် 400 "ပို့ပေးနည်း … ပြည့်စုံအောင် ဖြည့်ပါ" ပြန်မည် (credential လုံးဝ မပါလို့) —
+    // merge ရှိလျှင် သိမ်းထားပြီးသား SMTP + လက်ခံမည့် email ဖြင့် ပို့မှု အဆင့် ရောက်သည်
+    // (test env တွင် MAIL_DEV_CONSOLE=1 ဖြစ်သဖြင့် network မလိုဘဲ 200)
+    assert.equal(r.status, 200, 'သိမ်းထားပြီးသား ဆက်တင်ဖြင့် config ဖွဲ့နိုင်ရမည် (ဖောင် ဗလာ ဖြစ်လျှင်ပင်)');
+    assert.match(String(r.body.message || ''), /hub-notify@example\.com/, 'သိမ်းထားသည့် notify_email ကို သုံးရမည်');
+    assert.match(String(r.body.message || ''), /SMTP/, 'Mail API မဟုတ်ဘဲ SMTP mode ဖြစ်ရမည်');
+
+    // cleanup — ကျန် suite များ အပေါ် သက်ရောက်မှု မရှိစေရန်
+    await putSettings({ smtp_enabled: '0', smtp_host: '', smtp_port: '', smtp_user: '', smtp_pass: '__CLEAR__', notify_email: '' });
   });
 });
