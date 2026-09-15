@@ -66,6 +66,9 @@ export default function Login() {
   // 🔄 OTP channel switch (SMS ⇄ Email) — server မှ ပြန်လာသော ရွေးနိုင်သော channels (SMS default account များ)
   const [altMethods, setAltMethods] = useState([]);
   const [otpUser, setOtpUser] = useState(''); // register-OTP flow — အတည်ပြုမည့် account
+  // 🔧 Dev-only — server က `OTP_DEV_ECHO=1` (production မဟုတ်) ဖြစ်နေလျှင် code ကို response ထဲ ပြန်ပေးသည်
+  // (mail/SMS provider မရှိသေးသော local/testing တွင် OTP screen ကို အဆုံးထိ စမ်းနိုင်ရန်) — production တွင် အမြဲ '' ဖြစ်သည်
+  const [devCode, setDevCode] = useState('');
   const [forgotEmail, setForgotEmail] = useState('');
   const [remember, setRemember] = useState(true); // 🔖 Remember Device — OTP ပြီးရင် 30 ရက် မမေးရန် (default ဖွင့်)
   const [msg, setMsg] = useState('');
@@ -126,7 +129,10 @@ export default function Login() {
     else setLim(null);
   };
 
-  const goByRole = (u) => navigate(u?.role === 'agent' ? '/portal' : '/app');
+  // 🎭 Role အလိုက် ပြန်ညွှန် — register flow နှင့် တစ်ပြေးညီ ဖြစ်ရမည်
+  // agent/ကုမ္ပဏီ → /portal (စာရင်း back-office) · customer → /account (website account) · ကျန် → /app
+  // (မူလက customer ကို /app သို့ ပို့မိခဲ့သည် — ဝယ်ယူသူက admin webapp ထဲ ရောက်သွားသည်)
+  const goByRole = (u) => navigate(u?.role === 'agent' ? '/portal' : u?.role === 'customer' ? '/account' : '/app');
 
   const submit = async (e) => {
     e.preventDefault();
@@ -134,7 +140,7 @@ export default function Login() {
     setBusy(true);
     try {
       const res = await login(username.trim(), password);
-      if (res && res.otp_required) { setMode('otp'); setOtpMethod(res.method || 'email'); setAltMethods(res.alt_methods || []); setPassword(''); setResendIn(OTP_RESEND_SECONDS); return; }
+      if (res && res.otp_required) { setMode('otp'); setOtpMethod(res.method || 'email'); setAltMethods(res.alt_methods || []); setDevCode(res.dev_code || ''); setPassword(''); setResendIn(OTP_RESEND_SECONDS); return; }
       goByRole(res);
     } catch (err) { applyErr(err); }
     finally { setBusy(false); }
@@ -161,6 +167,7 @@ export default function Login() {
     try {
       const r = await api.post('/api/auth/resend-otp', { username: otpUser || username.trim(), ...(method ? { method } : {}) });
       if (r.method) setOtpMethod(r.method);
+      setDevCode(r.dev_code || '');
       setOtpCode('');
       setResendIn(OTP_RESEND_SECONDS);
       if (switching && altMethods.length) setAltMethods([r.method, ...altMethods.filter((m) => m !== r.method)]);
@@ -201,7 +208,7 @@ export default function Login() {
       // (ဖုန်းသီးသန့် အကောင့် — server မှ ဖုန်းမှ ဖန်တီးသော username ပြန်လာသည်)
       if (res && res.otp_required && res.register_otp) {
         setOtpStepUser(res.username || reg.email.trim() || `u${reg.phone.replace(/[^0-9]/g, '')}`);
-        setMode('otp'); setOtpMethod(res.method || 'email'); setAltMethods(res.alt_methods || []); setRemember(false); setResendIn(OTP_RESEND_SECONDS);
+        setMode('otp'); setOtpMethod(res.method || 'email'); setAltMethods(res.alt_methods || []); setDevCode(res.dev_code || ''); setRemember(false); setResendIn(OTP_RESEND_SECONDS);
         setError(''); setMsg('');
         return;
       }
@@ -324,6 +331,12 @@ export default function Login() {
                 <button className="pl-btn" disabled={busy || !!lim?.lockUntil || otpCode.length < 6} type="submit">
                   {busy ? t('စစ်နေသည်…') : t('✅ အတည်ပြုမည်')}
                 </button>
+                {/* 🔧 Dev-only hint — server မှ dev_code ပြန်လာလျှင်သာ ပေါ်သည် (OTP_DEV_ECHO=1 · production တွင် ဘယ်တော့မှ မပေါ်) */}
+                {devCode && (
+                  <div className="login-hint" style={{ background: 'rgba(245,158,11,.12)', border: '1px solid rgba(245,158,11,.4)', borderRadius: 10, padding: '8px 12px', marginTop: 10 }}>
+                    🔧 {t('Dev mode — OTP code:')} <b className="mono" style={{ letterSpacing: 3 }}>{devCode}</b>
+                  </div>
+                )}
                 {/* 🔄 Resend + SMS ⇄ Email switch — SMS/Telegram/Email OTP အတွက်သာ (Authenticator ကို ပြန်ပို့စရာ မလို) */}
                 {otpMethod !== 'authenticator' && (
                   <div style={{ textAlign: 'center', marginTop: 10, fontSize: 13 }}>
@@ -356,7 +369,7 @@ export default function Login() {
                   <span>{t('🔖 Device ကို မှတ်ထားမည် — နောက်တစ်ကြိမ် OTP မမေးတော့ပါ (30 ရက်)')}</span>
                 </label>
                 <div style={{ textAlign: 'center', marginTop: 12 }}>
-                  <button type="button" className="btn-link" onClick={() => { setMode('login'); setOtpUser(''); setError(''); setMsg(''); setResendIn(0); setAltMethods([]); }}>{t('← ပြန်ဝင်ရန်')}</button>
+                  <button type="button" className="btn-link" onClick={() => { setMode('login'); setOtpUser(''); setError(''); setMsg(''); setResendIn(0); setAltMethods([]); setDevCode(''); }}>{t('← ပြန်ဝင်ရန်')}</button>
                 </div>
                 <div className="login-hint">
                   {otpMethod === 'authenticator'

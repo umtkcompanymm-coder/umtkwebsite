@@ -33,10 +33,30 @@ const WARD_RE = /\(?\s*([၀-၉\d]+)\s*\)?\s*ရပ်ကွက်|ရပ်က
 const LAND_TYPES = ['အိုးအိမ်ပါမစ်မြေ', 'အိုးအိမ်ပါမစ်', 'ပါမစ်မြေ', 'ပါမစ်', 'ဂရန်မြေ', 'ဂရန်', 'အနီးစပ်မြေ', 'အနီးစပ်', 'ဘုန်းတော်ကြီးမြေ', 'ဘာသာရေးမြေ', 'ဝါးတို့မြေ', 'အလွတ်ပါမစ်', 'စာရွက်စာတမ်းပါမစ်'];
 
 // မျက်နှာလှည့် — "အနောက်ဘက်လှည့်", "အရှေ့မျက်နှာ", "တောင်ဖက်လှည့်"
-const FACING_RE = /(အရှေ့|အနောက်|တောင်|မြောက်)(?:ဘက်|ဖက်)?\s*(?:မျက်နှာ|လှည့်|အလှည့်)/u;
+// ⚠️ စာရိုက်ပုံ နှစ်မျိုး ရှိသည် — "လှည့်" (့ အရင်) နှင့် "လှည့်" (် အရင်) — နှစ်မျိုးလုံး ကိုက်စစ်ရမည်
+const FACING_RE = /(အရှေ့|အနောက်|တောင်|မြောက်)(?:ဘက်|ဖက်)?\s*(?:မျက်နှာ|လှည့်|လှည့်|အလှည့်|အလှည့်)/u;
 
 // အဆောက်အအုံ ထပ် — "တစ်ထပ်တိုက်", "နှစ်ထပ်", "5 ထပ်", "ငါးထပ်တိုက်"
 const FLOOR_MM = { 'တစ်': 1, 'နှစ်': 2, 'သုံး': 3, 'လေး': 4, 'ငါး': 5, 'ခြောက်': 6, 'ခုနစ်': 7, 'ရှစ်': 8 };
+
+// 🗺️ တိုင်း ↔ မြို့နယ် fallback — Admin မှ "မြို့နယ်/ရပ်ကွက်စာရင်း" (locations) မဖြည့်ထားလျှင်လည်း
+// အဓိက မြို့နယ်များကို ဖမ်းမိနိုင်ရန် (DB စာရင်းကို အမြဲ ဦးစားပေး — ဤစာရင်းက fallback သာ)။
+// ⚠️ မြို့နယ်အမည်ကို substring ဖြင့် စစ်သည် — "ဒဂုံ" တစ်လုံးတည်း မထည့်ရ ("မြောက်ဒဂုံ" ထဲ မှားကိုက်မည်)
+export const TOWNSHIP_REGION_FALLBACK = {
+  // ရန်ကုန်
+  'မြောက်ဒဂုံ': 'ရန်ကုန်', 'အရှေ့ဒဂုံ': 'ရန်ကုန်', 'တောင်ဒဂုံ': 'ရန်ကုန်', 'ဒဂုံဆိပ်ကမ်း': 'ရန်ကုန်',
+  'ဒဂုံမြို့သစ်မြောက်ပိုင်း': 'ရန်ကုန်', 'ဒဂုံမြို့သစ်အရှေ့ပိုင်း': 'ရန်ကုန်', 'ဒဂုံမြို့သစ်တောင်ပိုင်း': 'ရန်ကုန်',
+  'ဗဟန်း': 'ရန်ကုန်', 'စမ်းချောင်း': 'ရန်ကုန်', 'မရမ်းကုန်း': 'ရန်ကုန်', 'လှိုင်': 'ရန်ကုန်',
+  'ကမာရွတ်': 'ရန်ကုန်', 'သင်္ဃန်းကျွန်း': 'ရန်ကုန်', 'တာမွေ': 'ရန်ကုန်', 'မင်္ဂလာတောင်ညွန့်': 'ရန်ကုန်',
+  'အင်းစိန်': 'ရန်ကုန်', 'ရွှေပြည်သာ': 'ရန်ကုန်', 'မင်္ဂလာဒုံ': 'ရန်ကုန်', 'လှည်းကူး': 'ရန်ကုန်',
+  'သန်လျင်': 'ရန်ကုန်', 'ကျောက်တန်း': 'ရန်ကုန်', 'ဒလ': 'ရန်ကုန်', 'သုံးခွ': 'ရန်ကုန်', 'ကွမ်းခြံကုန်း': 'ရန်ကုန်',
+  // မန္တလေး
+  'ချမ်းမြသာစည်': 'မန္တလေး', 'အောင်မြေသာဇံ': 'မန္တလေး', 'မဟာအောင်မြေ': 'မန္တလေး',
+  'ချမ်းအေးသာဇံ': 'မန္တလေး', 'ပြည်ကြီးတံခွန်': 'မန္တလေး', 'အမရပူရ': 'မန္တလေး', 'ပုသိမ်ကြီး': 'မန္တလေး',
+  // နေပြည်တော်
+  'ဇမ္ဗူသီရိ': 'နေပြည်တော်', 'ဒက္ခိဏသီရိ': 'နေပြည်တော်', 'ဥတ္တရသီရိ': 'နေပြည်တော်',
+  'ပျဉ်းမနား': 'နေပြည်တော်', 'လယ်ဝေး': 'နေပြည်တော်', 'တပ်ကုန်း': 'နေပြည်တော်',
+};
 
 // ဖုန်းနံပါတ် — 09..., 01..., +959... (alt formats)
 const PHONE_RE = /(?:\+?959|09)\s*[\d\s-]{7,13}|\b01\s*[\d\s-]{6,10}/g;
@@ -45,7 +65,7 @@ const PHONE_RE = /(?:\+?959|09)\s*[\d\s-]{7,13}|\b01\s*[\d\s-]{6,10}/g;
 const AREA_SQFT_RE = /([\d,]+(?:\.[\d]+)?)\s*စတုရန်း\s*ပေ/u;
 const AREA_ACRE_RE = /([\d,]+(?:\.[\d]+)?)\s*ဧက/u;
 
-export function parseSocialPost(raw, { townships = [], regions = [], wards = [] } = {}) {
+export function parseSocialPost(raw, { townships = [], regions = [], wards = [], townshipRegions = {} } = {}) {
   const original = String(raw ?? '');
   const q = normDigits(original);
   const lower = q.toLowerCase();
@@ -133,15 +153,32 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [] 
   if (sqft) { area_value = toNum(sqft[1]); area_unit = 'sqft'; }
   else if (acre) { area_value = toNum(acre[1]); area_unit = 'acres'; }
 
-  // အလျား x အနံ — "80 x 60 ပေ"
-  const dims = q.match(/([\d,]+)\s*[x×]\s*([\d,]+)\s*ပေ/u);
+  // အလျား × အနံ — "80 x 60 ပေ" · "ပေ20'x60'" · "20'×60'" · "20 ပေ x 60 ပေ" · "အလျား 60 / အနံ 20"
+  // ⚠️ label မပါလျှင် ပထမနံပါတ် = အလျား · ဒုတိယ = အနံ (project ၏ မူလ semantics — test ဖြင့် အတည်ပြုထားသည်)
   let dim_length = null;
   let dim_width = null;
-  if (dims) {
-    dim_length = toNum(dims[1]);
-    dim_width = toNum(dims[2]);
-    if (!area_value) { area_value = dim_length * dim_width; area_unit = 'sqft'; }
+  const labelLen = q.match(/(?:အလျား|အရှည်)\s*[:：=]?\s*([\d,]+)|(?:length|depth)\s*[:：=]?\s*([\d,]+)/i);
+  const labelWid = q.match(/အနံ\s*[:：=]?\s*([\d,]+)|(?:width|frontage)\s*[:：=]?\s*([\d,]+)/i);
+  if (labelLen) dim_length = toNum(labelLen[1] || labelLen[2]);
+  if (labelWid) dim_width = toNum(labelWid[1] || labelWid[2]);
+  // "ပေ" ရှေ့/နောက် · apostrophe/quote · × · x · * — format အားလုံး
+  const pair = q.match(/([\d,]{1,6})\s*(?:ပေ|'|’|"|”|ft)?\s*[x×*]\s*([\d,]{1,6})\s*(?:ပေ|'|’|"|”|ft)?/u);
+  if (pair) {
+    const a = toNum(pair[1]);
+    const b = toNum(pair[2]);
+    // အတိုင်းအတာ ဖြစ်နိုင်သော အပိုင်းအခြား (5–2000 ပေ) — "2 x 4"/"3 RC" ကဲ့သို့ မှားယူမှု ရှောင်
+    if (a >= 5 && a <= 2000 && b >= 5 && b <= 2000) {
+      if (dim_length == null) dim_length = a;
+      if (dim_width == null) dim_width = b;
+    }
   }
+  if (!area_value && dim_length && dim_width) { area_value = dim_length * dim_width; area_unit = 'sqft'; }
+
+  // ---------- 1 စတုရန်းပေ ဈေး (ဈေး ÷ ဧရိယာ) ----------
+  const SQFT_PER_UNIT = { sqft: 1, sqm: 10.7639, acres: 43560, hectares: 107639 };
+  const price_per_sqft = (price != null && area_value && SQFT_PER_UNIT[area_unit])
+    ? Math.round(price / (area_value * SQFT_PER_UNIT[area_unit]))
+    : null;
 
   // ---------- မြေအမျိုးအစား (land_type) ----------
   let land_type = '';
@@ -159,6 +196,11 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [] 
   const floorNum = q.match(/(\d+)\s*ထပ်/);
   if (floorMm) floors = FLOOR_MM[floorMm[1]];
   else if (floorNum) floors = parseInt(floorNum[1], 10) || null;
+  // "3 RC" / "3RC" / "2 RC တိုက်" — RC (Reinforced Concrete) ထပ် အရေအတွက် (ကြော်ငြာများတွင် အသုံးများ)
+  if (floors == null) {
+    const rc = q.match(/(\d{1,2})\s*rc\b/i);
+    if (rc) floors = parseInt(rc[1], 10) || null;
+  }
 
   // ---------- အိပ်ခန်း (bedrooms) — "Master တစ်ခန်း Single နှစ်ခန်း" → 3 · "အိပ်ခန်း ၃ ခန်း" → 3 ----------
   // post ထဲ အတူတူ ထပ်နေတာများရှိလျှင် (စာအုပ်စာ + bullet list) — label တစ်ခုချင်းစီ အများဆုံးတန်ဖိုးကိုသာ ရေတွက်
@@ -170,8 +212,22 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [] 
     const key = m[1].toLowerCase();
     if (n > roomMax[key]) roomMax[key] = n;
   }
+  // English label — "3 Master Bedrooms + 1 Single Bedroom" (ကြော်ငြာများတွင် အင်္ဂလိပ်လို ရေးလေ့ရှိ) · "4 Bedrooms" · "3 BR"
+  const enMax = { master: 0, single: 0, common: 0 };
+  const EN_NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
+  let enBare = 0;
+  for (const m of q.matchAll(/(\d{1,2}|one|two|three|four|five|six)\s*(master|single|common)?\s*(?:bed\s?rooms?|br)\b/gi)) {
+    const n = parseInt(m[1], 10) || EN_NUM[String(m[1]).toLowerCase()] || 0;
+    if (!n || n > 20) continue;
+    const key = (m[2] || '').toLowerCase();
+    if (key) { if (n > enMax[key]) enMax[key] = n; }
+    else if (n > enBare) enBare = n;
+  }
   const labeled = roomMax.master + roomMax.single + roomMax.common;
+  const labeledEn = enMax.master + enMax.single + enMax.common;
   if (labeled > 0) bedrooms = labeled;
+  else if (labeledEn > 0) bedrooms = labeledEn;
+  else if (enBare > 0) bedrooms = enBare;
   if (!bedrooms) {
     const bed = q.match(/အိပ်ခန်း\s*(\d+)\s*ခန်း|အိပ်ခန်း\s*(တစ်|နှစ်|သုံး|လေး|ငါး)\s*ခန်း|(\d+)\s*အိပ်ခန်း/);
     if (bed) bedrooms = parseInt(bed[1] || bed[3], 10) || roomWord[bed[2]] || null;
@@ -186,8 +242,12 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [] 
     }
     return best;
   };
-  const township = bestMatch(townships);
-  const region = bestMatch(regions);
+  // DB (locations) ကို ဦးစားပေး · Admin မဖြည့်ထားလျှင် built-in fallback စာရင်းဖြင့် ဖမ်းသည်
+  const township = bestMatch(townships) || bestMatch(Object.keys(TOWNSHIP_REGION_FALLBACK));
+  // တိုင်း — စာသားထဲ တိုက်ရိုက်ပါလျှင် ယူ · မပါလျှင် မြို့နယ်မှ တိုင်း ပြန်တွက် (DB mapping → fallback map)
+  const explicitRegion = bestMatch(regions) || bestMatch(Object.values(TOWNSHIP_REGION_FALLBACK));
+  const inferredRegion = township ? (townshipRegions[township] || TOWNSHIP_REGION_FALLBACK[township] || '') : '';
+  const region = explicitRegion || inferredRegion;
   let ward_village = '';
   const wardMatch = q.match(WARD_RE);
   if (wardMatch) {
@@ -207,6 +267,32 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [] 
     const w = bestMatch(wards);
     if (w) ward_village = w;
   }
+
+  // ---------- လမ်းနာမည် (street) ----------
+  // "ဘုရင့်နောင်လမ်းမကြီး" · "ကျန်စစ်သားလမ်းမပေါ်" · "ဗိုလ်မှုးဗထူးလမ်းသွယ်"
+  // နည်းလမ်း: လမ်း/လမ်းမ/လမ်းမကြီး/လမ်းသွယ် ရှေ့က အနီးဆုံး မြန်မာစာလုံးအစုကို ယူသည် (space/ဝါကျဖြတ် တွင်ရပ်)
+  // ⚠️ "ပတ်ဝန်းကျင်ကောင်းလမ်းသာ" ကဲ့သို့ ချီးမွမ်းစကားကို လမ်းနာမည် မမှားယူစေရန် stopword စစ်သည်
+  const STREET_STOP = ['ကောင်း', 'ပတ်ဝန်းကျင်', 'နေရာ', 'အနီး', 'သာသော', 'များ', 'မိတ်ဆွေ', 'ဝိုင်း', 'ရှိ'];
+  const STREET_LEAD = /^(?:နှင့်|နှင့်|နဲ့|ပြီး|နောက်|ထို|ထို့|ဤ|ယင်း|သို့)+/u;
+  // ⚠️ alternation ကို အရှည်ဆုံးက ဦးစားပေး ("လမ်း" က "လမ်းမကြီး" ကို ဖြတ်မစားစေရ)
+  const ROAD_WORD = '(?:လမ်းသွယ်|လမ်းမကြီး|လမ်းမ|လမ်း)';
+  const streets = [];
+  for (const m of q.matchAll(new RegExp(ROAD_WORD, 'gu'))) {
+    // လမ်းနာမည် နှစ်ခု တစ်ဆက်တည်း ("…လမ်းမကြီးနှင့်ဗိုလ်မှုးဗထူး") ဖြစ်နိုင်လို့ window ၄၀ လုံးထိ ယူပြီး
+    // နောက်ဆုံး လမ်းစကားလုံးနောက်ပိုင်းကိုသာ ကျန်စေ — အရှေ့ လမ်းနာမည် အကြွင်း မပါရ
+    const win = q.slice(Math.max(0, m.index - 40), m.index);
+    const run = (win.match(/[\u1000-\u109F\d]+$/u) || [''])[0];
+    const seg = run.split(new RegExp(ROAD_WORD, 'u')).pop() || '';
+    const name = seg.replace(STREET_LEAD, '').trim();
+    if (name.length < 2) continue;
+    if (STREET_STOP.some((s) => name.includes(s))) continue;
+    // "ရပ်ကွက်" စကားလုံး အကြွင်းများ ဖြတ် ("(၄၃)ရပ်ကွက်လမ်း" ကဲ့သို့ ရှားသော အရေးအသား)
+    const clean = name.replace(/^[()\d]+ရပ်ကွက်/u, '').trim() || name;
+    const road = `${clean}လမ်း`;
+    if (!streets.includes(road)) streets.push(road);
+    if (streets.length >= 3) break; // အလွန်အကျဲ မထုတ်ရ — street field တစ်ကြောင်းအတွက်
+  }
+  const street = streets.join('၊ ');
 
   // ---------- အကျိုးဆောင်/ကုမ္ပဏီ အမည် (agent_name) — township တွက်ပြီးမှ (မြို့နယ်အမည် ဖြတ်ရန်) ----------
   // ဖုန်းနံပါတ် + ☎️/📞 + (Viber) စသည့် contact labels များ ဖယ်ရင်း — ဖုန်းအကြွင်း "420002133"
@@ -292,6 +378,8 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [] 
     facing,
     floors,
     bedrooms,
+    street,
+    price_per_sqft,
     agent_name,
     township,
     region,
@@ -309,6 +397,8 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [] 
       bedrooms: bedConf,
       floors: floorConf,
       facing: facingConf,
+      street: street ? 'high' : 'low',
+      price_per_sqft: price_per_sqft != null ? 'med' : 'low',
       agent_name: agentNameConf,
       title: 'med',
       description: 'med',

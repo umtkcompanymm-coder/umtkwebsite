@@ -568,6 +568,61 @@ export function ResetModal({ user, onClose }) {
 
 /* ---------------- Brand (Logo & Company) / Settings (Units & Dropdowns) ---------------- */
 // BrandTab နဲ့ SettingsTab နှစ်ခုလုံး အတူတူ form/actions ကို သုံးကြသည်
+// ⚠️ OTP မရနိုင်သော အကောင့်များ — Admin သတိပေးချက်
+// otp_enabled ဖွင့်ထားချိန်တွင် code ပို့စရာ လမ်း မရှိသော အကောင့်များသည် OTP မမေးဘဲ (စကားဝှက်ဖြင့်သာ) ဝင်ခွင့်ရသည် —
+// ဒါကို ဖုံးထားမနေဘဲ ဤနေရာတွင် စာရင်းနှင့်တကွ ပြသည် (မူလက user ဘက်တွင် 400 dead-end error ဖြင့်သာ သိနိုင်ခဲ့သည်)
+function OtpChannelWarning({ enabled }) {
+  const { t } = useLang();
+  const [info, setInfo] = useState(null);
+  const [showList, setShowList] = useState(false);
+  useEffect(() => {
+    if (!enabled) { setInfo(null); return; }
+    let alive = true;
+    api.get('/api/admin/otp-channel-audit')
+      .then((d) => { if (alive) setInfo(d); })
+      .catch(() => { if (alive) setInfo(null); });
+    return () => { alive = false; };
+  }, [enabled]);
+  if (!enabled || !info || !info.at_risk_count) return null;
+  const ch = info.channels || {};
+  const noChannel = (info.at_risk || []).filter((u) => u.skip_reason === 'no_delivery_channel');
+  const roleExempt = (info.at_risk || []).filter((u) => String(u.skip_reason).startsWith('role:'));
+  return (
+    <div style={{ gridColumn: '1 / -1', marginTop: 10, background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', borderRadius: 10, padding: '10px 14px' }}>
+      <b>⚠️ {t('OTP မမေးဘဲ ဝင်ခွင့်ရသော အကောင့်')} — {info.at_risk_count} {t('ခု')}</b>
+      <div className="hint" style={{ marginTop: 6, color: 'inherit' }}>
+        {t('လမ်းကြောင်း အခြေအနေ')}: Email {ch.email ? '✅' : '✕'} · SMS {ch.sms ? '✅' : '✕'} · Telegram {ch.telegram ? '✅' : '✕'}
+        {' · '}
+        {noChannel.length > 0 && <>{t('code ပို့နိုင်သော လမ်း မရှိသော အကောင့်')} <b>{noChannel.length}</b>{t(' ခု — email/ဖုန်း ထည့်ပေးပါ (သို့) Email/SMS ဆက်တင် ဖွင့်ပါ')}</>}
+        {noChannel.length > 0 && roleExempt.length > 0 && ' · '}
+        {roleExempt.length > 0 && <>{t('ကုမ္ပဏီ/အကျိုးဆောင် + ဝယ်သူ/ငှားသူ')} <b>{roleExempt.length}</b>{t(' ခု — ရည်ရွယ်ချက်အတိုင်း OTP မမေးသည်')}</>}
+      </div>
+      <button className="btn btn-outline" style={{ marginTop: 8 }} onClick={() => setShowList((v) => !v)}>
+        {showList ? t('စာရင်း ပိတ်မည်') : t('စာရင်း ကြည့်မည်')}
+      </button>
+      {showList && (
+        <div className="table-wrap" style={{ marginTop: 10, maxHeight: 260, overflow: 'auto' }}>
+          <table className="table">
+            <thead>
+              <tr><th>{t('အမည်')}</th><th>{t('အမျိုးအစား')}</th><th>Email / {t('ဖုန်း')}</th><th>{t('အကြောင်းရင်း')}</th></tr>
+            </thead>
+            <tbody>
+              {info.at_risk.map((u) => (
+                <tr key={u.id}>
+                  <td>{u.full_name || u.username}<div className="text-xs muted">{u.username}</div></td>
+                  <td><span className="badge" style={{ background: 'var(--surface-2)' }}>{u.role}</span></td>
+                  <td className="text-xs">{u.email || '—'}<br />{u.phone || '—'}</td>
+                  <td className="text-xs">{u.skip_reason === 'no_delivery_channel' ? t('code ပို့နိုင်သော လမ်း မရှိပါ') : t('role အရ OTP မမေးပါ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function useBrandForm() {
   const { t } = useLang();
   const { toast } = useToast();
@@ -1434,14 +1489,15 @@ export function SettingsTab() {
                 <input type="checkbox" checked={form.otp_enabled === '1'} onChange={(e) => set('otp_enabled', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
                 <b>{t('🔐 ဝင်ရောက်မှု OTP / 2FA (Email Code)')}</b>
               </label>
-              <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — ဝန်ထမ်းတစ်ဦးဦး စကားဝှက်ဖြင့် ဝင်ပြီးနောက် ၎င်းတို့၏ email သို့ ပို့ပေးသော 6 လုံးကုဒ်ကို ထပ်ထည့်ရမည် (အီးမေးလ်ဆက်တင်များ ဖွင့်ထားရန် လိုအပ်သည်)')}</div>
+              <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — စကားဝှက်ဖြင့် ဝင်ပြီးနောက် ၎င်းတို့၏ email (သို့) SMS သို့ ပို့ပေးသော 6 လုံးကုဒ်ကို ထပ်ထည့်ရမည် (အကောင့် တိုင်း မဟုတ် — ဤအချက်များသာ)။ 🏪 ကုမ္ပဏီ/အကျိုးဆောင် (agent) နှင့် ဝယ်သူ/ငှားသူ (customer) အကောင့်များ — OTP လုံးဝ မမေးပါ (website မှ ဝင်သည်)။ 🛡️ Admin/Manager/Staff/Viewer — code ပို့နိုင်သော လမ်း (Email · SMS · Telegram · Authenticator) မရှိလျှင် OTP မမေးဘဲ ဝင်ခွင့်ပြုသည် (မှတ်တမ်းတွင် login_otp_skipped ဖြင့် မှတ်ထား) — ထို့ကြောင့် 2FA ကို အမှန်တကယ် အလုပ်လုပ်စေလိုလျှင် Admin ဆက်တင်တွင် အီးမေးလ်/SMS ကို အရင် ဖွင့်ထားပါ။ အရေးေပါ် ပြန်ပိတ်ရန် (server ထဲမှ) npm run otp:off')}</div>
+              <OtpChannelWarning enabled={form.otp_enabled === '1'} />
             </div>
             <div className="field" style={{ gridColumn: '1 / -1' }}>
               <label className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'center' }}>
                 <input type="checkbox" checked={form.register_otp_enabled === '1'} onChange={(e) => set('register_otp_enabled', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
                 <b>{t('📝 အကောင့်အသစ်ဖွင့်ချိန် OTP (Email Code)')}</b>
               </label>
-              <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — Portal/Company Agent အကောင့်အသစ် ဖွင့်လိုက်လျှင် email သို့ ပို့ပေးသော 6 လုံးကုဒ် အတည်ပြုပြီးမှသာ အကောင့် အပြည့်အဝ အလုပ်လုပ်မည် (OTP မအတည်ပြုမချင်း session မရပါ — အီးမေးလ်ဆက်တင်များ ဖွင့်ထားရန် လိုအပ်သည်)')}</div>
+              <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — အကောင့်အသစ် **၂ မျိုးလုံး** (ကုမ္ပဏီ/အကျိုးဆောင် · ဝယ်သူ/ငှားသူ) ဖွင့်လိုက်လျှင် SMS (သို့) email သို့ ပို့ပေးသော 6 လုံးကုဒ် အတည်ပြုပြီးမှသာ session ရမည်။ ⚠️ code ပို့ရန် နည်းလမ်း (SMS/Email) မရှိလျှင် အကောင့်ဖွင့်ခွင့် လုံးဝ မပြုတော့ပါ — အီးမေးလ်/SMS ဆက်တင် အရင် ဖွင့်ထားရန် လိုသည် (မဟုတ်လျှင် ဖုန်းသီးသန့် အကောင့်ဖွင့်သူများ ငြင်းခံရမည်)')}</div>
             </div>
             {form.otp_enabled === '1' && (
               <div className="field" style={{ gridColumn: '1 / -1' }}>

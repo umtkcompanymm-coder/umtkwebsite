@@ -76,15 +76,20 @@ let locCache = null;
 let locCacheAt = 0;
 async function getLocationNames() {
   if (locCache && Date.now() - locCacheAt < 60 * 1000) return locCache;
-  const [tw, rg, wd] = await Promise.all([
+  const [tw, rg, wd, pr] = await Promise.all([
     query(`SELECT DISTINCT township FROM locations WHERE township <> ''`),
     query(`SELECT DISTINCT region FROM locations WHERE region <> ''`),
     query(`SELECT DISTINCT ward FROM locations WHERE ward IS NOT NULL AND ward <> ''`),
+    // မြို့နယ် → တိုင်း mapping — တိုင်း စာသားထဲ မပါလျှင် မြို့နယ်မှ တိုင်း ပြန်တွက်ရန် (parser fallback ထက် ဦးစား)
+    query(`SELECT DISTINCT township, region FROM locations WHERE township <> '' AND region <> ''`),
   ]);
+  const townshipRegions = {};
+  for (const r of pr.rows) if (!townshipRegions[r.township]) townshipRegions[r.township] = r.region;
   locCache = {
     townships: tw.rows.map((r) => r.township),
     regions: rg.rows.map((r) => r.region),
     wards: wd.rows.map((r) => r.ward),
+    townshipRegions,
   };
   locCacheAt = Date.now();
   return locCache;

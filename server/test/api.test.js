@@ -2317,6 +2317,70 @@ describe('Social Post Import (agent portal)', () => {
     assert.equal(p.agent_phone, '09420002133');
   });
 
+  it('parse: real FB post — လမ်း/ဧရိယာ/1 sqft ဈေး/အိပ်ခန်း/အထပ်/မျက်နှာမူ အားလုံး ဖမ်းမိရမည်', async () => {
+    // user တင်ခဲ့တဲ့ တကယ့် post — "ပေ20'x60' (3 RC)" · "3 Master Bedrooms + 1 Single Bedroom"
+    // · "တောင်ဘက်လှည့်" (လှည့်/လှည့် variant) · လမ်းနာမည် ၂ ခု · ဖုန်း ၂ ခု
+    const text = [
+      '🏠 မြောက်ဒဂုံ(၄၃)ရပ်ကွက် 3RC တိုက်သစ်ရောင်းမည်။💥💥💥',
+      '',
+      'ဘုရင့်နောင်လမ်းမကြီးနှင့်ဗိုလ်မှုးဗထူးလမ်းမကြီးအနီးပတ်ဝန်းကျင်ကောင်းလမ်းသာသောနေရာရှိ ပေ20\'x60\' (3 RC) အသင့်နေတိုက်အသစ်ရောင်းပါမည်',
+      '',
+      '📗 #ဂရန်အမည်ပေါက်',
+      '📃 #အရောင်းမြေပုံထုတ်ပြီး',
+      '⬇️ တောင်ဘက်လှည့်',
+      '🏦 Home Loan  #ဘဏ်ချိတ်ရပါသည်',
+      '',
+      '🚪3 Master Bedrooms + 1 Single Bedroom',
+      '✅️ Air Con 5 လုံး + ခန်းဆီးလိုက်ကာ',
+      '🚿 စည်ပင်ရေ + အဝီစိရေ(1500 Ltr Tank)',
+      ' 🚘🚙 ခြံထဲကား(၂)စီးဆန့်',
+      '',
+      '💰 သိန်း ၁၅,၅၀၀(ညှိနှိုင်း)',
+      '',
+      '☎ဆက်သွယ်ရန်☎',
+      'Shoon Lae 🌸',
+      '☎09-780009337',
+      '☎09-420192490',
+      '',
+      '#မြောက်ဒဂုံအိမ်ခြံမြေ #highlightseveryonefollowers #fypシ゚viralシ #မြောက်ဒဂုံ',
+    ].join('\n');
+    const r = await request(port, '/api/agent/social-import/parse', {
+      method: 'POST', cookie: agentCookie, body: { text },
+    });
+    assert.equal(r.status, 200);
+    const p = r.body.parsed;
+    assert.equal(p.is_property, true);
+    // ၁) ခေါင်းစဉ် — တစ်ကြောင်းသွင်း (post အပြည့်အစုံ မဟုတ်ရ)
+    assert.ok(p.title.includes('မြောက်ဒဂုံ'), `title location, got ${p.title}`);
+    assert.ok(p.title.length < 120, 'title generated, not raw post');
+    // ၂-၄) တိုင်း / မြို့နယ် / ရပ်ကွက် — locations DB ဗလာဖြစ်နေလည်း built-in fallback ဖြင့် ဖမ်းရမည်
+    assert.ok(p.region.includes('ရန်ကုန်'), `region, got ${p.region}`);
+    assert.equal(p.township, 'မြောက်ဒဂုံ');
+    assert.ok(p.ward_village.includes('၄၃'), `ward, got ${p.ward_village}`);
+    // ၅) လမ်းနာမည် — လမ်း ၂ ခု ဖမ်းမိရ · "လမ်းသာ" (ချီးမွမ်းစကား) မပါရ
+    assert.ok(p.street.includes('ဘုရင့်နောင်'), `street 1, got ${p.street}`);
+    assert.ok(p.street.includes('ဗိုလ်မှုးဗထူး'), `street 2, got ${p.street}`);
+    assert.ok(!p.street.includes('ပတ်ဝန်းကျင်') && !p.street.includes('ကောင်း'), `street false positive, got ${p.street}`);
+    // ၆-၇) အလျား × အနံ ("ပေ20'x60'") → ဧရိယာ
+    assert.equal(p.dim_length, 20);
+    assert.equal(p.dim_width, 60);
+    assert.equal(p.area_value, 1200);
+    assert.equal(p.area_unit, 'sqft');
+    // ၈-၉) ဈေးနှုန်း + 1 စတုရန်းပေ ဈေး (15,500 သိန်း ÷ 1,200 sqft)
+    assert.equal(p.price, 1550000000);
+    assert.equal(p.price_per_sqft, 1291667);
+    // ၁၀-၁၁) ရောင်းရန် · စာရွက်အမျိုးအစား
+    assert.equal(p.purpose, 'sale');
+    assert.equal(p.land_type, 'ဂရန်');
+    // ၁၂) ဆက်သွယ်ရန် — ဖုန်း ၂ ခုလုံး
+    assert.equal(p.agent_phone, '09780009337');
+    assert.ok(p.phones.includes('09420192490'), `2nd phone, got ${JSON.stringify(p.phones)}`);
+    // ၁၃-၁၅) အိပ်ခန်း (3 Master + 1 Single) · အထပ် (3RC) · မျက်နှာမူ (တောင်ဘက်လှည့်)
+    assert.equal(p.bedrooms, 4);
+    assert.equal(p.floors, 3);
+    assert.equal(p.facing, 'တောင်');
+  });
+
   it('parse rejects non-property text (is_property=false)', async () => {
     const r = await request(port, '/api/agent/social-import/parse', {
       method: 'POST', cookie: agentCookie, body: { text: 'မနက်ဖြန် မိတ်ဆွေတွေရဲ့ မွေးနေ့ စားပွဲ အကြောင်း' },
@@ -2374,12 +2438,13 @@ describe('Social Post Import (agent portal)', () => {
 // ============================================================
 // 🔐 Agent register → OTP verification (register_otp_enabled)
 // ============================================================
-describe('Agent register with email OTP (register_otp_enabled)', () => {
+describe('Register with email OTP (register_otp_enabled) — Agent + Customer', () => {
   // settings toggle ဖွင့်ရန် — admin settings API သုံးသည်
   before(async () => {
     const upd = await request(port, '/api/settings', {
       method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
-      body: { register_otp_enabled: '1', smtp_enabled: '1', smtp_host: 'smtp.test.local', smtp_user: 'test@smtp.local', smtp_pass: 'not-a-real-secret', smtp_from: 'test@smtp.local' },
+      // otp_sms_enabled: '0' — SMS channel ပိတ်ထား (fail-closed test အတွက်) · email channel ဖွင့်
+      body: { register_otp_enabled: '1', otp_sms_enabled: '0', smtp_enabled: '1', smtp_host: 'smtp.test.local', smtp_user: 'test@smtp.local', smtp_pass: 'not-a-real-secret', smtp_from: 'test@smtp.local' },
     });
     assert.equal(upd.status, 200);
   });
@@ -2439,14 +2504,54 @@ describe('Agent register with email OTP (register_otp_enabled)', () => {
     assert.equal(v.status, 401);
   });
 
-  it('customer register unaffected (auto-login, no OTP)', async () => {
+  it('customer register → 202 otp_required လည်း တောင်းသည် (Agent နှင့် တူ)', async () => {
     const r = await request(port, '/api/auth/register', {
       method: 'POST',
-      body: { full_name: 'Cust NoOTP', email: 'cust.nootp@example.com', password: 'custpass123', account_type: 'customer' },
+      body: { full_name: 'Cust OTP', email: 'cust.otp@example.com', password: 'custpass123', account_type: 'customer' },
     });
-    assert.equal(r.status, 201);
-    assert.ok(r.cookie, 'customer still auto-logs-in');
-    assert.equal(r.body.user.role, 'customer');
+    assert.equal(r.status, 202);
+    assert.equal(r.body.otp_required, true);
+    assert.equal(r.body.register_otp, true);
+    assert.ok(!r.cookie, 'customer အပါ — OTP မတည်ပြုမချင်း session မရ');
+    assert.ok(!r.body.user, 'no user payload before OTP verification');
+  });
+
+  it('customer OTP verify → session (role=customer)', async () => {
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    const u = await c.query("SELECT otp_code FROM users WHERE email = 'cust.otp@example.com'");
+    assert.ok(u.rows[0]?.otp_code, 'OTP code stored in DB');
+    const code = u.rows[0].otp_code;
+    await c.end();
+    const v = await request(port, '/api/auth/verify-otp', {
+      method: 'POST',
+      body: { username: 'cust.otp@example.com', code, remember: false },
+    });
+    assert.equal(v.status, 200);
+    assert.ok(v.cookie, 'session cookie after OTP verify');
+    assert.equal(v.body.user.role, 'customer');
+  });
+
+  it('fail-closed — channel (Email/SMS) မရှိလျှင် ဖုန်းသီးသန့် အကောင့်ဖွင့်ချက် → 400 + account မဖန်တီး', async () => {
+    // email မပါ (canMail=false) + SMS ပိတ် (otp_sms_enabled='0') → OTP မပို့နိုင်
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Phone Only', email: '', phone: '09770001234', password: 'phoneonly123', account_type: 'customer' },
+    });
+    assert.equal(r.status, 400);
+    assert.ok(/OTP|အတည်ပြုကုဒ်/.test(r.body.error), 'clear error message');
+    // အကောင့် လုံးဝ မဖန်တီးခဲ့ကြောင်း စစ် (orphan account မကျန်ရ)
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    const u = await c.query("SELECT id FROM users WHERE phone = '09770001234'");
+    await c.end();
+    assert.equal(u.rows.length, 0, 'fail-closed ဖြစ်လျှင် account မဖန်တီး');
   });
 });
 
@@ -2542,6 +2647,9 @@ describe('Phone OTP groundwork (sms method guard)', () => {
 // ============================================================
 describe('OTP resend (POST /api/auth/resend-otp)', () => {
   const RESEND_EMAIL = 'resend.agent@example.com';
+  // login OTP မေးဆဲဖြစ်သော role (staff) + email — agent မဟုတ်သော အကောင့် (အပေါ် register test က agent)
+  const STAFF_LOGIN_USER = 'resend_staff';
+  const STAFF_LOGIN_PW = 'resendstaff123';
 
   before(async () => {
     // register OTP ဖွင့် (အရင် suite က ပိတ်ထားနိုင်) — SMS env မရှိ → email OTP ကျဆင်းမည်
@@ -2621,11 +2729,32 @@ describe('OTP resend (POST /api/auth/resend-otp)', () => {
       body: { otp_enabled: '1' },
     });
     assert.equal(on.status, 200);
-    const l = await login(port, RESEND_EMAIL, 'resendpass123');
+    // ⚠️ Company/Agent (agent) + Customer အကောင့်များသည် login OTP မမေးတော့ပါ —
+    //    alt_methods စမ်းရန် staff role + email ရှိသော အကောင့် လိုသည် (အပေါ် RESEND_EMAIL က agent)
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    const staffHash = await bcrypt.hash(STAFF_LOGIN_PW, 10);
+    await c.query(
+      `INSERT INTO users (username, password_hash, full_name, email, role, active)
+       VALUES ($1, $2, 'Resend Staff', 'resend.staff@example.com', 'staff', true)
+       ON CONFLICT (username) DO UPDATE
+         SET password_hash = EXCLUDED.password_hash, email = EXCLUDED.email, role = 'staff', active = true`,
+      [STAFF_LOGIN_USER, staffHash]
+    );
+    await c.end();
+    const l = await login(port, STAFF_LOGIN_USER, STAFF_LOGIN_PW);
     assert.equal(l.status, 200);
     assert.equal(l.body.otp_required, true);
     assert.equal(l.body.method, 'email');
     assert.deepEqual(l.body.alt_methods, ['email']);
+    // 🎭 agent သည် OTP မမေးတော့ကြောင်း တွဲစစ်သည် (Company/Agent + Customer exempt)
+    const ag = await login(port, RESEND_EMAIL, 'resendpass123');
+    assert.equal(ag.status, 200);
+    assert.ok(!ag.body.otp_required, 'agent သည် login OTP မမေးရ');
+    assert.ok(ag.cookie, 'agent session cookie');
     // switch request (method='email' — လက်ရှိနှင့် တူသော်လည်း တိုက်ရိုက် တောင်းခြင်း)
     const sw = await request(port, '/api/auth/resend-otp', {
       method: 'POST',
@@ -2656,6 +2785,14 @@ describe('OTP resend (POST /api/auth/resend-otp)', () => {
       method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
       body: { register_otp_enabled: '0' },
     });
+    // OTP channel စမ်းရန် ဖန်တီးခဲ့သော staff အကောင့် ရှင်းလင်း
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    await c.query('DELETE FROM users WHERE username = $1', [STAFF_LOGIN_USER]).catch(() => {});
+    await c.end();
   });
 });
 
@@ -2815,13 +2952,33 @@ describe('Phone registration (email optional + phone unique)', () => {
     assert.ok(String(r.body.error || '').includes('ဖုန်း'), `error mentions phone: ${r.body.error}`);
   });
 
-  it('customer register without phone still works (email required, unchanged)', async () => {
+  it('customer register without phone still works — email OTP ဖြင့် (register_otp_enabled=1)', async () => {
     const r = await request(port, '/api/auth/register', {
       method: 'POST',
       body: { full_name: 'Cust Phone-less', email: 'cust.nophone@example.com', password: 'custnophone123', account_type: 'customer' },
     });
-    assert.equal(r.status, 201);
-    assert.ok(r.body.user, 'auto-login session for customer');
+    // ဖုန်းမပါလည်း customer အကောင့်ဖွင့်နိုင်သည် — သို့သော် OTP ဖွင့်ထားလျှင် email code အတည်ပြုရမည်
+    assert.equal(r.status, 202);
+    assert.equal(r.body.otp_required, true);
+    assert.equal(r.body.register_otp, true);
+    assert.equal(r.body.method, 'email', 'phone မရှိသဖြင့် email channel');
+    assert.ok(!r.cookie, 'no session before OTP verification');
+    // OTP အတည်ပြုပြီးမှ session ရသည်
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    const u = await c.query("SELECT otp_code FROM users WHERE email = 'cust.nophone@example.com'");
+    await c.end();
+    assert.ok(u.rows[0]?.otp_code, 'email OTP stored');
+    const v = await request(port, '/api/auth/verify-otp', {
+      method: 'POST',
+      body: { username: 'cust.nophone@example.com', code: u.rows[0].otp_code, remember: false },
+    });
+    assert.equal(v.status, 200);
+    assert.ok(v.cookie, 'session for customer after OTP');
+    assert.equal(v.body.user.role, 'customer');
   });
 
   after(async () => {
@@ -4279,5 +4436,121 @@ describe('M-11 — register CAPTCHA gate', () => {
     } finally {
       await stopNewestTestServer();
     }
+  });
+});
+
+// ============================================================
+// 🔐 Login OTP gating — Company/Agent + Customer အကောင့်များသည် OTP မမေးဘဲ ဝင်နိုင်ရမည်
+//  · role: agent/customer → otp_enabled='1' ဖြစ်နေလည်း OTP မမေး (session ရ)
+//  · code ပို့စရာ channel မရှိသူ (email/phone မရှိ) → OTP ကျော်၍ ဝင်ခွင့်ပြု (400 lockout မဖြစ်ရ)
+//  · email ရှိသော staff → OTP မေးဆဲ (မူလ 2FA အပြုအမူ မပျက်)
+// ============================================================
+describe('Login OTP gating — Agent/Customer exempt, staff 2FA မပျက်', () => {
+  const PW = 'otpgate123';
+  const GATE_USERS = ['gate_agent', 'gate_customer', 'gate_staff_nomail', 'gate_staff_mail', 'gate_agent_mail'];
+  let db;
+  let dbHash;
+
+  const seedUser = (username, role, email = '', phone = '') => db.query(
+    `INSERT INTO users (username, password_hash, full_name, email, phone, role, active)
+     VALUES ($1, $2, $1, $3, $4, $5, true)
+     ON CONFLICT (username) DO UPDATE
+       SET password_hash = EXCLUDED.password_hash, full_name = EXCLUDED.full_name,
+           email = EXCLUDED.email, phone = EXCLUDED.phone, role = EXCLUDED.role, active = true`,
+    [username, dbHash, email, phone, role]
+  );
+
+  const setOtp = (body) => request(port, '/api/settings', {
+    method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body,
+  });
+
+  before(async () => {
+    db = new pg.Client({ connectionString: testDbUrl() });
+    await db.connect();
+    dbHash = await bcrypt.hash(PW, 10);
+    await seedUser('gate_agent', 'agent');
+    await seedUser('gate_customer', 'customer');
+    await seedUser('gate_staff_nomail', 'staff');
+    await seedUser('gate_staff_mail', 'staff', 'gate.staff@example.com');
+    await seedUser('gate_agent_mail', 'agent', 'gate.agent@example.com');
+    // otp_enabled ဖွင့် — SMS ပိတ် (test env တွင် MAIL_DEV_CONSOLE=1 → email channel ရနိုင်)
+    assert.equal((await setOtp({ otp_enabled: '1', otp_sms_enabled: '0' })).status, 200);
+  });
+
+  after(async () => {
+    await setOtp({ otp_enabled: '0' });
+    await db.query('DELETE FROM users WHERE username = ANY($1)', [GATE_USERS]).catch(() => {});
+    await db.end();
+  });
+
+  it('agent login → 200 session (OTP မမေး)', async () => {
+    const r = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'gate_agent', password: PW } });
+    assert.equal(r.status, 200, `agent သည် OTP မမေးဘဲ ဝင်ရမည် — body: ${JSON.stringify(r.body)}`);
+    assert.ok(!r.body.otp_required, 'agent အတွက် otp_required မပါရ');
+    assert.ok(r.cookie, 'session cookie ရရမည်');
+    assert.equal(r.body.user.role, 'agent');
+    // audit — OTP ကျော်ခဲ့ကြောင်း security log တွင် မှတ်ထားရမည်
+    await new Promise((r2) => setTimeout(r2, 100));
+    const logs = serverLogs();
+    assert.ok((logs.out + logs.err).includes('[security] login_otp_skipped'), 'login_otp_skipped မှတ်ရမည်');
+  });
+
+  it('customer login → 200 session (OTP မမေး)', async () => {
+    const r = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'gate_customer', password: PW } });
+    assert.equal(r.status, 200, `customer သည် OTP မမေးဘဲ ဝင်ရမည် — body: ${JSON.stringify(r.body)}`);
+    assert.ok(!r.body.otp_required);
+    assert.ok(r.cookie, 'session cookie ရရမည်');
+    assert.equal(r.body.user.role, 'customer');
+  });
+
+  it('staff + email မရှိ → OTP ကျော်၍ ဝင်ခွင့်ပြု (400 lockout မဖြစ်)', async () => {
+    const r = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'gate_staff_nomail', password: PW } });
+    assert.equal(r.status, 200, `channel မရှိလျှင် ဝင်ခွင့်ပြုရမည် — body: ${JSON.stringify(r.body)}`);
+    assert.ok(r.cookie);
+  });
+
+  it('staff + email ရှိ → otp_required မေးဆဲ (2FA မပျက် · session မရသေး)', async () => {
+    const r = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'gate_staff_mail', password: PW } });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.otp_required, true);
+    assert.ok(!r.cookie, 'OTP မအတည်ပြုမီ session မရရ');
+  });
+
+  it('agent + email ရှိလည်း OTP မမေး (role အရ ကျော်)', async () => {
+    const r = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'gate_agent_mail', password: PW } });
+    assert.equal(r.status, 200);
+    assert.ok(!r.body.otp_required);
+    assert.ok(r.cookie);
+  });
+
+  it('login response တွင် otp_skipped_reason ပါသည် (client/tool များ သိရှိစေရန်)', async () => {
+    const ag = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'gate_agent', password: PW } });
+    assert.equal(ag.body.otp_skipped_reason, 'role:agent');
+    const st = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'gate_staff_nomail', password: PW } });
+    assert.equal(st.body.otp_skipped_reason, 'no_delivery_channel');
+    assert.ok(String(st.body.otp_skipped_note || '').length > 0, 'လုပ်ရမည့်အရာ ရှင်းလင်းချက် ပါရမည်');
+  });
+
+  it('admin otp-channel-audit — OTP မရနိုင်သော အကောင့်များကို admin ကို သတိပေးပြသည်', async () => {
+    const r = await request(port, '/api/admin/otp-channel-audit', { cookie: adminCookie });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.otp_enabled, true);
+    assert.ok(r.body.at_risk_count >= 3, `agent/customer/no-channel staff များ ပါရမည် — got ${r.body.at_risk_count}`);
+    const byName = Object.fromEntries(r.body.at_risk.map((u) => [u.username, u.skip_reason]));
+    assert.equal(byName.gate_agent, 'role:agent');
+    assert.equal(byName.gate_customer, 'role:customer');
+    assert.equal(byName.gate_staff_nomail, 'no_delivery_channel');
+    // 2FA secret မပေါက်ရ
+    assert.ok(!('totp_secret' in (r.body.at_risk[0] || {})), 'totp_secret မပါရ');
+    // channel အခြေအနေ (test env — email dev console ဖွင့် · SMS/Telegram ပိတ်)
+    assert.equal(r.body.channels.sms, false);
+    assert.equal(r.body.channels.email, true);
+  });
+
+  it('otp-channel-audit — ခွင့်ပြုချက် မရှိသူ → 403', async () => {
+    // ရှေ့ suite များတွင် session ပြန်လည် ထုတ်ထားနိုင်သည် — ဤနေရာတွင် အသစ် login လုပ်ပြီး စစ်သည်
+    const np = await login(port, 'noperm', 'noperm123');
+    const r = await request(port, '/api/admin/otp-channel-audit', { cookie: np.cookie });
+    assert.equal(r.status, 403);
   });
 });

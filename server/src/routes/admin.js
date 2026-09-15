@@ -6,6 +6,8 @@ import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
 import { isPrimaryAdmin, setZipPassword } from '../lib/zipPassword.js';
 import { normalizePlanFeatures } from '../lib/monetization.js';
+// 🔐 Login OTP — code ပို့နိုင်သော လမ်း မရှိသော အကောင့်များ (Admin သတိပေးချက်)
+import { auditOtpChannels } from '../lib/otpChannels.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -192,6 +194,28 @@ router.get('/users', requirePerm('users.manage'), async (req, res) => {
      LEFT JOIN user_groups g ON g.id = u.group_id
      ORDER BY u.id`);
   res.json({ items: rows.rows });
+});
+
+// 🔐 Login OTP channel audit — otp_enabled='1' ဖြစ်နေချိန်တွင် OTP မေးလို့မရသော (code ပို့စရာ လမ်းမရှိ)
+// အကောင့်များကို Admin ကို သိသာစွာ ပြရန် — ဤအကောင့်များသည် စကားဝှက်ဖြင့်သာ ဝင်ခွင့်ရသည် (2FA မကာကွယ်)။
+// User ဘက်တွင် 400 dead-end error မပေးတော့ဘဲ admin ဘက်မှ ဖြေရှင်းနိုင်ရန် (email/ဖုန်း ထည့် · Email/SMS ဆက်တင် ဖွင့်)
+router.get('/otp-channel-audit', requirePerm('users.manage', 'settings.manage'), async (req, res) => {
+  const rows = await query(
+    `SELECT id, username, full_name, email, phone, role, active, otp_method, totp_enabled, totp_secret
+     FROM users ORDER BY id`);
+  const { sms_enabled, telegram_enabled, mail_enabled, at_risk } = await auditOtpChannels(rows.rows);
+  res.json({
+    otp_enabled: (await q1("SELECT value FROM settings WHERE key = 'otp_enabled'"))?.value === '1',
+    channels: { email: mail_enabled, sms: sms_enabled, telegram: telegram_enabled },
+    total: rows.rows.length,
+    at_risk_count: at_risk.length,
+    // ⚠️ totp_secret ကို response မှ ဖယ် (2FA secret မပေါက်ရ) — Boolean(2FA ဖွင့်ထား/မထား) သာ ပြသည်
+    at_risk: at_risk.map((u) => ({
+      id: u.id, username: u.username, full_name: u.full_name, email: u.email, phone: u.phone,
+      role: u.role, active: u.active, otp_method: u.otp_method, totp_enabled: Boolean(u.totp_enabled),
+      skip_reason: u.skip_reason,
+    })),
+  });
 });
 
 // plan_id (သို့) plan_tier → plan_id နှင့် plan_tier (compat) နှစ်ခုစလုံး သတ်မှတ်ပေးသည်
