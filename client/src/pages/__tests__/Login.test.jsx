@@ -158,10 +158,9 @@ describe('Login page — integration', () => {
 
     // register mode — ပင်မ form အောက်မှ link
     await waitFor(() => expect(screen.getByLabelText(/Email · ဖုန်းနံပါတ် · Username/i)).toBeTruthy());
-    await user.click(screen.getByRole('button', { name: /ကုမ္ပဏီ\/အကျိုးဆောင် အကောင့်အသစ်/i }));
+    await user.click(screen.getByRole('button', { name: /အကောင့်အသစ် ဖွင့်မည်/i }));
 
-    // 🎭 unified register — Agent type ရွေး (default = customer)
-    await user.click(screen.getByRole('radio', { name: /ကုမ္ပဏီ \/ အကျိုးဆောင်/i }));
+    // 🎭 unified register — Agent type (default = agent · ဦးစားပေး) — customer သို့ မပြောင်းဘဲ ဆက်
 
     // Step 1 — name + phone (+password) · email optional (phone-first)
     await user.type(screen.getByLabelText(/အမည် \(အပြည့်အစုံ\)/i), 'မောင်မောင်');

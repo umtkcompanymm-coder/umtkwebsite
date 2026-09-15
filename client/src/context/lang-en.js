@@ -1354,6 +1354,8 @@ const EN = {
   'အကောင့်ဖွင့်ရန် — အခမဲ့': 'Sign up — free',
   // 🎭 Unified register — account-type selector
   'အကောင့်အမျိုးအစား': 'Account type',
+  'အကောင့်အသစ် ဖွင့်မည်': 'Create new account',
+  'ဆက်မည်': 'Continue',
   'ဝယ်သူ / ငှားသူ': 'Buyer / Renter',
   'စာရင်းကြည့် · ❤️ သိမ်း · 🔔 အကြောင်းကြားချက်': 'Browse · ❤️ Save · 🔔 Alerts',
   'ကုမ္ပဏီ / အကျိုးဆောင်': 'Company / Agent',
