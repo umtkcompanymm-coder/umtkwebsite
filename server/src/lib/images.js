@@ -267,6 +267,10 @@ function wrapText(s, fs, maxW) {
 // မြန်မာစာ ပုံမှန် မြင်ရန် Pyidaungsu ကို @font-face ထည့်ပြီး — ကြောင်းတိုင်းကို wrap ၍
 // strip အမြင့်ကို စာသားနှင့် အလိုက်သင့် ချဲ့သည် (စာပြတ်/အောက်ကျော် မရှိစေရန်)
 export function buildContactStripSvg(W, info, opts = {}) {
+  // ⚠️ မှတ်ချက် — ဤ SVG ကို sharp/librsvg ဖြင့် render သည် — librsvg က @font-face data-URI ကို မ support လို့
+  // မြန်မာစာကို system font (မရှိလျှင် tofu/ကွက်လပ်) ဖြင့် ရေးသည်။ ထို့ကြောင့် — strip ထဲမှာ မြန်မာစာ
+  // ပါလျှင် buildStripPngWithChrome() (ပေါ်မှာ — headless Chrome ဖြင့် render) ကို အသုံးပြုရမည်။
+  // ဤ function ကို မပြင်ဘဲ ထားသည် — Chrome မရှိသော ပတ်ဝန်းကျင် fallback + latin-only strip အတွက်။
   const esc = (s) => String(s).replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
   const fontUri = stripFontUri();
   const fontFace = fontUri
@@ -413,10 +417,45 @@ export async function buildPhotoDownloadComposites(meta, info, opts = {}) {
     const so = Number(opts.stripOpacity);
     const sOpacity = Number.isFinite(so) && so >= 0 ? Math.min(1, Math.max(0, so)) : 0.14;
     const { svg, stripH } = buildContactStripSvg(meta.width, info, { height: meta.height, font, opacity: sOpacity });
-    const strip = await sharp(Buffer.from(svg)).png().toBuffer();
+    // မြန်မာစာ ပါလျှင် — sharp/librsvg က @font-face မ support သဖြင့် headless Chrome (PDF export နှင့် အတူ
+    // ရှိပြီးသား browser) ဖြင့် render သည် — Chrome က web font အပြည့်အဝ လိုက်နာလို့ မြန်မာစာ ကွက်ကွက်မြင်
+    const hasMyanmar = /[\u1000-\u109F]/.test(svg.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>[\s\S]*$/, ''));
+    let strip;
+    if (hasMyanmar) {
+      strip = await renderSvgPngViaChrome(svg).catch((e) => { console.warn('[images] chrome strip render failed → sharp fallback:', e.message); return null; });
+    }
+    if (!strip) strip = await sharp(Buffer.from(svg)).png().toBuffer(); // fallback — latin-only / Chrome fail
     composites.push({ input: strip, left: 0, top: Math.max(0, meta.height - stripH) });
   }
   return composites;
+}
+
+// SVG → PNG — headless Chrome ဖြင့် (မြန်မာ @font-face support အတွက်)
+// pdf-html.js ၏ shared browser ကို ပြန်သုံးသဖြင့် memory ထပ်မစား — fail လျှင် null (sharp fallback)
+async function renderSvgPngViaChrome(svg) {
+  const mod = await import('./pdf-html.js');
+  if (!mod.__getSharedBrowser) return null;
+  const browser = await mod.__getSharedBrowser();
+  if (!browser) return null;
+  const page = await browser.newPage();
+  try {
+    await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>*{margin:0;padding:0}</style></head><body>${svg}</body></html>`, { waitUntil: 'load' });
+    await page.evaluate(() => document.fonts.ready);
+    await new Promise((r) => setTimeout(r, 60));
+    // SVG element ၏ bounding box တိုက်ရိုက် clip — screenshot မတိုင်မီ page collapse မဖြစ်အောင်
+    // viewport ကို svg အရွယ်ထက် မသေးစေရ (default 800px — ကျယ် svg ဖြတ်သွားမှု ကာကွယ်)
+    const el = await page.$('svg');
+    if (!el) return null;
+    const box = await el.boundingBox();
+    if (!box || !box.width || !box.height) return null;
+    await page.setViewport({ width: Math.ceil(box.width), height: Math.ceil(box.height) });
+    await new Promise((r) => setTimeout(r, 40));
+    // ⚠️ await မလုပ်ပဲ return လုပ်လျှင် finally က page ကို ချက်ချင်း ပိတ်သဖြင့် screenshot က "Target closed" ဖြင့် ကျသည်
+    const shot = await page.screenshot({ clip: { x: 0, y: 0, width: Math.ceil(box.width), height: Math.ceil(box.height) } });
+    return shot;
+  } finally {
+    await page.close().catch(() => {});
+  }
 }
 
 /**

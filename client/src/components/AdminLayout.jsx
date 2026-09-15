@@ -211,12 +211,13 @@ export default function AdminLayout() {
     return null;
   };
   const activeMod = modOfPath(location.pathname);
-  // page ပြောင်းတိုင်း ၎င်းနှင့်ဆိုင်သော module ကို ဖွင့်ပေးသည်
+  // page ပြောင်းတိုင်း ၎င်းနှင့်ဆိုင်သော module ကို ဖွင့်ပေးသည် —
+  // 🎯 Accordion တစ်ခုတည်း ထိန်း — အခြား ဖွင့်ထားများ အလိုအလျောက် ပိတ် (toggleMod နှင့် အတူတူ)
   useEffect(() => {
     if (activeMod && activeMod !== 'dash') {
       setOpenMods((m) => {
-        if (m[activeMod]) return m;
-        const n = { ...m, [activeMod]: true };
+        if (m[activeMod] && Object.keys(m).length === 1) return m;
+        const n = { [activeMod]: true };
         try { localStorage.setItem(LS_KEY, JSON.stringify(n)); } catch {}
         return n;
       });

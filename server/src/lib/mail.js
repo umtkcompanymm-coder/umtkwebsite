@@ -2,6 +2,8 @@ import nodemailer from 'nodemailer';
 import dns from 'dns/promises';
 import { query } from '../db.js';
 import { isTelegramEnabled, sendMessage } from './telegram.js';
+// 🔐 M-5 — getSmtpConfig() မှ smtp_pass/mail_api_key စာဝှက်ပြန်ဖြည်ရန် (864d305 တွင် call ထည့်ခဲ့သော်လည်း import လွတ်နေ — OTP ပို့တိုင်း ReferenceError)
+import { decryptSecretsInPlace } from './secretCrypto.js';
 
 // Public GET တွင် မပြရမည့် လျှို့ဝှက်ဆက်တင်များ (website သို့ မပေါက်ကြားစေရန်)
 export const SMTP_PRIVATE_KEYS = ['smtp_enabled', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from', 'notify_email', 'mail_api', 'mail_api_key', 'mail_from_email', 'mail_from_name'];

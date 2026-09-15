@@ -32,9 +32,10 @@ export default function SiteMap({ items, height = 420 }) {
   // viewport နီးကပ်မှသာ Leaflet စတင်သည် — မလိုအပ်သော OSM tile requests (~45 ခု · 1.5MB+) ကို
   // LCP window ပြင်ပသို့ ရွှေ့ပြီး /properties performance score ကို မြှင့်သည်
   const [inView, setInView] = useState(false);
-  // မြေပုံ ဖန်တီးပြီးကြောင်း သိစေရန် — ဖန်တီးပြီးနောက် တစ်ခါ re-render လုပ်ပြီး MapBoundaryToggle ၏
-  // listener/legend level တို့ကို မြေပုံရှိမှ ချိတ်နိုင်သည် (ref ဖြည့်ခြင်းက re-render မဖြစ်စေသောကြောင့်)
-  const [, setMapReady] = useState(0);
+  // မြေပုံ ဖန်တီးပြီးကြောင်း သိစေရန် — ဖန်တီးပြီးနောက် တစ်ခါ re-render လုပ်ပြီး marker effect ([items] deps)
+  // က ပြန် run ရန် (lazy inView init ကြောင့် items data ရောက်ပြီးသား ဖြစ်နေလျှင် marker effect က map=null ဖြင့်
+  // ကျော်သွားပြီး — map စတင်ပြီးနောက် ပြန်မ run ဘဲ marker မရောက်နိုင် — race fix)
+  const [mapReady, setMapReady] = useState(0);
   // ရပ်ကွက်/နယ်မြေ ရွေးထားလျှင် ၎င်း GeoJSON — ထိုနယ်မြေအတွင်းရှိ marker များကိုသာ ပြရန်
   // wardName — ရွေးထားသော နယ်မြေ၏ အဓိက နာမည် — နယ်နိမိတ်အတွင်း အတိအကျ မကျသော်လည်း
   // မြို့နယ်/ရပ်ကွက် နာမည် ကိုက်ညီသော marker များကိုပါ ပြရန်
@@ -155,7 +156,7 @@ export default function SiteMap({ items, height = 420 }) {
     } else if (!bounds.length && !fittedRef.current) {
       map.setView([16.8409, 96.1735], 9);
     }
-  }, [items, settings, wardBoundary, wardName]);
+  }, [items, settings, wardBoundary, wardName, mapReady]);
 
   const setLayer = (sat) => {
     const map = mapRef.current;

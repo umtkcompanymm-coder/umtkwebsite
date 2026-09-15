@@ -53,6 +53,10 @@ export const FONT_CSS = `
 const FOOTER_FONT_STYLE = `<style>${FONT_CSS}*{margin:0;padding:0;box-sizing:border-box;}</style>`;
 
 let browserPromise = null;
+// images.js (photo watermark strip) မှ — မြန်မာ @font-face render အတွက် shared browser ပြန်သုံးရန်
+export function __getSharedBrowser() {
+  return getBrowser();
+}
 
 const LAUNCH_ARGS = [
   '--no-sandbox',

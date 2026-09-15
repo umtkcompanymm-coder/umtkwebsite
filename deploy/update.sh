@@ -58,6 +58,10 @@ fi
 echo "   ✓ server HEAD = $BUNDLE_COMMIT (bundle နှင့် ကိုက်ညီ)"
 
 echo "==> 2/5 server dependencies"
+# repo root — shared/ မှ import သုံးသော zod (client build rollup + server runtime ESM resolution နှစ်ခုလုံး)
+# shared/schemas.js → 'zod' ကို repo-root node_modules မှ ရှာသည် — မinstall လျှင် build ကျ + server boot ကျမည်
+cd "$APP_DIR"
+npm install --no-audit --no-fund 2>&1 | tail -2
 cd server
 npm install --no-audit --no-fund 2>&1 | tail -3
 # headless Chromium (PDF) system deps — deploy ကြောင့် Chrome အသစ်ကျလာလျှင်
@@ -68,9 +72,10 @@ echo "==> 3/5 database schema (idempotent — admin/settings မထိပါ)"
 npm run setup 2>&1 | tail -2
 
 echo "==> 4/5 client build"
-cd ../client
+cd "$APP_DIR/client"
 npm install --no-audit --no-fund 2>&1 | tail -2
-npm run build 2>&1 | tail -3
+# build ကျပါက အကြောင်းရင်း (error message အပြည့်အစုံ) မြင်ရန် — tail -30 (tail -3 က stack trace အဆုံးပိုင်းသာ ပြသည်)
+npm run build 2>&1 | tail -30
 
 echo "==> 5/5 restart app"
 pm2 restart re-app

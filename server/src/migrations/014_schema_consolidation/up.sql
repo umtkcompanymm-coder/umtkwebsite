@@ -25,6 +25,10 @@ CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone) WHERE phone <> '';
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users (LOWER(email)) WHERE email <> '';
 
 -- ⭐ featured listings — public home featured query index
+-- ⚠️ production edge — 003 ကိu schema_migrations တွင် 'applied' အမှတ်အသား ထင်ရှိသော်လည်း
+--    column လက်တွေ့ မရောက်နိုင်သော DB (stamped conversion) အတွက် — index မတည်ဆောက်မီ
+--    column ကို ယခု migration ထဲမှာပင် အာမခံ (idempotent — ရှိပြီးလျှင် no-op)
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS featured_until TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_properties_featured ON properties (featured_until DESC) WHERE featured_until IS NOT NULL;
 
 -- 005 (legacy) — Remember Device (OTP/2FA ခဏခဏ မမေးရအောင်) — verify-otp အောင်မြင်လျှင်
