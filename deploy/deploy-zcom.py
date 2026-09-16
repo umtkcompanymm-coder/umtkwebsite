@@ -7,7 +7,7 @@
 # (2) ထို history ကို temp folder တွင် clone လုပ်သည်
 # (3) ဒီ folder (script ရှိရာနေရာ — ဘယ်နေရာမှာမဆို) မှ ဖိုင်များကို
 #     work repo အပေါ်သို့ စီသည် (tracked ဖိုင်ပြောင်းလဲမှု + အသစ် အကုန်)
-# (4) ပြောင်းလဲမှုကို commit → app-update.bundle (main) ဆောက်သည်
+# (4) ပြောင်းလဲမှုကို commit → app-update.bundle (server repo ၏ branch — master) ဆောက်သည်
 # (5) SFTP ဖြင့် server သို့ တင်သည် → /root/update.sh run
 # (6) deployed commit == local + health check ဖြင့် verify
 #
@@ -258,8 +258,11 @@ def main():
         print(f"       ✓ commit = {local_commit[:12]}")
 
         # ---------- [5/8] bundle ----------
-        print("\n[5/8] Building app-update.bundle (main)...")
-        git(["bundle", "create", app_bundle, "main"], cwd=workdir)
+        # branch ကို hard-code မလုပ်ပါ — clone လုပ်ထားသည့် server repo ရဲ့ branch (master) ကို
+        # အတိုင်း bundle ဆောက်သည် → update.sh က refs/heads/master (သို့ main) ကို လက်ခံသည်
+        work_branch = git(["rev-parse", "--abbrev-ref", "HEAD"], cwd=workdir)
+        print(f"\n[5/8] Building app-update.bundle ({work_branch})...")
+        git(["bundle", "create", app_bundle, work_branch], cwd=workdir)
         size = os.path.getsize(app_bundle)
         print(f"       ✓ {os.path.basename(app_bundle)} ({size / 1024 / 1024:.1f} MB)")
 
@@ -267,7 +270,7 @@ def main():
             # update.sh ၏ merge အဆင့်ကိုပါ simulate — bundle သည် server history ၏
             # နောက်တွင် ff-merge ရမည် (မရလျှင် production deploy မှာ ကျရှုံးမည်)
             print("\n[TEST] Simulating update.sh merge step (ff-only)...")
-            git(["fetch", app_bundle, "main"], cwd=server_repo)
+            git(["fetch", app_bundle, work_branch], cwd=server_repo)
             git(["merge", "--ff-only", "FETCH_HEAD"], cwd=server_repo)
             print("       ✓ ff-merge OK — bundle is deployable")
             print("\n" + "=" * 60)

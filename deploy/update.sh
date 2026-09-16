@@ -3,7 +3,7 @@
 # UMTK Real Estate — server-side update (z.com Cloud VPS)
 #
 # 1) Local (Windows) — bundle ဆောက်ပြီး server သို့ ပို့ပါ:
-#      git bundle create app-update.bundle main
+#      git bundle create app-update.bundle master
 #      scp app-update.bundle root@118.27.151.191:/root/
 # 2) Server (root) တွင်:
 #      bash /root/update.sh
@@ -19,25 +19,28 @@ APP_DIR="/opt/realestate"
 if [[ $EUID -ne 0 ]]; then echo "❌ run as root:  sudo bash /root/update.sh"; exit 1; fi
 if [[ ! -f "$BUNDLE" ]]; then
   echo "❌ bundle not found: $BUNDLE"
-  echo "   → local: git bundle create app-update.bundle main && scp app-update.bundle root@<IP>:/root/"
+  echo "   → local: git bundle create app-update.bundle master && scp app-update.bundle root@<IP>:/root/"
   exit 1
 fi
 if [[ ! -d "$APP_DIR/.git" ]]; then echo "❌ $APP_DIR is not a git repo — install first via setup.sh"; exit 1; fi
 
 cd "$APP_DIR"
-# bundle (main) ရဲ့ commit hash ကို ကြိုတင် မှတ်သည် — merge ပြီးနောက် server HEAD နှင့် ကိုက်ညီကြောင်း စစ်ရန်
-# (သတိ: ဟောင်းသော git များတွင် `list-heads <bundle> main` (refname filter) မရ — အကုန်ထုတ်ပြီး awk ဖြင့် main ကို ရွေးသည်)
-BUNDLE_COMMIT=$(git bundle list-heads "$BUNDLE" | awk '$2 == "refs/heads/main" {print $1}')
-if [[ -z "$BUNDLE_COMMIT" ]]; then
-  echo "❌ bundle ထဲတွင် main branch မတွေ့ပါ — bundle မှားနေသည်"
+# bundle ရဲ့ commit hash ကို ကြိုတင် မှတ်သည် — merge ပြီးနောက် server HEAD နှင့် ကိုက်ညီကြောင်း စစ်ရန်
+# branch နာမည်: **master** (repo တွင် ကျန်ရှိသည့် တစ်ခုတည်းသော branch) —
+# အဟောင်း bundle (main) များနှင့် လိုက်လျောညီထွေရန် main ကိုပါ လက်ခံသည် (transition period)။
+# (သတိ: ဟောင်းသော git များတွင် `list-heads <bundle> <ref>` (refname filter) မရ — အကုန်ထုတ်ပြီး awk ဖြင့် ရွေးသည်)
+BUNDLE_REF=$(git bundle list-heads "$BUNDLE" | awk '$2 == "refs/heads/master" {print $2; exit} $2 == "refs/heads/main" {alt = $2} END {if (alt) print alt}')
+BUNDLE_COMMIT=$(git bundle list-heads "$BUNDLE" | awk -v ref="$BUNDLE_REF" '$2 == ref {print $1}')
+if [[ -z "$BUNDLE_REF" || -z "$BUNDLE_COMMIT" ]]; then
+  echo "❌ bundle ထဲတွင် master (သို့) main branch မတွေ့ပါ — bundle မှားနေသည်"
   exit 1
 fi
-echo "   bundle main → $BUNDLE_COMMIT"
+echo "   bundle ${BUNDLE_REF#refs/heads/} → $BUNDLE_COMMIT"
 
 echo "==> 1/5 pull updates from bundle"
 # Server က deploy target သာဖြစ်သည် — ပေါ်မှာ ကိုယ်တိုင်ပြင်ထားသော local changes (ဥပမာ npm install က
 # ထုတ်ပေးသော package-lock.json အပြောင်းအလဲ) ရှိနေလျှင် merge က abort ဖြစ်တတ်သည် —
-# bundle (main) ကို source of truth အဖြစ် အမြဲ ဆွဲရန် working tree ကို အရင် သန့်စင်သည်
+# bundle ကို source of truth အဖြစ် အမြဲ ဆွဲရန် working tree ကို အရင် သန့်စင်သည်
 if ! git diff --quiet && git diff --stat | head -1; then
   echo "   → working tree မှာ local changes ရှိနေသည် — ရှင်းပြီး merge ဆက်လုပ်သည် (bundle က source of truth)"
   git checkout -- .
@@ -47,12 +50,12 @@ if [[ -n "$(git status --porcelain --untracked-files=all)" ]]; then
   echo "   → untracked files ရှိသည် — ရှင်းပြီး ဆက်လုပ်သည်"
   git clean -fd
 fi
-git fetch "$BUNDLE" main
+git fetch "$BUNDLE" "$BUNDLE_REF"
 git merge --ff-only FETCH_HEAD
 
 # merge ပြီးနောက် — server HEAD သည် bundle ထဲက commit နှင့် အတိအကျ တူရမည် (deploy မှား ကာကွယ်)
 if [[ "$(git rev-parse HEAD)" != "$BUNDLE_COMMIT" ]]; then
-  echo "❌ server HEAD ($(git rev-parse HEAD)) ≠ bundle main ($BUNDLE_COMMIT) — update ရပ်သည်"
+  echo "❌ server HEAD ($(git rev-parse HEAD)) ≠ bundle ${BUNDLE_REF#refs/heads/} ($BUNDLE_COMMIT) — update ရပ်သည်"
   exit 1
 fi
 echo "   ✓ server HEAD = $BUNDLE_COMMIT (bundle နှင့် ကိုက်ညီ)"
