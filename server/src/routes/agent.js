@@ -17,6 +17,7 @@ import { recordPropertyChanges } from '../lib/history.js';
 import { makePhotoThumb } from '../lib/images.js';
 import { PHOTOS_COL, COVER_POS_COL } from '../lib/media.js';
 import { notifySavedSearchMatches } from '../lib/propertyAlerts.js';
+import { insertPropertyRow } from '../lib/propertyInsert.js';
 import { upload, UPLOAD_DIR, fixMojibake, imageToDbPayload, MAX_DB_PROPERTY_PHOTO, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import {
   pickProperty, applyPolygonAreas, findDuplicateProperty, dupMsg,
@@ -194,18 +195,8 @@ router.post('/properties', async (req, res) => {
   if (dup) return res.status(409).json({ error: dupMsg(dup) });
   // auto-publish — တင်သည်နှင့် ချက်ချင်း ပေါ်သည်
   if (body.is_active === undefined) body.is_active = true;
-  const keys = Object.keys(body);
-  const cols = [...keys, 'created_by', 'owner_user_id'];
-  const vals = [...keys.map((k) => body[k]), req.user.id, req.user.id];
-  const placeholders = vals.map((_, i) => `$${i + 1}`).join(', ');
-  const row = await q1(`INSERT INTO properties (${cols.join(', ')}) VALUES (${placeholders}) RETURNING *`, vals);
-  if (!row.code) {
-    const upd = await q1(
-      `UPDATE properties SET code = COALESCE((SELECT NULLIF(BTRIM(value), '') FROM settings WHERE key = 'code_prefix'), 'PR') || '-' || LPAD($1::text, 4, '0') WHERE id = $1 RETURNING code`,
-      [row.id]
-    );
-    if (upd) row.code = upd.code;
-  }
+  // INSERT + auto code — lib/propertyInsert.js (owner_user_id = agent ကိုယ်တိုင်)
+  const row = await insertPropertyRow(body, { createdBy: req.user.id, ownerUserId: req.user.id });
   if (body.polygon) await applyPolygonAreas(row.id, body.polygon);
   // 🔔 Saved-search matching — စာရင်းအသစ် နှင့် ကိုက်ညီသော saved searches ရှင်များထံ in-app notification (best-effort · response မနှောင့်)
   notifySavedSearchMatches(row).catch(() => {});

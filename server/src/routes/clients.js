@@ -8,8 +8,7 @@ import { logActivity, diffFields } from '../lib/audit.js';
 import { upload, UPLOAD_DIR, fixMojibake, imageToDbPayload, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { withUrlAll, PHOTOS_COL, COVER_POS_COL } from '../lib/media.js';
 import { xlsxBuffer } from '../lib/excel.js';
-import { buildPdf } from '../lib/pdf.js';
-import { getBranding } from '../lib/branding.js';
+import { buildBrandedPdf } from '../lib/pdf.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
 
 const router = Router();
@@ -166,16 +165,8 @@ async function buildClientsPdf(src, user) {
        (SELECT COUNT(*)::int FROM follow_ups f WHERE f.client_id = c.id AND f.status = 'pending') AS pending_followups
      FROM clients c LEFT JOIN users u ON u.id = c.assigned_to
      WHERE ${where.join(' AND ')} ORDER BY c.id`, params);
-  const b = await getBranding();
-  const buf = await buildPdf({
-    companyName: b.companyName,
-    tagline: b.tagline,
-    logoUrl: b.logoUrl,
-    logoBg: b.logoBg,
-    logoShape: b.logoShape,
-    logoSize: b.logoSize,
-    logoPadding: b.logoPadding,
-    moneyUnit: b.moneyUnit,
+  // branding (ကုမ္ပဏီ/logo/ငွေယူနစ်) ကို buildBrandedPdf က တစ်ခါတည်း ဆွဲပေးသည်
+  const buf = await buildBrandedPdf({
     title: 'Client CRM စာရင်း',
     subtitle: `စုစုပေါင်း ${rows.rows.length} ဦး`,
     user: user.full_name || user.username,

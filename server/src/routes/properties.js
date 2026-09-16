@@ -7,9 +7,8 @@ import { logActivity } from '../lib/audit.js';
 import { recordPropertyChanges } from '../lib/history.js';
 import { computePolygonAreas, formatArea } from '../lib/area.js';
 import { getCodePrefix, formatPropertyCode } from '../lib/codegen.js';
-import { buildPdf } from '../lib/pdf.js';
+import { buildBrandedPdf } from '../lib/pdf.js';
 import { withUrlAll, PHOTOS_COL, COVER_POS_COL } from '../lib/media.js';
-import { getBranding } from '../lib/branding.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
 import { readSheet, isBlankCell, xlsxBuffer } from '../lib/excel.js';
 import { verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
@@ -17,6 +16,7 @@ import { hasForeignLetters } from '../lib/myanmarText.js';
 import { insertAd } from './ads.js';
 import { sendServerError } from '../lib/httpError.js';
 import { notifySavedSearchMatches } from '../lib/propertyAlerts.js';
+import { insertPropertyRow, codeAssignSql } from '../lib/propertyInsert.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -700,18 +700,8 @@ async function buildPropertiesPdf(src, user) {
   const cols = String(src.cols || '').split(',').map((s) => s.trim()).filter((k) => PDF_COL_KEYS.has(k));
   const columns = PDF_COLUMNS.filter((c) => (cols.length ? cols.includes(c.key) : DEFAULT_PDF_COLS.includes(c.key)));
 
-  // brand settings များကို query တစ်ခုတည်းဖြင့် ရယူသည် (အရင်က ၈ ခု ဆင့်ပြေးခဲ့ရာ PDF export နှေးနေခြင်း)
-  const b = await getBranding();
-
-  const buf = await buildPdf({
-    companyName: b.companyName,
-    tagline: b.tagline,
-    logoUrl: b.logoUrl,
-    logoBg: b.logoBg,
-    logoShape: b.logoShape,
-    logoSize: b.logoSize,
-    logoPadding: b.logoPadding,
-    moneyUnit: b.moneyUnit,
+  // branding (ကုမ္ပဏီ/logo/ငွေယူနစ်) ကို buildBrandedPdf က query တစ်ခုတည်းဖြင့် ဆွဲပေးသည်
+  const buf = await buildBrandedPdf({
     title: 'အိမ်ခြံမြေ စာရင်း (Properties)',
     subtitle: `စုစုပေါင်း ${rows.rows.length} ခု`,
     user: user.full_name,
@@ -1116,20 +1106,14 @@ router.post('/', requirePerm('properties.create'), async (req, res) => {
   // နေရာတူ စာရင်း ရှိပြီးသားလား — တိုင်း/မြို့နယ်/ရပ်ကွက်/lot_no/ဧရိယာ/လိပ်စာဖြင့် စစ် (code သည် auto-generated မို့ code တည်းကို အားကိုးမရ)
   const dup = await findDuplicateProperty(body);
   if (dup) return res.status(409).json({ error: dupMsg(dup) });
-  const keys = Object.keys(body);
-  const cols = [...keys, 'created_by'];
-  const vals = [...keys.map((k) => body[k]), req.user.id];
-  const placeholders = vals.map((_, i) => `$${i + 1}`).join(', ');
-  const row = await q1(
-    `INSERT INTO properties (${cols.join(', ')}) VALUES (${placeholders}) RETURNING *`,
-    vals
-  );
+  // INSERT — lib/propertyInsert.js · autoCode: false (code ကို အောက်တွင် updated_at နှင့် SQL တစ်ကြောင်းတည်း ပေါင်းသည်)
+  const row = await insertPropertyRow(body, { createdBy: req.user.id, autoCode: false });
   // Post-insert ပြုပြင်မှုများ — code + updated_at ကို query တစ်ခုတည်းဖြင့် ပြုလုပ်သည် (round-trip လျှော့ရန်)
   // code prefix ကို settings မှ SQL တွင်ပင် ရယူ၍ code ကို ဖော်မတ်သည် (getCodePrefix query မလို)
   const sets = [];
   const pv = [];
   if (!row.code) {
-    sets.push(`code = COALESCE((SELECT NULLIF(BTRIM(value), '') FROM settings WHERE key = 'code_prefix'), 'PR') || '-' || LPAD($${pv.length + 1}::text, 4, '0')`);
+    sets.push(codeAssignSql(pv.length + 1));
     pv.push(row.id);
   }
   // Data သွင်းသည့်နေ့ ထည့်လိုက်လျှင် — Last Update ကို ထိုနေ့မှ စတွက်ရန် updated_at ကို ထိုနေ့အတိုင်း သတ်မှတ်ပေး

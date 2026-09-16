@@ -74,13 +74,8 @@ export async function optimizeLogo(buffer) {
   }
 }
 
-/**
- * PDFKit သည် WebP ကို မထောက်ခံပါ — brand logo က webp ဖြစ်လျှင် PNG buffer သို့ ပြောင်းပေးသည်။
- * PNG/JPEG ဖြစ်လျှင် ဖိုင်လမ်းကြောင်း (string) ကို ပြန်ပေးသည်။
- * @param {string|null} logoUrl — settings 'logo' တန်ဖိုး (/uploads/brand/xxx.webp)
- * @returns {Promise<string|Buffer|null>} — PDFKit image() အတွက် သုံးနိုင်သော ပုံစံ
- */
 // disk မှာ ဖိုင်မရှိတော့ပါက — DB ထဲက base64 (logo_data) မှ ပြန်ဆောက်သည်
+// (`logo` URL နှင့် ဖိုင်နာမည် ကိုက်ညီမှသာ — အခြား logo အဟောင်းကို မှား မယူစေရ)
 async function readLogoFromDb(filename) {
   try {
     const rows = (await query(`SELECT key, value FROM settings WHERE key = ANY($1::text[])`, [['logo', 'logo_data']])).rows;
@@ -95,6 +90,20 @@ async function readLogoFromDb(filename) {
       fs.writeFileSync(path.join(UPLOAD_DIR, 'brand', filename), buf);
     } catch {}
     return buf;
+  } catch {
+    return null;
+  }
+}
+
+// DB ထဲက နောက်ဆုံး တင်ထားသည့် logo (logo_data base64) — URL ဖြင့် ဖြေ၍မရလျှင် အသုံးပြုသည်။
+// DB ချိတ်မရ/တန်ဖိုးမရှိလျှင် null (caller က fallback ဆက်သွားနိုင်ရန် — throw မလုပ်ပါ)
+async function logoDataFromDb() {
+  try {
+    const row = await query(`SELECT value FROM settings WHERE key = 'logo_data'`);
+    const b64 = row?.rows?.[0]?.value;
+    if (!b64) return null;
+    const buf = Buffer.from(b64, 'base64');
+    return buf.length ? buf : null;
   } catch {
     return null;
   }
@@ -675,38 +684,85 @@ export async function applyPdfWatermark(filePath, logoBuf, companyName = '', opt
   }
 }
 
+/**
+ * Logo bytes (PNG / JPEG / WebP / SVG) → PDF ထဲ ထည့်ရန် **PNG buffer**။
+ *
+ * ဘာကြောင့် PNG buffer အမြဲ ပြန်ပေးသလဲ — `logoDataUri()` (pdf-html.js) သည် Buffer ကို
+ * `data:image/png;base64,…` ဟု သတ်မှတ်သဖြင့် JPEG/WebP/SVG bytes ကို တိုက်ရိုက် ပြန်ပေးလျှင်
+ * data URI ၏ mime မှား၍ Chromium က ပုံကို decode မလုပ်နိုင်ဘဲ PDF ထဲ logo ပျောက်သွားသည်။
+ * (density 600 — SVG ဖြစ်လျှင် ပုံရိပ် မှုန်မသွားရန် · raster input တွင် သက်ရောက်မှု မရှိ)
+ */
+// ဤအရွယ်ထက် ငယ်သော ပုံကို logo အဖြစ် မယူပါ — 1×1/အလွတ် stub ဖိုင် ဖြစ်နိုင်သည်
+// (test/api.test.js က 1 pixel PNG တင်သဖြင့် uploads/brand/ တွင် 1×1 webp ကျန်ခဲ့ဖူးသည် —
+//  ထိုဖိုင်ကို embed လုပ်မိလျှင် PDF ထဲ logo လုံးဝ မမြင်ရဘဲ blank ဖြစ်မည်)
+const MIN_LOGO_DIM = 8;
+async function pngFromLogo(input) {
+  if (!input) return null;
+  try {
+    const img = sharp(input, { density: 600 });
+    const meta = await img.metadata();
+    if (!meta.width || !meta.height) return null;
+    if (Math.min(meta.width, meta.height) < MIN_LOGO_DIM) return null;
+    return await img.png().toBuffer();
+  } catch {
+    return null; // logo အဖြစ် ဖတ်မရသော ဖိုင် — နောက်လမ်းသို့ ဆက်ဆင်း
+  }
+}
+
+/**
+ * PDF ထဲ ထည့်ရန် logo ကို ရှာသည် — **website/Admin UI တွင် မြင်ရသည့် logo အတိအကျ** ဖြစ်စေရန်
+ * `getLogoBuffer()` (ဓာတ်ပုံ watermark) နှင့် တူညီသော လမ်းများကို ဖြေသည် — ကွာခြားချက်မှာ
+ * ဤနေရာတွင် **Admin ရွေးထားသည့် `logo` URL ကို ဦးစားပေး**သည် (`getLogoBuffer()` သည် DB
+ * `logo_data` ကို ရှေးဦးစွာ ယူသည်)။ URL ကို ဖြေ၍မရမှသာ DB သို့ ကျသည် —
+ *
+ *   ① settings `logo` = `/uploads/brand/<file>` (Admin upload) → disk ဖိုင် → မရှိလျှင် DB `logo_data`
+ *   ② settings `logo` = `/icons/<file>` (client/public/icons — built-in icon, ဥပမာ `/icons/umtk-logo.png`)
+ *   ③ တစ်ခြား URL (သို့) ဖိုင်မရှိတော့လျှင် — DB `logo_data` (admin တင်ထားသည့် ပုံ ဆက်ရှိနေသည်)
+ *   ④ နောက်ဆုံး — built-in UMTK logo (SVG → PNG)
+ *
+ * မပြင်မီက ① တစ်ခုတည်းကိုသာ လက်ခံသဖြင့် `/icons/umtk-logo.png` ကဲ့သို့ built-in icon URL
+ * (Admin UI ၏ မူလ တန်ဖိုး) ဖြစ်နေလျှင် တိတ်တဆိတ် ④ (အစိမ်းရောင် built-in badge — မတူသော အမှတ်တံဆိပ်)
+ * သို့ ကျသွားခဲ့သည် — website တွင် logo မှန်၊ PDF တွင် မှား ဖြစ်နေခဲ့သည်။
+ *
+ * @param {string|null} logoUrl — settings `logo` တန်ဖိုး
+ * @returns {Promise<Buffer|null>} — PNG buffer (PDF ထဲ embed လုပ်ရန်) သို့မဟုတ် null
+ */
 export async function logoForPdf(logoUrl) {
-  if (logoUrl) {
-    const m = /^\/uploads\/brand\/([^/]+)$/.exec(logoUrl);
-    if (m) {
-      const p = path.join(UPLOAD_DIR, 'brand', m[1]);
-      if (fs.existsSync(p)) {
-        if (/\.webp$/i.test(m[1])) {
-          try {
-            return await sharp(p).png().toBuffer();
-          } catch {
-            return p; // ပြောင်း၍မရပါက path ကို ပြန်ပေး (PDFKit က error ဖမ်းမည်)
-          }
-        }
-        return p;
-      }
-      const dbBuf = await readLogoFromDb(m[1]);
-      if (dbBuf) {
-        if (/\.webp$/i.test(m[1])) {
-          try { return await sharp(dbBuf).png().toBuffer(); } catch { return null; }
-        }
-        return dbBuf; // PNG/JPEG — PDFKit က buffer ကို လက်ခံသည်
-      }
+  const url = String(logoUrl || '');
+
+  // ① Admin upload — /uploads/brand/<file>
+  const up = /^\/uploads\/brand\/([^/]+)$/.exec(url);
+  if (up) {
+    const p = path.join(UPLOAD_DIR, 'brand', up[1]);
+    if (fs.existsSync(p)) {
+      const png = await pngFromLogo(fs.readFileSync(p));
+      if (png) return png;
+    }
+    const dbBuf = await readLogoFromDb(up[1]);
+    if (dbBuf) {
+      const png = await pngFromLogo(dbBuf);
+      if (png) return png;
     }
   }
-  // Fallback — Admin က logo မတင်ရသေးလျှင် built-in UMTK logo (SVG → PNG) ကို သုံးသည်
+
+  // ② built-in client icon — /icons/<file> → client/public/icons/<file>
+  const ic = /^\/icons\/([^/]+)$/.exec(url);
+  if (ic) {
+    const p = path.resolve(__dirname, '../../../client/public/icons', ic[1]);
+    if (fs.existsSync(p)) {
+      const png = await pngFromLogo(fs.readFileSync(p));
+      if (png) return png;
+    }
+  }
+
+  // ③ URL က မရ/တစ်ခြား prefix ဖြစ်နေလျှင် — DB logo_data (admin တင်ထားသည့် ပုံ)
+  const dbPng = await pngFromLogo(await logoDataFromDb());
+  if (dbPng) return dbPng;
+
+  // ④ Fallback — Admin က logo မတင်ရသေးလျှင် built-in UMTK logo (SVG → PNG) ကို သုံးသည်
   // (report PDF / manual PDF / property PDF — အားလုံးတွင် logo ပါဝင်စေရန်)
   if (fs.existsSync(DEFAULT_LOGO_PATH)) {
-    try {
-      return await sharp(fs.readFileSync(DEFAULT_LOGO_PATH), { density: 600 }).png().toBuffer();
-    } catch {
-      return null;
-    }
+    return await pngFromLogo(fs.readFileSync(DEFAULT_LOGO_PATH));
   }
   return null;
 }

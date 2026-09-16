@@ -6,8 +6,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
 import { upload, UPLOAD_DIR, imageToDbPayload, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
-import { buildPdf } from '../lib/pdf.js';
-import { getBranding } from '../lib/branding.js';
+import { buildBrandedPdf } from '../lib/pdf.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
 
 // အကျိုးဆောင်များ (Agent) စာရင်းအုပ်ချုပ်မှု — Administration မှ စီမံသော စာရင်း
@@ -179,16 +178,8 @@ async function buildAgentsPdf(user) {
      FROM agents a
      ORDER BY a.active DESC, a.name NULLS LAST`
   );
-  const b = await getBranding();
-  const buf = await buildPdf({
-    companyName: b.companyName,
-    tagline: b.tagline,
-    logoUrl: b.logoUrl,
-    logoBg: b.logoBg,
-    logoShape: b.logoShape,
-    logoSize: b.logoSize,
-    logoPadding: b.logoPadding,
-    moneyUnit: b.moneyUnit,
+  // branding (ကုမ္ပဏီ/logo/ငွေယူနစ်) ကို buildBrandedPdf က တစ်ခါတည်း ဆွဲပေးသည်
+  const buf = await buildBrandedPdf({
     title: 'အကျိုးဆောင်များ (Agents)',
     subtitle: `စုစုပေါင်း ${rows.rows.length} ဦး`,
     user: user.full_name || user.username,

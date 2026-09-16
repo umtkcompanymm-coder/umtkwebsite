@@ -2,9 +2,8 @@ import { Router } from 'express';
 import { query, q1 } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
-import { buildPdf } from '../lib/pdf.js';
+import { buildBrandedPdf } from '../lib/pdf.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
-import { getBranding } from '../lib/branding.js';
 import { xlsxBuffer } from '../lib/excel.js';
 import { FIELD_LABELS, formatChangeValue } from '../lib/history.js';
 
@@ -759,9 +758,6 @@ const PURPOSE_LABELS = { sale: 'ရောင်း', rent: 'ငှား', both:
 async function buildReportPdf(req, from, to, kind, tab = 'transactions') {
   const rows = tab === 'timeline' ? await fetchTimelineRows(req) : await fetchTabRows(tab, req);
 
-  // brand settings များကို query တစ်ခုတည်းဖြင့် ရယူသည် (အရင်က ၈ ခု ဆင့်ပြေးခဲ့ရာ PDF export နှေးနေခြင်း)
-  const b = await getBranding();
-
   const period = from || to
     ? `${from ? 'မှ ' + from : ''} ${to ? 'ထိ ' + to : ''}`.trim()
     : 'အားလုံး';
@@ -876,15 +872,8 @@ async function buildReportPdf(req, from, to, kind, tab = 'transactions') {
     ];
   }
 
-  const buf = await buildPdf({
-    companyName: b.companyName,
-    tagline: b.tagline,
-    logoUrl: b.logoUrl,
-    logoBg: b.logoBg,
-    logoShape: b.logoShape,
-    logoSize: b.logoSize,
-    logoPadding: b.logoPadding,
-    moneyUnit: b.moneyUnit,
+  // branding (ကုမ္ပဏီ/logo/ငွေယူနစ်) ကို buildBrandedPdf က query တစ်ခုတည်းဖြင့် ဆွဲပေးသည်
+  const buf = await buildBrandedPdf({
     title: titles[tab] || 'အစီရင်ခံစာ',
     subtitle: `ကာလ: ${period}`,
     user: req.user.full_name,

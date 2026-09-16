@@ -7,10 +7,11 @@
 //  Agent Portal (requireAgent) အတွင်းမှာသာ — owner_user_id = ကိုယ့်အကောင့်
 // ============================================================
 import { Router } from 'express';
-import { query, q1 } from '../db.js';
+import { query } from '../db.js';
 import { requireAuth, requireAgent } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
+import { insertPropertyRow } from '../lib/propertyInsert.js';
 import { parseSocialPost } from '../lib/socialImport.js';
 import {
   pickProperty, findDuplicateProperty, dupMsg, applyNewLocation, applyNewOptions, applyNewAgent,
@@ -55,18 +56,8 @@ adminRouter.post('/create', async (req, res) => {
   if (!picked.title) return res.status(400).json({ error: 'ခေါင်းစဉ် ထည့်ရပါမည်' });
   const dup = await findDuplicateProperty(picked, null, req.user.id);
   if (dup) return res.status(409).json({ error: dupMsg(dup) });
-  const keys = Object.keys(picked);
-  const cols = [...keys, 'created_by', 'owner_user_id'];
-  const vals = [...keys.map((k) => picked[k]), req.user.id, req.user.id];
-  const placeholders = vals.map((_, i) => `$${i + 1}`).join(', ');
-  const row = await q1(`INSERT INTO properties (${cols.join(', ')}) VALUES (${placeholders}) RETURNING *`, vals);
-  if (!row.code) {
-    const upd = await q1(
-      `UPDATE properties SET code = COALESCE((SELECT NULLIF(BTRIM(value), '') FROM settings WHERE key = 'code_prefix'), 'PR') || '-' || LPAD($1::text, 4, '0') WHERE id = $1 RETURNING code`,
-      [row.id]
-    );
-    if (upd) row.code = upd.code;
-  }
+  // INSERT + auto code — lib/propertyInsert.js (owner_user_id = req.user.id)
+  const row = await insertPropertyRow(picked, { createdBy: req.user.id, ownerUserId: req.user.id });
   await logActivity(req.user, 'social_import_create', 'property', row.id, { code: row.code, title: row.title, via: 'admin' });
   res.status(201).json({ property: row });
 });
@@ -141,18 +132,8 @@ router.post('/create', async (req, res) => {
   const dup = await findDuplicateProperty(picked, null, req.user.id);
   if (dup) return res.status(409).json({ error: dupMsg(dup) });
 
-  const keys = Object.keys(picked);
-  const cols = [...keys, 'created_by', 'owner_user_id'];
-  const vals = [...keys.map((k) => picked[k]), req.user.id, req.user.id];
-  const placeholders = vals.map((_, i) => `$${i + 1}`).join(', ');
-  const row = await q1(`INSERT INTO properties (${cols.join(', ')}) VALUES (${placeholders}) RETURNING *`, vals);
-  if (!row.code) {
-    const upd = await q1(
-      `UPDATE properties SET code = COALESCE((SELECT NULLIF(BTRIM(value), '') FROM settings WHERE key = 'code_prefix'), 'PR') || '-' || LPAD($1::text, 4, '0') WHERE id = $1 RETURNING code`,
-      [row.id]
-    );
-    if (upd) row.code = upd.code;
-  }
+  // INSERT + auto code — lib/propertyInsert.js (owner_user_id = req.user.id)
+  const row = await insertPropertyRow(picked, { createdBy: req.user.id, ownerUserId: req.user.id });
   await logActivity(req.user, 'social_import_create', 'property', row.id, { code: row.code, title: row.title });
   res.status(201).json({ property: row });
 });

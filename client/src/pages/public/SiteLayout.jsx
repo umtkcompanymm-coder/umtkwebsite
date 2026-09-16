@@ -79,6 +79,7 @@ export default function SiteLayout() {
             <NavLink to="/knowledge" className={({ isActive }) => (isActive ? 'active' : '')}>{t('အသိပညာ')}</NavLink>
             <NavLink to="/about" className={({ isActive }) => (isActive ? 'active' : '')}>{t('အကြောင်း')}</NavLink>
             <NavLink to="/contact" className={({ isActive }) => (isActive ? 'active' : '')}>{t('ဆက်သွယ်ရန်')}</NavLink>
+            <NavLink to="/compare" className={({ isActive }) => (isActive ? 'active' : '')}>{t('နှိုင်းယှဉ်ရန်')}</NavLink>
             <NavLink to="/favorites" className={({ isActive }) => `nav-fav${isActive ? ' active' : ''}`} title={t('သိမ်းထားသော စာရင်းများ')}>
               <IconHeart aria-hidden="true" />{favIds.length > 0 ? <span className="fav-count">{favIds.length}</span> : null}
             </NavLink>
@@ -108,6 +109,8 @@ export default function SiteLayout() {
           <NavLink to="/knowledge" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('အသိပညာ')}</NavLink>
           <NavLink to="/about" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('အကြောင်း')}</NavLink>
           <NavLink to="/contact" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('ဆက်သွယ်ရန်')}</NavLink>
+          <NavLink to="/compare" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('နှိုင်းယှဉ်ရန်')}</NavLink>
+          <NavLink to="/loan-calculator" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('ချေးငွေ/အရစ်ကျ တွက်စက်')}</NavLink>
           <NavLink to="/favorites" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}><IconHeart aria-hidden="true" /> {t('သိမ်းထားသော စာရင်းများ')}{favIds.length > 0 ? ` (${favIds.length})` : ''}</NavLink>
           {user && user.role === 'customer' ? (
             <>
@@ -166,6 +169,8 @@ export default function SiteLayout() {
             <Link to="/knowledge">{t('အသိပညာ')}</Link>
             <Link to="/about">{t('အကြောင်း')}</Link>
             <Link to="/contact">{t('ဆက်သွယ်ရန်')}</Link>
+            <Link to="/compare">{t('နှိုင်းယှဉ်ရန်')}</Link>
+            <Link to="/loan-calculator">{t('ချေးငွေ/အရစ်ကျ တွက်စက်')}</Link>
             <Link to="/login"><IconAgent aria-hidden="true" /> ကုမ္ပဏီ/အကျိုးဆောင် Portal</Link>
             <Link to="/login" className="foot-admin"><IconSettings aria-hidden="true" /> Admin</Link>
             {/* ဆိုရှယ်မီဒီယာ — Links ကော်လံအောက်တွင် (သီးခြားကော်လံ မဟုတ်) */}
