@@ -4,6 +4,7 @@ import { api, timeAgoShort } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
+import { EmptyState } from '../../components/EmptyState.jsx';
 
 const STATUS_LABELS = { new: '🆕 အသစ်', contacted: '📞 ဆက်သွယ်ပြီး', closed: '✅ ပိတ်ပြီး' };
 
@@ -37,7 +38,7 @@ export default function PortalInquiries() {
       </div>
 
       {items.length === 0 ? (
-        <div className="chart-card"><div className="empty p-4"><p className="muted">{t('မေးမြန်းချက် မရှိသေးပါ — website ပေါ်မှ သင့်စာရင်းအတွက် မေးမြန်းလာသည့်အခါ ဤနေရာတွင် ပေါ်ပါမည်')}</p></div></div>
+        <div className="chart-card"><EmptyState compact icon="📬" title={t('မေးမြန်းချက် မရှိသေးပါ')} hint={t('website ပေါ်မှ သင့်စာရင်းအတွက် မေးမြန်းလာသည့်အခါ ဤနေရာတွင် ပေါ်ပါမည်')} /></div>
       ) : (
         <div className="chart-card">
           {items.map((i) => (

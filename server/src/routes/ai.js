@@ -5,6 +5,7 @@ import { requirePerm } from '../lib/permissions.js';
 import { geminiEnabled, geminiText } from '../lib/gemini.js';
 import { parseAiQuery, bestNameMatch } from '../lib/aiParse.js';
 import { cloudConfig, hasCloudDestination } from '../lib/cloudBackup.js';
+import { sendServerError } from '../lib/httpError.js';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -90,7 +91,7 @@ router.get('/estimate', requirePerm('reports.view'), async (req, res) => {
 
     const locality = township || region || 'ဒေသအားလုံး';
     let narrative = null;
-    if (geminiEnabled()) {
+    if (await geminiEnabled()) {
       const ctx = {
         type: TYPE_LABELS[type] || type, purpose: PURPOSE_LABELS[purpose] || purpose,
         locality, area, areaUnit,
@@ -118,10 +119,10 @@ router.get('/estimate', requirePerm('reports.view'), async (req, res) => {
       comparables: priced.length, priced,
       locality,
       target_area: area, target_area_unit: areaUnit,
-      gemini: { enabled: geminiEnabled(), narrative },
+      gemini: { enabled: await geminiEnabled(), narrative },
     });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -134,8 +135,8 @@ router.get('/township-stats', requirePerm('reports.view'), async (req, res) => {
     const { township = '' } = req.query;
     const base = `FROM properties WHERE is_active = true AND price IS NOT NULL AND price > 0`;
     const group = `GROUP BY township, region ORDER BY count(*) DESC`;
-    const cols = `township, region, count(*) AS count,
-      COUNT(*) FILTER (WHERE status = 'available') AS available,
+    const cols = `township, region, count(*)::int AS count,
+      COUNT(*) FILTER (WHERE status = 'available')::int AS available,
       ROUND(percentile_cont(0.5) WITHIN GROUP (ORDER BY price)::numeric) AS median_price,
       ROUND(percentile_cont(0.5) WITHIN GROUP (ORDER BY rent_price)::numeric) AS median_rent,
       ROUND(AVG(views)::numeric, 1) AS avg_views,
@@ -153,7 +154,7 @@ router.get('/township-stats', requirePerm('reports.view'), async (req, res) => {
     const { rows } = await query(sql, params);
     res.json({ township, items: rows });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -189,7 +190,7 @@ router.post('/search', requirePerm('properties.view'), async (req, res) => {
 
     // Gemini ရှိလျှင် — ထပ်မံ သန့်စင်ရန် ကြိုးစား (ရလျှင် rule-based ကို အစားထိုး)
     let geminiNote = null;
-    if (geminiEnabled()) {
+    if (await geminiEnabled()) {
       const known = [...names].slice(0, 200);
       const parsed = await geminiText(
         `မြန်မာအုပ်စာရင်း မေးခွန်းကို filter JSON အဖြစ် ပြောင်းပါ။ မေးခွန်း: "${raw}"\n` +
@@ -227,14 +228,17 @@ router.post('/search', requirePerm('properties.view'), async (req, res) => {
     if (filters.max_price) where.push(`(price IS NOT NULL AND price <= ${P(filters.max_price)})`);
     if (filters.min_price) where.push(`(price IS NOT NULL AND price >= ${P(filters.min_price)})`);
     if (filters.bedrooms) where.push(`bedrooms = ${P(filters.bedrooms)}`);
+    if (filters.tags && filters.tags.length) {
+      where.push(`tags && ${P(filters.tags)}`); // PostgreSQL array overlap operator
+    }
     const { rows } = await query(
       `SELECT id, code, title, type, purpose, price, rent_price, currency, township, region,
               area_value, area_unit, bedrooms, status, views
          FROM properties WHERE ${where.join(' AND ')} ORDER BY updated_at DESC LIMIT 24`, params);
 
-    res.json({ query: raw, filters, gemini: { enabled: geminiEnabled(), note: geminiNote }, count: rows.length, items: rows });
+    res.json({ query: raw, filters, gemini: { enabled: await geminiEnabled(), note: geminiNote }, count: rows.length, items: rows });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -273,7 +277,7 @@ router.post('/describe', requirePerm('properties.edit'), async (req, res) => {
 
     let text = template;
     let geminiNote = null;
-    if (geminiEnabled()) {
+    if (await geminiEnabled()) {
       const g = await geminiText(
         `အိမ်ခြံမြေ ကြော်ငြာ ဖော်ပြချက်ကို မြန်မာလို ဆွဲဆောင်မှုရှိစွာ ရေးပေးပါ။\n` +
         `အချက်အလက်များ: ${JSON.stringify(f)}\n\n` +
@@ -283,9 +287,9 @@ router.post('/describe', requirePerm('properties.edit'), async (req, res) => {
       if (g) { text = g; geminiNote = 'Gemini ဖြင့် ရေးသားထားသည်'; }
     }
 
-    res.json({ description: text, template, gemini: { enabled: geminiEnabled(), note: geminiNote } });
+    res.json({ description: text, template, gemini: { enabled: await geminiEnabled(), note: geminiNote } });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -400,7 +404,7 @@ router.post('/social', requirePerm('properties.view'), async (req, res) => {
     const templ = buildSocialTemplates(d);
     let out = templ;
     let geminiNote = null;
-    if (geminiEnabled()) {
+    if (await geminiEnabled()) {
       const g = await geminiText(
         `အိမ်ခြံမြေ ကြော်ငြာအတွက် Facebook post + TikTok caption + Video script ကို မြန်မာလို ထုတ်ပေးပါ။\n` +
         `Property ဒေတာ: ${JSON.stringify(d)}\n\n` +
@@ -424,9 +428,199 @@ router.post('/social', requirePerm('properties.view'), async (req, res) => {
         } catch { /* fallback — template အတိုင်း */ }
       }
     }
-    res.json({ ...out, gemini: { enabled: geminiEnabled(), note: geminiNote } });
+    res.json({ ...out, gemini: { enabled: await geminiEnabled(), note: geminiNote } });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
+  }
+});
+
+// ============================================================
+//  4c) Script Studio — ယေဘုယျ ကြော်ငြာ/ဗီဒီယို Script ထုတ်လုပ်သူ
+//      POST /api/ai/script-studio
+//      { script_type, topic, duration, tone, language, brand, phone, details }
+//      Facebook/TikTok/YouTube/Radio/Company Promotion/Real Estate — professional script
+//      (template ဖြင့် အမြဲ အလုပ်လုပ် · Gemini ရှိလျှင် professional level ဖြင့် ပြန်ရေး)
+// ============================================================
+const SCRIPT_TYPES = ['facebook', 'tiktok', 'youtube', 'radio', 'company', 'realestate'];
+const TYPE_META = {
+  facebook: { label: 'Facebook Advertisement', lang: 'my' },
+  tiktok: { label: 'TikTok / Reels', lang: 'my' },
+  youtube: { label: 'YouTube Video', lang: 'my' },
+  radio: { label: 'Radio / ကြော်ငြာ Voice-over', lang: 'my' },
+  company: { label: 'Company Promotion', lang: 'my' },
+  realestate: { label: 'Real Estate Advertisement', lang: 'my' },
+};
+const TONES_MM = ['professional', 'friendly', 'urgent', 'luxury', 'casual'];
+const TONE_META = {
+  professional: { icon: '👔', d: 'Professional — ယုံကြည်စိတ်ချရပြီး တည်ငြိမ် ကျွမ်းကျင်သော လေသံ' },
+  friendly: { icon: '😊', d: 'Friendly — ဖော်ရွေပြီး နွေးထွေးသော စကားပြောလေသံ' },
+  urgent: { icon: '🔥', d: 'Urgent — အရေးတကြီး ဖိတ်ခေါ်သော လေသံ' },
+  luxury: { icon: '👑', d: 'Luxury — မြင့်မြတ် ဂုဏ်ယူဖွယ် စတိုင်' },
+  casual: { icon: '🎉', d: 'Casual — ပေါ့ပါး ရယ်ရွှင်ဖွယ် လေသံ' },
+};
+// script_type အုပ်စု — output shape ကွဲသည်
+const SOCIAL_TYPES = new Set(['facebook', 'tiktok']);
+const STORY_TYPES = new Set(['youtube', 'radio', 'company', 'realestate']);
+// tone နာမည် (မြန်မာ) — ကြော်ငြာ စာသားထဲ ထည့်ရန်
+function toneName(t) { return (TONE_META[t] || TONE_META.professional).icon + ' ' + t; }  // topic → မြန်မာလို ကြော်ငြာခေါင်းစဉ် ဖော်မတ် (topic ထဲ purpose ပါနေလျှင် ထပ်မထည့်)
+function topicTitle(topic, purpose) {
+  const t = String(topic || '').trim();
+  if (!t) return 'UMTK Real Estate — ယုံကြည်စိတ်ချရသော ဝန်ဆောင်မှု';
+  // topic ထဲ purpose ပါခြင်း — နောက်ဆုံးစကားလုံး (သို့) "— နေရာ" ရှေ့မှာ ပါနေလျှင်
+  const hasPurpose = /(?:ရောင်းရန်|ငှားရန်)\s*(?:$|[\s—])/.test(t) || /^[^—]*(?:ရောင်းရန်|ငှားရန်)[\s—]/.test(t);
+  if (!hasPurpose && purpose === 'sale') return `🔥 ${t} ရောင်းရန် — အခုပဲ စုံစမ်းပါ`;
+  if (!hasPurpose && purpose === 'rent') return `🏠 ${t} ငှားရန် — နေရာကောင်း ရှားပါးသည်`;
+  return `✨ ${t}`;
+}
+
+// Hook လိုင်း — tone + topic ပေါ် မူတည် (topic ရှည်လွန်းလျှင် ကောင်းသော အပိုင်း ဖြတ်သည်)
+function buildHook(topic, tone) {
+  const t = String(topic || '').trim() || 'ဒီကမ်းလှမ်းချက်';
+  // topic ထဲက "— နေရာ" အပိုင်း ဖယ် — hook မှာ နေရာကြောင်းကြောင်း ထပ်မနေရန်
+  const short = t.split(/\s*—\s*/)[0].trim() || t;
+  // ရှည်သော topic တွင် နောက်ဆုံး "…ရောင်းရန်/…ငှားရန်" ကို ဖြတ်ပြီး နာမ်ပိုင်းသာ ထား
+  const nice = short.replace(/\s*(?:ရောင်းရန်|ငှားရန်)\s*$/, '').trim() || short;
+  const subject = nice.length > 40 ? nice.slice(0, 40).trimEnd() + '…' : nice;
+  const h = {
+    professional: `ထိပ်တန်း အိမ်ခြံမြေ ဝန်ဆောင်မှုက ${subject} အတွက် အထူးအခွင့်အရေး တစ်ခုကို ယူဆောင်လာပါပြီ။`,
+    friendly: `ဟယ်… ${subject} ရှာနေတာလား? ဒီဟာက ခင်ဗျားအတွက်ပဲနော်! 😍`,
+    urgent: `⏳ ${subject} ရရှိနိုင်တဲ့ ဈေးနှုန်းက နောက်ဆုံး ရက်အနည်းငယ်ပဲ လိုပါတော့တယ်!`,
+    luxury: `ဘဝရဲ့ နောက်တစ်ဆင့်ကို တက်လှမ်းဖို့ — ${subject} က သင့်ကို စောင့်ကြိုနေပါတယ်။`,
+    casual: `ခင်ဗျားတို့ ${subject} ကြားဖူးကြလား? ကြားဖူးရင် ပြန်ပြောပြဖို့ လိုမယ်နော်!`,
+  }[tone] || `ဒီ ${subject} လေးကို ကြည့်လိုက်ပါဦး —`;
+  return h;
+}
+
+// CTA — tone + brand
+function buildCta(tone, brand, phone) {
+  const b = String(brand || '').trim() || 'UMTK Real Estate';
+  const c = {
+    professional: `အသေးစိတ် သိရှိလိုပါက ${b} သို့ ယနေ့ပဲ ဆက်သွယ်မေးမြန်းနိုင်ပါတယ်။${phone ? ` ဖုန်း: ${phone}` : ''}`,
+    friendly: `စိတ်ဝင်စားရင် ${b} ကို DM / ဖုန်းဆက်ပြီး မေးကြည့်လိုက်ပါနော်!${phone ? ` 📞 ${phone}` : ''}`,
+    urgent: `📞 အခုပဲ ${b} ကို ဆက်သွယ်လိုက်ပါ — နောက်ကျရင် လက်လွတ်နိုင်ပါတယ်!${phone ? ` (${phone})` : ''}`,
+    luxury: `${b} မှ သင့်အတွက် သီးသန့် ကမ်းလှမ်းချက် — ဆက်သွယ်စုံစမ်းရန် ကြိုဆိုပါတယ်။${phone ? ` ${phone}` : ''}`,
+    casual: `ကြိုက်ရင် ${b} ကို ပြောလိုက်ရုံပါပဲ — ကျွန်တော်တို့ ကူညီဖို့ အသင့်ပါ!`,
+  }[tone] || `${b} သို့ ဆက်သွယ်ပါ။`;
+  return c;
+}
+
+// ကြာချိန် → (အစပိုင်း ကဏ္ဍအရေအတွက် · အဆုံးသတ်) — script beat များ ဖြန့်ရန်
+function buildBeats(d) {
+  const dur = Number(d.duration) || 30;
+  const topic = String(d.topic || '').trim() || 'ဒီအခွင့်အရေး';
+  const tone = TONE_META[d.tone] ? d.tone : 'professional';
+  const brand = String(d.brand || '').trim() || 'UMTK Real Estate';
+  const hook = buildHook(topic, tone);
+  // beat တစ်ခုစီ၏ အချိန်အပိုင်းအခြား (s)
+  const mk = (a, b) => ({
+    t: `${a}-${b}s`,
+    visual: '', audio: '', // အောက်တွင် ဖြည့်မည်
+  });
+  const n = 5; // beat ၅ ပိုင်း: hook → ပြသ → အကျိုးကျေးဇူး → ယုံကြည်မှု → CTA
+  const seg = Math.round(dur / n);
+  const shots = [];
+  for (let i = 0; i < n; i++) shots.push(mk(i * seg, Math.min((i + 1) * seg, dur)));
+  const parts = [
+    { v: 'အနီးကပ် — စိတ်ဝင်စားဖွယ် အခိုက်အတန့် / ထုတ်ကုန်ကို ပထမဆုံး မြင်ကွင်း', a: hook },
+    { v: 'ကျယ်ပြန့်သော ရိုက်ချက် — နေရာ/အသေးစိတ် ပတ်ဝန်းကျင်ကို ပြ', a: `${topic} ရဲ့ ထူးခြားချက်တွေကို အနီးကပ် ကြည့်လိုက်ပါ — အခုမှ ဒီလို အခွင့်အရေးမျိုး ရှားပါတယ်။` },
+    { v: 'သုံးစွဲသူ မြင်ကွင်း / အားသာချက် ဖော်ပြ', a: 'အကျိုးအမြတ် တစ်ခုချင်းစီက ခင်ဗျားရဲ့ ဘဝကို ပိုကောင်းအောင် ပြောင်းလဲပေးနိုင်ပါတယ် — ဒါက ရင်းနှီးမြှုပ်နှံမှု အကောင်းဆုံး နေရာပါ။' },
+    { v: 'ယုံကြည်မှု — ဖောက်သည် ထောက်ခံချက် / နာမည် ပြသချက်', a: `${brand} ရဲ့ အတွေ့အကြုံရင့် အဖွဲ့သားတွေက ခြေလှမ်းတိုင်းမှာ အတူ ရှိပါတယ် — စိတ်ချယုံကြည်စွာ ဆက်သွယ်လို့ရပါတယ်။` },
+    { v: 'CTA — ဖုန်း/အမှတ်တံဆိပ် ပြသချက်', a: buildCta(tone, brand, d.phone) },
+  ];
+  return shots.map((s, i) => ({ ...s, visual: parts[i].v, audio: parts[i].a }));
+}
+
+function buildStudioTemplates(d) {
+  const type = String(d.script_type || 'facebook');
+  const t = String(d.topic || '').trim() || 'အိမ်ခြံမြေ ရင်းနှီးမြှုပ်နှံမှု';
+  const tone = TONE_META[d.tone] ? d.tone : 'professional';
+  const brand = String(d.brand || '').trim() || 'UMTK Real Estate';
+  const purpose = d.purpose === 'rent' ? 'rent' : d.purpose === 'sale' ? 'sale' : '';
+  // topic ထဲ purpose (ရောင်းရန်/ငှားရန်) ပါနေလျှင် ခေါင်းစဉ် နှစ်ခါမထပ်စေရန် ဖယ်သည်
+  const bare = t.replace(/\s*(ရောင်းရန်|ငှားရန်)\s*$/g, '').trim();
+  const title = topicTitle(bare || t, purpose);
+  const hook = buildHook(t, tone);
+  const cta = buildCta(tone, brand, d.phone);
+  // Myanmar စာလုံး (ဗျည်း/သရ/သင်္ကေတ) — 1040-1049 မှာ ဂဏန်းများသာ ဖြစ်၍ ဖယ်သည်
+  const hasLetter = (w) => /[\u1000-\u103F\u1050-\u109Fa-zA-Z]/.test(w);
+  const cleanTag = (w) => '#' + w.replace(/[^\u1000-\u109F0-9a-zA-Z]/g, '');
+  const topicTags = String(t).split(/[\s၊။,]+/).slice(0, 3).map((w) => w.trim())
+    .filter((w) => hasLetter(w)) // ဂဏန်းသက်သက် (ဥပမာ ၂၄၆၀) မပါ — စာလုံးပါမှသာ tag
+    .map(cleanTag);
+  const hashes = ['#အိမ်ခြံမြေ', '#ရင်းနှီးမြှုပ်နှံမှု', purpose === 'rent' ? '#ငှားရန်' : purpose === 'sale' ? '#ရောင်းရန်' : '#အခွင့်အရေး', ...topicTags].filter(Boolean);
+  const hashtags = [...new Set(hashes)].join(' ');
+  const contact = d.phone ? `\n📞 ${d.phone}` : '';
+
+  // --- ပုံစံ ၁: Social (Facebook / TikTok) ---
+  if (SOCIAL_TYPES.has(type)) {
+    // hook က သီးခြားလိုင်း — narration ထဲ မထည့် (UI က hook ကို ခေါင်းစီးအနေဖြင့် ပြသည်)
+    const why = '✅ ပွင့်လင်းမြင်သာသော ဈေးနှုန်း · ယုံကြည်စိတ်ချရသော ဝန်ဆောင်မှု · နေရာကောင်းများကို ဦးစားပေး ရွေးချယ်ပေးပါသည်။';
+    const intro = `✨ ${t} — အခုပဲ ဒီအခွင့်အရေးကို လက်လွတ်မခံပါနဲ့။`;
+    if (type === 'tiktok') {
+      // TikTok caption — အတိုချုံး (hook ကို UI က သီးခြားပြ၍ ထပ်မထည့်) · CTA (DM/comment)
+      const caption = `${intro}\n\n${why}\n\n📩 အသေးစိတ်သိချင်ရင် DM / Comment ထားခဲ့ပါ — ${brand}${contact}`;
+      return { title, hook, narration: caption, hashtags, shots: [], cta: caption.slice(caption.lastIndexOf('📩')) };
+    }
+    const narration = `${intro}\n${why}\n\n${cta + contact}`;
+    return { title, hook, narration, hashtags, shots: [], cta: cta + contact };
+  }
+
+  // --- ပုံစံ ၂: Storyboard (YouTube / Radio / Company / Real Estate) ---
+  const shots = buildBeats({ ...d, tone });
+  // narration — ပုံပြင်ပုံစံ (hook + beats + cta)
+  const narration = shots.map((s) => `🎬 [${s.t}] ${s.audio}`).join('\n');
+  return { title, hook, narration, hashtags, shots, cta };
+}
+
+router.post('/script-studio', requirePerm('properties.view'), async (req, res) => {
+  try {
+    const d = { ...req.body };
+    // validation — မသိသော တန်ဖိုးများကို default ပြန်
+    if (!SCRIPT_TYPES.includes(d.script_type)) d.script_type = 'facebook';
+    if (!TONES_MM.includes(d.tone)) d.tone = 'professional';
+    const lang = d.language === 'en' ? 'en' : 'my';
+    const dur = Math.max(5, Math.min(600, Number(d.duration) || 30));
+    d.duration = dur;
+
+    const templ = buildStudioTemplates(d);
+    let out = templ;
+    let geminiNote = null;
+    if (await geminiEnabled()) {
+      const meta = TYPE_META[d.script_type] || TYPE_META.facebook;
+      const toneDesc = (TONE_META[d.tone] || TONE_META.professional).d;
+      const purposeHint = d.purpose === 'rent' ? 'ငှားရန်' : d.purpose === 'sale' ? 'ရောင်းရန်' : '';
+      const g = await geminiText(
+        `Professional ${meta.label} script တစ်ခုကို ${lang === 'en' ? 'English' : 'မြန်မာလို'} ရေးပေးပါ။\n` +
+        `အကြောင်းအရာ (topic): "${d.topic || ''}"\n` +
+        `လိုအပ်ချက်များ: ${purposeHint || 'အထွေထွေ'} · ${toneDesc} · ကြာချိန် ${dur} စက္ကန့်\n` +
+        `အမှတ်တံဆိပ်: ${d.brand || 'UMTK Real Estate'}${d.phone ? ` · ဖုန်း: ${d.phone}` : ''}\n` +
+        (d.details ? `အသေးစိတ်: ${d.details}\n` : '') +
+        `\nပြန်ပေးရမည့် JSON ပုံစံ (ဤ keys များသာ):\n` +
+        `{"title":"...","hook":"...","narration":"...","shots":[{"t":"0-3s","visual":"...","audio":"..."}],"hashtags":"#...","cta":"..."}\n` +
+        `စည်းမျဉ်းများ: (1) ${lang === 'en' ? 'Write in fluent English' : 'သဘာဝကျသော မြန်မာလို ရေးပါ'} (2) Hook က ပထမ ၃ စက္ကန့်အတွင်း စိတ်ဝင်စားမှု ဖမ်းစားရမည် (3) ${dur} စက္ကန့် စကားပြောနှုန်းနှင့် ကိုက်ညီသော အလျား (4) ဂဏန်း/ဈေးများ မဖန်တီးပါနှင့် (5) script_type=${meta.label} နှင့် ကိုက်ညီသော ဖွဲ့စည်းပုံ (6) shots က ${dur} စက္ကန့်ကို ပိုင်းဖြတ်ပြီး visual+audio တွဲပေးပါ (7) JSON သက်သက်သာ ပြန်`,
+        { json: true, system: `You are a professional advertising copywriter for ${meta.label} in Myanmar. Do not invent prices or false facts.` },
+      );
+      if (g) {
+        try {
+          const m = g.match(/\{[\s\S]*\}/);
+          const j = JSON.parse(m ? m[0] : g);
+          if (j && (j.narration || j.shots || j.title)) {
+            out = {
+              title: j.title || templ.title,
+              hook: j.hook || templ.hook,
+              narration: j.narration || templ.narration,
+              shots: Array.isArray(j.shots) && j.shots.length ? j.shots : templ.shots,
+              hashtags: j.hashtags || templ.hashtags,
+              cta: j.cta || templ.cta,
+            };
+            geminiNote = 'Gemini ဖြင့် ရေးသားထားသည်';
+          }
+        } catch { /* fallback — template အတိုင်း */ }
+      }
+    }
+    res.json({ ...out, gemini: { enabled: await geminiEnabled(), note: geminiNote } });
+  } catch (e) {
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -524,8 +718,8 @@ router.get('/health', requirePerm('dashboard'), async (req, res) => {
     } catch (e) { checks.push({ key: 'memory', label: 'မှတ်ဉာဏ် (RAM)', ok: false, detail: e.message, score: 0 }); }
     // Data sanity
     try {
-      const { rows } = await query(`SELECT COUNT(*) AS c FROM properties WHERE is_active = true`);
-      const { rows: med } = await query(`SELECT COUNT(*) AS c FROM property_media`);
+      const { rows } = await query(`SELECT COUNT(*)::int AS c FROM properties WHERE is_active = true`);
+      const { rows: med } = await query(`SELECT COUNT(*)::int AS c FROM property_media`);
       checks.push({
         key: 'data', label: 'ဒေတာ အခြေအနေ', ok: true,
         detail: `${rows[0].c} အိမ်ခြံမြေ · ${med[0].c} ဓာတ်ပုံ/ဖိုင်`,
@@ -537,7 +731,7 @@ router.get('/health', requirePerm('dashboard'), async (req, res) => {
     const status = score >= 80 ? 'good' : score >= 50 ? 'warn' : 'bad';
     res.json({ score, status, uptime_s: Math.round(process.uptime()), checks });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -614,7 +808,7 @@ router.get('/integrity', requirePerm('reports.view'), async (req, res) => {
     const score = Math.max(0, 100 - bad * 4);
     res.json({ score, total_issues: bad, issues });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -682,7 +876,7 @@ router.post('/integrity/repair', requirePerm('reports.view'), async (req, res) =
 
     res.json({ ok: true, fixed });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -775,7 +969,7 @@ router.get('/integrity/:key', requirePerm('reports.view'), async (req, res) => {
     }
     res.json({ key, label, count: rows.length, rows });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 
@@ -791,12 +985,12 @@ router.get('/market', requirePerm('reports.view'), async (req, res) => {
     if (region) { where.push(`region = $1`); params.push(region); }
     const { rows } = await query(
       `SELECT p.township,
-              COUNT(*) AS supply,
+              COUNT(*)::int AS supply,
               ROUND(AVG(p.views)::numeric, 1) AS avg_views,
               ROUND(percentile_cont(0.5) WITHIN GROUP (ORDER BY p.price)::numeric) AS median_price,
               ROUND(percentile_cont(0.5) WITHIN GROUP (ORDER BY p.rent_price)::numeric) AS median_rent,
-              COUNT(DISTINCT t.id) FILTER (WHERE t.status = 'completed' AND t.deal_date > now() - interval '90 days') AS demand_90d,
-              COUNT(*) FILTER (WHERE p.status <> 'available') AS closed
+              COUNT(DISTINCT t.id) FILTER (WHERE t.status = 'completed' AND t.deal_date > now() - interval '90 days')::int AS demand_90d,
+              COUNT(*) FILTER (WHERE p.status <> 'available')::int AS closed
          FROM properties p
          LEFT JOIN transactions t ON t.property_id = p.id
          WHERE ${where.join(' AND ')}
@@ -819,7 +1013,7 @@ router.get('/market', requirePerm('reports.view'), async (req, res) => {
     });
     res.json({ region, items });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'ai');
   }
 });
 

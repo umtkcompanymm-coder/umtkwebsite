@@ -270,7 +270,7 @@ function BulkWhatsAppModal({ open, clients, onClose }) {
       <div className="muted text-sm mb-3" style={{ lineHeight: 1.6 }}>
         {tr('ဖုန်းနံပါတ်ရှိသော Client ဦးစီအတွက် WhatsApp message ကြိုတင်ပြင်ဆင်ထားပါသည်')} — {withPhone.length}
         {tr('ခလုတ်တစ်ခုစီ နှိပ်၍ WhatsApp တွင် ပို့ပါ (တစ်ဦးချင်း ပို့ရပါမည် — WhatsApp ၏ ကန့်သတ်ချက်ကြောင့်)')}
-        {noPhone.length > 0 && <div style={{ marginTop: 6, color: 'var(--danger, #dc2626)' }}>⚠️ {tr('ဖုန်းနံပါတ်မရှိသော Client')} {noPhone.length} ({tr('ဖုန်းထည့်ရန် လိုအပ်')}) — {noPhone.map((c) => c.name).join(', ')}</div>}
+        {noPhone.length > 0 && <div style={{ marginTop: 6, color: 'var(--danger-readable, #dc2626)' }}>⚠️ {tr('ဖုန်းနံပါတ်မရှိသော Client')} {noPhone.length} ({tr('ဖုန်းထည့်ရန် လိုအပ်')}) — {noPhone.map((c) => c.name).join(', ')}</div>}
       </div>
       <div className="col" style={{ gap: 8, maxHeight: 380, overflow: 'auto' }}>
         {withPhone.map((c) => {

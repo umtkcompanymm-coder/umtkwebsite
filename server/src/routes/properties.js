@@ -7,14 +7,16 @@ import { logActivity } from '../lib/audit.js';
 import { recordPropertyChanges } from '../lib/history.js';
 import { computePolygonAreas, formatArea } from '../lib/area.js';
 import { getCodePrefix, formatPropertyCode } from '../lib/codegen.js';
-import { buildPdf } from '../lib/pdf.js';
+import { buildBrandedPdf } from '../lib/pdf.js';
 import { withUrlAll, PHOTOS_COL, COVER_POS_COL } from '../lib/media.js';
-import { getBranding } from '../lib/branding.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
 import { readSheet, isBlankCell, xlsxBuffer } from '../lib/excel.js';
-import { verifyUploadContent } from '../middleware/upload.js';
+import { verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { hasForeignLetters } from '../lib/myanmarText.js';
 import { insertAd } from './ads.js';
+import { sendServerError } from '../lib/httpError.js';
+import { notifySavedSearchMatches } from '../lib/propertyAlerts.js';
+import { insertPropertyRow, codeAssignSql } from '../lib/propertyInsert.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -70,12 +72,13 @@ const PROPERTY_FIELDS = [
   'code', 'title', 'type', 'status', 'purpose', 'price', 'rent_price', 'currency',
   'area_value', 'area_unit', 'description', 'address', 'township', 'region',
   'latitude', 'longitude', 'google_map_url', 'polygon', 'bedrooms', 'bathrooms',
-  'floors', 'facing', 'owner_name', 'owner_phone', 'agent_name', 'agent_phone', 'building_name', 'ward_village',
+  'floors', 'facing', 'owner_name', 'owner_phone', 'agent_name', 'agent_phone', 'agent_phone2', 'building_name', 'ward_village',
   'street',
   'lot_no', 'parcel_no', 'land_type', 'doc_type', 'owner_status',
   'dim_length', 'dim_width', 'frontage_ft', 'price_per_sqft', 'entry_date',
   'fb_url', 'tiktok_url', 'youtube_url', 'instagram_url', 'linkedin_url', 'x_url',
   'tags', 'features', 'is_active',
+  'project_status', 'payment_plan',   // 🆕 New Projects — pre-sale/တည်ဆောက်နေသော project + installment plan
 ];
 
 export function pickProperty(body) {
@@ -136,11 +139,28 @@ export async function findDuplicateProperty(f, excludeId = null, ownerOnly = nul
     params.push(s);
     conds.push(`LOWER(BTRIM(COALESCE(p.${col}, ''))) = LOWER(BTRIM($${params.length}))`);
   };
-  const pushArea = (v) => {
+  // ဧရိယာ နှိုင်းယှဉ်မှု — ယူနစ်မတူညီလျှင်လည်း (ဥပမာ ဧကနှင့် စတုရန်းပေ) ကိုက်ညီစေရန် နှစ်ဖက်လုံး ဧကအဖြစ် ပြောင်းသည်
+  const toAcres = (v, unit) => {
     const n = num(v);
-    if (n === null || !isFinite(n)) return;
-    params.push(n);
-    conds.push(`ABS(COALESCE(p.area_value, 0) - $${params.length}::numeric) < 0.005`);
+    if (n === null || !isFinite(n)) return null;
+    switch (String(unit || '').toLowerCase()) {
+      case 'sqft': return n / 43560;
+      case 'sqm': return n / 4046.8564224;
+      case 'perches': return n / 160;
+      default: return n; // acres / အခြား
+    }
+  };
+  const pushArea = (v) => {
+    const acres = toAcres(v, f.area_unit);
+    if (acres === null) return;
+    params.push(acres);
+    conds.push(`ABS(COALESCE(
+        CASE p.area_unit
+          WHEN 'acres' THEN p.area_value
+          WHEN 'sqft' THEN p.area_value / 43560
+          WHEN 'sqm' THEN p.area_value / 4046.8564224
+          WHEN 'perches' THEN p.area_value / 160
+          ELSE p.area_value END, 0) - $${params.length}::numeric) < 0.005`);
   };
 
   if (norm(f.lot_no)) {
@@ -176,10 +196,21 @@ export async function findDuplicateProperty(f, excludeId = null, ownerOnly = nul
 export const dupMsg = (d) =>
   `တူညီသော စာရင်း ရှိနေပြီးသားပါ — ${d.code || '#' + d.id} (${d.title || ''}) · ${[d.region, d.township, d.ward_village].filter(Boolean).join('၊ ') || 'နေရာမှတ်တမ်း'}`;
 
+// ဧရိယာ filter — ရိုက်ထည့်ထားသော ဧရိယာ (area_value) ကို ယူနစ်အလိုက် ဧက အဖြစ် ပြောင်း၍ နှိုင်းယှဉ်သည်
+// (မြေပုံတွက်ချက်မှု area_computed မရှိမှသာ နောက်ဆက်တွဲအနေဖြင့် သုံးသည်)
+const AREA_ACRES_SQL = `COALESCE(
+    CASE p.area_unit
+      WHEN 'acres' THEN p.area_value
+      WHEN 'sqft' THEN p.area_value / 43560
+      WHEN 'sqm' THEN p.area_value / 4046.8564224
+      WHEN 'perches' THEN p.area_value / 160
+      ELSE p.area_value END,
+    p.area_computed, 0)`;
+
 // ---------------- LIST ----------------
 router.get('/', requirePerm('properties.view'), async (req, res) => {
   const { q, type, status, purpose, township, ward, agent, min_price, max_price, min_area, max_area,
-          page = 1, per_page = 20, sort = 'created_at', dir = 'desc', client = 0, land_type, doc_type, currency, featured } = req.query;
+          page = 1, per_page = 20, sort = 'created_at', dir = 'desc', client = 0, land_type, doc_type } = req.query;
   const where = ['1=1'];
   const params = [];
 
@@ -194,24 +225,23 @@ router.get('/', requirePerm('properties.view'), async (req, res) => {
   }
   const add = (cond, val) => { where.push(cond); params.push(val); };
   if (type) add(`p.type = $${params.length + 1}`, type);
-  if (status) add(`p.status = $${params.length + 1}`, status);
+  // virtual status values — available_sale / available_rent → status + purpose combined filter
+  if (status === 'available_sale') { add(`p.status = $${params.length + 1}`, 'available'); add(`p.purpose = $${params.length + 1}`, 'sale'); }
+  else if (status === 'available_rent') { add(`p.status = $${params.length + 1}`, 'available'); add(`p.purpose = $${params.length + 1}`, 'rent'); }
+  else if (status) add(`p.status = $${params.length + 1}`, status);
   if (purpose) add(`p.purpose = $${params.length + 1}`, purpose);
   if (land_type) add(`p.land_type = $${params.length + 1}`, land_type);
   if (doc_type) add(`p.doc_type = $${params.length + 1}`, doc_type);
-  // ငွေကြေး filter — admin စာရင်း header မှ "မူလငွေကြေး" quick-switch (staff က မိမိအသုံးပြုသော ငွေကြေးဖြင့် စစ်ပြီး ကြည့်ရန်)
-  if (currency) add(`p.currency = $${params.length + 1}`, String(currency).toUpperCase().slice(0, 5));
   if (township) add(`p.township ILIKE $${params.length + 1}`, `%${township}%`);
   if (ward) add(`p.ward_village ILIKE $${params.length + 1}`, `%${ward}%`);
   if (agent) add(`p.agent_name ILIKE $${params.length + 1}`, `%${agent}%`);
-  // ထိပ်တန်းသာ စစ်ရန် (featured filter) — လက်ရှိ featured (featured_until အနာဂတ်) သာလျှင်
-  if (featured === '1' || featured === 'true') where.push(`p.featured_until IS NOT NULL AND p.featured_until > now()`);
   if (min_price) add(`(COALESCE(p.price,0) >= $${params.length + 1})`, parseFloat(min_price));
   if (max_price) add(`(COALESCE(p.price,0) <= $${params.length + 1})`, parseFloat(max_price));
-  if (min_area) add(`(COALESCE(p.area_computed, p.area_value, 0) >= $${params.length + 1})`, parseFloat(min_area));
-  if (max_area) add(`(COALESCE(p.area_computed, p.area_value, 0) <= $${params.length + 1})`, parseFloat(max_area));
+  if (min_area) add(`(${AREA_ACRES_SQL} >= $${params.length + 1})`, parseFloat(min_area));
+  if (max_area) add(`(${AREA_ACRES_SQL} <= $${params.length + 1})`, parseFloat(max_area));
 
   const whereSql = where.join(' AND ');
-  const allowedSorts = ['created_at', 'updated_at', 'price', 'area_value', 'title', 'views'];
+  const allowedSorts = ['created_at', 'updated_at', 'price', 'area_value', 'title', 'views', 'township', 'ward_village'];
   const sortCol = allowedSorts.includes(sort) ? sort : 'created_at';
   const dirSql = dir === 'asc' ? 'ASC' : 'DESC';
   const limit = Math.min(parseInt(per_page, 10) || 20, 500);
@@ -223,10 +253,9 @@ router.get('/', requirePerm('properties.view'), async (req, res) => {
   );
 
   const rows = await query(
-    `SELECT p.*, (p.featured_until IS NOT NULL AND p.featured_until > now()) AS featured,
-       u.full_name AS creator_name,
+    `SELECT p.*, u.full_name AS creator_name,
        COALESCE((SELECT full_name FROM users WHERE id = p.updated_by), (SELECT full_name FROM users WHERE id = p.created_by), '') AS last_editor_name,
-       (SELECT COUNT(*) FROM transactions t WHERE t.property_id = p.id) AS transaction_count,
+       (SELECT COUNT(*)::int FROM transactions t WHERE t.property_id = p.id) AS transaction_count,
        (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
        ${COVER_POS_COL()} AS cover_pos
      FROM properties p
@@ -247,7 +276,9 @@ router.get('/', requirePerm('properties.view'), async (req, res) => {
 
 // ---------------- LOCATIONS (existing values for datalists) ----------------
 // အိမ်ခြံမြေဒေတာမှ ရသော စာရင်း + Administration မှ စီမံထားသော locations စာရင်း နှစ်မျိုးလုံး ပေါင်းပြသည်
-router.get('/locations', requirePerm('properties.view'), async (req, res) => {
+// ⭐ Agent (Portal) များလည်း ဒီ list ကို ရယူနိုင် (PropertyForm တစ်ခုတည်း သုံးစေရန်) — staff များမှာ properties.view လို
+const locationsGuard = (req, res, next) => (req.user?.role === 'agent' ? next() : requirePerm('properties.view')(req, res, next));
+router.get('/locations', locationsGuard, async (req, res) => {
   const rows = await query(
     `SELECT DISTINCT region, township, ward_village FROM properties
      WHERE (region IS NOT NULL AND region <> '')
@@ -373,7 +404,7 @@ router.get('/compare', requirePerm('properties.view'), async (req, res) => {
   const rows = await query(
     `SELECT p.*,
        COALESCE((SELECT full_name FROM users WHERE id = p.updated_by), (SELECT full_name FROM users WHERE id = p.created_by), '') AS last_editor_name,
-       (SELECT COUNT(*) FROM transactions t WHERE t.property_id = p.id) AS transaction_count,
+       (SELECT COUNT(*)::int FROM transactions t WHERE t.property_id = p.id) AS transaction_count,
        (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
        ${COVER_POS_COL()} AS cover_pos
      FROM properties p WHERE p.id = ANY($1::int[])`,
@@ -385,7 +416,7 @@ router.get('/compare', requirePerm('properties.view'), async (req, res) => {
 // ---------------- IMPORT (xlsx / csv) ----------------
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 // ဖိုင်တစ်ခု၏ headers + နမူနာ rows — client မှာ App field ↔ Excel column ရွေးရန်
-router.post('/import/preview', requirePerm('properties.import'), upload.single('file'), verifyUploadContent, async (req, res) => {
+router.post('/import/preview', requirePerm('properties.import'), upload.single('file'), verifyUploadSize, verifyUploadContent, async (req, res) => {
   const file = req.file;
   if (!file) return res.status(400).json({ error: 'File is required' });
   let parsed;
@@ -400,7 +431,7 @@ router.post('/import/preview', requirePerm('properties.import'), upload.single('
   res.json({ headers, sample: parsed.rows.slice(0, 3).map(clean), totalRows: parsed.rows.length });
 });
 
-router.post('/import', requirePerm('properties.import'), upload.single('file'), verifyUploadContent, async (req, res) => {
+router.post('/import', requirePerm('properties.import'), upload.single('file'), verifyUploadSize, verifyUploadContent, async (req, res) => {
   const file = req.file;
   if (!file) return res.status(400).json({ error: 'File is required' });
   // mapping — { AppField: 'ExcelColumn' } JSON (client မှ ပို့သည်) — မပါလျှင် နာမည်မျိုးစုံ auto-detect
@@ -414,6 +445,7 @@ router.post('/import', requirePerm('properties.import'), upload.single('file'), 
   }
   const created = [];
   const errors = [];
+  const duplicates = []; // ထပ်နေလို့ မတင်ခဲ့သော row များ (result summary တွင် သီးခြား ပြမည်)
   let autoTitleCount = 0; // ခေါင်းစဉ် ဗလာဖြစ်၍ အလိုအလျောက် ဖန်တီးပေးခဲ့သော အရေအတွက်
   const prefix = await getCodePrefix();
   for (let i = 0; i < rows.length; i++) {
@@ -473,6 +505,15 @@ router.post('/import', requirePerm('properties.import'), upload.single('file'), 
       ].filter(Boolean);
       title = parts.join(' ') || 'အိမ်ခြံမြေ';
     }
+    // 🆕 project_status mapping — မြန်မာ/အင်္ဂလိပ် စာလုံးများကို canonical value သို့ ပြောင်း (မသိပါက '' ထား)
+    const mapProjectStatus = (v) => {
+      const s = String(v || '').trim().toLowerCase();
+      if (!s) return '';
+      if (['pre_sale', 'pre-sale', 'presale', 'ကြိုတင်အရောင်း'].includes(s)) return 'pre_sale';
+      if (['under_construction', 'under construction', 'constructing', 'တည်ဆောက်နေဆဲ'].includes(s)) return 'under_construction';
+      if (['completed', 'done', 'finished', 'ပြီးစီးပြီး'].includes(s)) return 'completed';
+      return '';
+    };
     const currency = (String(pick('currency', ['currency', 'ငွေကြေး']) || 'MMK').toUpperCase()) || 'MMK';
     const body = {
       title,
@@ -497,6 +538,8 @@ router.post('/import', requirePerm('properties.import'), upload.single('file'), 
       owner_phone: pick('owner_phone', ['owner_phone', 'ပိုင်ရှင်ဖုန်း']),
       agent_name: pick('agent_name', ['agent_name', 'အကျိုးဆောင်အမည်']),
       agent_phone: pick('agent_phone', ['agent_phone', 'အကျိုးဆောင်ဖုန်း']),
+      // ဒုတိယ ဆက်သွယ်ရန် နံပါတ် — Excel/CSV import တွင်လည်း ပါစေ (Social Post Import နည်းတူ)
+      agent_phone2: pick('agent_phone2', ['agent_phone2', 'အကျိုးဆောင်ဖုန်း ၂', 'အကျိုးဆောင်ဖုန်း၂', 'ဖုန်း ၂']),
       building_name: pick('building_name', ['building_name', 'အဆောက်အဦးအမည်']),
       ward_village: pick('ward_village', ['ward_village', 'ရပ်ကွက်/ကျေးရွာ']),
       street: pick('street', ['street', 'လမ်း']),
@@ -513,27 +556,39 @@ router.post('/import', requirePerm('properties.import'), upload.single('file'), 
       longitude: pickNum('longitude', ['longitude']),
       tags: String(pick('tags', ['tags']) || '').split(',').map((s) => s.trim()).filter(Boolean),
       entry_date: pickDate('entry_date', ['entry_date', 'entry date', 'Data သွင်းသည့်နေ့', 'နေ့']),
+      // 🆕 New Projects — pre_sale / under_construction / completed (မြန်မာလိုလား လင့်ခ် စစ်သည်)
+      project_status: mapProjectStatus(pick('project_status', ['project_status', 'Project အခြေအနေ'])),
+      payment_plan: pick('payment_plan', ['payment_plan', 'အရစ်ကျ စနစ်', 'အရစ်ကျ']),
     };
     // နေရာတူ စာရင်း ရှိပြီးသားလား — တိုင်း/မြို့နယ်/ရပ်ကွက်/lot_no/ဧရိယာ/လိပ်စာဖြင့် စစ်ပြီး ထပ်နေသော row ကို ကျော်သည်
     const dupRow = await findDuplicateProperty(body);
     if (dupRow) {
-      errors.push({ row: r.__excelRow ?? i + 2, message: `ထပ်နေသော စာရင်း — ${dupRow.code || '#' + dupRow.id} (${dupRow.title || ''})` });
+      // ⏭️ Duplicate — error မဟုတ် (ဒေတာ အဆင်ပြေသည် — ရှိပြီးသား ဖြစ်နေသည်) — summary တွင် သီးခြား ရေတွက်ပြမည်
+      duplicates.push({ row: r.__excelRow ?? i + 2, code: dupRow.code || `#${dupRow.id}`, title: dupRow.title || '' });
       continue;
+    }
+    // 🔑 Code တူညီပြီးသားလား — code သည် UNIQUE constraint ရှိသဖြင့် အရင်စစ် (duplicate အဖြစ် သတ်မှတ် — error မဖြစ်စေ)
+    if (body.code) {
+      const codeDup = await q1('SELECT id, code, title FROM properties WHERE LOWER(BTRIM(code)) = LOWER(BTRIM($1))', [body.code]);
+      if (codeDup) {
+        duplicates.push({ row: r.__excelRow ?? i + 2, code: codeDup.code || `#${codeDup.id}`, title: codeDup.title || '' });
+        continue;
+      }
     }
     try {
       const ins = await q1(
         `INSERT INTO properties (code, title, type, status, purpose, price, rent_price, currency, area_value, area_unit,
           description, address, township, region, bedrooms, bathrooms, floors, facing, owner_name, owner_phone,
           agent_name, agent_phone, building_name, ward_village, lot_no, parcel_no, land_type, doc_type, owner_status,
-          dim_length, dim_width, frontage_ft, price_per_sqft, latitude, longitude, tags, entry_date, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38) RETURNING id, code, title, entry_date`,
+          dim_length, dim_width, frontage_ft, price_per_sqft, latitude, longitude,      tags, entry_date, project_status, payment_plan, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40) RETURNING id, code, title, entry_date`,
         [body.code || null, title, body.type, body.status, body.purpose, body.price, body.rent_price, body.currency,
          body.area_value, body.area_unit, body.description, body.address, body.township, body.region,
          body.bedrooms, body.bathrooms, body.floors, body.facing, body.owner_name, body.owner_phone,
          body.agent_name, body.agent_phone,
          body.building_name, body.ward_village, body.lot_no, body.parcel_no, body.land_type, body.doc_type, body.owner_status,
          body.dim_length, body.dim_width, body.frontage_ft, body.price_per_sqft,
-         body.latitude, body.longitude, body.tags, body.entry_date, req.user.id]
+         body.latitude, body.longitude, body.tags, body.entry_date, body.project_status, body.payment_plan, req.user.id]
       );
       // Data သွင်းသည့်နေ့ ထည့်လိုက်လျှင် — Last Update ကို ထိုနေ့မှ စတွက်ရန် (form နှင့် တူညီ)
       if (ins.entry_date) {
@@ -564,8 +619,8 @@ router.post('/import', requirePerm('properties.import'), upload.single('file'), 
       errors.push({ row: r.__excelRow ?? i + 2, message: e.message });
     }
   }
-  await logActivity(req.user, 'import_properties', 'property', null, { created: created.length, errors: errors.length, autoTitled: autoTitleCount });
-  res.json({ ok: true, created: created.length, errors, autoTitled: autoTitleCount });
+  await logActivity(req.user, 'import_properties', 'property', null, { created: created.length, duplicates: duplicates.length, errors: errors.length, autoTitled: autoTitleCount });
+  res.json({ ok: true, created: created.length, duplicates, duplicatesCount: duplicates.length, errors, autoTitled: autoTitleCount });
 });
 
 // ---------------- EXPORT ----------------
@@ -582,26 +637,28 @@ function fmtYmd(d) {
 
 // Export/Email များ အတွက် ဘုံ filter + sort ဆောက်လုပ်မှု — list (GET /api/properties) နှင့် တူညီသော စည်းမျဉ်း
 function buildPropFilter(src) {
-  const { q, type, status, purpose, region, township, ward, agent, min_price, max_price, min_area, max_area, land_type, doc_type, currency, sort = 'created_at', dir = 'desc' } = src;
+  const { q, type, status, purpose, region, township, ward, agent, min_price, max_price, min_area, max_area, land_type, doc_type, sort = 'created_at', dir = 'desc' } = src;
   const where = ['1=1'];
   const params = [];
   if (q) { where.push(`(p.title ILIKE $${params.length+1} OR p.code ILIKE $${params.length+1} OR p.township ILIKE $${params.length+1})`); params.push(`%${q}%`); }
   if (type) { where.push(`p.type = $${params.length+1}`); params.push(type); }
-  if (status) { where.push(`p.status = $${params.length+1}`); params.push(status); }
+  // virtual status values — available_sale / available_rent → status + purpose combined filter
+  if (status === 'available_sale') { where.push(`p.status = $${params.length+1} AND p.purpose = $${params.length+2}`); params.push('available', 'sale'); }
+  else if (status === 'available_rent') { where.push(`p.status = $${params.length+1} AND p.purpose = $${params.length+2}`); params.push('available', 'rent'); }
+  else if (status) { where.push(`p.status = $${params.length+1}`); params.push(status); }
   if (purpose) { where.push(`p.purpose = $${params.length+1}`); params.push(purpose); }
   if (land_type) { where.push(`p.land_type = $${params.length+1}`); params.push(land_type); }
   if (doc_type) { where.push(`p.doc_type = $${params.length+1}`); params.push(doc_type); }
-  if (currency) { where.push(`p.currency = $${params.length+1}`); params.push(String(currency).toUpperCase().slice(0, 5)); }
   if (region) { where.push(`p.region ILIKE $${params.length+1}`); params.push(`%${region}%`); }
   if (township) { where.push(`p.township ILIKE $${params.length+1}`); params.push(`%${township}%`); }
   if (ward) { where.push(`p.ward_village ILIKE $${params.length+1}`); params.push(`%${ward}%`); }
   if (agent) { where.push(`p.agent_name ILIKE $${params.length+1}`); params.push(`%${agent}%`); }
   if (min_price) { where.push(`(COALESCE(p.price,0) >= $${params.length+1})`); params.push(parseFloat(min_price)); }
   if (max_price) { where.push(`(COALESCE(p.price,0) <= $${params.length+1})`); params.push(parseFloat(max_price)); }
-  if (min_area) { where.push(`(COALESCE(p.area_computed, p.area_value, 0) >= $${params.length+1})`); params.push(parseFloat(min_area)); }
-  if (max_area) { where.push(`(COALESCE(p.area_computed, p.area_value, 0) <= $${params.length+1})`); params.push(parseFloat(max_area)); }
+  if (min_area) { where.push(`(${AREA_ACRES_SQL} >= $${params.length+1})`); params.push(parseFloat(min_area)); }
+  if (max_area) { where.push(`(${AREA_ACRES_SQL} <= $${params.length+1})`); params.push(parseFloat(max_area)); }
   // List (GET /api/properties) နှင့် တူညီသော sort စည်းမျဉ်း — export က လက်ရှိစာရင်း အစီအစဉ်အတိုင်း ထွက်သည်
-  const allowedSorts = ['created_at', 'updated_at', 'price', 'area_value', 'title', 'views'];
+  const allowedSorts = ['created_at', 'updated_at', 'price', 'area_value', 'title', 'views', 'township', 'ward_village'];
   const sortCol = allowedSorts.includes(sort) ? sort : 'created_at';
   const dirSql = dir === 'asc' ? 'ASC' : 'DESC';
   return { where, params, sortCol, dirSql };
@@ -635,7 +692,7 @@ const PDF_COL_KEYS = new Set(PDF_COLUMNS.map((c) => c.key));
 async function buildPropertiesPdf(src, user) {
   const { where, params, sortCol, dirSql } = buildPropFilter(src);
   const rows = await query(
-    `SELECT p.*, (SELECT COUNT(*) FROM transactions t WHERE t.property_id = p.id) AS transaction_count
+    `SELECT p.*, (SELECT COUNT(*)::int FROM transactions t WHERE t.property_id = p.id) AS transaction_count
      FROM properties p WHERE ${where.join(' AND ')} ORDER BY p.${sortCol} ${dirSql}`,
     params
   );
@@ -643,18 +700,8 @@ async function buildPropertiesPdf(src, user) {
   const cols = String(src.cols || '').split(',').map((s) => s.trim()).filter((k) => PDF_COL_KEYS.has(k));
   const columns = PDF_COLUMNS.filter((c) => (cols.length ? cols.includes(c.key) : DEFAULT_PDF_COLS.includes(c.key)));
 
-  // brand settings များကို query တစ်ခုတည်းဖြင့် ရယူသည် (အရင်က ၈ ခု ဆင့်ပြေးခဲ့ရာ PDF export နှေးနေခြင်း)
-  const b = await getBranding();
-
-  const buf = await buildPdf({
-    companyName: b.companyName,
-    tagline: b.tagline,
-    logoUrl: b.logoUrl,
-    logoBg: b.logoBg,
-    logoShape: b.logoShape,
-    logoSize: b.logoSize,
-    logoPadding: b.logoPadding,
-    moneyUnit: b.moneyUnit,
+  // branding (ကုမ္ပဏီ/logo/ငွေယူနစ်) ကို buildBrandedPdf က query တစ်ခုတည်းဖြင့် ဆွဲပေးသည်
+  const buf = await buildBrandedPdf({
     title: 'အိမ်ခြံမြေ စာရင်း (Properties)',
     subtitle: `စုစုပေါင်း ${rows.rows.length} ခု`,
     user: user.full_name,
@@ -669,6 +716,7 @@ async function buildPropertiesPdf(src, user) {
       ward: r.ward_village || '—',
       views: r.views ?? 0,
       agent_phone: r.agent_phone || '—',
+      agent_phone2: r.agent_phone2 || '',
       owner_name: r.owner_name || '—',
       owner_phone: r.owner_phone || '—',
       area: `${r.area_value ?? ''} ${r.area_unit || ''}`.trim() || '—',
@@ -697,6 +745,7 @@ router.get('/export', requirePerm('properties.export'), async (req, res) => {
     township: r.township, region: r.region, address: r.address, bedrooms: r.bedrooms,
     bathrooms: r.bathrooms, floors: r.floors,    facing: r.facing, owner_name: r.owner_name,
     owner_phone: r.owner_phone, agent_name: r.agent_name, agent_phone: r.agent_phone,
+    agent_phone2: r.agent_phone2,
     building_name: r.building_name, ward_village: r.ward_village, street: r.street,
     lot_no: r.lot_no, parcel_no: r.parcel_no, land_type: r.land_type, doc_type: r.doc_type,
     owner_status: r.owner_status, dim_length: r.dim_length, dim_width: r.dim_width,
@@ -718,7 +767,7 @@ router.get('/template', requirePerm('properties.import'), async (req, res) => {
     price: 500000000, price_lakh: 5000, rent_price: '', currency: 'MMK', area_value: 0.5, area_unit: 'acres',
     township: 'ဗိုလ်တထောင်', region: 'ရန်ကုန်', address: 'လိပ်စာ', bedrooms: 3, bathrooms: 2,
     floors: 2, facing: 'တောင်', owner_name: 'ဦးမောင်မောင်', owner_phone: '09123456789',
-    agent_name: 'ဦးကျော်ကျော် (အကျိုးဆောင်)', agent_phone: '09222223333',
+    agent_name: 'ဦးကျော်ကျော် (အကျိုးဆောင်)', agent_phone: '09222223333', agent_phone2: '',
     building_name: 'ဥပမာ အဆောက်အဦးအမည်', ward_village: 'ဥပမာ ရပ်ကွက်', street: 'ကျန်စစ်သားလမ်း', lot_no: 'Lot 45',
     parcel_no: 'မြေကွက် 12', land_type: 'မြို့မြေ', doc_type: 'ဂရမ်', owner_status: 'alive',
     dim_length: 40, dim_width: 60, frontage_ft: 40, price_per_sqft: 250000,
@@ -736,7 +785,7 @@ router.get('/template', requirePerm('properties.import'), async (req, res) => {
     ['price', 'ဈေးနှုန်း (ကျပ်)', '500000000'],
     ['price_lakh', 'ဈေးနှုန်း (သိန်း) — ဤကော်လံဖြည့်ပါက price ကို မဖြည့်ပါနှင့်။ သိန်း 1500 = ကျပ် 150,000,000', '5000'],
     ['rent_price', 'ငှားဈေး', '1500000'],
-    ['currency', 'ငွေကြေး: MMK / USD / THB / CNY / SGD / EUR / JPY', 'MMK'],
+    ['currency', 'ငွေကြေး: MMK / USD / THB / SGD', 'MMK'],
     ['area_value', 'ဧရိယာ ပမာဏ', '0.5'],
     ['area_unit', 'ယူနစ်: acres / sqft / sqm / perches', 'acres'],
     ['township', 'မြို့နယ်', 'ဗိုလ်တထောင်'],
@@ -876,7 +925,7 @@ router.get('/:id', requirePerm('properties.view'), async (req, res) => {
   const row = await q1(
     `SELECT p.*, u.full_name AS creator_name,
        COALESCE((SELECT full_name FROM users WHERE id = p.updated_by), (SELECT full_name FROM users WHERE id = p.created_by), '') AS last_editor_name,
-       (SELECT COUNT(*) FROM transactions t WHERE t.property_id = p.id) AS transaction_count
+       (SELECT COUNT(*)::int FROM transactions t WHERE t.property_id = p.id) AS transaction_count
      FROM properties p LEFT JOIN users u ON u.id = p.created_by WHERE p.id = $1`, [id]);
   if (!row) return res.status(404).json({ error: 'Property not found' });
 
@@ -889,7 +938,7 @@ router.get('/:id', requirePerm('properties.view'), async (req, res) => {
     `SELECT ph.* FROM property_history ph WHERE ph.property_id = $1 ORDER BY ph.changed_at DESC LIMIT 100`, [id])).rows;
   const txns = (await query(
     `SELECT t.*, c.name AS client_name, u.full_name AS creator_name,
-       (SELECT COUNT(*) FROM transaction_media tm WHERE tm.transaction_id = t.id) AS media_count
+       (SELECT COUNT(*)::int FROM transaction_media tm WHERE tm.transaction_id = t.id) AS media_count
      FROM transactions t
      LEFT JOIN clients c ON c.id = t.client_id
      LEFT JOIN users u ON u.id = t.created_by
@@ -975,7 +1024,7 @@ const DROPDOWN_DEFAULTS = {
   land_types: ['လယ်မြေ', 'ယာမြေ', 'ဥယျာဉ်မြေ', 'ရပ်ရွာမြေ', 'မြို့မြေ', 'စက်မှုမြေ', 'စီးပွားရေးမြေ', 'အခြား'],
   doc_types: ['ဂရမ်', 'ပါမစ်', 'စာချုပ်စာတမ်း', 'အမြဲတမ်းမြေစာချုပ်', 'ဌာနခွဲခွင့်ပြုချက်', 'အမွေစာချုပ်', 'ပြောင်းရွှေ့စာချုပ်', 'အခြား'],
   owner_statuses: ['alive', 'deceased'],
-  currencies: ['MMK', 'USD', 'THB', 'CNY', 'SGD', 'EUR', 'JPY'],
+  currencies: ['MMK', 'USD', 'THB', 'SGD', 'EUR', 'JPY'],
 };
 // form field → dropdown_options key
 const NEW_OPT_KEYS = { type: 'property_types', land_type: 'land_types', doc_type: 'doc_types', owner_status: 'owner_statuses', currency: 'currencies' };
@@ -1057,20 +1106,14 @@ router.post('/', requirePerm('properties.create'), async (req, res) => {
   // နေရာတူ စာရင်း ရှိပြီးသားလား — တိုင်း/မြို့နယ်/ရပ်ကွက်/lot_no/ဧရိယာ/လိပ်စာဖြင့် စစ် (code သည် auto-generated မို့ code တည်းကို အားကိုးမရ)
   const dup = await findDuplicateProperty(body);
   if (dup) return res.status(409).json({ error: dupMsg(dup) });
-  const keys = Object.keys(body);
-  const cols = [...keys, 'created_by'];
-  const vals = [...keys.map((k) => body[k]), req.user.id];
-  const placeholders = vals.map((_, i) => `$${i + 1}`).join(', ');
-  const row = await q1(
-    `INSERT INTO properties (${cols.join(', ')}) VALUES (${placeholders}) RETURNING *`,
-    vals
-  );
+  // INSERT — lib/propertyInsert.js · autoCode: false (code ကို အောက်တွင် updated_at နှင့် SQL တစ်ကြောင်းတည်း ပေါင်းသည်)
+  const row = await insertPropertyRow(body, { createdBy: req.user.id, autoCode: false });
   // Post-insert ပြုပြင်မှုများ — code + updated_at ကို query တစ်ခုတည်းဖြင့် ပြုလုပ်သည် (round-trip လျှော့ရန်)
   // code prefix ကို settings မှ SQL တွင်ပင် ရယူ၍ code ကို ဖော်မတ်သည် (getCodePrefix query မလို)
   const sets = [];
   const pv = [];
   if (!row.code) {
-    sets.push(`code = COALESCE((SELECT NULLIF(BTRIM(value), '') FROM settings WHERE key = 'code_prefix'), 'PR') || '-' || LPAD($${pv.length + 1}::text, 4, '0')`);
+    sets.push(codeAssignSql(pv.length + 1));
     pv.push(row.id);
   }
   // Data သွင်းသည့်နေ့ ထည့်လိုက်လျှင် — Last Update ကို ထိုနေ့မှ စတွက်ရန် updated_at ကို ထိုနေ့အတိုင်း သတ်မှတ်ပေး
@@ -1094,6 +1137,8 @@ router.post('/', requirePerm('properties.create'), async (req, res) => {
   // (ads array — website/ရက်/ဈေး မတူသော ကြော်ငြာ အများအပြား ထည့်နိုင်သည်)
   await syncPropertyAds(req, row.id, req.body || {}, { price: row.price, currency: row.currency, agent_name: row.agent_name, agent_phone: row.agent_phone });
   await logActivity(req.user, 'create_property', 'property', row.id, { code: row.code, title: row.title });
+  // 🔔 Saved-search matching — ကိုက်ညီသော saved searches ရှင်များထံ in-app notification (best-effort · response မနှောင့်)
+  notifySavedSearchMatches(row).catch(() => {});
   res.status(201).json({ property: row });
 });
 
@@ -1176,28 +1221,27 @@ router.patch('/:id/active', requirePerm('properties.edit'), async (req, res) => 
   res.json({ property: row });
 });
 
-// ---------------- TOGGLE FEATURED (ထိပ်တန်း ကြော်ငြာ ဖွင့်/ပိတ်) ----------------
-// featured_until (TIMESTAMPTZ) အထိ website ရှေ့မျက်နှာစာတွင် တွန်းပြသည်။ body.featured_until ပါလာလျှင်
-// ထိုရက်အထိ · မပါ (null) လျှင် featured ဖျက် (unfeature) · အတိတ်ရက် ထည့်လျှင် ချက်ချင်း ပေါ်တော့မည် မဟုတ်
+// ⭐ ထိပ်တန်း (Featured) — Admin ဘက်မှ သတ်မှတ်/ဖြုတ် (agent portal ၏ feature endpoint နှင့် တူ)
+// Admin အတွက် plan featured_limit မစစ် (admin က အပြည့်အဝ ထားနိုင်သည်) — agent ဘက်ကသာ limit စစ်သည်
 router.patch('/:id/featured', requirePerm('properties.edit'), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const existing = await q1('SELECT * FROM properties WHERE id = $1', [id]);
   if (!existing) return res.status(404).json({ error: 'Property not found' });
-
-  let until = null;
-  const raw = req.body && req.body.featured_until;
-  if (raw !== undefined && raw !== null && raw !== '') {
-    const d = new Date(raw);
-    if (Number.isNaN(d.getTime())) return res.status(400).json({ error: 'featured_until ရက်စွဲ မမှန်ပါ' });
-    until = d.toISOString();
+  const rawUntil = req.body?.featured_until;
+  // ဖြုတ်ရန် — null / '' / 'null' → featured ပြုတ်
+  if (rawUntil === null || rawUntil === undefined || rawUntil === '' || String(rawUntil).toLowerCase() === 'null') {
+    const row = await q1('UPDATE properties SET featured_until = NULL, updated_by = $2, updated_at = now() WHERE id = $1 RETURNING *', [id, req.user.id]);
+    await recordPropertyChanges(id, existing, row, req.user);
+    await logActivity(req.user, 'unfeature_property', 'property', id, { code: row.code });
+    return res.json({ property: row, featured_until: null });
   }
-  const row = await q1(
-    `UPDATE properties SET featured_until = $1, updated_by = $2, updated_at = now() WHERE id = $3 RETURNING *`,
-    [until, req.user.id, id]
-  );
+  const until = new Date(rawUntil);
+  if (Number.isNaN(until.getTime())) return res.status(400).json({ error: 'featured_until ရက်စွဲ မမှန်ပါ' });
+  if (until <= new Date()) return res.status(400).json({ error: 'ထိပ်တန်း ရက်စွဲသည် အနာဂတ် ဖြစ်ရမည်' });
+  const row = await q1('UPDATE properties SET featured_until = $1, updated_by = $2, updated_at = now() WHERE id = $3 RETURNING *', [until, req.user.id, id]);
   await recordPropertyChanges(id, existing, row, req.user);
-  await logActivity(req.user, 'update_property', 'property', id, { code: row.code, featured_until: until });
-  res.json({ property: row });
+  await logActivity(req.user, 'feature_property', 'property', id, { code: row.code, featured_until: until.toISOString() });
+  res.json({ property: row, featured_until: until });
 });
 
 // ---------------- DELETE ----------------
@@ -1332,8 +1376,7 @@ router.post('/merge', requirePerm('properties.delete'), async (req, res) => {
     res.json({ ok: true, property: fresh, merged: mergedCodes });
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
-    console.error('[merge] failed:', e.message);
-    res.status(500).json({ error: 'ပေါင်းစည်း၍ မရပါ — ' + e.message });
+    return sendServerError(res, e, 'merge-properties');
   } finally {
     client.release();
   }

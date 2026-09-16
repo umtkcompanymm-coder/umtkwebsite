@@ -2,18 +2,18 @@
    Real Estate Management System — Base / Design Tokens
    ============================================================ */
 :root {
-  /* Company မူလအရောင် — modern green (real-estate trust) #16a34a ladder · accent = logo red */
-  --brand: #16a34a;
-  --brand-50: #f0fdf4;
-  --brand-100: #dcfce7;
-  --brand-200: #bbf7d0;
-  --brand-300: #86efac;
-  --brand-400: #4ade80;
-  --brand-500: #22c55e;
-  --brand-600: #15803d;
-  --brand-700: #166534;
-  --brand-800: #14532d;
-  --brand-readable: #15803d; /* စာသား/လိုင်း အရောင် — dark mode တွင် ပေါ့သောအရောင် ပြောင်း (accent-readable အတိုင်း) */
+  /* Company မူလအရောင် — modern green (real-estate trust) #007a2d ladder · accent = logo red */
+  --brand: #007a2d;
+  --brand-50: #ecfdf5;
+  --brand-100: #d1fae5;
+  --brand-200: #a7f3d0;
+  --brand-300: #6ee7b7;
+  --brand-400: #34d399;
+  --brand-500: #10b981;
+  --brand-600: #059669;
+  --brand-700: #047857;
+  --brand-800: #065f46;
+  --brand-readable: #059669; /* စာသား/လိုင်း အရောင် — dark mode တွင် ပေါ့သောအရောင် ပြောင်း (accent-readable အတိုင်း) */
   --accent: #ef4444;
   --accent-50: #fef2f2;
   --accent-100: #fee2e2;
@@ -39,12 +39,13 @@
   --text-3: #5b6c80;
   /* အနီစာသား — #dc2626 သည် danger-50 (#fef2f2) ပေါ်တွင် 4.41:1 သာရှိ → red-700 #b91c1c (5.97:1) */
   --danger: #b91c1c;
+  --danger-readable: var(--danger); /* စာသားအနီ — dark mode တွင် ပေါ့သောအနီ ပြောင်း (brand-readable အတိုင်း) */
   --danger-50: #fef2f2;
   --danger-readable: var(--danger); /* စာသားအနီ — dark mode တွင် ပေါ့သောအနီ ပြောင်း (brand-readable အတိုင်း) */
-  --success: #16a34a;
-  --success-50: #f0fdf4;
+  --success: #007a2d;
+  --success-50: #ecfdf5;
   /* စာသားအစိမ်း — light တွင် green-700 (အဖြူပေါ် 5:1) · dark mode တွင် ပေါ့သောအစိမ်း ပြောင်း */
-  --success-readable: #15803d;
+  --success-readable: #047857; /* emerald-700 — success-50 (#ecfdf5) ပေါ်တွင် 5.2:1 · အဖြူပေါ် 5.5:1 (a11y AA ≥4.5:1 — #059669 သည် 3.6:1 သာရှိ၍ badge စာသား မမြင်ရ) */
   --warning: #d97706;
   --warning-50: #fffbeb;
   /* စာသားလိမ္မော်/အဝါ — light တွင် amber-700 (အဖြူပေါ် 4.9:1) · dark mode တွင် ပေါ့သောအဝါ ပြောင်း */
@@ -100,6 +101,17 @@ html, body { margin: 0; padding: 0; }
      Tagalog U+1700 + Private Use အကုန်) · range မသတ်ထားလျှင် စာလုံးတိုင်းနှင့် ကိုက်ပြီး
      myanmar subset အစား ဖောင့်တစ်ခုလုံး (185KB) ဒေါင်းမိမည် */
   unicode-range: U+1700, U+E000-E084, U+E100-E1F3, U+E220-E2F2, U+E390-E39C, U+E430, U+E52B-E554, U+E602-E609, U+EA7E, U+EE00-EE9A;
+}
+
+/* Helvetica Bold — Company Name — latin subset (27KB) only: brand စာသားများ (company name/
+   page titles) သည် ASCII ချည်းဖြစ်၍ subset က အကုန်ဖုံး · fallback face (full TTF 308KB)
+   ထည့်ထားလျှင် Chrome က character တစ်ခုခုအတွက် ဒေါင်းမိပြီး ချွေတာမှု ပျက်သည် */
+@font-face {
+  font-family: "Helvetica";
+  src: url("/fonts/Helvetica-Bold-latin.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
 }
 
 body {
@@ -289,7 +301,8 @@ button { font-family: inherit; }
 .icon-btn svg { width: 16px; height: 16px; transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.18s ease; }
 /* Bare SVG icons များ (IconPhone / IconMail / IconDoc စသည်) — ဖောင်တန်း / modal များတွင် မူလအရွယ်အစား 16px
    (default အားဖြင့် viewBox ရှိသော svg သည် 300px+ ဖြစ်၍ ကြီးနေသည် — ဤ rule က ချုံ့ပေးသည်) */
-.text-sm svg, .text-xs svg, .text-md svg, .modal p svg, .modal a svg, .modal .row svg, .modal .col svg, .site-detail svg {
+.text-sm svg, .text-xs svg, .text-md svg, .modal p svg, .modal a svg, .modal .row svg, .modal .col svg, .site-detail svg,
+.text-2 svg {
   width: 16px; height: 16px; flex-shrink: 0; vertical-align: -3px;
 }
 .icon-btn:hover svg { transform: scale(1.15); }
@@ -509,8 +522,11 @@ pre { max-width: 100%; overflow-x: auto; }
 .price-alert-chip.alert-up { background: #fee2e2; color: #dc2626; }
 .price-alert-chip.alert-down { background: #dcfce7; color: #15803d; }
 
-/* Timeline chip — မြေကွက်တစ်ခုချင်းစီအတွက် ဈေးနှုန်းမှတ်တမ်း */
-.timeline {
+/* Timeline chip — မြေကွက်တစ်ခုချင်းစီအတွက် ဈေးနှုန်းမှတ်တမ်း။
+   ⚠️ ဤ flex-wrap chip ပုံစံသည် `.tl-chip` ပါမှသာ သက်ရောက်စေရန် `:has()` ဖြင့် scope ထားသည် —
+   admin.css ရှိ `.timeline` (`.tl-item` vertical change-log) ကို flex-wrap ဖြင့် မထိစေရန်
+   (သို့မဟုတ် ပါလျှင် history entries များ ဘေးချင်းကပ် စီးကာ စာသားများ ထပ်နေ/ရှုပ်ပွေနေမည်) */
+.timeline:has(> .tl-chip) {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 4px;
@@ -605,13 +621,16 @@ pre { max-width: 100%; overflow-x: auto; }
   white-space: nowrap;
 }
 .agent-stat svg { width: 13px; height: 13px; }
-.badge-overdue { background: var(--danger-50); color: var(--danger); }
+.badge-overdue { background: var(--danger-50); color: var(--danger-readable); }
 .badge-new { background: var(--info-50); color: var(--info); }
 .badge-contacted { background: var(--brand-50); color: var(--brand-600); }
 .badge-closed { background: var(--bg); color: var(--text-3); }
 .badge-admin { background: #fef3c7; color: #b45309; }
 .badge-manager { background: #e0f2fe; color: #0369a1; }
 .badge-staff { background: #f1f5f9; color: #64748b; }
+/* 🔐 M-10 — security event rows (Activity Log) — အနီ badge + row အရောင် အနည်းငယ် */
+.badge-security { background: var(--danger-50); color: var(--danger-readable); }
+.row-security td { background: color-mix(in srgb, var(--danger-50) 45%, transparent); }
 .badge-viewer { background: #f3e8ff; color: #7e22ce; }
 
 /* ---------- Cards / layout helpers ---------- */
@@ -1334,7 +1353,7 @@ pre { max-width: 100%; overflow-x: auto; }
 .login-card h1 { text-align: center; font-size: 1.5em; }
 .login-card .sub { text-align: center; color: var(--text-3); font-size: calc(14px * var(--font-scale)); margin-bottom: 24px; }
 .login-error {
-  background: var(--danger-50); color: var(--danger);
+  background: var(--danger-50); color: var(--danger-readable);
   border: 1px solid #fecaca;
   border-radius: 9px;
   padding: 10px 14px;
@@ -1431,6 +1450,17 @@ pre { max-width: 100%; overflow-x: auto; }
 .pl-feat-title { font-size: 14px; font-weight: 700; }
 .pl-feat-desc { font-size: 12.5px; opacity: 0.82; line-height: 1.5; }
 
+/* live platform stats — login panel */
+.pl-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; position: relative; z-index: 1; margin-bottom: 26px; }
+.pl-stat {
+  display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center;
+  padding: 12px 6px 10px; border-radius: 14px;
+  background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.22);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22);
+}
+.pl-stat b { font-size: 19px; font-weight: 800; color: #fff; line-height: 1.1; letter-spacing: 0.3px; }
+.pl-stat span { font-size: 11px; opacity: 0.85; line-height: 1.35; } /* nowrap မသုံး — မြန်မာ စာလုံးရှည်သည် 3-col cell ထက် ကျော်၍ panel ဘောင်ကို ဖြတ်တတ် (မြင်ရသော တစ်ဝက် ဖြတ်) — နှစ်ကြောင်း ခွဲပြ */
+
 .pl-trust { display: flex; flex-wrap: wrap; gap: 8px; position: relative; z-index: 1; margin-bottom: 22px; }
 .pl-trust-chip {
   font-size: 11.5px; padding: 6px 11px; border-radius: 99px;
@@ -1466,17 +1496,90 @@ pre { max-width: 100%; overflow-x: auto; }
   transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
 }
 .pl-tab svg { opacity: 0.75; }
+
+/* register wizard step indicator (Portal & Agent) */
+.pl-steps {
+  display: flex; align-items: center; gap: 4px;
+  margin-bottom: 18px;
+}
+.pl-step {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 8px 6px; border-radius: 10px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--brand) 5%, transparent);
+  color: var(--text-3);
+  font-size: 12.5px; font-weight: 700;
+  white-space: nowrap; overflow: hidden;
+}
+.pl-step-num {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0;
+  background: color-mix(in srgb, var(--text-2) 18%, transparent);
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+.pl-step.active {
+  border-color: color-mix(in srgb, var(--brand) 55%, transparent);
+  background: color-mix(in srgb, var(--brand) 14%, transparent);
+  color: var(--text-1);
+}
+.pl-step.active .pl-step-num {
+  background: var(--brand); color: #fff;
+}
+.pl-step.done {
+  color: var(--success, #16a34a);
+  border-color: color-mix(in srgb, var(--success, #16a34a) 45%, transparent);
+  cursor: pointer;
+}
+.pl-step.done .pl-step-num {
+  background: var(--success, #16a34a); color: #fff;
+}
+.pl-step-bar {
+  height: 2px; flex: 0 0 14px; border-radius: 2px;
+  background: color-mix(in srgb, var(--text-2) 22%, transparent);
+}
+.pl-step-bar.on { background: var(--success, #16a34a); }
+
 .pl-tab.active {
   background: var(--surface); color: var(--brand-readable, var(--brand));
   box-shadow: 0 3px 12px -4px rgba(6, 10, 22, 0.18);
 }
 .pl-tab.active svg { opacity: 1; }
 .pl-error {
-  background: var(--danger-50); color: var(--danger);
+  background: var(--danger-50); color: var(--danger-readable);
   border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
   border-radius: 11px; padding: 10px 14px;
   font-size: 13px; margin-bottom: 14px;
 }
+.pl-ok {
+  background: color-mix(in srgb, var(--success, #16a34a) 10%, transparent); color: var(--success-readable, #16a34a);
+  border: 1px solid color-mix(in srgb, var(--success, #16a34a) 35%, transparent);
+  border-radius: 11px; padding: 10px 14px;
+  font-size: 13px; margin-bottom: 14px;
+}
+
+/* Customer account (Track C1) — အကောင့် အသေးစိတ် rows */
+.acct-rows { display: flex; flex-direction: column; gap: 4px; margin-bottom: 18px; }
+.acct-row {
+  display: flex; justify-content: space-between; gap: 14px;
+  padding: 11px 14px; border-radius: 10px;
+  background: color-mix(in srgb, var(--brand) 5%, transparent);
+  border: 1px solid var(--border);
+  font-size: 13.5px;
+}
+.acct-row-lb { color: var(--text-3); }
+
+/* inquiry history — status badges */
+.inquiry-badge {
+  display: inline-flex; align-items: center;
+  padding: 2px 9px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 700; letter-spacing: 0.2px;
+  background: color-mix(in srgb, var(--text-2) 12%, transparent); color: var(--text-2);
+  white-space: nowrap;
+}
+.inquiry-badge-new { background: color-mix(in srgb, #2563eb 14%, transparent); color: #60a5fa; }
+.inquiry-badge-contact { background: color-mix(in srgb, #d97706 14%, transparent); color: #fbbf24; }
+.inquiry-badge-closed { background: color-mix(in srgb, #16a34a 14%, transparent); color: #4ade80; }
 
 /* icon inputs */
 .pl-input { position: relative; }
@@ -1511,6 +1614,53 @@ pre { max-width: 100%; overflow-x: auto; }
 .pl-btn svg { transition: transform 0.18s ease; }
 .pl-btn:hover:not(:disabled) svg { transform: translateX(3px); }
 
+/* 🎭 Register account-type selector — Customer (default) / Agent — ကတ် ၂ ခု */
+/* 📧📞 Customer contact mode — glass container + အဖြူ pill ပေါ် အစိမ်းရင့်စာလုံး (contrast မြင့်) */
+.pl-contact-toggle {
+  position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 5px;
+  background: linear-gradient(160deg, rgba(255,255,255,.14), rgba(255,255,255,.05));
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  border: 1px solid rgba(255,255,255,.28);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 4px 14px rgba(0,0,0,.18);
+  border-radius: 999px; padding: 5px; margin: 2px 0 14px;
+}
+.pl-contact-opt {
+  position: relative; z-index: 1;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 12px 12px; border-radius: 999px; border: none; cursor: pointer;
+  background: transparent; color: rgba(255,255,255,.92); font: inherit; font-size: 14.5px; font-weight: 600;
+  text-shadow: 0 1px 2px rgba(0,0,0,.35);
+  transition: color .18s, background .18s, box-shadow .18s;
+}
+.pl-contact-opt svg { width: 17px; height: 17px; flex-shrink: 0; opacity: .8; transition: opacity .18s; }
+.pl-contact-opt:hover { color: #fff; }
+.pl-contact-opt:hover svg { opacity: 1; }
+/* active — အဖြူ pill ပေါ် အစိမ်းရင့် စာလုံး — ကွက်ကွက် ကွဲ (green-on-green ပြဿနာ ဖြေရှင်း) */
+.pl-contact-opt.active {
+  /* dark-mode var override (--brand-700/800 → gray) ကျော်ရန် hex တိုက်ရိုက် — အဖြူ pill ပေါ် အစိမ်းရင့် အမြဲ */
+  color: #065f46;
+  font-weight: 800;
+  text-shadow: none;
+  background: linear-gradient(180deg, #ffffff, #f2faf5);
+  box-shadow: 0 3px 10px rgba(0,0,0,.28), inset 0 -2px 0 rgba(0,0,0,.06);
+}
+.pl-contact-opt.active svg { opacity: 1; stroke: #047857; color: #047857; }
+.pl-acct-types { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+.pl-acct-type {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  padding: 12px 14px; text-align: left;
+  border: 1.5px solid var(--border-2); border-radius: 12px;
+  background: var(--surface-2, transparent); color: var(--text-1);
+  cursor: pointer; font: inherit; transition: border-color .15s ease, background .15s ease;
+}
+.pl-acct-type:hover { border-color: var(--brand); }
+.pl-acct-type.active { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 8%, transparent); }
+.pl-acct-ic { font-size: 20px; line-height: 1; }
+.pl-acct-name { font-weight: 700; font-size: 14px; }
+.pl-acct-desc { font-size: 11.5px; color: var(--text-3); line-height: 1.45; }
+@media (max-width: 420px) { .pl-acct-types { grid-template-columns: 1fr; } }
+
 .pl-terms {
   margin-top: 14px; padding: 11px 13px;
   display: flex; gap: 8px; align-items: flex-start;
@@ -1519,6 +1669,33 @@ pre { max-width: 100%; overflow-x: auto; }
   border: 1px dashed color-mix(in srgb, var(--success) 45%, transparent);
   border-radius: 11px;
 }
+
+/* text-link / ghost button — ယခင် မသတ်မှတ်ထားသောကြောင့် browser default box ပေါ်နေခဲ့သည် */
+.btn-link {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 10px; margin: -2px -4px;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  /* a11y (WCAG AA 4.5:1) — var(--brand) တိုက်ရိုက်သုံးလျှင် ပေါ့သော theme အရောင်များ (ဥပမာ ယခင် default sky #0284c7 — အဖြူပေါ် 4.09:1) တွင်
+     Lighthouse CI axe color-contrast fail ဖြစ်သည် — map.css chip နည်းတူ နက်သောအရောင်နှင့် ရောသည် (theme မည်သည့်အရောင်ပဲ ဖြစ်စေ AA) */
+  color: color-mix(in srgb, var(--brand) 62%, #0f172a);
+  font-size: 13px; font-weight: 600;
+  font-family: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+.btn-link:hover {
+  background: color-mix(in srgb, var(--brand) 8%, transparent);
+  color: color-mix(in srgb, var(--brand) 52%, #0f172a);
+}
+.btn-link:active { transform: translateY(0.5px); }
+.btn-link:disabled { opacity: 0.5; cursor: not-allowed; }
+/* dark mode — နက်ရောင် mix က dark bg ပေါ် ဆုံးရှုံးသဖြင့် light brand-readable (#e2e8f0) ပြန်သုံး */
+.dark-mode .btn-link { color: var(--brand-readable); }
+.dark-mode .btn-link:hover { color: #fff; }
 .pl-terms svg { flex: 0 0 auto; margin-top: 1px; color: var(--success); }
 
 .pl-note { display: flex; justify-content: center; gap: 10px; margin-top: 18px; font-size: 12.5px; }
@@ -1531,8 +1708,11 @@ pre { max-width: 100%; overflow-x: auto; }
 .dark-mode .pl-tab.active { background: color-mix(in srgb, #fff 6%, transparent); color: #fff; }
 .dark-mode .pl-tab { color: var(--text-3); }
 
-/* glass mode */
-.glass-mode .pl-wrap { background: var(--glass-bg, rgba(255,255,255,0.72)); backdrop-filter: blur(18px); }
+/* glass mode — ⚠️ .pl-wrap တွင် backdrop-filter မထည့်ရ — Chromium တွင် backdrop-filter +
+   border-radius/overflow:hidden ပေါင်းလျှင် အတွင်းပိုင်း panel (bg · grid · chips) များ
+   ဘောင်အပြင်ဘက် သွန်ကျော်ပြနေတဲ့ clipping bug ဖြစ်စေသည်။ wrap အတွင်း ကိုယ်ပိုင်
+   opaque bg ရှိပြီးသား မို့ blur မလိုအပ်ပါ။ */
+.glass-mode .pl-wrap { background: var(--glass-bg, rgba(255,255,255,0.72)); }
 .glass-mode .pl-form .pl-tab.active { background: rgba(255,255,255,0.85); }
 /* dark + glass — glass rule က ပိုအသေးစိတ် (specificity) မြင့်၍ tab ကို ဖြူပေးနေသည်;
    dark-mode ၏ ဖြူသော စာသားနှင့် ပေါင်းမိလျှင် မမြင်ရ (white-on-white) — ဤတွင် မှောင်သော glass ဖြင့် ပြန်ပြင် */
@@ -1547,7 +1727,115 @@ pre { max-width: 100%; overflow-x: auto; }
   .pl-brand-name { font-size: 18px; }
   .pl-brand-h { font-size: 21px; }
   .pl-feats { gap: 10px; margin-bottom: 16px; }
+  .pl-stats { gap: 8px; margin-bottom: 16px; }
+  .pl-stat b { font-size: 16px; }
   .pl-trust { margin-bottom: 14px; }
   .pl-back { margin-top: 14px; }
   .pl-form { padding: 24px 20px 20px; }
+}
+
+/* ================================================================
+   ✨ Modern glass layer (project-wide) — 2026-09-03
+   Portal login (.pl-*) design language → app-wide: frosted logo
+   chips (မဟုတ် လုံးဝအဖြူ၊ မဟုတ် လုံးဝ transparent — glass), translucent
+   form surfaces + softer radius. Theme tokens ကိုသာ သုံး၍ brand
+   color setting / light-dark-glass modes အားလုံး ဆက်အလုပ်လုပ်သည်။
+   ================================================================ */
+/* Logo chip — login pages (ပုံထဲက frosted glass chip ပုံစံ) */
+.login-logo,
+.pl-logo {
+  background: linear-gradient(145deg, rgba(255,255,255,0.46), rgba(255,255,255,0.14)) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(1.2);
+  backdrop-filter: blur(8px) saturate(1.2);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.6),
+    0 0 0 1px color-mix(in srgb, var(--border-2) 75%, transparent),
+    0 10px 24px -12px rgba(2,6,23,0.45) !important;
+}
+/* Form controls — translucent surface + 12px radius (focus/hover မူရင်းအတိုင်း) */
+.input, .select, .textarea, .ss-trigger {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 55%, transparent);
+}
+.dark-mode .input, .dark-mode .select, .dark-mode .textarea, .dark-mode .ss-trigger {
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.05);
+}
+/* Cards — softer ring + depth (token ကို မထိ — layout အတွက်) */
+.card {
+  box-shadow: 0 14px 34px -24px rgba(2,6,23,0.35), inset 0 1px 0 color-mix(in srgb, #fff 45%, transparent);
+}
+.dark-mode .card {
+  box-shadow: 0 18px 40px -28px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.07);
+}
+
+/* ============================================================
+   Track A5 — shared Empty/Error state (.empty-state)
+   (EmptyState / ErrorState components — glass styling)
+   ============================================================ */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 48px 20px;
+  text-align: center;
+}
+.empty-state .empty-state-ico {
+  width: 54px;
+  height: 54px;
+  margin-bottom: 6px;
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 25px;
+  line-height: 1;
+  background:
+    radial-gradient(120% 130% at 100% -10%, color-mix(in srgb, var(--brand) 12%, transparent), transparent 60%),
+    color-mix(in srgb, #ffffff 70%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 65%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--border) 60%, transparent),
+    0 12px 26px -16px rgba(2, 6, 23, 0.4);
+}
+.empty-state .empty-state-ico svg { width: 25px; height: 25px; }
+.empty-state .empty-state-ico img { width: 25px; height: 25px; object-fit: contain; }
+.dark-mode .empty-state .empty-state-ico {
+  background:
+    radial-gradient(120% 130% at 100% -10%, color-mix(in srgb, var(--brand) 18%, transparent), transparent 60%),
+    color-mix(in srgb, var(--surface) 70%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 0 0 1px rgba(255, 255, 255, 0.10),
+    0 12px 26px -16px rgba(0, 0, 0, 0.6);
+}
+.empty-state h2, .empty-state h3 {
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+.empty-state .empty-state-hint {
+  margin: 0;
+  max-width: 420px;
+  color: var(--text-3);
+  font-size: calc(13.5px * var(--font-scale));
+  line-height: 1.75;
+}
+.empty-state .empty-state-action { margin-top: 12px; display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.empty-state--compact { padding: 26px 16px; gap: 6px; }
+.empty-state--compact .empty-state-ico { width: 44px; height: 44px; border-radius: 14px; font-size: 21px; margin-bottom: 2px; }
+.empty-state--compact .empty-state-ico svg { width: 21px; height: 21px; }
+.empty-state--error .empty-state-ico {
+  background:
+    radial-gradient(120% 130% at 100% -10%, color-mix(in srgb, #ef4444 14%, transparent), transparent 60%),
+    color-mix(in srgb, #ffffff 72%, transparent);
+}
+.dark-mode .empty-state--error .empty-state-ico {
+  background:
+    radial-gradient(120% 130% at 100% -10%, color-mix(in srgb, #ef4444 24%, transparent), transparent 60%),
+    color-mix(in srgb, var(--surface) 72%, transparent);
+}
+@media (max-width: 560px) {
+  .empty-state { padding: 34px 12px; }
 }

@@ -4,7 +4,7 @@ import path from 'path';
 import { query, q1, pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
-import { upload, UPLOAD_DIR, KINDS, fixMojibake, imageToDbPayload, MAX_DB_PROPERTY_PHOTO, verifyUploadContent } from '../middleware/upload.js';
+import { upload, UPLOAD_DIR, KINDS, fixMojibake, imageToDbPayload, MAX_DB_PROPERTY_PHOTO, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { logActivity } from '../lib/audit.js';
 import { makePhotoThumb, getLogoBuffer, applyPdfWatermark } from '../lib/images.js';
 import { withUrlAll } from '../lib/media.js';
@@ -13,7 +13,7 @@ const router = Router();
 router.use(requireAuth);
 
 // ---- property media ----
-router.post('/property/:propertyId', requirePerm('properties.edit', 'properties.create'), upload.array('files', 20), verifyUploadContent, async (req, res) => {
+router.post('/property/:propertyId', requirePerm('properties.edit', 'properties.create'), upload.array('files', 20), verifyUploadSize, verifyUploadContent, async (req, res) => {
   const propertyId = parseInt(req.params.propertyId, 10);
   const prop = await q1('SELECT id FROM properties WHERE id = $1', [propertyId]);
   if (!prop) return res.status(404).json({ error: 'Property not found' });
@@ -54,8 +54,7 @@ router.post('/property/:propertyId', requirePerm('properties.edit', 'properties.
         });
       }
     }
-    // ဖိုင်ကို DB ထဲတွင်လည်း base64 သိမ်းသည် — Render ephemeral disk ပျောက်လျှင်လည်း ပြန်ကျွေးနိုင်ရန်
-    // (avatar_data / photo pattern အတိုင်း — disk မရလျှင် property_media.data မှ ပြန်ကျွေးသည်)
+    // ဖိုင်ကို DB ထဲတွင်လည်း base64 သိမ်းသည်
     const { data } = kind === 'photo' ? imageToDbPayload(f, MAX_DB_PROPERTY_PHOTO) : (kind === 'document' ? imageToDbPayload(f, MAX_DB_PROPERTY_PHOTO) : { data: '' });
     const row = await q1(
       `INSERT INTO property_media (property_id, kind, filename, original_name, mime, size, caption, is_cover, data, created_by)
@@ -129,7 +128,7 @@ router.patch('/property-media/:id/cover', requirePerm('properties.edit', 'proper
 });
 
 // ---- transaction media ----
-router.post('/transaction/:transactionId', requirePerm('transactions.edit'), upload.array('files', 20), verifyUploadContent, async (req, res) => {
+router.post('/transaction/:transactionId', requirePerm('transactions.edit'), upload.array('files', 20), verifyUploadSize, verifyUploadContent, async (req, res) => {
   const txId = parseInt(req.params.transactionId, 10);
   const tx = await q1('SELECT id FROM transactions WHERE id = $1', [txId]);
   if (!tx) return res.status(404).json({ error: 'Transaction not found' });

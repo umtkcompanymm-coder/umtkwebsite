@@ -2,10 +2,11 @@
 // အသုံးပြုပုံ:  node src/repair-mojibake.js   (server/ အောက်မှ)
 // ဘေးကင်းသည် — ပျက်စီးသည်ဟု သေချာသော စာလုံးများသာ ပြုပြင်သည် (U+FFFD ရှိလျှင် မပြောင်း)
 import pg from 'pg';
-import dotenv from 'dotenv';
 import { fixMojibake } from './middleware/upload.js';
+import { loadServerEnv } from './lib/loadEnv.js';
 
-dotenv.config({ path: '.env' });
+// .env ကို process env ထက် ဦးစားပေး (cwd ကို မမှီခိုဘဲ server/.env ကို absolute path ဖြင့် တွေ့သည်)
+loadServerEnv();
 
 const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await c.connect();

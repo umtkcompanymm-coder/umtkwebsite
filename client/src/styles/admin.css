@@ -1,8 +1,3 @@
-/* Account management list cells */
-.account-name-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px; min-width: 210px; text-align: left; line-height: 1.35; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
-.account-name-cell:hover { background: var(--surface-2); border-color: var(--brand); }
-.account-manage-link { color: var(--brand-700); font-size: 12px; margin-top: 2px; }
-
 /* ============================================================
    Admin layout
    ============================================================ */
@@ -54,7 +49,8 @@
 .sidebar-logo img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit; }
 /* ကုမ္ပဏီအမည် + tagline — ပိုကြီး/ပိုထူ + ဖျော့ shadow (မြန်မာစာ အပေါ်/အောက် သင်္ကေတ မဖြတ်ရန် line-height မြင့်ထား) */
 .sidebar-brand .name {
-  font-weight: 800;
+  font-weight: 700;
+  font-family: "Helvetica", sans-serif;
   font-size: calc(21px * var(--font-scale));
   line-height: 1.6;
   padding: 2px 0;
@@ -122,6 +118,61 @@
 }
 .nav-item.active svg { opacity: 1; color: var(--accent); filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 55%, transparent)); }
 .nav-item.active:hover svg { color: #fff; transform: scale(1.14) translateX(2px); }
+
+/* ===== Sidebar Business Modules (ChatGPT အကြံပြု — main menu ကို ၆ ခုစီတည်း၊ item expand/collapse) ===== */
+.nav-mod { margin-bottom: 2px; }
+.nav-mod-head {
+  display: flex; align-items: center; gap: 11px;
+  width: 100%; text-align: left;
+  padding: 10px 11px;
+  margin-bottom: 2px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: calc(14.5px * var(--font-scale));
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s, box-shadow 0.2s;
+}
+.nav-mod-head:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.nav-mod-head .mod-ic {
+  width: 24px; height: 24px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.9);
+}
+.nav-mod-head .mod-ic svg { width: 15px; height: 15px; }
+.nav-mod-head .mod-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-mod-head .mod-caret {
+  width: 13px; height: 13px; flex-shrink: 0;
+  opacity: 0.45;
+  stroke-width: 1.8;
+  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s;
+}
+.nav-mod-head:hover .mod-caret { opacity: 0.75; }
+.nav-mod-head.open .mod-caret { transform: rotate(180deg); opacity: 0.8; }
+.nav-mod-head .nav-badge { margin-left: 0; }
+.nav-mod-head.mod-active {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent, #38bdf8) 80%, #fff);
+}
+.nav-mod-items {
+  display: flex; flex-direction: column;
+  gap: 1px;
+  margin: 2px 0 6px 14px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  animation: navItemsIn 0.16s ease;
+}
+@keyframes navItemsIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+/* module items — ပိုကျစ်လျစ်ပြီး icon ဖျော့ */
+.nav-mod-items .nav-item { padding: 7.5px 10px; font-weight: 500; font-size: calc(13.5px * var(--font-scale)); }
+.nav-mod-items .nav-item svg { width: 16px; height: 16px; opacity: 0.6; }
+.nav-mod-items .nav-item.active::before { left: -11px; }
+
 
 /* ===== Water Glass Effect (glass-mode) — Active nav item ကို iOS Liquid Glass frosted bubble အဖြစ် ===== */
 .glass-mode .nav-item.active {
@@ -252,34 +303,7 @@
   display: flex; align-items: center; gap: 14px;
   padding: 12px 22px;
 }
-.admin-topbar .page-title {
-  display: flex; align-items: center; gap: 10px;
-  font-size: calc(17px * var(--font-scale)); font-weight: 700;
-  min-width: 0;
-}
-/* Topbar ရှိ ကုမ္ပဏီ logo — သေးငယ်သော rounded chip (sidebar brand နှင့် ကိုက်ညီ) */
-.topbar-logo {
-  width: 34px; height: 34px; flex-shrink: 0;
-  border-radius: 10px;
-  padding: 3px; box-sizing: border-box;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--brand) 16%, #fff), color-mix(in srgb, var(--brand) 8%, #fff));
-  border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--border));
-  box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--brand) 35%, transparent);
-  display: flex; align-items: center; justify-content: center;
-  overflow: hidden;
-}
-.topbar-logo img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit; }
-/* Page ပြောင်းတိုင်း soft fade-up — admin ကို ပိုခေတ်မီ/ချောမွေ့စေရန် */
-.admin-content > * {
-  animation: admin-rise 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-@keyframes admin-rise {
-  from { opacity: 0; transform: translateY(7px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .admin-content > * { animation: none; }
-}
+.admin-topbar .page-title { font-size: calc(17px * var(--font-scale)); font-weight: 700; font-family: "Helvetica", sans-serif; }
 .burger { display: none; }
 .burger svg { transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.2s ease; }
 .burger:hover svg { transform: scale(1.1) translateX(1px); }
@@ -779,9 +803,22 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
   padding: 10px;
   background: linear-gradient(to top, rgba(0,0,0,0.65) 0%, rgba(0,0,0,0.1) 50%, transparent 100%);
   opacity: 0;
+  /* ⚠️ မမြင်ရချိန်တွင် နှိပ်၍ မရရမည် — `opacity: 0` သာဖြစ်လျှင် hit-test ဖြစ်နေသဖြင့်
+     ဖုန်း/Touch တွင် ပုံ၏ ညာဘက်အောက်ထောင့်ကို ထိမိရင် ⭐ (မူလပုံ သတ်မှတ် — confirm မရှိ) /
+     🗑 (ဖျက်) များ မသိဘဲ အလုပ်လုပ်သွားသည် */
+  pointer-events: none;
   transition: opacity 0.25s ease;
 }
-.gallery-item:hover .g-overlay { opacity: 1; }
+/* Mouse hover · keyboard focus (:focus-within — tile တွင် tab ဖြင့် ရောက်လျှင်လည်း ပေါ်ရမည်) */
+.gallery-item:hover .g-overlay,
+.gallery-item:focus-within .g-overlay { opacity: 1; pointer-events: auto; }
+/* 📱 ဖုန်း/Tablet (hover မရှိ) ＋ 💻 Touch Laptop (any-pointer: coarse — mouse မပါဘဲ
+   လက်ချောင်းဖြင့်လည်း သုံးနိုင်) — ဤကိရိယာများတွင် hover ဖြင့် ဖော်ထုတ်လို့မရသဖြင့်
+   overlay ကို အမြဲ ပြသည် (နှိပ်နိုင်သည်) · လက်ချောင်းအတွက် ခလုတ်ကို 40px ထိ ကြီးစေသည် */
+@media (hover: none), (pointer: coarse), (any-pointer: coarse) {
+  .gallery-item .g-overlay { opacity: 1; pointer-events: auto; }
+  .gallery-item .g-overlay .del { width: 40px; height: 40px; border-radius: 12px; font-size: 18px; }
+}
 .gallery-item .g-overlay .del {
   margin-left: auto;
   background: rgba(220,38,38,0.85);
@@ -815,12 +852,24 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 /* ---- Market Watch — sparkline cell + ဈေးနှုန်းအသေးစိတ် drawer ---- */
 .mw-cell { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .mw-last { display: flex; align-items: center; gap: 6px; }
-.mw-meta { font-size: 12px; color: var(--text-3); display: flex; flex-direction: column; gap: 3px; }
-.mw-ad-info { display: flex; flex-wrap: wrap; gap: 8px; }
-.mw-ad-date { color: var(--text-2); }
-.mw-ad-site { color: var(--brand-600, #059669); font-weight: 600; }
-.mw-ad-agent { color: var(--text-2); }
-.mw-ad-count { color: var(--text-3); }
+/* MarketWatch — ကြော်ငြာထားသည့် Website မှတ်တမ်း mini-list (per property cell) */
+.mw-site-head { display: flex; align-items: center; gap: 6px; width: 100%; padding-top: 6px; margin-top: 2px; border-top: 1px dashed var(--border-2); }
+.mw-site-title { font-size: calc(11px * var(--font-scale)); font-weight: 800; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
+.mw-site-badge { font-size: calc(10px * var(--font-scale)); font-weight: 800; color: #fff; background: var(--brand, #059669); border-radius: 999px; padding: 1px 7px; }
+.mw-site-list { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.mw-site-row { border: 1px solid var(--border); border-radius: 9px; padding: 5px 9px; background: var(--surface); display: flex; flex-direction: column; gap: 1px; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.mw-site-row:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--border)); background: color-mix(in srgb, var(--brand) 5%, var(--surface)); }
+.mw-site-line1 { font-size: calc(12px * var(--font-scale)); font-weight: 700; color: var(--brand-readable, #059669); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mw-site-line2 { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: calc(11px * var(--font-scale)); color: var(--text-2); }
+.mw-site-empty { font-size: calc(11px * var(--font-scale)); color: var(--text-3); padding: 2px 0; }
+.mw-site-more { font-size: calc(11.5px * var(--font-scale)); color: var(--brand-readable, #059669); cursor: pointer; padding: 2px 0 0 2px; }
+.mw-site-more:hover { text-decoration: underline; }
+/* + ခလုတ် — website စာရင်း၏ အဆုံး (ခေတ်မီ dashed add-row ပုံစံ) */
+.mw-add-ad { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 2px; padding: 7px 10px; border: 1.5px dashed color-mix(in srgb, var(--brand) 50%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--brand) 7%, transparent); color: var(--brand-readable, #059669); font-size: calc(12px * var(--font-scale)); font-weight: 700; cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+.mw-add-ad:hover { background: color-mix(in srgb, var(--brand) 14%, transparent); border-color: var(--brand); }
+.mw-add-ad svg { width: 15px; height: 15px; }
+.mw-col-head { font-weight: 700; }
+.mw-col-sub { display: block; font-weight: 400; font-size: calc(10.5px * var(--font-scale)); color: var(--text-3); margin-top: 2px; text-transform: none; letter-spacing: normal; }
 .mw-summary { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--brand) 5%, transparent); }
 .mw-sum-main { display: flex; flex-direction: column; gap: 3px; }
 .mw-code { font-size: 17px; font-weight: 800; color: var(--brand-600, #059669); }
@@ -836,7 +885,7 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 .mw-tl-right { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .mw-tl-right .tl-price { font-weight: 700; }
 
-.timeline { position: relative; padding-left: 26px; }
+.timeline { display: block; position: relative; padding-left: 26px; }
 .timeline::before {
   content: "";
   position: absolute; left: 8px; top: 4px; bottom: 4px;
@@ -853,13 +902,36 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 }
 .tl-item .tl-time { font-size: calc(12px * var(--font-scale)); color: var(--text-3); }
 .tl-item .tl-field { font-weight: 700; font-size: calc(12px * var(--font-scale)); color: var(--brand-600); text-transform: uppercase; letter-spacing: 0.04em; }
-.tl-item .tl-change { display: flex; gap: 8px; align-items: center; font-size: calc(13px * var(--font-scale)); flex-wrap: wrap; }
-.tl-item .tl-old { color: var(--danger); text-decoration: line-through; }
-.tl-item .tl-new { color: var(--success-readable, var(--success)); font-weight: 600; }
+.tl-item .tl-change { display: flex; gap: 8px; align-items: center; font-size: calc(13px * var(--font-scale)); flex-wrap: wrap; word-break: break-word; }
+.tl-item .tl-old { color: var(--danger-readable); text-decoration: line-through; word-break: break-all; overflow-wrap: anywhere; max-width: 100%; }
+.tl-item .tl-new { color: var(--success-readable, var(--success)); font-weight: 600; word-break: break-all; overflow-wrap: anywhere; max-width: 100%; }
 .tl-item .tl-user { font-size: calc(12px * var(--font-scale)); color: var(--text-2); }
 /* အစားထိုးပြီးသော (superseded) ကြော်ငြာ — timeline တွင် ဖျော့ပြမည် */
 .tl-item.tl-dim { opacity: 0.55; }
 .tl-item.tl-dim::before { background: var(--text-3); }
+/* ပြောင်းလဲမှုမှတ်တမ်း · ကြော်ငြာ/ဈေးနှုန်းသမိုင်း — ဒေါင်လိုက်ရှည်လျားမှု သက်သာစေရန် ဘေးချင်းကပ် card-grid ပုံစံ။
+   Entry တစ်ခုစီကို သီးခြား card အဖြစ် ခွဲပြီး wrap လုပ်ကာ စာသားမထပ်အောင် break-word ထားသည် */
+.timeline.tl-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
+  align-items: stretch;
+  padding-left: 0;
+}
+.timeline.tl-cards::before { display: none; }
+.timeline.tl-cards .tl-item {
+  margin: 0;
+  padding: 10px 12px;
+  padding-bottom: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  height: 100%;
+  box-sizing: border-box;
+}
+.timeline.tl-cards .tl-item::before { display: none; }
+.timeline.tl-cards .tl-item .row-between:first-child { gap: 8px; }
+.timeline.tl-cards .tl-item .tl-time { white-space: nowrap; }
 
 /* ---------- Compare ---------- */
 .compare-table { width: 100%; border-collapse: collapse; font-size: calc(13px * var(--font-scale)); table-layout: fixed; }
@@ -934,17 +1006,8 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 }
 .fill-picker input[type='color']::-webkit-color-swatch-wrapper { padding: 2px; }
 .fill-picker input[type='color']::-webkit-color-swatch { border: none; border-radius: 4px; }
-.area-readout {
-  background: var(--brand-800);
-  color: #fff;
-  border-radius: 9px;
-  padding: 9px 14px;
-  font-size: calc(13px * var(--font-scale));
-  display: flex; gap: 18px; flex-wrap: wrap; align-items: center;
-}
-.area-readout .ar { display: flex; flex-direction: column; line-height: 1.6; }
-.area-readout .ar .k { font-size: calc(11.5px * var(--font-scale)); opacity: 0.7; text-transform: uppercase; letter-spacing: 0.05em; }
-.area-readout .ar .v { font-weight: 800; font-size: calc(15.5px * var(--font-scale)); }
+/* .area-readout — map.css တွင် modern card အနေဖြင့် သတ်မှတ်ထားသည် (public + admin နှစ်ဘက်လုံး
+   MapDrawer နှင့်အတူ load ဖြစ်သောကြောင့် ဤနေရာတွင် ထပ်မထည့်ပါ) */
 .map-legend { font-size: calc(12px * var(--font-scale)); color: var(--text-2); padding: 8px 14px; background: var(--surface-2); border-top: 1px solid var(--border); }
 
 .leaflet-draw-toolbar a { background-image: url(/icons/leaflet-draw-spritesheet.png); background-size: 300px 30px; }
@@ -992,7 +1055,7 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 }
 .loc-ward-x {
   background: none; border: none; cursor: pointer;
-  color: var(--danger, #dc2626); font-size: 14px; line-height: 1;
+  color: var(--danger-readable, #dc2626); font-size: 14px; line-height: 1;
   padding: 0 2px; border-radius: 50%;
   transition: transform 0.15s, background 0.15s;
 }
@@ -1485,7 +1548,7 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 .help-note svg { width: 16px; height: 16px; flex-shrink: 0; margin-top: 2px; }
 .help-tip { background: var(--success-50); border: 1px solid #bbf7d0; color: #166534; }
 .help-tip svg { color: var(--success-readable, var(--success)); }
-.help-warn { background: var(--danger-50); border: 1px solid #fecaca; color: #b91c1c; }
+.help-warn { background: var(--danger-50); border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent); color: var(--danger-readable); }
 .help-warn svg { color: var(--danger); }
 
 @media (max-width: 900px) {
@@ -1665,6 +1728,17 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 }
 .ai-tab:hover { color: var(--brand-600, #166534); }
 .ai-tab.on { background: var(--brand, #1d4ed8); border-color: var(--brand, #1d4ed8); color: #fff; }
+/* 🏢 Users tab — Company/Agent နှင့် Admin/Staff သီးခြားပြရန် segmented filter */
+.seg-btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  background: var(--bg, #fff); border: 1px solid var(--border-2, #d4d7dd); border-radius: 10px;
+  padding: 7px 13px; font-size: calc(13px * var(--font-scale, 1)); font-weight: 600;
+  color: var(--text-2, #5b6472); cursor: pointer; transition: all 0.15s ease;
+}
+.seg-btn:hover { color: var(--brand-600, #166534); border-color: var(--brand-300, #86b98d); }
+.seg-btn.on { background: var(--brand, #1d4ed8); border-color: var(--brand, #1d4ed8); color: #fff; }
+.seg-count { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(127, 127, 127, 0.18); }
+.seg-btn.on .seg-count { background: rgba(255, 255, 255, 0.25); }
 .ai-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; }
 .ai-grid > * { min-width: 0; width: 100%; } /* grid ကလေး — ကျယ်သော table/row များက ဘောင်ကျော် (overflow) မဖြစ်စေရန် · track အပြည့် ဆန့်ရန် */
 /* AiPage ထဲက ကားဒ်အားလုံး (grid အတွင်း + အောက်က wide card များ) —
@@ -1759,7 +1833,7 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 .ai-check .ai-check-label { overflow-wrap: anywhere; }
 .ai-check:last-child { border-bottom: none; }
 .ai-check-icon { width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #fff; flex: none; }
-.ai-check-icon.ok { background: #16a34a; }
+.ai-check-icon.ok { background: var(--brand); }
 .ai-check-icon.fail { background: #dc2626; }
 .ai-check-label { font-weight: 600; font-size: 13px; }
 
@@ -1778,6 +1852,38 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 @media (max-width: 860px) { .social-content-grid { grid-template-columns: 1fr; } }
 .ai-check-icon.info { background: #d97706; }
 
+/* ---- Script Studio (AiPage) — professional script ထွက်ပုံ ---- */
+.studio-feats { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.studio-feats .chip {
+  font-size: 11.5px; font-weight: 600; line-height: 1.6;
+  background: color-mix(in srgb, var(--brand, #16a34a) 9%, transparent);
+  color: var(--brand-600, #166534);
+  border: 1px solid color-mix(in srgb, var(--brand, #16a34a) 22%, transparent);
+  border-radius: 999px; padding: 3px 10px; white-space: normal;
+}
+.dark-mode .studio-feats .chip { color: #86efac; background: rgba(74, 222, 128, 0.08); }
+.studio-out { background: linear-gradient(180deg, var(--bg, #fff), color-mix(in srgb, var(--brand, #16a34a) 3%, var(--bg, #fff))); }
+.studio-article { display: flex; flex-direction: column; gap: 10px; }
+.studio-hook {
+  margin: 0; font-size: calc(14.5px * var(--font-scale, 1)); line-height: 1.8;
+  color: var(--brand-600, #166534); font-weight: 800;
+  background: color-mix(in srgb, var(--brand, #16a34a) 8%, transparent);
+  border-left: 3px solid var(--brand, #16a34a); border-radius: 6px; padding: 8px 12px;
+}
+.dark-mode .studio-hook { color: #86efac; background: rgba(74, 222, 128, 0.08); }
+.studio-sec { margin: 4px 0 0; font-size: calc(13.5px * var(--font-scale, 1)); font-weight: 800; color: var(--text, #0f172a); }
+.studio-table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--bg, #fff); border-radius: 8px; overflow: hidden; }
+.studio-table th {
+  text-align: left; padding: 7px 10px; background: color-mix(in srgb, var(--brand, #16a34a) 10%, transparent);
+  color: var(--text-1, #0f172a); font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em;
+}
+.studio-table td { padding: 8px 10px; border-bottom: 1px solid var(--border, #e2e8f0); vertical-align: top; }
+.studio-table tbody tr:last-child td { border-bottom: none; }
+.studio-table tbody tr:hover td { background: color-mix(in srgb, var(--brand, #16a34a) 4%, transparent); }
+.studio-cta-row { display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--border-2, #cbd5e1); padding-top: 10px; }
+.studio-cta { font-size: calc(13.5px * var(--font-scale, 1)); font-weight: 700; color: var(--brand-600, #166534); line-height: 1.7; }
+.studio-hash { font-size: 12.5px; color: var(--text-2, #64748b); word-break: break-word; line-height: 1.7; }
+
 /* Dashboard — မေးမြန်းချက်အသစ် badge (အနီ · သိသာ) */
 .new-inq-badge {
   display: inline-flex; align-items: center; gap: 6px;
@@ -1792,6 +1898,7 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
   50% { box-shadow: 0 2px 16px rgba(220, 38, 38, 0.6); }
 }
 
+
 /* ============================================================
    🏪 Agent / Company Portal (Public Marketplace)
    ============================================================ */
@@ -1803,8 +1910,268 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 .portal-quota-bar { height: 6px; background: rgba(0,0,0,0.12); border-radius: 99px; overflow: hidden; }
 .portal-quota-fill { height: 100%; background: var(--primary, #14532d); border-radius: 99px; transition: width 0.3s ease; }
 .portal-quota-text { font-size: 11.5px; opacity: 0.85; margin-top: 4px; }
-.stat-card { background: var(--bg, #fff); border: 1px solid var(--border, #e2e8f0); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 4px; color: inherit; transition: transform 0.15s ease, box-shadow 0.15s ease; }
-.stat-card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0,0,0,0.08); }
-.stat-icon { font-size: 22px; }
-.stat-value { font-size: 26px; font-weight: 800; line-height: 1.1; }
-.stat-label { font-size: 13px; color: var(--muted, #64748b); }
+
+/* ================================================================
+   ✨ Modern glass layer — admin / portal (2026-09-03)
+   Topbar frosted · content area ambient brand glow · sidebar logo
+   chip glass (ပုံထဲကအတိုင်း — DB logo_bg အဖြူကိုပါ မှိန်သည်)
+   ================================================================ */
+.admin-topbar {
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  backdrop-filter: blur(14px) saturate(1.25);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--border) 55%, transparent), 0 10px 26px -22px rgba(2,6,23,0.5);
+}
+.dark-mode .admin-topbar {
+  background: color-mix(in srgb, #0d1524 74%, transparent);
+  border-bottom-color: rgba(255,255,255,0.08);
+}
+/* Content area — soft ambient glows (sidebar နှင့် ညီညွတ်) */
+.admin-main {
+  background:
+    radial-gradient(1100px 480px at 96% -14%, color-mix(in srgb, var(--brand-500) 10%, transparent), transparent 60%),
+    radial-gradient(760px 420px at -6% 112%, color-mix(in srgb, var(--brand-400) 7%, transparent), transparent 65%),
+    var(--bg);
+}
+/* Sidebar logo chip — glass (DB logo_bg white ရှိလျှင်ပါ override) */
+.sidebar-logo {
+  background: linear-gradient(145deg, rgba(255,255,255,0.40), rgba(255,255,255,0.12)) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(1.2);
+  backdrop-filter: blur(8px) saturate(1.2);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.5),
+    0 5px 16px rgba(0,0,0,0.30),
+    0 0 0 1.5px rgba(255,255,255,0.30) !important;
+}
+
+/* ============================================================
+   🏪 Agent / Company Portal dashboard — glass/modern (2026-09-03)
+   Portal (merge branch) ၏ stat-card / chart-card / table markup ကို
+   admin ၏ .icon/.value/.label CSS နှင့် ကိုက်အောင် glass ပုံစံထည့်သည် —
+    .portal scope သာ (admin /app ကို မထိ · SSR home-shell မပါသော
+   client-only route ဖြစ်၍ DOM class ထပ်ထည့်ခြင်း လုံခြုံ)
+   ============================================================ */
+.portal .stat-card {
+  background:
+    radial-gradient(120% 130% at 100% -10%, color-mix(in srgb, var(--brand) 12%, transparent), transparent 60%),
+    linear-gradient(180deg, color-mix(in srgb, var(--surface) 92%, transparent) 0%, color-mix(in srgb, var(--surface) 70%, var(--surface-2)) 100%);
+  border-color: color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 16px;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 60%, transparent),
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 18px 40px -30px rgba(2, 6, 23, 0.4);
+}
+.portal .stat-card .stat-icon {
+  position: absolute; right: 14px; top: 14px;
+  width: 40px; height: 40px; border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px; line-height: 1;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 55%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--border) 60%, transparent),
+    0 6px 14px -10px rgba(2, 6, 23, 0.3);
+}
+.portal .stat-card .stat-value {
+  font-size: calc(23px * var(--font-scale)); font-weight: 800;
+  margin: 2px 0 2px; letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  padding-right: 54px;
+}
+.portal .stat-card .stat-label {
+  font-size: calc(12.5px * var(--font-scale)); color: var(--text-3);
+  font-weight: 600; padding-right: 54px;
+}
+.portal .stat-card:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--brand) 30%, var(--border));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 65%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--brand) 20%, transparent),
+    0 24px 48px -28px color-mix(in srgb, var(--brand) 20%, rgba(2, 6, 23, 0.4));
+}
+.dark-mode .portal .stat-card {
+  background:
+    radial-gradient(120% 130% at 100% -10%, color-mix(in srgb, var(--brand) 16%, transparent), transparent 60%),
+    color-mix(in srgb, var(--surface) 76%, transparent);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 22px 48px -34px rgba(0, 0, 0, 0.7);
+}
+.dark-mode .portal .stat-card:hover {
+  border-color: color-mix(in srgb, var(--brand) 55%, rgba(255, 255, 255, 0.12));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 0 0 1px color-mix(in srgb, var(--brand) 35%, transparent),
+    0 26px 54px -30px rgba(0, 0, 0, 0.75);
+}
+.dark-mode .portal .stat-card .stat-icon {
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 0 0 1px rgba(255, 255, 255, 0.09),
+    0 6px 14px -10px rgba(0, 0, 0, 0.4);
+}
+/* chart-card (dashboard panels) — frosted, glass ring */
+.portal .chart-card {
+  background:
+    radial-gradient(900px 220px at 100% -30%, color-mix(in srgb, var(--brand) 8%, transparent), transparent 60%),
+    color-mix(in srgb, var(--surface) 92%, transparent);
+  border-color: color-mix(in srgb, var(--border) 72%, transparent);
+  border-radius: 16px;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 60%, transparent),
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 20px 46px -34px rgba(2, 6, 23, 0.4);
+}
+.dark-mode .portal .chart-card {
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 24px 54px -38px rgba(0, 0, 0, 0.8);
+}
+/* Portal tables — ယခင်က CSS လုံးဝမရှိ (bare .table) · data-table ပုံစံသို့ */
+.portal .table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: calc(13.5px * var(--font-scale));
+}
+.portal .table th {
+  text-align: left; padding: 10px 12px;
+  background: color-mix(in srgb, var(--surface-2) 85%, transparent);
+  color: var(--text-3);
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.portal .table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.portal .table tbody tr:last-child td { border-bottom: none; }
+.portal .table tbody tr:hover td {
+  background: color-mix(in srgb, var(--brand) 4%, transparent);
+}
+.portal .chart-card .table { margin-top: 4px; }
+.dark-mode .portal .table th {
+  background: color-mix(in srgb, #fff 4%, transparent);
+  color: var(--text-2);
+}
+
+/* ============================================================
+   ⚙️ Admin app (/app) dashboard — glass/modern (Track A3, 2026-09-03)
+   Portal (.portal) နှင့် တူညီသော design language — scope `.admin` သာ
+   (AdminLayout root တွင် class ထပ်ထည့်ထားသည် · SSR/home-shell မပါသော
+   client-only route ဖြစ်၍ DOM class ထပ်ထည့်ခြင်း လုံခြုံ) — stat-card ၏
+   colored icon chips (inline bg/color) ကို မထိ၊ surface သာ glass ပြောင်း
+   ============================================================ */
+.admin .stat-card {
+  background:
+    radial-gradient(120% 130% at 100% -10%, color-mix(in srgb, var(--brand) 10%, transparent), transparent 60%),
+    linear-gradient(180deg, color-mix(in srgb, var(--surface) 92%, transparent) 0%, color-mix(in srgb, var(--surface) 72%, var(--surface-2)) 100%);
+  border-color: color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 16px;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 60%, transparent),
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 18px 40px -30px rgba(2, 6, 23, 0.4);
+}
+.admin .stat-card .icon {
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 55%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--border) 50%, transparent),
+    0 6px 14px -10px rgba(2, 6, 23, 0.3);
+}
+.admin .stat-card:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--brand) 30%, var(--border));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 65%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--brand) 20%, transparent),
+    0 24px 48px -28px color-mix(in srgb, var(--brand) 20%, rgba(2, 6, 23, 0.4));
+}
+.dark-mode .admin .stat-card {
+  background:
+    radial-gradient(120% 130% at 100% -10%, color-mix(in srgb, var(--brand) 14%, transparent), transparent 60%),
+    color-mix(in srgb, var(--surface) 76%, transparent);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 22px 48px -34px rgba(0, 0, 0, 0.7);
+}
+.dark-mode .admin .stat-card .icon {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 0 0 1px rgba(255, 255, 255, 0.09),
+    0 6px 14px -10px rgba(0, 0, 0, 0.4);
+}
+.dark-mode .admin .stat-card:hover {
+  border-color: color-mix(in srgb, var(--brand) 55%, rgba(255, 255, 255, 0.12));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 0 0 1px color-mix(in srgb, var(--brand) 35%, transparent),
+    0 26px 54px -30px rgba(0, 0, 0, 0.75);
+}
+/* chart-card — frosted panels (ဒေတာ ဇယား/စာရင်း panel များ) */
+.admin .chart-card {
+  background:
+    radial-gradient(900px 220px at 100% -30%, color-mix(in srgb, var(--brand) 8%, transparent), transparent 60%),
+    color-mix(in srgb, var(--surface) 92%, transparent);
+  border-color: color-mix(in srgb, var(--border) 72%, transparent);
+  border-radius: 16px;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 60%, transparent),
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 20px 46px -34px rgba(2, 6, 23, 0.4);
+}
+.dark-mode .admin .chart-card {
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 24px 54px -38px rgba(0, 0, 0, 0.8);
+}
+/* Table wrap — glass frame (data-table header/rows မူလအတိုင်း) */
+.admin .table-wrap {
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  border-color: color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 16px;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 55%, transparent),
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 20px 46px -34px rgba(2, 6, 23, 0.4);
+}
+.dark-mode .admin .table-wrap {
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 24px 54px -38px rgba(0, 0, 0, 0.8);
+}
+/* Track A4 — admin list/filter trays (Properties · Inquiries · Reports · Sales … )
+   `.filter-bar` ကို site listing tray နှင့် ညီအောင် frosted glass ဖြစ်စေသည်။
+   Agents.jsx ကဲ့သို့ inline dashed hint bar များကို မထိပါ (inline style က အနိုင်ရသည်) */
+.admin .filter-bar {
+  background:
+    radial-gradient(900px 220px at 100% -30%, color-mix(in srgb, var(--brand) 7%, transparent), transparent 60%),
+    linear-gradient(color-mix(in srgb, #ffffff 88%, transparent) 0%, color-mix(in srgb, #f4f7fa 92%, transparent) 100%);
+  border-color: color-mix(in srgb, var(--border) 78%, transparent);
+  border-radius: 16px;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #ffffff 65%, transparent),
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 18px 42px -32px rgba(2, 6, 23, 0.35);
+}
+.dark-mode .admin .filter-bar {
+  background:
+    radial-gradient(900px 220px at 100% -30%, color-mix(in srgb, var(--brand) 10%, transparent), transparent 60%),
+    color-mix(in srgb, var(--surface) 68%, transparent);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 22px 48px -36px rgba(0, 0, 0, 0.7);
+}
+

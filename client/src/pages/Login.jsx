@@ -1,14 +1,19 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import AuthLimitNotice from '../components/AuthLimitNotice.jsx';
 import { useNavigate, Navigate, Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useSettings } from '../context/SettingsContext.jsx';
 import { useLang } from '../context/LangContext.jsx';
+import { OTP_RESEND_SECONDS } from '../lib/otpResend.js';
+// 🔐 M-11 — register CAPTCHA (Cloudflare Turnstile) — key မချိတ်ရသေးလျှင် ပိတ် (ဘာမှ မပြ)
+import TurnstileBox from '../components/TurnstileBox.jsx';
 
 // ============================================================
-// ⚙️ Staff / Admin Login
+// 🔐 Unified Login — Form တစ်ခုတည်း (Admin/Staff · ကုမ္ပဏီ/အကျိုးဆောင် · Customer)
+// Identifier — username · email · ဖုန်းနံပါတ် ဘယ်တစ်ခုမဆို ဝင်နိုင်သည်
 // Modern split-panel design: ဘယ်ဘက် brand/marketing panel ·
-// ညာဘက် login / 2FA / forgot ဖောင် (glass card · icon inputs)
+// ညာဘက် login / 2FA / forgot / register ဖောင် (glass card · icon inputs)
 // ============================================================
 
 const Icon = ({ d, size = 18, stroke = 'currentColor' }) => (
@@ -21,12 +26,15 @@ const I = {
   user: <Icon d={<><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>} />,
   building: <Icon d={<><path d="M3 21h18" /><path d="M5 21V7l7-4 7 4v14" /><path d="M9 9h1m4 0h1M9 13h1m4 0h1M9 17h1m4 0h1" /></>} />,
   mail: <Icon d={<><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" /></>} />,
+  phone: <Icon d={<><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" /></>} />,
   lock: <Icon d={<><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></>} />,
   eye: <Icon d={<><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></>} />,
   eyeOff: <Icon d={<><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><path d="m1 1 22 22" /></>} />,
   check: <Icon d={<path d="M20 6 9 17l-5-5" />} />,
-  arrow: <Icon d={<path d="M19 12H5m7 7-7-7 7-7" />} />,
 };
+
+// မြန်မာ ဖုန်းနံပါတ် စစ်ဆေးချက် — 09xxxxxxxxx / +959xxxxxxxxx (space/dash လွတ်) — phone OTP groundwork
+const myanmarPhoneOk = (v) => /^(09\d{7,9}|959\d{7,9})$/.test(String(v || '').replace(/[^0-9]/g, ''));
 
 const FIELD = ({ icon, ...rest }) => (
   <div className="pl-input">
@@ -38,49 +46,137 @@ const FIELD = ({ icon, ...rest }) => (
 const FEATURES = [
   { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>🏠</span>, title: 'Property CRM', desc: 'စာရင်း · ဓာတ်ပုံ · မြေပုံ အားလုံး တစ်နေရာတည်းတွင်' },
   { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>📊</span>, title: 'Dashboard & Reports', desc: 'ရောင်းဝယ်မှု · စာရင်းဇယားများ ချက်ချင်း ကြည့်ရန်' },
-  { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>🔐</span>, title: '2FA Security', desc: 'Authenticator / Email / Telegram နှစ်ဆင့် လုံခြုံရေး' },
-  { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>💾</span>, title: 'Encrypted Backups', desc: 'ဒေတာများကို အရန်သိမ်း၍ လုံခြုံစွာ ကာကွယ်ထား' },
+  { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>🏪</span>, title: 'ကုမ္ပဏီ/အကျိုးဆောင် Portal', desc: 'စာရင်းအသစ် တင်ခြင်း — လုံးဝ အခမဲ့' },
+  { icon: <span className="pl-feat-ic" style={{ background: 'rgba(255,255,255,.16)' }}>🗺️</span>, title: 'မြေပုံ & နေရာ', desc: 'မြေပုံပေါ်တွင် နေရာချ၍ Location ဖော်ပြပေးသည်' },
+  // လုံခြုံရေး ကတ်များ (2FA/Authenticator/Telegram…) ကို public login မှာ မပြ —
+  // အကောင့်ဝင်ရန် နည်းလမ်းအသေးစိတ်ကို ပြင်ပလူ မသိစေရန် (phishing/social-engineering လျှော့)
 ];
 
 export default function Login() {
-  const { login, completeOtp, user, loading } = useAuth();
+  const { login, completeOtp, user, loading, refreshUser } = useAuth();
   const { settings } = useSettings();
   const { t } = useLang();
   const navigate = useNavigate();
-  const [mode, setMode] = useState('login'); // login | otp | forgot
+  const [mode, setMode] = useState('login'); // login | otp | forgot | register
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [otpCode, setOtpCode] = useState('');
-  const [otpMethod, setOtpMethod] = useState('email'); // email | authenticator
+  const [otpMethod, setOtpMethod] = useState('email'); // email | authenticator | telegram | sms
+  // 🔄 OTP channel switch (SMS ⇄ Email) — server မှ ပြန်လာသော ရွေးနိုင်သော channels (SMS default account များ)
+  const [altMethods, setAltMethods] = useState([]);
+  const [otpUser, setOtpUser] = useState(''); // register-OTP flow — အတည်ပြုမည့် account
+  // 🔧 Dev-only — server က `OTP_DEV_ECHO=1` (production မဟုတ်) ဖြစ်နေလျှင် code ကို response ထဲ ပြန်ပေးသည်
+  // (mail/SMS provider မရှိသေးသော local/testing တွင် OTP screen ကို အဆုံးထိ စမ်းနိုင်ရန်) — production တွင် အမြဲ '' ဖြစ်သည်
+  const [devCode, setDevCode] = useState('');
   const [forgotEmail, setForgotEmail] = useState('');
+  const [remember, setRemember] = useState(true); // 🔖 Remember Device — OTP ပြီးရင် 30 ရက် မမေးရန် (default ဖွင့်)
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
+  // 🔄 OTP resend — countdown (30s) ကုန်မှ ပြန်ပို့ခလုတ် ဖွင့်သည် (server rate limit 30s နှင့် ကိုက်)
+  const [resendIn, setResendIn] = useState(0);
+  const [resending, setResending] = useState(false);
+  // Login lock/attempts — server မှ attempts_left / retry_after_seconds ပါသော response ကို ပြသည်
+  const [lim, setLim] = useState(null);
   const [busy, setBusy] = useState(false);
+  // register wizard — Step 1: အကောင့် · Step 2: ကုမ္ပဏီ/အေဂျင်စီ + အတည်ပြု
+  // 🎭 regType — 'agent' (default — ဦးစားပေး · ၂-ဆင့် wizard) | 'customer' (field ၃ ခုသာ)
+  const [regType, setRegType] = useState('agent');
+  const [regStep, setRegStep] = useState(1);
+  // 📧📞 Customer contact mode — 'email' | 'phone' (segmented switch — တစ်ခုတည်း ပြ)
+  const [custContact, setCustContact] = useState('email');
+  const [reg, setReg] = useState({ full_name: '', email: '', phone: '', agency_name: '', password: '' });
+  const [regShowPw, setRegShowPw] = useState(false);
+  // 🔐 M-11 — Turnstile token (invisible widget — server က siteverify ဖြင့် စစ်သည် · ပိတ်ထားလျှင် '')
+  const [captchaToken, setCaptchaToken] = useState('');
+  // login panel — live platform stats (active စာရင်း · မြို့နယ် · အကျိုးဆောင်)
+  const [stats, setStats] = useState(null);
+  useEffect(() => {
+    api.get('/api/public/summary').then((r) => setStats(r)).catch(() => {});
+  }, []);
 
-  if (!loading && user) return <Navigate to={user.role === 'agent' ? '/portal' : '/app'} replace />;
+  // 🔄 resend countdown tick — 1 စက္ကန့်လျှင် 1 လျှော့ (0 ရောက်လျှင် ရပ်)
+  const resendCounting = resendIn > 0;
+  useEffect(() => {
+    if (!resendCounting) return undefined;
+    const iv = setInterval(() => setResendIn((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(iv);
+  }, [resendCounting]);
+
+  // 🎭 customer ဝင်ထားလျှင် /account (public site) · agent → /portal · staff/admin → /app
+  if (!loading && user) return <Navigate to={user.role === 'agent' ? '/portal' : user.role === 'customer' ? '/account' : '/app'} replace />;
+
+  // 📱 phone-first register — email optional (server မှ username ကို ဖုန်းမှ ဖန်တီးသည်)
+  const emailValid = !reg.email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim());
+  // Customer — ရွေးထားသော contact mode အတိုင်း validate (email mode = email · phone mode = ဖုန်း)
+  const phoneValid = !reg.phone.trim() || !!myanmarPhoneOk(reg.phone);
+  const custValid = !!(reg.full_name.trim()
+    && (custContact === 'email'
+      ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim())
+      : myanmarPhoneOk(reg.phone))
+    && reg.password.length >= 8);
+  const step1Valid = !!(reg.full_name.trim()
+    && emailValid
+    && myanmarPhoneOk(reg.phone)
+    && reg.password.length >= 8);
+  const set = (fn) => (k) => (e) => fn((f) => ({ ...f, [k]: e.target.value }));
+
+  const applyErr = (err) => {
+    setError(err.message);
+    const d = err.data || {};
+    if (d.locked && d.retry_after_seconds) setLim({ attempts: 0, lockUntil: Date.now() + d.retry_after_seconds * 1000 });
+    else if (typeof d.attempts_left === 'number') setLim({ attempts: Math.max(0, d.attempts_left), lockUntil: null });
+    else setLim(null);
+  };
+
+  // 🎭 Role အလိုက် ပြန်ညွှန် — register flow နှင့် တစ်ပြေးညီ ဖြစ်ရမည်
+  // agent/ကုမ္ပဏီ → /portal (စာရင်း back-office) · customer → /account (website account) · ကျန် → /app
+  // (မူလက customer ကို /app သို့ ပို့မိခဲ့သည် — ဝယ်ယူသူက admin webapp ထဲ ရောက်သွားသည်)
+  const goByRole = (u) => navigate(u?.role === 'agent' ? '/portal' : u?.role === 'customer' ? '/account' : '/app');
 
   const submit = async (e) => {
     e.preventDefault();
-    setError(''); setMsg('');
+    setError(''); setMsg(''); setLim(null);
     setBusy(true);
     try {
       const res = await login(username.trim(), password);
-      if (res && res.otp_required) { setMode('otp'); setOtpMethod(res.method || 'email'); setPassword(''); return; }
-      navigate(res?.role === 'agent' ? '/portal' : '/app');
-    } catch (err) { setError(err.message); }
+      if (res && res.otp_required) { setMode('otp'); setOtpMethod(res.method || 'email'); setAltMethods(res.alt_methods || []); setDevCode(res.dev_code || ''); setPassword(''); setResendIn(OTP_RESEND_SECONDS); return; }
+      goByRole(res);
+    } catch (err) { applyErr(err); }
     finally { setBusy(false); }
   };
 
   const submitOtp = async (e) => {
     e.preventDefault();
-    setError(''); setMsg('');
+    setError(''); setMsg(''); setLim(null);
     setBusy(true);
     try {
-      await completeOtp(username.trim(), otpCode.trim());
-      navigate('/app');
-    } catch (err) { setError(err.message); setOtpCode(''); }
+      const u = await completeOtp(otpUser || username.trim(), otpCode.trim(), remember);
+      goByRole(u);
+    } catch (err) { applyErr(err); setOtpCode(''); }
     finally { setBusy(false); }
+  };
+
+  // 🔄 OTP ပြန်ပို့ / channel ရွေးပြန်ပို့ (SMS ⇄ Email switch) —
+  // server က 30s တစ်ခါသာ ခွင့်ပြုသည် — 429 ပြန်လျှင် countdown ပြန်စ · switch အောင်မြင်လျှင် label/hint အသစ် ပြောင်းပြသည်
+  const doResend = async (method) => {
+    if (resending || resendCounting) return;
+    const switching = method && method !== otpMethod;
+    setResending(true);
+    setError(''); setMsg('');
+    try {
+      const r = await api.post('/api/auth/resend-otp', { username: otpUser || username.trim(), ...(method ? { method } : {}) });
+      if (r.method) setOtpMethod(r.method);
+      setDevCode(r.dev_code || '');
+      setOtpCode('');
+      setResendIn(OTP_RESEND_SECONDS);
+      if (switching && altMethods.length) setAltMethods([r.method, ...altMethods.filter((m) => m !== r.method)]);
+      setMsg(r.method === 'sms' ? t('📱 Code ပြန်ပို့ပြီးပါပြီ — SMS ကို စစ်ပါ') : r.method === 'telegram' ? t('📱 Code ပြန်ပို့ပြီးပါပြီ — Telegram ကို စစ်ပါ') : t('📧 Code ပြန်ပို့ပြီးပါပြီ — inbox ကို စစ်ပါ'));
+    } catch (err) {
+      const d = err.data || {};
+      if (d.retry_after_seconds) setResendIn(Math.max(1, Math.ceil(d.retry_after_seconds)));
+      else applyErr(err);
+    } finally { setResending(false); }
   };
 
   const submitForgot = async (e) => {
@@ -91,9 +187,39 @@ export default function Login() {
       const res = await api.post('/api/auth/forgot-password', { email: forgotEmail.trim() });
       setMsg(res.message || t('Email ပို့ပြီးပါပြီ — inbox ကို စစ်ပါ'));
       setForgotEmail('');
-    } catch (err) { setError(err.message); }
+    } catch (err) { applyErr(err); }
     finally { setBusy(false); }
   };
+
+  const submitRegister = async (e) => {
+    e.preventDefault();
+    setError(''); setMsg(''); setBusy(true);
+    try {
+      // 🎭 regType — customer = field ၃ ခု (ဖုန်း/agency မပါ) · agent = ၂-ဆင့် wizard အပြည့်အစုံ
+      const isCust = regType === 'customer';
+      const res = await api.post('/api/auth/register', {
+        account_type: isCust ? 'customer' : 'agent',
+        full_name: reg.full_name.trim(), email: reg.email.trim(), phone: reg.phone.trim(),
+        agency_name: isCust ? '' : reg.agency_name.trim(), password: reg.password,
+        // 🔐 M-11 — gate ဖွင့်ထားလျှင် Turnstile token ပါသည် · ပိတ်ထားလျှင် '' (server က မစစ်တော့)
+        'cf-turnstile-response': captchaToken || undefined,
+      });
+      // 🔐 register_otp_enabled ဖွင့်ထားပါက — session မရသေးဘဲ OTP step ကို ပြသည်
+      // (ဖုန်းသီးသန့် အကောင့် — server မှ ဖုန်းမှ ဖန်တီးသော username ပြန်လာသည်)
+      if (res && res.otp_required && res.register_otp) {
+        setOtpStepUser(res.username || reg.email.trim() || `u${reg.phone.replace(/[^0-9]/g, '')}`);
+        setMode('otp'); setOtpMethod(res.method || 'email'); setAltMethods(res.alt_methods || []); setDevCode(res.dev_code || ''); setRemember(false); setResendIn(OTP_RESEND_SECONDS);
+        setError(''); setMsg('');
+        return;
+      }
+      // register က auto-login session cookie ထားပြီးသား — user state ကို /me မှ ပြန်ဖတ် (stale redirect ရှောင်)
+      const u = await refreshUser();
+      // 🎭 customer → /account (bell + saved searches) · agent → /portal (listing back-office)
+      navigate(u?.role === 'customer' ? '/account' : '/portal');
+    } catch (err) { applyErr(err); }
+    finally { setBusy(false); }
+  };
+  const setOtpStepUser = (u) => setOtpUser(u);
 
   const h1 = settings?.company_name || 'အိမ်ခြံမြေစနစ်';
 
@@ -110,14 +236,16 @@ export default function Login() {
         <aside className="pl-brand">
           <div className="pl-brand-top">
             <div className="pl-logo">
-              {settings?.logo ? <img src={settings.logo} alt={`${h1} logo`} /> : <img src="/icons/umtk-logo.png" alt={`${h1} logo`} />}
+              {settings?.logo
+                ? <img src={settings.logo} alt="logo" />
+                : <img src="/icons/umtk-logo.png" alt={settings?.company_name || 'UMTK Real Estate'} />}
             </div>
             <div className="pl-brand-name">{h1}</div>
           </div>
 
-          <h1 className="pl-brand-h">⚙️ {t('Staff / Admin Portal')}</h1>
+          <h1 className="pl-brand-h">🔐 {t('ဝင်ရန်')}</h1>
           <p className="pl-brand-sub">
-            {t('သင့်အဖွဲ့၏ စီမံခန့်ခွဲမှု — စာရင်း၊ ဈေးနှုန်း၊ ဖောက်သည်၊ ဘဏ်စာရင်းများကို တစ်နေရာတည်းတွင် ထိန်းချုပ်ပါ')}
+            {t('စီမံခန့်ခွဲသူ · ကုမ္ပဏီ/အကျိုးဆောင် · ဝယ်ယူသူ အားလုံး အတွက် — Email၊ ဖုန်းနံပါတ် (သို့) Username ဖြင့် ဝင်ပါ')}
           </p>
 
           <div className="pl-feats">
@@ -125,37 +253,47 @@ export default function Login() {
               <div key={f.title} className="pl-feat">
                 {f.icon}
                 <div>
-                  <div className="pl-feat-title">{f.title}</div>
-                  <div className="pl-feat-desc">{f.desc}</div>
+                  <div className="pl-feat-title">{t(f.title)}</div>
+                  <div className="pl-feat-desc">{t(f.desc)}</div>
                 </div>
               </div>
             ))}
           </div>
+
+          {stats && (
+            <div className="pl-stats">
+              <div className="pl-stat"><b>{(stats.properties ?? 0).toLocaleString()}</b><span>🏠 {t('လုပ်ဆောင်နေသော စာရင်း')}</span></div>
+              <div className="pl-stat"><b>{(stats.townships ?? 0).toLocaleString()}</b><span>📍 {t('မြို့နယ်များ')}</span></div>
+              <div className="pl-stat"><b>{(stats.agents ?? 0).toLocaleString()}</b><span>🏪 {t('အကျိုးဆောင်များ')}</span></div>
+            </div>
+          )}
 
           <div className="pl-trust">
             <span className="pl-trust-chip">✅ {t('လိုင်စင်ရ ဝန်ဆောင်မှု')}</span>
             <span className="pl-trust-chip">🔒 {t('လုံခြုံသော အကောင့်')}</span>
             <span className="pl-trust-chip">🇲🇲 {t('မြန်မာ/English')}</span>
           </div>
-
-          <Link to="/portal/login" className="pl-back">{I.arrow} {t('🏪 Agent/Company အတွက်')}</Link>
         </aside>
 
         {/* ─── Right: form panel ─── */}
         <section className="pl-form">
           <h2 className="pl-form-h">
-            {mode === 'otp' ? t('🔐 နှစ်ဆင့် အတည်ပြုချက်') : mode === 'forgot' ? t('🔑 စကားဝှက် ပြန်လည်သတ်မှတ်ရန်') : t('⚙️ Staff / Admin ဝင်ရန်')}
+            {mode === 'otp' ? t('🔐 နှစ်ဆင့် အတည်ပြုချက်')
+              : mode === 'forgot' ? t('🔑 စကားဝှက် ပြန်လည်သတ်မှတ်ရန်')
+              : mode === 'register' ? t('အကောင့်အသစ် ဖွင့်မည်')
+              : t('⚙️ ဝင်ရန်')}
           </h2>
 
           {error && <div className="pl-error">⚠️ {error}</div>}
-          {msg && <div className="pl-error" style={{ color: 'var(--success, #16a34a)' }}>✅ {msg}</div>}
+          <AuthLimitNotice lim={lim} onExpire={() => setLim(null)} />
+          {msg && <div className="pl-error" style={{ color: 'var(--success-readable, var(--success, #16a34a))' }}>✅ {msg}</div>}
 
-          <form onSubmit={mode === 'otp' ? submitOtp : mode === 'forgot' ? submitForgot : submit} noValidate>
+          <form onSubmit={mode === 'otp' ? submitOtp : mode === 'forgot' ? submitForgot : mode === 'register' ? submitRegister : submit} noValidate>
             {mode === 'login' && (
               <>
                 <div className="field">
-                  <label htmlFor="login-username">{t('အသုံးပြုသူအမည်')}</label>
-                  <FIELD icon={I.user} id="login-username" className="input" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus autoComplete="username" placeholder="username" />
+                  <label htmlFor="login-username">{t('Email · ဖုန်းနံပါတ် · Username')}</label>
+                  <FIELD icon={I.user} id="login-username" className="input" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus autoComplete="username" placeholder={t('you@company.com · 09xxx · admin')} />
                 </div>
                 <div className="field">
                   <label htmlFor="login-password">{t('စကားဝှက်')}</label>
@@ -167,20 +305,20 @@ export default function Login() {
                     </button>
                   </div>
                 </div>
-                <button className="pl-btn" disabled={busy || !username || !password} type="submit">
-                  {busy ? t('ဝင်ရောက်နေသည်…') : <>{t('ဝင်မည်')} {I.arrow}</>}
+                <button className="pl-btn" disabled={busy || !!lim?.lockUntil || !username || !password} type="submit">
+                  {busy ? t('ဝင်ရောက်နေသည်…') : t('ဝင်မည်')}
                 </button>
-                <div style={{ textAlign: 'center', marginTop: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
                   <button type="button" className="btn-link" onClick={() => { setMode('forgot'); setError(''); setMsg(''); }}>{t('🔑 စကားဝှက် မေ့နေပါသလား?')}</button>
                 </div>
-                {/* 🔐 default credentials hint ကို ဖယ်ထားသည် — login page ပေါ်တွင် password မဖော်ပြ (security) */}
               </>
             )}
 
             {mode === 'otp' && (
               <>
+                {otpUser && <p className="text-sm muted" style={{ marginTop: 0 }}>{t('📋 အကောင့်ဖွင့်ရန် နီးစပ်ပါပြီ')} — <b>{otpUser}</b>. {otpMethod === 'sms' ? t('📱 ဖုန်းနံပါတ်သို့ SMS ပို့ထားသော code ကို ထည့်ပြီး အကောင့် အတည်ပြုပါ') : t('Email ထဲပါ code ကို ထည့်ပြီး အကောင့် အတည်ပြုပါ')}</p>}
                 <div className="field">
-                  <label htmlFor="login-otp">{otpMethod === 'authenticator' ? t('🔐 ဖုန်းထဲက Authenticator App မှ Code (6 လုံး) သို့မဟုတ် Backup Code') : otpMethod === 'telegram' ? t('📱 Telegram သို့ ပို့ထားသော Code (6 လုံး)') : t('🔐 Email သို့ ပို့ထားသော Code (6 လုံး)')}</label>
+                  <label htmlFor="login-otp">{otpMethod === 'authenticator' ? t('🔐 ဖုန်းထဲက Authenticator App မှ Code (6 လုံး) သို့မဟုတ် Backup Code') : otpMethod === 'telegram' ? t('📱 Telegram သို့ ပို့ထားသော Code (6 လုံး)') : otpMethod === 'sms' ? t('📱 ဖုန်းနံပါတ်သို့ SMS ပို့ထားသော Code (6 လုံး)') : t('🔐 Email သို့ ပို့ထားသော Code (6 လုံး)')}</label>
                   <input id="login-otp" className="input mono" style={{ letterSpacing: 5, textAlign: 'center', fontSize: 22 }} value={otpCode}
                     onChange={(e) => {
                       // Authenticator: TOTP (6 digit) သို့မဟုတ် Backup code (10 alnum) — နှစ်မျိုးလုံး လက်ခံ
@@ -190,17 +328,56 @@ export default function Login() {
                       setOtpCode(v);
                     }} autoFocus inputMode={otpMethod === 'authenticator' ? 'text' : 'numeric'} autoCapitalize="characters" />
                 </div>
-                <button className="pl-btn" disabled={busy || otpCode.length < 6} type="submit">
-                  {busy ? t('စစ်နေသည်…') : <>{t('✅ အတည်ပြုမည်')} {I.arrow}</>}
+                <button className="pl-btn" disabled={busy || !!lim?.lockUntil || otpCode.length < 6} type="submit">
+                  {busy ? t('စစ်နေသည်…') : t('✅ အတည်ပြုမည်')}
                 </button>
+                {/* 🔧 Dev-only hint — server မှ dev_code ပြန်လာလျှင်သာ ပေါ်သည် (OTP_DEV_ECHO=1 · production တွင် ဘယ်တော့မှ မပေါ်) */}
+                {devCode && (
+                  <div className="login-hint" style={{ background: 'rgba(245,158,11,.12)', border: '1px solid rgba(245,158,11,.4)', borderRadius: 10, padding: '8px 12px', marginTop: 10 }}>
+                    🔧 {t('Dev mode — OTP code:')} <b className="mono" style={{ letterSpacing: 3 }}>{devCode}</b>
+                  </div>
+                )}
+                {/* 🔄 Resend + SMS ⇄ Email switch — SMS/Telegram/Email OTP အတွက်သာ (Authenticator ကို ပြန်ပို့စရာ မလို) */}
+                {otpMethod !== 'authenticator' && (
+                  <div style={{ textAlign: 'center', marginTop: 10, fontSize: 13 }}>
+                    {resendCounting ? (
+                      <span className="muted">🔄 {t('Code ပြန်ပို့ရန်')} <b>{resendIn}s</b></span>
+                    ) : (
+                      <button type="button" className="btn-link" disabled={resending} onClick={() => doResend()}>
+                        {resending ? t('ပို့နေသည်…') : t('🔄 Code မရောက်ပါက ပြန်ပို့မည်')}
+                      </button>
+                    )}
+                    {/* SMS ⇄ Email switch — server က ရွေးခွင့်ပေးထားသော channel များ (SMS default account များ) */}
+                    {altMethods.length > 1 && (
+                      <div style={{ marginTop: 6 }}>
+                        {altMethods.includes('email') && otpMethod !== 'email' && (
+                          <button type="button" className="btn-link" disabled={resending || resendCounting} onClick={() => doResend('email')}>
+                            📧 {t('Email ဖြင့် ပြန်ပို့မည်')}
+                          </button>
+                        )}
+                        {altMethods.includes('sms') && otpMethod !== 'sms' && (
+                          <button type="button" className="btn-link" disabled={resending || resendCounting} onClick={() => doResend('sms')}>
+                            📱 {t('SMS ဖြင့် ပြန်ပို့မည်')}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+                <label className="login-hint" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', marginTop: 12 }}>
+                  <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} style={{ width: 16, height: 16, accentColor: 'var(--brand)' }} />
+                  <span>{t('🔖 Device ကို မှတ်ထားမည် — နောက်တစ်ကြိမ် OTP မမေးတော့ပါ (30 ရက်)')}</span>
+                </label>
                 <div style={{ textAlign: 'center', marginTop: 12 }}>
-                  <button type="button" className="btn-link" onClick={() => { setMode('login'); setError(''); setMsg(''); }}>{t('← ပြန်ဝင်ရန်')}</button>
+                  <button type="button" className="btn-link" onClick={() => { setMode('login'); setOtpUser(''); setError(''); setMsg(''); setResendIn(0); setAltMethods([]); setDevCode(''); }}>{t('← ပြန်ဝင်ရန်')}</button>
                 </div>
                 <div className="login-hint">
                   {otpMethod === 'authenticator'
                     ? 'ဖုန်းထဲက Authenticator App ကို ဖွင့်ပြီး လက်ရှိ code ကို ရိုက်ပါ (30 စက္ကန့်တစ်ခါ ပြောင်းသည်) — ဖုန်းပျောက်လျှင် သိမ်းထားသော Backup Code (10 လုံး) ရိုက်နိုင်သည်'
                     : otpMethod === 'telegram'
                     ? 'Telegram Bot ထံမှ ပို့ထားသော Code ကို ရိုက်ပါ · ၅ မိနစ်အတွင်း သုံးပါ'
+                    : otpMethod === 'sms'
+                    ? 'ဖုန်းနံပါတ်သို့ SMS ပို့ထားသော Code ကို ရိုက်ပါ · ၅ မိနစ်အတွင်း သုံးပါ — Code မရောက်ပါက အောက်မှ "Code ပြန်ပို့မည်" ဖြင့် ပြန်တောင်းနိုင်သည်'
                     : 'Code မရောက်ရင် inbox / spam ကို စစ်ပါ · ၅ မိနစ်အတွင်း သုံးပါ'}
                 </div>
               </>
@@ -213,7 +390,7 @@ export default function Login() {
                   <FIELD icon={I.mail} id="login-forgot" className="input" type="email" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} placeholder="you@example.com" autoFocus />
                 </div>
                 <button className="pl-btn" disabled={busy || !forgotEmail} type="submit">
-                  {busy ? t('ပို့နေသည်…') : <>{t('📧 Reset Link ပို့မည်')} {I.arrow}</>}
+                  {busy ? t('ပို့နေသည်…') : t('📧 Reset Link ပို့မည်')}
                 </button>
                 <div style={{ textAlign: 'center', marginTop: 12 }}>
                   <button type="button" className="btn-link" onClick={() => { setMode('login'); setError(''); setMsg(''); }}>{t('← ဝင်ရန်')}</button>
@@ -222,10 +399,179 @@ export default function Login() {
               </>
             )}
 
+            {mode === 'register' && (
+              <>
+                {/* 🎭 အကောင့်အမျိုးအစား — Customer (default · ဖောက်သည် အများစု) / Agent */}
+                <div className="pl-acct-types" role="radiogroup" aria-label={t('အကောင့်အမျိုးအစား')}>
+                  <button type="button" role="radio" aria-checked={regType === 'agent'}
+                    className={`pl-acct-type${regType === 'agent' ? ' active' : ''}`}
+                    onClick={() => { setRegType('agent'); setRegStep(1); setError(''); }}>
+                    <span className="pl-acct-ic">🏪</span>
+                    <span className="pl-acct-name">{t('ကုမ္ပဏီ / အကျိုးဆောင်')}</span>
+                    <span className="pl-acct-desc">{t('စာရင်းတင်ရန် — Portal အသုံးပြုသည်')}</span>
+                  </button>
+                  <button type="button" role="radio" aria-checked={regType === 'customer'}
+                    className={`pl-acct-type${regType === 'customer' ? ' active' : ''}`}
+                    onClick={() => { setRegType('customer'); setError(''); }}>
+                    <span className="pl-acct-ic">👤</span>
+                    <span className="pl-acct-name">{t('ဝယ်သူ / ငှားသူ')}</span>
+                    <span className="pl-acct-desc">{t('စာရင်းကြည့် · ❤️ သိမ်း · 🔔 အကြောင်းကြားချက်')}</span>
+                  </button>
+                </div>
+
+                {regType === 'customer' ? (
+                  /* ─── Customer — field ၃ ခု (စက္ကန့် ၃၀) ─── */
+                  <form onSubmit={submitRegister}>
+                    {/* 📧📞 Contact mode — Email / ဖုန်း ရွေးအရင် · ပြီးမှ အမည် (label မလို — toggle က ကိုယ်စား ပြ) */}
+                    <div className="pl-contact-toggle" role="tablist" aria-label={t('ဆက်သွယ်ရန်')}>
+                      <button type="button" role="tab" aria-selected={custContact === 'email'}
+                        className={`pl-contact-opt${custContact === 'email' ? ' active' : ''}`}
+                        onClick={() => setCustContact('email')}>
+                        {I.mail} {t('Email')}
+                      </button>
+                      <button type="button" role="tab" aria-selected={custContact === 'phone'}
+                        className={`pl-contact-opt${custContact === 'phone' ? ' active' : ''}`}
+                        onClick={() => setCustContact('phone')}>
+                        {I.phone} {t('ဖုန်းနံပါတ်')}
+                      </button>
+                    </div>
+                    {custContact === 'email' ? (
+                      <div className="field">
+                        <label htmlFor="pl-c-email">{t('Email')} *</label>
+                        <FIELD icon={I.mail} id="pl-c-email" className="input" type="email" value={reg.email} onChange={set(setReg)('email')} autoFocus autoComplete="email" placeholder="you@example.com" />
+                        {reg.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim()) && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('Email မှန်ကန်စွာ ထည့်ပါ')}</div>}
+                      </div>
+                    ) : (
+                      <div className="field">
+                        <label htmlFor="pl-c-phone">{t('ဖုန်းနံပါတ်')} *</label>
+                        <FIELD icon={I.phone} id="pl-c-phone" className="input" type="tel" value={reg.phone} onChange={set(setReg)('phone')} autoFocus autoComplete="tel" placeholder="09xxxxxxxxx" />
+                        {reg.phone && !phoneValid && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('ဖုန်းနံပါတ် မှန်ကန်စွာ ထည့်ပါ — 09xxxxxxxxx သို့မဟုတ် +959xxxxxxxxx')}</div>}
+                      </div>
+                    )}
+                    <div className="field">
+                      <label htmlFor="pl-c-name">{t('အမည် (အပြည့်အစုံ)')} *</label>
+                      <FIELD icon={I.user} id="pl-c-name" className="input" value={reg.full_name} onChange={set(setReg)('full_name')} autoComplete="name" placeholder={t('ဦးမောင်မောင်')} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="pl-c-password">{t('စကားဝှက် (အနည်းဆုံး 8 လုံး)')} *</label>
+                      <div className="pl-input">
+                        <span className="pl-input-icon">{I.lock}</span>
+                        <input id="pl-c-password" type={regShowPw ? 'text' : 'password'} value={reg.password} onChange={set(setReg)('password')} autoComplete="new-password" placeholder="••••••••" />
+                        <button type="button" className="pl-eye" onClick={() => setRegShowPw(!regShowPw)} aria-label={regShowPw ? t('စကားဝှက် ဖွက်ရန်') : t('စကားဝှက် ပြရန်')}>
+                          {regShowPw ? I.eyeOff : I.eye}
+                        </button>
+                      </div>
+                    </div>
+                    <button type="submit" className="pl-btn" disabled={!custValid || busy}>
+                      {busy ? '⏳ …' : t('📝 အကောင့်ဖွင့်မည်')}
+                    </button>
+                    <div className="pl-terms">
+                      {I.check} {t('အခမဲ့ — စက္ကန့် ၃၀ အတွင်း ပြီးမည်')}
+                    </div>
+                    {/* 🔐 M-11 — Turnstile (invisible) */}
+                    <TurnstileBox onToken={setCaptchaToken} />
+                  </form>
+                ) : (
+                /* ─── Agent — ၂-ဆင့် wizard (ယခင်အတိုင်း) ─── */
+                  <>
+                {/* Step indicator */}
+                <div className="pl-steps">
+                  <button type="button" aria-current={regStep === 1 ? 'step' : undefined}
+                    className={`pl-step${regStep === 1 ? ' active' : ''}${regStep > 1 ? ' done' : ''}`}
+                    onClick={() => { if (regStep > 1) setRegStep(1); }}>
+                    <span className="pl-step-num">{regStep > 1 ? I.check : '1'}</span>
+                    {t('အကောင့် အချက်အလက်')}
+                  </button>
+                  <span className={`pl-step-bar${regStep > 1 ? ' on' : ''}`} />
+                  <button type="button" aria-current={regStep === 2 ? 'step' : undefined}
+                    className={`pl-step${regStep === 2 ? ' active' : ''}`}
+                    onClick={() => { if (step1Valid) setRegStep(2); }}>
+                    <span className="pl-step-num">2</span>
+                    {t('ကုမ္ပဏီ & အတည်ပြု')}
+                  </button>
+                </div>
+
+                {regStep === 1 ? (
+                  <>
+                    <div className="field">
+                      <label htmlFor="pl-r-name">{t('အမည် (အပြည့်အစုံ)')} *</label>
+                      <FIELD icon={I.user} id="pl-r-name" className="input" value={reg.full_name} onChange={set(setReg)('full_name')} autoFocus autoComplete="name" placeholder={t('ဦးမောင်မောင်')} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="pl-r-email">{t('Email')} <span className="muted text-xs">({t('မလိုအပ် — ဖုန်းနံပါတ်ဖြင့်လည်း အကောင့်ဖွင့်နိုင်သည်')})</span></label>
+                      <FIELD icon={I.mail} id="pl-r-email" className="input" type="email" value={reg.email} onChange={set(setReg)('email')} autoComplete="email" placeholder="you@company.com" />
+                      {reg.email && !emailValid && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('Email မှန်ကန်စွာ ထည့်ပါ')}</div>}
+                    </div>
+                    <div className="field">
+                      <label htmlFor="pl-r-phone">{t('ဖုန်းနံပါတ်')} *</label>
+                      <FIELD icon={I.phone} id="pl-r-phone" className="input" value={reg.phone} onChange={set(setReg)('phone')} autoComplete="tel" placeholder="09xxxxxxxxx" />
+                      {reg.phone && !myanmarPhoneOk(reg.phone) && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('ဖုန်းနံပါတ် မှန်ကန်စွာ ထည့်ပါ — 09xxxxxxxxx သို့မဟုတ် +959xxxxxxxxx')}</div>}
+                    </div>
+                    <div className="field">
+                      <label htmlFor="pl-r-password">{t('စကားဝှက် (အနည်းဆုံး 8 လုံး)')} *</label>
+                      <div className="pl-input">
+                        <span className="pl-input-icon">{I.lock}</span>
+                        <input id="pl-r-password" type={regShowPw ? 'text' : 'password'} value={reg.password} onChange={set(setReg)('password')} autoComplete="new-password" placeholder="••••••••" />
+                        <button type="button" className="pl-eye" onClick={() => setRegShowPw(!regShowPw)} aria-label={regShowPw ? t('စကားဝှက် ဖွက်ရန်') : t('စကားဝှက် ပြရန်')}>
+                          {regShowPw ? I.eyeOff : I.eye}
+                        </button>
+                      </div>
+                    </div>
+                    <button type="button" className="pl-btn" disabled={!step1Valid} onClick={() => setRegStep(2)}>
+                      {t('ဆက်မည်')}
+                    </button>
+                    <div className="pl-terms">
+                      {I.check} {t('စာရင်းတင်ခြင်း လုံးဝ အခမဲ့ (အကန့်အသတ်မဲ့)')}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm muted" style={{ marginTop: 0 }}>{t('သင့်အချက်အလက်များ မှန်ကန်ကြောင်း ပြန်စစ်ပြီး အကောင့်ဖွင့်ပါ')}</p>
+                    <div className="acct-rows" style={{ marginBottom: 14 }}>
+                      <div className="acct-row"><span className="acct-row-lb">{t('အမည်')}</span><b>{reg.full_name}</b></div>
+                      <div className="acct-row"><span className="acct-row-lb">Email</span><b>{reg.email || '—'}</b></div>
+                      <div className="acct-row"><span className="acct-row-lb">{t('ဖုန်း')}</span><b>{reg.phone}</b></div>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="pl-r-agency">{t('ကုမ္ပဏီ/အေဂျင်စီ အမည် (မဖြစ်မနေ မလို)')}</label>
+                      <FIELD icon={I.building} id="pl-r-agency" className="input" value={reg.agency_name} onChange={set(setReg)('agency_name')} autoComplete="organization" placeholder="Myanmar Golden Realty" />
+                      <div className="hint text-xs muted" style={{ marginTop: 4 }}>{t('မထည့်ပါကလည်း ရသည် — နောက်မှ Portal Settings တွင် ပြင်နိုင်သည်')}</div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button type="button" className="btn btn-outline" style={{ flex: '1 1 110px' }} onClick={() => setRegStep(1)}>{t('← နောက်သို့')}</button>
+                      <button className="pl-btn" style={{ flex: '2 1 auto' }} disabled={busy} type="submit">
+                        {busy ? '⏳ …' : t('📝 အကောင့်ဖွင့်ပြီး ဝင်မည်')}
+                      </button>
+                    </div>
+                    {/* 🔐 M-11 — Turnstile (invisible) — keys မချိတ်ရသေးလျှင် ဘာမှ မပြ */}
+                    <TurnstileBox onToken={setCaptchaToken} />
+                    <div className="pl-terms">
+                      {I.check} {t('အကောင့်ဖွင့်ပြီးသည်နှင့် ချက်ချင်း စာရင်းတင်နိုင်သည်')}
+                    </div>
+                  </>
+                )}
+                  </>
+                )}
+              </>
+            )}
+
             <div className="pl-note">
               <Link to="/" className="pl-note-link">🏠 {t('Website ပင်မစာမျက်နှာ')}</Link>
-              <span>·</span>
-              <Link to="/portal/login" className="pl-note-link">{t('🏪 Agent/Company အကောင့်')}</Link>
+              {mode !== 'register' ? (
+                <>
+                  <span>·</span>
+                  <button type="button" className="pl-note-link" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }} onClick={() => { setMode('register'); setRegStep(1); setError(''); setMsg(''); }}>
+                    {t('အကောင့်အသစ် ဖွင့်မည်')}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span>·</span>
+                  <button type="button" className="pl-note-link" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }} onClick={() => { setMode('login'); setRegStep(1); setError(''); setMsg(''); }}>
+                    {t('အကောင့်ရှိပြီးသား — ဝင်ရန်')}
+                  </button>
+                </>
+              )}
             </div>
           </form>
         </section>

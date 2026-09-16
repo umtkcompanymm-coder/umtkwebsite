@@ -1,0 +1,74 @@
+# Dependabot — automated dependency update PRs
+#
+# 3 npm ecosystems (separate lockfiles — root holds shared/ zod, server = Express app,
+# client = Vite/React app). Minor + patch updates are grouped per-ecosystem so a batch
+# of safe bumps arrives as ONE PR; major bumps always get their own PR (breaking risk).
+#
+# NOTE: npm audit --audit-level=low runs in CI on every PR (.github/workflows/ci.yml
+# → npm-audit job), so each Dependabot PR is automatically verified for vulnerabilities.
+version: 2
+
+updates:
+  # Repo root — shared/ schemas (zod)
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:30"
+      timezone: Asia/Yangon
+    groups:
+      minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - "minor"
+          - "patch"
+    open-pull-requests-limit: 10
+
+  # Server — Express backend
+  - package-ecosystem: npm
+    directory: "/server"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:30"
+      timezone: Asia/Yangon
+    groups:
+      minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - "minor"
+          - "patch"
+    open-pull-requests-limit: 10
+
+  # Client — React/Vite frontend
+  - package-ecosystem: npm
+    directory: "/client"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:30"
+      timezone: Asia/Yangon
+    groups:
+      minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - "minor"
+          - "patch"
+    open-pull-requests-limit: 10
+
+  # GitHub Actions — keep workflow action versions fresh (actions/checkout, setup-node…)
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:30"
+      timezone: Asia/Yangon
+    groups:
+      actions-minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - "minor"
+          - "patch"
+    open-pull-requests-limit: 5

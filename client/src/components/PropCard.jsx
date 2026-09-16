@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { timeAgoShort, thumbUrl } from '../api.js';
 import { TYPE_LABELS, priceText, areaText } from './Labels.jsx';
@@ -7,25 +7,16 @@ import { useSettings } from '../context/SettingsContext.jsx';
 import { useLang } from '../context/LangContext.jsx';
 import ImgFallback from './ImgFallback.jsx';
 import { useFavorites } from '../hooks/useFavorites.js';
+import ShareMenu from './ShareMenu.jsx';
+import { IconPin, IconRuler, IconNav, IconBed, IconBath, IconDoc, IconClock } from './Icons.jsx';
 
-// ⭐ ထိပ်တန်း ကြော်ငြာ သက်တမ်း countdown — ကျန်ရှိသည့် ရက်/နာရီ/မိနစ်ကို ပြသည် (တစ်မိနစ်တိုင်း refresh)
-// featured_until ရှိသော စာရင်းများ (PropCard ကို ကတ်တိုင်း သုံးသည် — website featured section + စာရင်းစာမျက်နှာ အကုန်)
-function FeaturedCountdown({ until }) {
-  const { t } = useLang();
-  const [, force] = useState(0);
-  useEffect(() => {
-    const iv = setInterval(() => force((x) => x + 1), 60 * 1000);
-    return () => clearInterval(iv);
-  }, []);
-  const left = new Date(until).getTime() - Date.now();
-  if (left <= 0) return null;
-  const d = Math.floor(left / 864e5);
-  const h = Math.floor((left % 864e5) / 36e5);
-  const m = Math.floor((left % 36e5) / 6e4);
-  return (
-    <span className="pc-ft-left">⏳ {d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`} {t('ကျန်')}</span>
-  );
-}
+// Meta icon + စာသား — emoji အစား crisp SVG (OS ပေါ်မူတည်၍ ပုံစံမပြောင်း)
+const Meta = ({ Icon: MetaIcon, title, children }) => (
+  <span title={title}>
+    <MetaIcon width={13} height={13} aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: 3 }} />
+    {children}
+  </span>
+);
 
 function PropCard({ p }) {
   const { settings } = useSettings() || {};
@@ -43,11 +34,11 @@ function PropCard({ p }) {
   const call = String(s.phone || '').trim();
   const { has, toggle } = useFavorites();
   const fav = has(p.id);
-  // ⭐ ထိပ်တန်း ကြော်ငြာ — featured_until အနာဂတ်ဖြစ်လျှင် featured (admin list ၏ computed featured မပါလာလျှင်လည်း အလုပ်လုပ်ရန်)
-  const featured = p.featured === true || (p.featured_until && new Date(p.featured_until).getTime() > Date.now());
   // Company Logo overlay — ပုံပြချိန် ထောင့်မှာ (photo_watermark ဖွင့်ထားမှ) — upload ချိန်တွင်
   // ဖိုင်ထဲ မရိုက်တော့ပါ · download ချိန်တွင်သာ server က ဖိုင်ထဲ ရိုက်သည်
   const wmOn = String(s.photo_watermark ?? '1') !== '0';
+  // featured — neon/gold border ကပင် premium ကို ပြပြီးဖြစ်၍ စာသားပါ badge မလို — ထောင့်တွင် ⭐ သာ
+  const featuredActive = p.featured_until && new Date(p.featured_until) > new Date();
   return (
     <div className="prop-card" onClick={() => (window.location.href = `/properties/${p.id}`)}>
       <div className="pc-img">
@@ -58,17 +49,29 @@ function PropCard({ p }) {
             if (el.naturalHeight > el.naturalWidth * 1.05) setPortrait(true);
           }} />
         {s.logo && wmOn && <img className="wm-logo tr" src={s.logo} alt="" aria-hidden="true" />}
+        {featuredActive && <span className="pc-star" title={t('ထိပ်တန်း')} aria-hidden="true">⭐</span>}
         <span className={`pc-badge ${p.purpose === 'rent' ? 'rent' : ''}`}>
           {p.purpose === 'rent' ? t('ငှားရန်') : p.purpose === 'both' ? t('ရောင်း/ငှား') : t('ရောင်းရန်')}
         </span>
-        {featured && <span className="pc-badge pc-badge-featured">⭐ {t('ထိပ်တန်း')}</span>}
-        {featured && p.featured_until && <FeaturedCountdown until={p.featured_until} />}
         <button type="button" className={`pc-fav ${fav ? 'on' : ''}`}
           title={fav ? t('စိတ်ကြိုက်မှ ဖယ်မည်') : t('သိမ်းထားမည်')}
           aria-label={fav ? t('စိတ်ကြိုက်မှ ဖယ်မည်') : t('သိမ်းထားမည်')}
           onClick={(e) => { e.stopPropagation(); toggle(p.id); }}>
-          {fav ? '❤️' : '🤍'}
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"
+            fill={fav ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.9"
+            strokeLinecap="round" strokeLinejoin="round">
+            <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.29 1.51 4.04 3 5.5l7 7Z"/>
+          </svg>
         </button>
+        <ShareMenu url={`${window.location.origin}/properties/${p.id}`} title={p.title}
+          trigger={
+            <button type="button" className="pc-share" title={t('မျှဝေရန်')} aria-label={t('မျှဝေရန်')}>
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
+                <path d="M8.59 13.51l6.83 3.98M15.41 6.51l-6.82 3.98" />
+              </svg>
+            </button>
+          } />
         {wa && (
           <a className="pc-wa" href={`https://wa.me/${wa}?text=${encodeURIComponent(chatMessage(s, p))}`}
             target="_blank" rel="noreferrer" title={t('WhatsApp ဖြင့် ချက်ချင်း မေးမြန်းရန်')}
@@ -79,20 +82,35 @@ function PropCard({ p }) {
         {call && (
           <a className="pc-call" href={`tel:${call}`} title={t('ဖုန်းခေါ်ရန်')}
             onClick={(e) => e.stopPropagation()}>
-            📞
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92Z"/>
+            </svg>
           </a>
         )}
       </div>
       <div className="pc-body">
         <Link to={`/properties/${p.id}`} className="pc-title">{p.title}</Link>
-        <div className="pc-loc">📍 {[p.township, p.ward_village, p.region].filter(Boolean).join(', ') || t('နေရာမဖော်ပြရသေး')}</div>
+        <div className="pc-loc">
+          <Meta Icon={IconPin} title={t('နေရာ')}>{[p.township, p.ward_village, p.region].filter(Boolean).join(', ') || t('နေရာမဖော်ပြရသေး')}</Meta>
+          {p.latitude && p.longitude && (
+            <a className="pc-nav" href={`https://www.google.com/maps/dir/?api=1&destination=${Number(p.latitude)},${Number(p.longitude)}`}
+              target="_blank" rel="noreferrer" title={t('Google Maps လမ်းကြောင်းပြ (Navigate)')}
+              aria-label={t('Google Maps လမ်းကြောင်းပြ')}
+              onClick={(e) => e.stopPropagation()}>
+              <IconNav width={15} height={15} aria-hidden="true" />
+            </a>
+          )}
+        </div>
         <div className="pc-price">{priceText(p)}</div>
-        <div className="pc-area">📐 {areaText(p)}</div>
+        <div className="pc-area"><Meta Icon={IconRuler} title={t('ဧရိယာ')}>{areaText(p)}</Meta></div>
         <div className="pc-feats">
-          {p.bedrooms ? <span>🛏 {p.bedrooms}</span> : null}
-          {p.bathrooms ? <span>🛁 {p.bathrooms}</span> : null}
-          {p.facing ? <span>🧭 {p.facing}</span> : null}
-          <span style={{ marginLeft: 'auto', color: 'var(--text-3)' }} title="Last Update">🕒 {timeAgoShort(p.updated_at)}</span>
+          {p.bedrooms ? <Meta Icon={IconBed} title={t('အိပ်ခန်း')}>{p.bedrooms}</Meta> : null}
+          {p.bathrooms ? <Meta Icon={IconBath} title={t('ရေချိုးခန်း')}>{p.bathrooms}</Meta> : null}
+          {p.facing ? <Meta Icon={IconNav} title={t('မျက်နှာစာ')}>{p.facing}</Meta> : null}
+          {p.doc_type ? <Meta Icon={IconDoc} title={t('စာရွက်စာတမ်း')}>{p.doc_type}</Meta> : null}
+          <span style={{ marginLeft: 'auto', color: 'var(--text-3)', whiteSpace: 'nowrap' }} title="Last Update">
+            <IconClock width={13} height={13} aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: 3 }} />{timeAgoShort(p.updated_at)}
+          </span>
         </div>
       </div>
     </div>

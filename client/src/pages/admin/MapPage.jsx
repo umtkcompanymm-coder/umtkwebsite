@@ -138,7 +138,7 @@ export default function MapPage() {
         <div className="card">
           <div className="map-filter-bar row" style={{ flexWrap: 'wrap', gap: 8, padding: '10px 14px', borderBottom: '1px solid var(--border)' }}>
             <div className="map-filter-pills row" style={{ gap: 6, flexWrap: 'wrap' }}>
-              {[['', t('အားလုံး')], ['sale', t('ရောင်းရန်')], ['rent', t('ငှားရန်')], ['both', t('နှစ်မျိုးလုံး')]].map(([v, label]) => (
+              {[['', t('အားလုံး')], ['sale', t('ရောင်းရန်')], ['rent', t('ငှားရန်')]].map(([v, label]) => (
                 <button key={v} className={`btn btn-sm ${fPurpose === v ? 'btn-primary' : 'btn-outline'}`} onClick={() => setParam('purpose', v)}>{label}</button>
               ))}
             </div>

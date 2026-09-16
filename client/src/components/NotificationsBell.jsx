@@ -53,6 +53,10 @@ export default function NotificationsBell() {
 
   const canFollow = can(perms, 'clients.view');
   const canInq = can(perms, 'inquiries.manage');
+  // ℹ️ သိမ်းထားသော ရှာဖွေမှု (saved search) နှင့် ကိုက်ညီသည့် စာရင်း အသိပေးချက်များကို ဤ admin bell တွင်
+  // မပြပါ — ဝယ်သူ/ငှားသူ website (SiteLayout) ရဲ့ CustomerBell တွင် သာ ပြသည် (saved search ကို website
+  // မှသာ သိမ်းနိုင်သည်)။ ဤနေရာတွင် ပြပါက admin/staff တွက် "ကိုက်ညီမှု မရှိသေးပါ" ဗလာ section သာ
+  // အမြဲ ပေါ်နေပြီး endpoint ကိုပါ ၃၀ စက္ကန့်တိုင်း မလိုအပ်ဘဲ ခေါ်နေရသည်။
 
   const loadFollow = () => {
     if (!canFollow) return;
@@ -87,8 +91,16 @@ export default function NotificationsBell() {
   useEffect(() => { reload(); }, [canFollow, canInq]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!canFollow && !canInq) return;
-    const t = setInterval(reload, 30000); // ၃၀ စက္ကန့်တိုင်း စစ်
-    return () => clearInterval(t);
+    // F-4 — hidden tab တွင် polling ရပ် (network ဖြုန်းမှု ရှောင်ရန်) — ပြန်မြင်လျှင် ချက်ချင်း စစ်ပြီး ဆက်လည်ပတ်
+    let t = null;
+    const start = () => { t = setInterval(reload, 30000); }; // ၃၀ စက္ကန့်တိုင်း စစ်
+    const stop = () => { clearInterval(t); t = null; };
+    const onVis = () => {
+      if (document.hidden) { stop(); } else { reload(); start(); }
+    };
+    if (!document.hidden) start();
+    document.addEventListener('visibilitychange', onVis);
+    return () => { stop(); document.removeEventListener('visibilitychange', onVis); };
   }, [canFollow, canInq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Inquiries စာမျက်နှာမှ status ပြောင်း/ဖျက်လိုက်သော အခါ badge ချက်ချင်း ပြန်စစ်ရန်
@@ -126,7 +138,7 @@ export default function NotificationsBell() {
     } catch (e) { toast(e.message, 'error'); }
   };
 
-  if (!canFollow && !canInq) return null;
+  if (!canFollow && !canInq && !user) return null;
 
   return (
     <>
@@ -158,6 +170,9 @@ export default function NotificationsBell() {
         </div>
 
         <div className="followup-panel-body">
+          {/* 🔔 Saved-search (ကိုက်ညီသော စာရင်းများ) section ကို ဤနေရာမှ ဖယ်ထားသည် —
+              ဝယ်သူ/ငှားသူအတွက် CustomerBell (website) တွင် သာ ပြသည် */}
+
           {/* Follow-up section */}
           {canFollow && <div className="noti-sec">
             <div className="noti-sec-head">

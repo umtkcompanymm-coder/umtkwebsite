@@ -22,6 +22,7 @@ const lakh = (v) => (v == null || !Number.isFinite(Number(v))) ? '—' : `${Math
 const TABS = [
   { key: 'estimate', label: '💰 တန်ဖိုးခန့်မှန်း' },
   { key: 'search', label: '🔎 AI ရှာဖွေ' },
+  { key: 'studio', label: '📝 Script Studio' },
   { key: 'market', label: '📊 ဈေးကွက်' },
   { key: 'health', label: '🩺 စနစ်ကျန်းမာရေး' },
 ];
@@ -41,6 +42,7 @@ export default function AiPage() {
       </div>
       {tab === 'estimate' && <EstimateTab t={t} />}
       {tab === 'search' && <SearchTab t={t} />}
+      {tab === 'studio' && <ScriptStudioTab t={t} />}
       {tab === 'market' && <MarketTab t={t} />}
       {tab === 'health' && <HealthTab t={t} />}
     </div>
@@ -246,6 +248,185 @@ function SearchTab({ t }) {
   );
 }
 
+// ---------- 2b) Script Studio — professional ကြော်ငြာ/ဗီဒီယို script ထုတ်လုပ်သူ ----------
+const SCRIPT_TYPE_OPTS = [
+  ['facebook', '📘 Facebook Advertisement'],
+  ['tiktok', '🎵 TikTok / Reels'],
+  ['youtube', '▶️ YouTube Video'],
+  ['radio', '📻 Radio / Voice-over'],
+  ['company', '🏢 Company Promotion'],
+  ['realestate', '🏠 Real Estate Advertisement'],
+];
+const SCRIPT_TONE_OPTS = [
+  ['professional', '👔 Professional'], ['friendly', '😊 Friendly'], ['urgent', '🔥 Urgent'], ['luxury', '👑 Luxury'], ['casual', '🎉 Casual'],
+];
+const SCRIPT_DUR_OPTS = [['15', '15 စက္ကန့်'], ['30', '30 စက္ကန့်'], ['45', '45 စက္ကန့်'], ['60', '60 စက္ကန့်'], ['90', '90 စက္ကန့်'], ['120', '120 စက္ကန့်']];
+const SCRIPT_FEATURES = [
+  '📘 Facebook / TikTok / YouTube Script', '🏢 Company Promotion', '🏠 Real Estate Advertisement',
+  '🎙️ Voice-over Script', '💡 Hook / Storytelling / CTA', '📝 Short / Long Script', '🔄 နောက်ပိုင်း Paid Model သို့ upgrade လုပ်လို့ရ',
+];
+
+function StudioCopyBtn({ text, label }) {
+  const { toast } = useToast();
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text || '');
+      toast(`${label || 'စာသား'} — ကော်ပီပြီးပါပြီ`);
+    } catch { toast('ကော်ပီ မရပါ — ကိုယ်တိုင် ရွေးကူးပါ', 'warning'); }
+  };
+  return (
+    <button type="button" className="btn btn-outline btn-sm" onClick={copy} title="ကော်ပီကူးရန်">📋 ကူးယူ</button>
+  );
+}
+
+function ScriptStudioTab({ t }) {
+  const { toast } = useToast();
+  const [f, setF] = useState({
+    script_type: 'facebook', purpose: '', topic: '',
+    duration: '60', tone: 'professional', language: 'my',
+    brand: '', phone: '', details: '',
+  });
+  const [out, setOut] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
+
+  const generate = async () => {
+    if (!f.topic.trim()) { toast('Topic ရိုက်ထည့်ပါ — ဘာကို ကြော်ငြာမလဲ', 'warning'); return; }
+    setBusy(true); setErr(''); setOut(null);
+    try {
+      const j = await api.post('/api/ai/script-studio', {
+        ...f, duration: Number(f.duration), topic: f.topic.trim(),
+      }, { skipGuard: true });
+      setOut(j);
+    } catch (e) { setErr(e.message || 'ထုတ်၍ မရပါ'); }
+    finally { setBusy(false); }
+  };
+
+  const typeLabel = SCRIPT_TYPE_OPTS.find(([k]) => k === f.script_type)?.[1] || '';
+  const toneLabel = SCRIPT_TONE_OPTS.find(([k]) => k === f.tone)?.[1] || '';
+  const mainText = out ? [out.title, out.hook, out.narration, out.cta, out.hashtags].filter(Boolean).join('\n\n') : '';
+  const scriptText = out && out.shots?.length
+    ? out.shots.map((s) => `[${s.t}] ${s.visual}\n${s.audio}`).join('\n\n')
+    : out?.narration || '';
+
+  return (
+    <div className="ai-grid admin-ai">
+      {/* ---- ထည့်သွင်းပုံစံ ---- */}
+      <div className="ai-card">
+        <h3 className="ai-card-title">🎬 Video / Advertisement Script — Professional Script Generator</h3>
+        <div className="ai-sub" style={{ marginBottom: 10 }}>
+          📱 Facebook / TikTok / YouTube Script · 🏢 Company Promotion · 🏠 Real Estate Advertisement · 🎙️ Voice-over Script —
+          Hook / Storytelling / CTA တည်ဆောက်ပုံဖြင့် ထုတ်ပေးသည်။
+        </div>
+        <div className="studio-feats">
+          {SCRIPT_FEATURES.map((x) => <span key={x} className="chip">{x}</span>)}
+        </div>
+        <div className="ai-form">
+          <label>Script Type
+            <select value={f.script_type} onChange={(e) => set('script_type', e.target.value)}>
+              {SCRIPT_TYPE_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+          <label>ရည်ရွယ်ချက် (Real Estate အတွက်)
+            <select value={f.purpose} onChange={(e) => set('purpose', e.target.value)}>
+              <option value="">— အထွေထွေ —</option>
+              <option value="sale">ရောင်းရန်</option>
+              <option value="rent">ငှားရန်</option>
+            </select>
+          </label>
+          <label>Topic *
+            <input value={f.topic} onChange={(e) => set('topic', e.target.value)}
+              placeholder='ဥပမာ — "အရှေ့ဒဂုံ မြေကွက် ၂၄၆၀ စတုရန်းပေ" · "ကျွန်းတောမြို့နယ် ကွန်ဒို"' />
+          </label>
+          <label>Duration
+            <select value={f.duration} onChange={(e) => set('duration', e.target.value)}>
+              {SCRIPT_DUR_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+          <label>Tone
+            <select value={f.tone} onChange={(e) => set('tone', e.target.value)}>
+              {SCRIPT_TONE_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+          <label>Language
+            <select value={f.language} onChange={(e) => set('language', e.target.value)}>
+              <option value="my">မြန်မာ (Myanmar)</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+          <label>အမှတ်တံဆိပ် / ကုမ္ပဏီ
+            <input value={f.brand} onChange={(e) => set('brand', e.target.value)} placeholder="UMTK Real Estate (မထည့်ရင် default)" />
+          </label>
+          <label>ဆက်သွယ်ရန် ဖုန်း
+            <input value={f.phone} onChange={(e) => set('phone', e.target.value)} placeholder="09-…" />
+          </label>
+          <label style={{ gridColumn: '1 / -1' }}>ထည့်သွင်းလိုသော အသေးစိတ် (ဈေး / နေရာ / ထူးခြားချက်)
+            <textarea rows="3" value={f.details} onChange={(e) => set('details', e.target.value)}
+              placeholder='ဥပမာ — ဈေး ၇၅၀၀ သိန်း · မျက်နှာမူ အရှေ့ · လမ်းမတန်း · ကျောင်း/ဈေးနှင့် နီး' />
+          </label>
+        </div>
+        <div className="ai-est-act">
+          <button className="btn btn-accent" onClick={generate} disabled={busy}>
+            {busy ? '⏳ Script ရေးနေသည်…' : '✨ Generate Script'}
+          </button>
+        </div>
+        {err && <div className="ai-err">{err}</div>}
+        {out && out.gemini?.note && <div className="ai-hint">🤖 {out.gemini.note}</div>}
+        {!out && !busy && (
+          <div className="ai-hint" style={{ marginTop: 8 }}>💡 Topic ရိုက်ပြီး Generate နှိပ်ပါ — AI key မပါဘဲလည်း professional template ဖြင့် အလုပ်လုပ်သည်။</div>
+        )}
+      </div>
+
+      {/* ---- ရလဒ် ---- */}
+      {out && (
+        <>
+          <div className="ai-card ai-card-wide studio-out">
+            <div className="row-between" style={{ marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+              <div className="bold" style={{ fontSize: '1.05em' }}>
+                {typeLabel} <span className="text-xs muted">({toneLabel} · {f.duration}s · {f.language === 'en' ? 'English' : 'မြန်မာ'})</span>
+              </div>
+              <StudioCopyBtn text={mainText} label="Script" />
+            </div>
+            <div className="studio-article">
+              <h4 className="studio-hook">💡 {out.hook}</h4>
+              <pre className="social-pre">{out.narration}</pre>
+              {out.shots?.length > 0 && (
+                <>
+                  <h4 className="studio-sec">🎬 Scene-by-Scene Breakdown</h4>
+                  <table className="table studio-table">
+                    <thead>
+                      <tr><th style={{ width: 74 }}>အချိန်</th><th>ရိုက်ကွက် (Visual)</th><th>စကားပြော (Audio)</th></tr>
+                    </thead>
+                    <tbody>
+                      {out.shots.map((s, i) => (
+                        <tr key={i}><td className="mono">{s.t}</td><td>{s.visual}</td><td>{s.audio}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
+              )}
+              <div className="studio-cta-row">
+                <div className="studio-cta">📣 {out.cta}</div>
+                {out.hashtags && <div className="studio-hash">{out.hashtags}</div>}
+              </div>
+            </div>
+          </div>
+          {out.shots?.length > 0 && (
+            <div className="ai-card ai-card-wide">
+              <div className="row-between" style={{ marginBottom: 6 }}>
+                <div className="bold">🎙️ Voice-over / ဇာတ်ညွှန်း (စကားပြော သက်သက်)</div>
+                <StudioCopyBtn text={scriptText} label="Voice-over Script" />
+              </div>
+              <pre className="social-pre">{scriptText}</pre>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 // ---------- 3) ဈေးကွက် ----------
 function MarketTab({ t }) {
   const [region, setRegion] = useState('');
@@ -388,7 +569,7 @@ function HealthTab({ t }) {
             </button>
             {fixable.length > 0 && (
               <button type="button" className="btn btn-accent btn-sm" onClick={repair} disabled={repairBusy}>
-                {repairBusy ? 'ပြုပြင်နေသည်…' : `🛠 Self-Healing ပြုပြင်မည် (${fixable.reduce((s, i) => s + i.count, 0)})`}
+                {repairBusy ? 'ပြုပြင်နေသည်…' : `🛠 Self-Healing ပြုပြင်မည် (${fixable.reduce((s, i) => s + Number(i.count || 0), 0)})`}
               </button>
             )}
           </div>

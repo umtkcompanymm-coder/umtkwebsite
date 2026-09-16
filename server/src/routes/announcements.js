@@ -4,7 +4,7 @@ import path from 'path';
 import { query, q1 } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
-import { upload, UPLOAD_DIR, verifyUploadContent } from '../middleware/upload.js';
+import { upload, UPLOAD_DIR, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { logActivity, diffFields } from '../lib/audit.js';
 import { invalidatePublic } from '../lib/publicCache.js';
 
@@ -102,13 +102,13 @@ router.delete('/:id', async (req, res) => {
 });
 
 // ကြော်ငြာ ရုပ်ပုံ တင်ရန် — shared uploader သည် uploads/photo အောက်တွင် သိမ်းသည်
-router.post('/image', upload.single('file'), verifyUploadContent, async (req, res) => {
+router.post('/image', upload.single('file'), verifyUploadSize, verifyUploadContent, async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'File is required' });
   res.json({ image: `/uploads/photo/${req.file.filename}` });
 });
 
 // ကြော်ငြာ ဗီဒီယို တင်ရန် — shared uploader သည် uploads/video အောက်တွင် သိမ်းသည် (ဗီဒီယိုဖိုင်သာ)
-router.post('/video', upload.single('file'), verifyUploadContent, async (req, res) => {
+router.post('/video', upload.single('file'), verifyUploadSize, verifyUploadContent, async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'File is required' });
   if (!req.file.mimetype.startsWith('video/')) {
     try { fs.unlinkSync(req.file.path); } catch { /* best-effort */ }

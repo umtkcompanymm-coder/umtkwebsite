@@ -42,14 +42,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node 22
+      - name: Setup Node 24
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # jsdom 30 / undici 8 (client devDeps) require Node >= 22 — vitest/playwright crash on Node 20
+          node-version: 24
           cache: npm
           cache-dependency-path: |
+            package-lock.json
             server/package-lock.json
             client/package-lock.json
+
+      - name: Install repo-root deps (zod for shared/schemas.js)
+        run: npm ci
 
       - name: Install server deps
         working-directory: server

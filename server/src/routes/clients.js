@@ -5,11 +5,10 @@ import { query, q1 } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity, diffFields } from '../lib/audit.js';
-import { upload, UPLOAD_DIR, fixMojibake, imageToDbPayload, verifyUploadContent } from '../middleware/upload.js';
+import { upload, UPLOAD_DIR, fixMojibake, imageToDbPayload, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { withUrlAll, PHOTOS_COL, COVER_POS_COL } from '../lib/media.js';
 import { xlsxBuffer } from '../lib/excel.js';
-import { buildPdf } from '../lib/pdf.js';
-import { getBranding } from '../lib/branding.js';
+import { buildBrandedPdf } from '../lib/pdf.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
 
 const router = Router();
@@ -59,8 +58,8 @@ router.get('/', requirePerm('clients.view'), async (req, res) => {
   const count = await q1(`SELECT COUNT(*)::int AS n FROM clients c WHERE ${where.join(' AND ')}`, params);
   const rows = await query(
     `SELECT c.*, u.full_name AS assigned_name,
-       (SELECT COUNT(*) FROM transactions t WHERE t.client_id = c.id) AS transaction_count,
-       (SELECT COUNT(*) FROM follow_ups f WHERE f.client_id = c.id AND f.status = 'pending') AS pending_followups,
+       (SELECT COUNT(*)::int FROM transactions t WHERE t.client_id = c.id) AS transaction_count,
+       (SELECT COUNT(*)::int FROM follow_ups f WHERE f.client_id = c.id AND f.status = 'pending') AS pending_followups,
        (SELECT '/uploads/photo/' || m.filename FROM client_media m
          WHERE m.client_id = c.id AND m.kind = 'photo'
          ORDER BY m.id DESC LIMIT 1) AS photo
@@ -77,8 +76,8 @@ router.get('/', requirePerm('clients.view'), async (req, res) => {
 router.get('/duplicates', requirePerm('clients.view'), async (req, res) => {
   const rows = await query(
     `SELECT * FROM (
-       SELECT c.*, COUNT(*) OVER (PARTITION BY COALESCE(NULLIF(phone,''), NULLIF(email,''), name)) AS dup_cnt,
-              (SELECT COUNT(*) FROM clients x WHERE x.phone <> '' AND x.phone = c.phone) AS phone_cnt
+       SELECT c.*, COUNT(*) OVER (PARTITION BY COALESCE(NULLIF(phone,''), NULLIF(email,''), name))::int AS dup_cnt,
+              (SELECT COUNT(*)::int FROM clients x WHERE x.phone <> '' AND x.phone = c.phone) AS phone_cnt
        FROM clients c
      ) t
      WHERE dup_cnt > 1 OR phone_cnt > 1
@@ -90,7 +89,7 @@ router.get('/duplicates', requirePerm('clients.view'), async (req, res) => {
 router.get('/stats', requirePerm('clients.view'), async (req, res) => {
   const now = new Date();
   const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  // Render (cloud DB) round-trip နှေးခြင်းကို လျှော့ရန် — query ၃ ခု parallel ပြေးသည် (အရင်က await ဆင့်ပြေး)
+  // round-trip နှေးခြင်းကို လျှော့ရန် — query ၃ ခု parallel ပြေးသည်
   const [rows, newThisMonthRow, avgBudgetRow] = await Promise.all([
     query(`SELECT status, COUNT(*)::int AS n FROM clients WHERE is_active = true GROUP BY status`),
     q1(
@@ -125,8 +124,8 @@ router.get('/export', requirePerm('clients.export'), async (req, res) => {
   if (status) { where.push(`c.status = $${params.length+1}`); params.push(status); }
   const rows = await query(
     `SELECT c.*, u.full_name AS assigned_name,
-       (SELECT COUNT(*) FROM transactions t WHERE t.client_id = c.id) AS transaction_count,
-       (SELECT COUNT(*) FROM follow_ups f WHERE f.client_id = c.id AND f.status = 'pending') AS pending_followups
+       (SELECT COUNT(*)::int FROM transactions t WHERE t.client_id = c.id) AS transaction_count,
+       (SELECT COUNT(*)::int FROM follow_ups f WHERE f.client_id = c.id AND f.status = 'pending') AS pending_followups
      FROM clients c LEFT JOIN users u ON u.id = c.assigned_to
      WHERE ${where.join(' AND ')} ORDER BY c.id`, params);
   const labels = { buyer: 'ဝယ်သူ', seller: 'ရောင်းသူ', renter: 'ငှားသူ', landlord: 'အိမ်ရှင်', both: 'နှစ်မျိုးလုံး' };
@@ -162,20 +161,12 @@ async function buildClientsPdf(src, user) {
   if (status) { where.push(`c.status = $${params.length + 1}`); params.push(status); }
   const rows = await query(
     `SELECT c.*, u.full_name AS assigned_name,
-       (SELECT COUNT(*) FROM transactions t WHERE t.client_id = c.id) AS transaction_count,
-       (SELECT COUNT(*) FROM follow_ups f WHERE f.client_id = c.id AND f.status = 'pending') AS pending_followups
+       (SELECT COUNT(*)::int FROM transactions t WHERE t.client_id = c.id) AS transaction_count,
+       (SELECT COUNT(*)::int FROM follow_ups f WHERE f.client_id = c.id AND f.status = 'pending') AS pending_followups
      FROM clients c LEFT JOIN users u ON u.id = c.assigned_to
      WHERE ${where.join(' AND ')} ORDER BY c.id`, params);
-  const b = await getBranding();
-  const buf = await buildPdf({
-    companyName: b.companyName,
-    tagline: b.tagline,
-    logoUrl: b.logoUrl,
-    logoBg: b.logoBg,
-    logoShape: b.logoShape,
-    logoSize: b.logoSize,
-    logoPadding: b.logoPadding,
-    moneyUnit: b.moneyUnit,
+  // branding (ကုမ္ပဏီ/logo/ငွေယူနစ်) ကို buildBrandedPdf က တစ်ခါတည်း ဆွဲပေးသည်
+  const buf = await buildBrandedPdf({
     title: 'Client CRM စာရင်း',
     subtitle: `စုစုပေါင်း ${rows.rows.length} ဦး`,
     user: user.full_name || user.username,
@@ -374,7 +365,7 @@ router.delete('/notes/:noteId', requirePerm('clients.edit'), async (req, res) =>
 });
 
 // ---------------- CLIENT MEDIA (attachments) ----------------
-router.post('/:id/media', requirePerm('clients.edit'), upload.array('files', 10), verifyUploadContent, async (req, res) => {
+router.post('/:id/media', requirePerm('clients.edit'), upload.array('files', 10), verifyUploadSize, verifyUploadContent, async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const client = await q1('SELECT id FROM clients WHERE id = $1', [id]);
   if (!client) return res.status(404).json({ error: 'Client not found' });
@@ -389,7 +380,7 @@ router.post('/:id/media', requirePerm('clients.edit'), upload.array('files', 10)
       [id, kind, f.filename, fixMojibake(f.originalname), f.mime, f.size, req.user.id]
     );
     saved.push(row);
-    // ပုံကို DB ထဲတွင်လည်း base64 သိမ်းသည် — Render ephemeral disk ပျောက်လျှင်လည်း ပြန်ကျွေးနိုင်ရန်
+    // ပုံကို DB ထဲတွင်လည်း base64 သိမ်းသည်
     if (kind === 'photo' && !photoPayload) photoPayload = imageToDbPayload(f);
   }
   // ပုံအသစ်တင်လျှင် clients.avatar/avatar_data ကို နောက်ဆုံးပုံဖြင့် sync လုပ်သည်

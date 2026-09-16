@@ -1,7 +1,9 @@
 import pg from 'pg';
-import dotenv from 'dotenv';
+// .env ကို process env ထက် ဦးစားပေး load — pool မဆောက်မီ၊ module အစောဆုံးတွင်
+// (db.js သည် server တစ်ခုလုံး၏ dependency ဖြစ်၍ env override သည် အားလုံးထက် အရင် ပြေးသည်)
+import { loadServerEnv } from './lib/loadEnv.js';
 
-dotenv.config();
+loadServerEnv();
 
 const { Pool } = pg;
 
@@ -24,7 +26,7 @@ function parseDbUrl(url) {
 
 const dbUrl = parseDbUrl(process.env.DATABASE_URL);
 
-// Cloud DB (Render/Supabase/Neon) များသည် SSL လိုအပ်သည် — server/.env တွင် DB_SSL=true ထည့်ပါ
+// Cloud DB (Supabase/Neon) များသည် SSL လိုအပ်သည် — server/.env တွင် DB_SSL=true ထည့်ပါ
 // (local PostgreSQL အတွက် DB_SSL မထည့်ဘဲ ယခင်အတိုင်း ဆက်သုံးနိုင်သည်)
 export const pool = dbUrl
   ? new Pool({

@@ -67,6 +67,9 @@ const fileFilter = (req, file, cb) => {
 
 // မြန်မာလို ဖိုင်နာမည်များ မပျက်စေရန် — multipart ထဲက filename ကို UTF-8 အဖြစ် ဖတ်ပါမည်
 // (မရှိပါက browser က UTF-8 bytes ကို Latin-1 escape (á__á…ပုံစံ) လုပ်ပို့ပြီး ပျက်သွားသည်)
+// 🔐 M-8 — per-kind size caps — MAX_UPLOAD_MB သည် အားလုံးအတွက် global fallback သာ ·
+// kind တစ်ခုချင်းစီကို ကန့်သတ်ပြီး storage exhaustion (video ကြီးများ) ကို ကာကွယ်သည် ·
+// env ဖြင့် ချိန်နိုင် (0=အားလုံးအတွက် ပိတ်) — MAX_PHOTO_MB · MAX_VIDEO_MB · MAX_DOC_MB
 const maxMb = parseInt(process.env.MAX_UPLOAD_MB || '200', 10);
 
 export const upload = multer({
@@ -75,6 +78,45 @@ export const upload = multer({
   limits: { fileSize: maxMb * 1024 * 1024 },
   defParamCharset: 'utf8',
 });
+
+// 🔐 M-8 — per-kind cap helper — env (0 = per-kind cap ပိတ် — global MAX_UPLOAD_MB သာ ကျန်)
+// unset/invalid → fallback သုံး · kind cap က global (multer limits) ထက် ကြီးလျှင် global က အရင် ပိတ်သည်
+const MB = 1024 * 1024;
+function capFromEnv(v, fallbackMb) {
+  const n = parseFloat(v);
+  if (!Number.isFinite(n) || n < 0) return fallbackMb * MB;
+  return n * MB;
+}
+
+const FALLBACK_MB = { photo: 15, video: maxMb, document: 50 };
+export const UPLOAD_CAPS = {
+  photo: capFromEnv(process.env.MAX_PHOTO_MB, FALLBACK_MB.photo),
+  video: capFromEnv(process.env.MAX_VIDEO_MB, FALLBACK_MB.video),
+  document: capFromEnv(process.env.MAX_DOC_MB, FALLBACK_MB.document),
+};
+
+/**
+ * M-8 — post-multer per-kind size cap · verifyUploadContent ရှေ့မှာ ခေါ်ရမည်။
+ * multer limits.fileSize (MAX_UPLOAD_MB) က global hard ceiling သာ — ဤနေရာတွင် kind အလိုက် စစ်သည်။
+ * ကျော်လျှင် — 400 + ဖိုင်များ ဖျက် (batch တစ်ခုလုံး — orphan မကျန်ရန်)။
+ */
+export function verifyUploadSize(req, res, next) {
+  const files = req.files ? (Array.isArray(req.files) ? req.files : [req.files]) : [];
+  if (req.file) files.push(req.file);
+  if (!files.length) return next();
+  // req.body.kind (client ရွေးထား) က single-kind batch (ဥပမာ logo အားလုံး photo) — အားလုံးကို ကန့်သည်
+  const batchKind = KINDS.includes(req.body?.kind) ? req.body.kind : null;
+  for (const f of files) {
+    const kind = batchKind || guessKind(f.mimetype, f.originalname);
+    const cap = UPLOAD_CAPS[kind] ?? 0;
+    if (cap > 0 && f.size > cap) {
+      for (const up of files) { try { if (up.path) fs.unlinkSync(up.path); } catch { /* best-effort */ } }
+      const label = { photo: 'ပုံ', video: 'ဗီဒီယို', document: 'စာရွက်စာတမ်း' }[kind] || kind;
+      return res.status(400).json({ error: `${label} ဖိုင် အရွယ်အစား ကန့်သတ်ချက် (${Math.floor(cap / MB)}MB) ကျော်လွန်နေပါသည်` });
+    }
+  }
+  next();
+}
 
 /**
  * Mojibake ပြုပြင်ရေး — UTF-8 bytes ကို Latin-1 အဖြစ် အမှတ်မှား ဖတ်ထားသော မြန်မာစာ ဖိုင်နာမည်များကို ပြန်၍ မှန်အောင် ပြုပြင်သည်။
@@ -183,11 +225,9 @@ export function verifyUploadContent(req, res, next) {
 }
 
 // Avatar/ပရိုဖိုင်ပုံ များကို DB ထဲတွင်လည်း base64 သိုလှောင်ရန် payload ပြန်ပေးသည်။
-// (Render ephemeral filesystem — restart/deploy တိုင်း uploads/ ဖျက်ခံရလျှင်လည်း ပုံ မပျောက်စေရန်၊
-//  brand logo ၏ logo_data pattern အတိုင်း — /uploads/photo/:file က disk မရလျှင် DB မှ ပြန်ကျွေးသည်)
+// (disk မရှိတော့လျှင်ပင် DB ထဲမှ ပြန်ကျွေးနိုင်ရန်)
 // Avatar (user/agent/client ပရိုဖိုင်ပုံ) အတွက် DB base64 backup ကန့်သတ်ချက် —
-// ဖုန်းကင်မရာ ပုံအများစု (JPEG 5–12MB) ပါ ဖုံးနိုင်ရန် 15MB (Render free tier က restart/wake
-// တိုင်း uploads/ disk ရှင်းခံရသောကြောင့် — DB ထဲ backup မရှိလျှင် ပုံ ပျောက်သည်)
+// ဖုန်းကင်မရာ ပုံအများစု (JPEG 5–12MB) ပါ ဖုံးနိုင်ရန် 15MB
 export const MAX_DB_IMAGE = 15 * 1024 * 1024;
 export const MAX_DB_PROPERTY_PHOTO = 10 * 1024 * 1024; // Property ဓာတ်ပုံများအတွက် ပိုများသော ကန့်သတ်ချက် (ဖုန်းပုံအများစု ဖုံးရန်)
 

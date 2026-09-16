@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
+import { EmptyState, ErrorState } from '../../components/EmptyState.jsx';
 
 // 🏪 Public Agent Directory — Public Marketplace ရှိ အကျိုးဆောင်/ကုမ္ပဏီ အားလုံး စာရင်း
 // (Paid agent ကိုသာ ဖုန်း တိုက်ရိုက် ပြ — Free agent ကို Company မှတဆင့် ဆက်သွယ်ရသည်)
@@ -10,14 +11,33 @@ export default function AgentsDirectory() {
   const { t } = useLang();
   const [items, setItems] = useState(null);
   const [error, setError] = useState('');
+  const [tick, setTick] = useState(0);
+  // 🔍 Filter/sort — q (ရှာ) · verified · sort = listings|views|newest|name
+  const [q, setQ] = useState('');
+  const [verified, setVerified] = useState(false);
+  const [sort, setSort] = useState('listings');
 
   useEffect(() => {
-    api.get('/api/public/agents')
-      .then((r) => setItems(r.items || []))
-      .catch((e) => setError(e.message || 'Error'));
-  }, []);
+    setError('');
+    const p = new URLSearchParams();
+    if (q.trim()) p.set('q', q.trim());
+    if (verified) p.set('verified', '1');
+    p.set('sort', sort);
+    const timer = setTimeout(() => {
+      api.get(`/api/public/agents?${p.toString()}`)
+        .then((r) => setItems(r.items || []))
+        .catch((e) => setError(e.message || 'Error'));
+    }, q ? 300 : 0); // typing အတွင်း request ဖြုန်မှု ရှောင်ရန် debounce
+    return () => clearTimeout(timer);
+  }, [tick, q, verified, sort]);
 
-  if (error) return <div className="site-container" style={{ padding: '60px 16px', textAlign: 'center' }}><h2>😕</h2><p className="muted">{error}</p></div>;
+  const retry = useCallback(() => { setItems(null); setTick((n) => n + 1); }, []);
+
+  if (error) return (
+    <div className="site-container" style={{ padding: '40px 16px' }}>
+      <ErrorState message={error} onRetry={retry} retryLabel={t('ပြန်ကြိုးစားရန်')} />
+    </div>
+  );
   if (!items) return <PageSkeleton variant="detail" />;
 
   return (
@@ -27,8 +47,30 @@ export default function AgentsDirectory() {
         {t('ပြင်ပ Company/Agency/Agent များ — ⭐ Paid အကျိုးဆောင်ကို ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်သည်')}
       </p>
 
+      {/* 🔍 Filter bar — ရှာ + verified + sort */}
+      <div className="row" style={{ gap: 10, flexWrap: 'wrap', marginTop: 14, alignItems: 'center' }}>
+        <input
+          className="input"
+          style={{ flex: '1 1 200px', maxWidth: 300 }}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={t('အကျိုးဆောင်/ကုမ္ပဏီ ရှာရန်…')}
+          aria-label={t('အကျိုးဆောင် ရှာရန်')}
+        />
+        <label className="row" style={{ gap: 6, alignItems: 'center', cursor: 'pointer' }}>
+          <input type="checkbox" checked={verified} onChange={(e) => setVerified(e.target.checked)} />
+          <span className="text-sm">✔️ {t('အတည်ပြုပြီးသား')}</span>
+        </label>
+        <select className="input" style={{ width: 'auto' }} value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('စီစဉ်ရန်')}>
+          <option value="listings">🏆 {t('စာရင်း အများဆုံး')}</option>
+          <option value="views">👁 {t('ကြည့်ရှုမှု အများဆုံး')}</option>
+          <option value="newest">🆕 {t('အသစ်ဆုံး')}</option>
+          <option value="name">🔤 {t('အမည်အလိုက်')}</option>
+        </select>
+      </div>
+
       {items.length === 0 ? (
-        <div className="empty p-4"><p className="muted">{t('အကျိုးဆောင် မရှိသေးပါ')}</p></div>
+        <EmptyState compact icon="🏪" title={t('အကျိုးဆောင် မရှိသေးပါ')} hint={t('မကြာမီ ထပ်ထည့်ပါမည်')} />
       ) : (
         <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 16, marginTop: 18 }}>
           {items.map((a) => (

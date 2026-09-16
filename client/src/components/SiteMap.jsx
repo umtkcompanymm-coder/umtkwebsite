@@ -28,9 +28,14 @@ export default function SiteMap({ items, height = 420 }) {
   // မြင်ရအောင် ပြန်ချဲ့ရန် (filter ပြောင်းတိုင်း မြေပုံ မရွှေ့စေရန် ယခင် နယ်မြေနှင့် သာ နှိုင်းယှဉ်သည်)
   const lastWardRef = useRef(null);
   const [satellite, setSatellite] = useState(false);
-  // မြေပုံ ဖန်တီးပြီးကြောင်း သိစေရန် — ဖန်တီးပြီးနောက် တစ်ခါ re-render လုပ်ပြီး MapBoundaryToggle ၏
-  // listener/legend level တို့ကို မြေပုံရှိမှ ချိတ်နိုင်သည် (ref ဖြည့်ခြင်းက re-render မဖြစ်စေသောကြောင့်)
-  const [, setMapReady] = useState(0);
+  // 🔍 Lighthouse perf — မြေပုံသည် စာရင်းစာမျက်နှာ၏ အောက်ပိုင်း (below the fold) တွင် ရှိသဖြင့်
+  // viewport နီးကပ်မှသာ Leaflet စတင်သည် — မလိုအပ်သော OSM tile requests (~45 ခု · 1.5MB+) ကို
+  // LCP window ပြင်ပသို့ ရွှေ့ပြီး /properties performance score ကို မြှင့်သည်
+  const [inView, setInView] = useState(false);
+  // မြေပုံ ဖန်တီးပြီးကြောင်း သိစေရန် — ဖန်တီးပြီးနောက် တစ်ခါ re-render လုပ်ပြီး marker effect ([items] deps)
+  // က ပြန် run ရန် (lazy inView init ကြောင့် items data ရောက်ပြီးသား ဖြစ်နေလျှင် marker effect က map=null ဖြင့်
+  // ကျော်သွားပြီး — map စတင်ပြီးနောက် ပြန်မ run ဘဲ marker မရောက်နိုင် — race fix)
+  const [mapReady, setMapReady] = useState(0);
   // ရပ်ကွက်/နယ်မြေ ရွေးထားလျှင် ၎င်း GeoJSON — ထိုနယ်မြေအတွင်းရှိ marker များကိုသာ ပြရန်
   // wardName — ရွေးထားသော နယ်မြေ၏ အဓိက နာမည် — နယ်နိမိတ်အတွင်း အတိအကျ မကျသော်လည်း
   // မြို့နယ်/ရပ်ကွက် နာမည် ကိုက်ညီသော marker များကိုပါ ပြရန်
@@ -40,11 +45,23 @@ export default function SiteMap({ items, height = 420 }) {
   const { settings } = useSettings() || {};
   const colors = getPurposeColors(settings);
 
+  // container မြင်ရန် နီးကပ်လာမှ (rootMargin 800px — မြန်မြန် အသင့်ဖြစ်ရန်) Leaflet စတင်သည်
+  // IO မပါသော browser (crawler) — SSR shell test စတိုင် — ချက်ချင်း စတင် (fallback)
+  useEffect(() => {
+    if (inView) return undefined;
+    if (typeof IntersectionObserver === 'undefined') { setInView(true); return undefined; }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { setInView(true); io.disconnect(); }
+    }, { rootMargin: '800px 0px' });
+    io.observe(containerRef.current);
+    return () => io.disconnect();
+  }, [inView]);
+
   // မြေပုံကို တစ်ခါသာ ဖန်တီးသည် — ရပ်ကွက်/နယ်မြေ ရွေးလျှင် မြေပုံတစ်ခုလုံး ပြန်မစတင်ဘဲ
   // marker များနှင့် နယ်နိမိတ်မျဉ်း (MapSearchBox ဆွဲထားသော) သာ ပြောင်းမည်
   // (ယခင်က ရွေးတိုင်း မြေပုံပြန်ဆောက်ရာ MapSearchBox ၏ နယ်နိမိတ်မျဉ်း ပျောက်တတ်သည်)
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
+    if (!inView || !containerRef.current || mapRef.current) return;
     const map = createGuardedMap(containerRef.current);
     mapRef.current = map;
     const base = createBaseLayers(map);
@@ -55,8 +72,7 @@ export default function SiteMap({ items, height = 420 }) {
     map.setView([16.8409, 96.1735], 9);
     setMapReady((n) => n + 1); // မြေပုံ အသင့်ဖြစ်ပြီ — ကလေးများ re-render ဖြစ်အောင်
     return () => { map.remove(); mapRef.current = null; markersRef.current = null; fittedRef.current = false; lastWardRef.current = null; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [inView]);
 
   // item / filter / ရပ်ကွက်-နယ်မြေ ပြောင်းလျှင် marker များသာ ပြန်ဆွဲသည် (မြေပုံအနေအထား မပြောင်း)
   useEffect(() => {
@@ -103,6 +119,7 @@ export default function SiteMap({ items, height = 420 }) {
             <div class="mm-sub">${[p.region, p.township].filter(Boolean).join(t('၊ ')) || ''}</div>
             <div class="mm-price">${priceText(p)}</div>
           </div>
+          ${p.latitude && p.longitude ? `<a class="mm-nav" href="https://www.google.com/maps/dir/?api=1&destination=${Number(p.latitude)},${Number(p.longitude)}" target="_blank" rel="noreferrer">🧭 ${t('Google Maps လမ်းကြောင်းပြ')}</a>` : ''}
           <a href="/properties/${p.id}" class="mm-link">${t('အသေးစိတ်ကြည့်ရန် →')}</a>
         </div>`,
         { className: 'map-marker-popup-wrap' }
@@ -139,7 +156,7 @@ export default function SiteMap({ items, height = 420 }) {
     } else if (!bounds.length && !fittedRef.current) {
       map.setView([16.8409, 96.1735], 9);
     }
-  }, [items, settings, wardBoundary, wardName]);
+  }, [items, settings, wardBoundary, wardName, mapReady]);
 
   const setLayer = (sat) => {
     const map = mapRef.current;
@@ -150,15 +167,20 @@ export default function SiteMap({ items, height = 420 }) {
 
   return (      <div className={`map-box${satellite ? '' : ' map-street'}`} style={{ height, position: 'relative' }}>
       <div ref={containerRef} style={{ height: '100%', width: '100%' }} />
-      <MapSearchBox ref={searchBoxRef} mapRef={mapRef} onPickBoundary={(gj, name) => { setWardBoundary(gj); setWardName(gj ? name : null); }} />
-      {/* ရပ်ကွက်/နယ်မြေ ရွေးထားသည် — ထိုနယ်မြေအတွင်း marker များကိုသာ ပြနေသည် (နှိပ်၍ ရှင်း) */}
-      {wardBoundary && (
-        <button type="button" className="map-ward-filter-chip" onClick={() => { setWardBoundary(null); searchBoxRef.current?.clear(); }}>
-          {t('ရပ်ကွက်အတွင်း marker များသာ')} · ✕
-        </button>
+      {inView && (
+        <>
+          <MapSearchBox ref={searchBoxRef} mapRef={mapRef} onPickBoundary={(gj, name) => { setWardBoundary(gj); setWardName(gj ? name : null); }} />
+          {/* ရပ်ကွက်/နယ်မြေ ရွေးထားသည် — ထိုနယ်မြေအတွင်း marker များကိုသာ ပြနေသည် (နှိပ်၍ ရှင်း) */}
+          {wardBoundary && (
+            <button type="button" className="map-ward-filter-chip" onClick={() => { setWardBoundary(null); searchBoxRef.current?.clear(); }}>
+              {t('ရပ်ကွက်အတွင်း marker များသာ')} · ✕
+            </button>
+          )}
+          <MapLayerToggle satellite={satellite} onChange={setLayer} />
+          <MapBoundaryToggle mapRef={mapRef} />
+          <MapLegend colors={colors} />
+        </>
       )}
-      <MapLayerToggle satellite={satellite} onChange={setLayer} />
-      <MapBoundaryToggle mapRef={mapRef} />
       <LocateButton
         onLocate={(lat, lng) => {
           const map = mapRef.current;
@@ -167,7 +189,6 @@ export default function SiteMap({ items, height = 420 }) {
           addLocateDot(map, lat, lng); // နေရာရကြောင်း blue dot ခေတ္တခဏ ပြသည်
         }}
       />
-      <MapLegend colors={colors} />
     </div>
   );
 }

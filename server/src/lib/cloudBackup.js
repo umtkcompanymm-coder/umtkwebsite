@@ -9,6 +9,8 @@ import fs from 'fs';
 import { Readable } from 'stream';
 import { query, q1 } from '../db.js';
 import { Storage } from 'megajs';
+// 🔐 M-5 — settings ထဲ စာဝှက်ထားသော tg_token / mega_password ဖြည်ရန်
+import { decryptSecretsInPlace } from './secretCrypto.js';
 
 const CFG_KEYS = [
   'tg_enabled', 'tg_token', 'tg_chat_id',
@@ -26,6 +28,8 @@ export async function cloudConfig() {
     const rows = await query(`SELECT key, value FROM settings WHERE key = ANY($1::text[])`, [CFG_KEYS]);
     for (const r of rows.rows) cfg[r.key] = r.value;
   } catch { /* settings table missing / startup race — defaults */ }
+  // 🔐 M-5 — စာဝှက်ထားလျှင် ပြန်ဖြည် (legacy plaintext မထိ)
+  decryptSecretsInPlace(cfg);
   return cfg;
 }
 

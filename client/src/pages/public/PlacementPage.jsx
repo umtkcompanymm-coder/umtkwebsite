@@ -6,6 +6,7 @@ import { mergeDropdowns, placementLabel } from '../../components/Labels.jsx';
 import AdCard from '../../components/AdCard.jsx';
 import { SkGrid } from '../../components/Skeleton.jsx';
 import { useLang } from '../../context/LangContext.jsx';
+import { EmptyState } from '../../components/EmptyState.jsx';
 
 export default function PlacementPage() {
   const { placement } = useParams();
@@ -33,10 +34,7 @@ export default function PlacementPage() {
           {items.map((n) => <AdCard key={n.id} n={n} />)}
         </div>
       ) : (
-        <div className="empty">
-          <h3>{t('အကြောင်းအရာ မရှိသေးပါ')}</h3>
-          <p className="muted">{t('မကြာမီ ထပ်ထည့်ပါမည်')}</p>
-        </div>
+        <EmptyState compact icon="📰" title={t('အကြောင်းအရာ မရှိသေးပါ')} hint={t('မကြာမီ ထပ်ထည့်ပါမည်')} />
       )}
       <div className="mt-4" style={{ textAlign: 'center' }}>
         <button className="btn btn-outline" onClick={() => navigate('/')}>{t('ပင်မစာမျက်နှာ သို့ →')}</button>

@@ -32,7 +32,7 @@ router.get('/', requirePerm('transactions.view'), async (req, res) => {
   const rows = await query(
     `SELECT t.*, p.title AS property_title, p.code AS property_code, p.type AS property_type,
             c.name AS client_name, c.phone AS client_phone, u.full_name AS creator_name,
-       (SELECT COUNT(*) FROM transaction_media tm WHERE tm.transaction_id = t.id) AS media_count,
+       (SELECT COUNT(*)::int FROM transaction_media tm WHERE tm.transaction_id = t.id) AS media_count,
        (SELECT ${PHOTOS_COL('tm', false)} FROM transaction_media tm WHERE tm.transaction_id = t.id AND tm.kind='photo') AS photos
      FROM transactions t
      LEFT JOIN properties p ON p.id = t.property_id

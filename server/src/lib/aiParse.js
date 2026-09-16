@@ -10,12 +10,22 @@ export function normDigits(s) {
 }
 
 const TYPE_KEYWORDS = [
-  ['condo', ['တိုက်ခန်း', 'ကွန်ဒို', 'ခန်း', 'condo', 'apartment']],
-  ['land', ['မြေကွက်', 'မြေ', 'ကွက်', 'land']],
+  ['condo', ['တိုက်ခန်း', 'ကွန်ဒို', 'condo', 'apartment']],
+  ['land', ['မြေကွက်', 'မြေ', 'land']],
   ['house', ['နေအိမ်', 'အိမ်', 'house']],
   ['farm', ['ခြံ', 'လယ်မြေ', 'လယ်', 'farm']],
   ['shop', ['ဆိုင်', 'shop']],
   ['office', ['ရုံး', 'office']],
+];
+
+// Tags — property tags TEXT[] ထဲမှ ကိုက်ညီရန် keyword များ
+// ဥပမာ: "ထောင့်ကွက်" → tags ထဲမှာ 'ထောင့်ကွက်' ပါတဲ့ စာရင်းများ ရှာရန်
+const TAG_KEYWORDS = [
+  ['ထောင့်ကွက်', ['ထောင့်ကွက်', 'ထောင့်', 'corner']],
+  ['ကားပါကင်', ['ကားပါကင်', 'ကားရပ်', 'parking']],
+  ['ရေမီးစုံ', ['ရေမီးစုံ', 'ရေ/မီး']],
+  ['လှပ', ['လှပ', 'လှသည်', 'သန့်ရှင်း']],
+  ['ကျယ်ဝန်း', ['ကျယ်ဝန်း', 'ကျယ်သည်', 'ကျယ်']],
 ];
 
 // မြန်မာလို မေးခွန်း → filter object (မြို့နယ်/ဒေသ ခွဲခြားမှုကို မပါ — ထို DB-dependent အပိုင်းကို
@@ -43,6 +53,10 @@ export function parseAiQuery(raw) {
   // အိပ်ခန်း — "N လုံး" / "N ခန်း"
   const bed = q.match(/(\d+)\s*လုံး|(\d+)\s*ခန်း/);
   if (bed) filters.bedrooms = parseInt(bed[1] || bed[2], 10);
+  // Tags — "ထောင့်ကွက်", "ကားပါကင်" စသည်
+  for (const [tag, words] of TAG_KEYWORDS) {
+    if (words.some((w) => q.includes(w))) { filters.tags = filters.tags || []; filters.tags.push(tag); break; }
+  }
 
   return { q, filters };
 }

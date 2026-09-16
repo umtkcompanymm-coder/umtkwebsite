@@ -29,7 +29,7 @@ vi.mock('../../api.js', () => ({
 
 function renderSite() {
   return render(
-    <MemoryRouter>
+    <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <LangProvider>
         <AuthProvider>
           <SettingsProvider>
@@ -90,6 +90,20 @@ describe('isInsideRefs — detached-target click (the regression)', () => {
     const ev = new MouseEvent('click', { bubbles: true, composed: true });
     outside.dispatchEvent(ev);
     expect(isInsideRefs(ev, [{ current: btn }])).toBe(false);
+  });
+});
+
+describe('SiteLayout — public sign-in links', () => {
+  it('sends the Login entry to the Agent Portal and keeps only a discreet footer Admin link', () => {
+    renderSite();
+    const links = screen.getAllByRole('link');
+    // Public site sign-in → unified login (single form for staff/companies/agents)
+    expect(links.some((l) => l.getAttribute('href') === '/login' && l.textContent.includes('ဝင်ရန်'))).toBe(true);
+    // Staff access: exactly one Admin-labelled link, in the footer only (not the header/mobile menu)
+    // (ဝင်ရန်/Portal links now also point at /login — unified single-form login)
+    const admin = links.filter((l) => l.getAttribute('href') === '/login' && l.textContent.includes('Admin'));
+    expect(admin.length).toBe(1);
+    expect(admin[0].closest('.site-foot')).toBeTruthy();
   });
 });
 

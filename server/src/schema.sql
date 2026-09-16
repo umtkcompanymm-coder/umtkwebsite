@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS users (
   full_name TEXT NOT NULL DEFAULT '',
   email TEXT DEFAULT '',
   phone TEXT DEFAULT '',
-  role TEXT NOT NULL DEFAULT 'staff',        -- admin | manager | staff | viewer
+  role TEXT NOT NULL DEFAULT 'staff' CHECK (role IN ('admin','manager','staff','viewer','agent','customer')), -- admin | manager | staff | viewer | agent | customer (L-1)
   group_id INTEGER REFERENCES user_groups(id) ON DELETE SET NULL,
   permissions TEXT[] DEFAULT '{}',          -- per-user ခွင့်ပြုချက် (group နှင့် ပေါင်းစပ်အသုံးပြုသည်)
   active BOOLEAN NOT NULL DEFAULT true,
@@ -37,6 +37,13 @@ CREATE TABLE IF NOT EXISTS users (
 -- idempotent for databases created before these columns existed
 ALTER TABLE users ADD COLUMN IF NOT EXISTS group_id INTEGER REFERENCES user_groups(id) ON DELETE SET NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions TEXT[] DEFAULT '{}';
+-- phone OTP / phone registration groundwork — ဖုန်း အတည်ပြုမှု flag + login lookup index (docs/PHONE-OTP-PLAN.md)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_verified_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone) WHERE phone <> '';
+-- OTP ပို့ခဲ့သော နောက်ဆုံး channel ('sms' | 'email' | 'telegram' | '') — verify-otp မှ phone_verified_at အမှတ်ရန်
+ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_last_channel TEXT DEFAULT '';
+-- ဖုန်းဖြင့် အကောင့်ဖွင့်ခြင်း — ဖုန်းနံပါတ် ထပ်နေခွင့်မရှိ (register မှ dup check ဖြင့် အရင်ကာဆီးပြီးသား)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique ON users(phone) WHERE phone <> '';
 -- password reset + login OTP (email) — feature: password reset email & 2FA
 ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token_expires TIMESTAMPTZ;
@@ -48,14 +55,66 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_backup_codes TEXT[] DEFAULT '{}';  -- hashed backup codes (sha256)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_method TEXT NOT NULL DEFAULT 'email';  -- 'email' | 'authenticator' | 'telegram'
 ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_chat_id TEXT DEFAULT '';  -- Telegram Bot OTP အတွက် chat ID
+-- 🔐 C-2 fix — Telegram OTP link အတွက် one-time token (webhook တွင် verify ပြီးမှသာ chat ID ချိတ်သည်)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_link_token TEXT DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS telegram_link_token_expires TIMESTAMPTZ;
 -- profile picture (Account Settings)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT DEFAULT '';
--- Public Marketplace — ပြင်ပ Company/Agency/Agent အကောင့်များ (role='agent')
-ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_name TEXT DEFAULT '';      -- ကုမ္ပဏီ/အေဂျင်စီ အမည်
+-- agent portal (003) — ပြင်ပ အကျိုးဆောင်/ကုမ္ပဏီ ကိုယ်တိုင် စာရင်းဖွင့်
+ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_name TEXT DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS agent_verified BOOLEAN NOT NULL DEFAULT false;  -- verified badge (admin မှ ပေး)
-ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_tier TEXT NOT NULL DEFAULT 'free';  -- 'free' | 'totally_free' | 'paid'
-ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_until TIMESTAMPTZ;          -- paid သက်တမ်း (NULL = အကန့်အသတ်မဲ့/current)
-ALTER TABLE users ADD COLUMN IF NOT EXISTS listing_limit INTEGER NOT NULL DEFAULT 999999;  -- စာရင်းတင်ခြင်း အခမဲ့/အကန့်အသတ်မဲ့ (admin မှ ချိန်ညှိနိုင်)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS listing_limit INTEGER NOT NULL DEFAULT 999999;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_tier TEXT NOT NULL DEFAULT 'free';  -- 'free' | 'paid' (compat — plan_id မရှိလျှင် fallback)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_until TIMESTAMPTZ;          -- paid သက်တမ်း (NULL = အကန့်အသတ်မဲ့)
+
+-- ============================================================
+-- 011 — Admin-defined Plans (coding မလိုဘဲ Plan ဖန်တီး/သတ်မှတ်နိုင်ရန်)
+-- plans — feature entitlements စာရင်း (Admin မှ စီမံနိုင်သည်)
+--   features JSONB: { "direct_contact": bool, "listing_limit": 3|null, "featured_limit": 0|null }
+--   (null = အကန့်အသတ်မဲ့)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS plans (
+  id SERIAL PRIMARY KEY,
+  key TEXT NOT NULL UNIQUE,          -- slug — 'free' | 'paid' (reserved) | custom (ဥပမာ 'pro')
+  label TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  price_monthly NUMERIC NOT NULL DEFAULT 0,
+  features JSONB NOT NULL DEFAULT '{}',
+  is_default BOOLEAN NOT NULL DEFAULT false,
+  active BOOLEAN NOT NULL DEFAULT true,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO plans (key, label, description, price_monthly, features, is_default, sort_order) VALUES
+  ('free', 'Free', 'အခြေခံ — ဖောက်သည်က Company မှတဆင့်သာ ဆက်သွယ်နိုင် · စာရင်း ၃ ခုအထိ', 0,
+   '{"direct_contact": false, "listing_limit": 3, "featured_limit": 0}', true, 0),
+  ('paid', '⭐ Paid', 'အဆင့်မြင့် — ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင် · စာရင်း အကန့်အသတ်မဲ့ · Featured ရ', 0,
+   '{"direct_contact": true, "listing_limit": null, "featured_limit": null}', false, 1)
+ON CONFLICT (key) DO NOTHING;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_id INTEGER REFERENCES plans(id) ON DELETE SET NULL;
+UPDATE users SET plan_id = (SELECT id FROM plans WHERE key = 'paid') WHERE plan_id IS NULL AND plan_tier = 'paid';
+UPDATE users SET plan_id = (SELECT id FROM plans WHERE key = 'free') WHERE plan_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_users_plan_id ON users(plan_id);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data TEXT DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_mime TEXT DEFAULT '';
+
+-- 📛 email duplicate ကာကွယ် — partial unique (လွတ်နေသော email များကို ချန်သည်)
+-- (register/admin create က 409 ပြန်သည် — ဤ index က hard guarantee)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users (LOWER(email)) WHERE email <> '';
+
+-- ============================================================
+-- 012 — Plan ကုန်ခါနီး အကြောင်းကြားချက် (email reminder) — ပို့ပြီးသား မှတ်တမ်း
+-- (user_id, days) တွဲ တစ်ခါပို့ပြီးလျှင် နောက်တစ်ခါ မပို့စေရန်
+-- ============================================================
+CREATE TABLE IF NOT EXISTS plan_expiry_notifications (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  days INTEGER NOT NULL,            -- ကုန်ဆုံးမည့် ရက် (30 / 7 / 1)
+  sent_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (user_id, days)
+);
+CREATE INDEX IF NOT EXISTS idx_plan_expiry_user ON plan_expiry_notifications(user_id);
 
 -- Activity log (user actions)
 CREATE TABLE IF NOT EXISTS activity_logs (
@@ -76,9 +135,9 @@ CREATE TABLE IF NOT EXISTS properties (
   id SERIAL PRIMARY KEY,
   code TEXT UNIQUE,
   title TEXT NOT NULL,
-  type TEXT NOT NULL DEFAULT 'land',         -- house | condo | land | farm | shop | office | other
-  status TEXT NOT NULL DEFAULT 'available',  -- available | sold | rented | withdrawn
-  purpose TEXT NOT NULL DEFAULT 'sale',      -- sale | rent | both
+  type TEXT NOT NULL DEFAULT 'land' CHECK (type IN ('house','condo','land','farm','shop','office','other')),         -- house | condo | land | farm | shop | office | other (L-1)
+  status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('available','sold','rented','withdrawn')),  -- available | sold | rented | withdrawn (L-1)
+  purpose TEXT NOT NULL DEFAULT 'sale' CHECK (purpose IN ('sale','rent','both')),      -- sale | rent | both (L-1)
   price NUMERIC(15,2),
   rent_price NUMERIC(15,2),
   currency TEXT NOT NULL DEFAULT 'MMK',
@@ -105,7 +164,8 @@ CREATE TABLE IF NOT EXISTS properties (
   owner_name TEXT DEFAULT '',
   owner_phone TEXT DEFAULT '',
   agent_name TEXT DEFAULT '',               -- အကျိုးဆောင် အမည်
-  agent_phone TEXT DEFAULT '',              -- အကျိုးဆောင် ဖုန်း
+  agent_phone TEXT DEFAULT '',              -- အကျိုးဆောင်း ဖုန်း
+  agent_phone2 TEXT DEFAULT '',             -- အကျိုးဆောင် ဖုန်း ၂ (ကြော်ငြာ post တွင် နံပါတ် ၂ ခု ပါလေ့ရှိသည်)
   -- Myanmar land-record details
   building_name TEXT DEFAULT '',          -- အဆောက်အဦး/ အိမ်/ ကွင်းအမည်
   ward_village TEXT DEFAULT '',          -- ရပ်ကွက်/ ကျေးရွာ
@@ -121,6 +181,8 @@ CREATE TABLE IF NOT EXISTS properties (
   price_per_sqft NUMERIC(15,2),          -- 1 စတုရန်းပေ ဈေးနှုန်း
   tags TEXT[] DEFAULT '{}',
   features JSONB,
+  project_status TEXT DEFAULT '',               -- '' | pre_sale | under_construction | completed (New Projects — condo/development)
+  payment_plan TEXT DEFAULT '',                 -- installment/payment plan အကြောင်းအရာ (free text — '30% down · 24 months' စသည်)
   entry_date DATE,                        -- Data သွင်းသည့်နေ့ (Last Update အတွက် အခြေခံ)
   fb_url TEXT DEFAULT '',                  -- Social Media ကြော်ငြာလင့် (ဤအိမ်ခြံမြေ သီးသန့်)
   tiktok_url TEXT DEFAULT '',
@@ -128,30 +190,16 @@ CREATE TABLE IF NOT EXISTS properties (
   instagram_url TEXT DEFAULT '',
   views INTEGER NOT NULL DEFAULT 0,
   is_active BOOLEAN NOT NULL DEFAULT true,
-  -- ထိပ်တန်း ကြော်ငြာ (featured/promoted) — သတ်မှတ်ထားသော ရက် (featured_until) မတိုင်မီ website ရှေ့မျက်နှာစာတွင် တွန်းပြသည်
-  featured_until TIMESTAMPTZ,              -- NULL/အတိတ်ဆိုလျှင် featured မဟုတ်
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  -- agent portal (003) — ပိုင်ရှင် agent + featured ကြော်ငြာ
+  owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  featured_until TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-
--- Listing reports (scam/spam ကာကွယ်ရေး — 🚩 Report button)
-CREATE TABLE IF NOT EXISTS property_reports (
-  id SERIAL PRIMARY KEY,
-  property_id INTEGER REFERENCES properties(id) ON DELETE CASCADE,
-  reason TEXT NOT NULL DEFAULT '',
-  details TEXT DEFAULT '',
-  reporter_name TEXT DEFAULT '',
-  reporter_phone TEXT DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'open',   -- open | resolved
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  resolved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  resolved_at TIMESTAMPTZ
-);
-CREATE INDEX IF NOT EXISTS idx_property_reports_status ON property_reports(status);
-CREATE INDEX IF NOT EXISTS idx_property_reports_property ON property_reports(property_id);
-
+CREATE INDEX IF NOT EXISTS idx_properties_owner_user ON properties (owner_user_id);
+CREATE INDEX IF NOT EXISTS idx_properties_featured ON properties (featured_until DESC) WHERE featured_until IS NOT NULL;
 -- idempotent for databases created before this column existed
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS building_name TEXT DEFAULT '';
@@ -164,6 +212,7 @@ ALTER TABLE properties ADD COLUMN IF NOT EXISTS doc_type TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS owner_status TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS agent_name TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS agent_phone TEXT DEFAULT '';
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS agent_phone2 TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS dim_length NUMERIC(14,4);
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS dim_width NUMERIC(14,4);
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS frontage_ft NUMERIC(14,4);
@@ -175,11 +224,6 @@ ALTER TABLE properties ADD COLUMN IF NOT EXISTS youtube_url TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS instagram_url TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS linkedin_url TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS x_url TEXT DEFAULT '';
-ALTER TABLE properties ADD COLUMN IF NOT EXISTS featured_until TIMESTAMPTZ;
--- Public Marketplace — ပြင်ပ agent မှ တင်သော စာရင်း ပိုင်ရှင် (tenant isolation: ကိုယ့်စာရင်းကိုသာ စီမံနိုင်)
-ALTER TABLE properties ADD COLUMN IF NOT EXISTS owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
-CREATE INDEX IF NOT EXISTS idx_properties_owner_user ON properties (owner_user_id);
-CREATE INDEX IF NOT EXISTS idx_properties_featured ON properties (featured_until DESC) WHERE featured_until IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_properties_updated_at ON properties (updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_properties_type ON properties (type);
 CREATE INDEX IF NOT EXISTS idx_properties_status ON properties (status);
@@ -209,7 +253,6 @@ CREATE INDEX IF NOT EXISTS idx_property_media_prop ON property_media (property_i
 CREATE INDEX IF NOT EXISTS idx_property_media_cover ON property_media (property_id, is_cover) WHERE is_cover;
 
 -- Property ပုံများကို DB ထဲတွင်လည်း base64 သိုလှောင်ခြင်း (avatar_data pattern အတိုင်း) —
--- Render ကဲ့သို့ ephemeral filesystem တွင် restart/deploy တိုင်း uploads/ ဖျက်ခံရသော်လည်း
 -- /uploads/photo/:file route က disk မှ မရလျှင် property_media.data (base64) မှ ပြန်ကျွေးသည်။
 -- data = base64 ပုံ · mime က ရှိပြီးသား mime column ကိုသုံး · photo (> MAX_DB_*) မဟုတ်လျှင် '' (disk ဖြင့်သာ)
 ALTER TABLE property_media ADD COLUMN IF NOT EXISTS data TEXT DEFAULT '';
@@ -227,6 +270,38 @@ CREATE TABLE IF NOT EXISTS property_history (
   changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_property_history_prop ON property_history (property_id, changed_at DESC);
+
+-- Customer favorites — public website ဝယ်သူ/ငှားသူ (role='customer') အကောင့်၏ စိတ်ကြိုက် အိမ်ခြံမြေစာရင်း
+-- (localStorage မဟုတ်ဘဲ server တွင် သိမ်း — device အားလုံးတွင် အတူတူ ပေါ်ရန် · Track C1)
+CREATE TABLE IF NOT EXISTS customer_favorites (
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  property_id INTEGER NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, property_id)
+);
+CREATE INDEX IF NOT EXISTS idx_customer_favorites_user ON customer_favorites (user_id);
+
+-- Customer saved searches — filter state (URL query string) ကို သိမ်း · /account တွင် ပြန်ဖွင့်နိုင် (Track C1)
+CREATE TABLE IF NOT EXISTS customer_saved_searches (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL DEFAULT 'My search',
+  query TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_saved_searches_user ON customer_saved_searches (user_id);
+
+-- Customer in-app notifications — saved search matching · announcements · system messages
+-- (🔔 NotificationsBell — customer user များအတွက် — saved search နှင့် ကိုက်ညီသော စာရင်းအသစ်)
+CREATE TABLE IF NOT EXISTS customer_notifications (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type TEXT NOT NULL DEFAULT 'system',             -- new_listing_match | announcement | system
+  payload JSONB NOT NULL DEFAULT '{}',             -- { property_id, title, search_id, search_name, ... }
+  read_at TIMESTAMPTZ,                             -- null = မဖတ်ရသေး
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_customer_notifications_user ON customer_notifications (user_id, created_at DESC);
 
 -- Clients (CRM)
 CREATE TABLE IF NOT EXISTS clients (
@@ -311,7 +386,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   id SERIAL PRIMARY KEY,
   property_id INTEGER NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
   client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
-  kind TEXT NOT NULL DEFAULT 'sale',         -- sale | rent
+  kind TEXT NOT NULL DEFAULT 'sale' CHECK (kind IN ('sale','rent')),         -- sale | rent (L-1)
   price NUMERIC(15,2),
   currency TEXT NOT NULL DEFAULT 'MMK',
   commission NUMERIC(15,2) DEFAULT 0,
@@ -368,36 +443,31 @@ CREATE TABLE IF NOT EXISTS inquiries (
   email TEXT DEFAULT '',
   message TEXT DEFAULT '',
   status TEXT NOT NULL DEFAULT 'new',        -- new | contacted | closed
+  routed_to TEXT NOT NULL DEFAULT 'company', -- 'company' (UMTK မှတဆင့်) | 'agent' (portal agent inbox) — inquiry ဖန်တီးချိန်တွင် ပိုင်ရှင်၏ plan ပေါ်မူတည်၍ သတ်မှတ်
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_inquiries_created ON inquiries (created_at DESC);
 -- idempotent for databases created before this column existed
 ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL;
--- Monetization — မေးမြန်းချက် ဘယ်သူဆီ သွားသနည်း (agent = စာရင်းပိုင်ရှင် ဆီ တိုက်ရိုက် ·
--- company = monetization မစသေးသူ/အခမဲ့ agent ကြောင့် UMTK မှတဆင့် ဆက်သွယ်ပေးရမည့်)
-ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS routed_to TEXT NOT NULL DEFAULT 'agent';
+-- Track C1 — inquiry history: logged-in customer မှ ပို့သော မေးမြန်းချက်ကို user နှင့် ချိတ် (/account တွင် ပြန်ကြည့်နိုင်)
+ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_inquiries_user ON inquiries (user_id, created_at DESC);
 
--- Buyer wanted listings (ဝယ်လိုသူများ တင်သော လိုအပ်ချက်စာရင်း — agents မှ ကိုက်ညီသော စာရင်းနှင့် တွဲ/ဆက်သွယ်နိုင်)
-CREATE TABLE IF NOT EXISTS wanted_listings (
+-- 013 — Admin reply (Company မှ ဖောက်သည်ထံ ဖြေကြားချက် မှတ်တမ်း) — company-routed inquiry တွင် 'ဖြေကြားမည်' နှိပ်လျှင်
+CREATE TABLE IF NOT EXISTS inquiry_replies (
   id SERIAL PRIMARY KEY,
-  client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,  -- CRM ချိတ်ဆက် (website မှ တင်လာသူ)
-  name TEXT NOT NULL DEFAULT '',
-  phone TEXT DEFAULT '',
-  email TEXT DEFAULT '',
-  property_type TEXT DEFAULT '',
-  purpose TEXT NOT NULL DEFAULT 'sale',        -- sale | rent | both
-  region TEXT DEFAULT '',
-  township TEXT DEFAULT '',
-  budget_min NUMERIC,
-  budget_max NUMERIC,
-  currency TEXT NOT NULL DEFAULT 'MMK',
-  notes TEXT DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'new',          -- new | contacted | matched | closed
-  matched_property_id INTEGER REFERENCES properties(id) ON DELETE SET NULL,  -- ကိုက်ညီသော စာရင်း (agent မှ ချိတ်)
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  inquiry_id INTEGER NOT NULL REFERENCES inquiries(id) ON DELETE CASCADE,
+  replied_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  message TEXT NOT NULL DEFAULT '',
+  via_email BOOLEAN NOT NULL DEFAULT false,
+  via_sms BOOLEAN NOT NULL DEFAULT false,
+  email_to TEXT DEFAULT '',
+  phone_to TEXT DEFAULT '',
+  email_ok BOOLEAN,
+  sms_ok BOOLEAN,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS idx_wanted_created ON wanted_listings (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_inquiry_replies_inquiry ON inquiry_replies (inquiry_id, created_at DESC);
 
 -- Backups (metadata of created backups)
 CREATE TABLE IF NOT EXISTS backups (
@@ -493,8 +563,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_stats_uniq ON sales_stats (year, mon
 ALTER TABLE sales_stats ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'MMK';
 
 -- ---------- Avatar/ပရိုဖိုင်ပုံ များကို DB ထဲတွင် base64 သိုလှောင်ခြင်း ----------
--- Render ကဲ့သို့ ephemeral filesystem တွင် restart/deploy တိုင်း uploads/ ဖိုလ်ဒါ ဖျက်ခံရသည်။
--- ထို့ကြောင့် ပုံဖိုင်ကို disk တွင် သိမ်းရုံသာမက DB ထဲတွင်လည်း base64 အဖြစ် သိမ်းသည်
+-- ပုံဖိုင်ကို disk တွင် သိမ်းရုံသာမက DB ထဲတွင်လည်း base64 အဖြစ် သိမ်းသည်
 -- (brand logo ၏ logo_data pattern အတိုင်း) — /uploads/photo/:file route က disk မှ မရလျှင် DB မှ ပြန်ကျွေးသည်။
 -- avatar = ပုံ URL (/uploads/photo/xxx) · avatar_data = base64 · avatar_mime = image type
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data TEXT DEFAULT '';
@@ -530,9 +599,6 @@ CREATE TABLE IF NOT EXISTS knowledge (
   id SERIAL PRIMARY KEY,
   title TEXT NOT NULL,
   body TEXT NOT NULL DEFAULT '',
-  post_type TEXT NOT NULL DEFAULT 'article',  -- article (ဆောင်းပါး) | qa (Q&A) | interview (အင်တာဗျူး)
-  excerpt TEXT NOT NULL DEFAULT '',           -- qa=short answer preview · interview=one-line နိဒါန်း
-  interviewee TEXT NOT NULL DEFAULT '',       -- interview အခါ ဧည့်သည်အမည်
   sort_order INTEGER NOT NULL DEFAULT 0,
   active BOOLEAN NOT NULL DEFAULT true,
   category TEXT NOT NULL DEFAULT '',          -- ကဏ္ဍ: buy | sell | rent | tax | legal | guide ('') = မရွေးရသေး
@@ -551,10 +617,6 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_pinned ON knowledge (pinned, created_at
 -- Cover tile (မျက်နှာဖုံး) — admin မှ emoji + အရောင် ရွေးထားနိုင်သည် (မရွေးပါက ခေါင်းစဉ်မှ အလိုအလျောက်)
 ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS cover_emoji TEXT NOT NULL DEFAULT '';
 ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS cover_color TEXT NOT NULL DEFAULT '';
--- Post type (article/qa/interview) — idempotent for databases created before these columns existed
-ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS post_type TEXT NOT NULL DEFAULT 'article';
-ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS excerpt TEXT NOT NULL DEFAULT '';
-ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS interviewee TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS knowledge_files (
   id SERIAL PRIMARY KEY,
@@ -598,6 +660,44 @@ CREATE TABLE IF NOT EXISTS user_sessions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions (user_id, created_at DESC);
+
+-- Website 🚩 Listing reports (scam/spam သတင်းပို့ချက်များ — admin /app/property-reports) (003)
+CREATE TABLE IF NOT EXISTS property_reports (
+  id SERIAL PRIMARY KEY,
+  property_id INTEGER REFERENCES properties(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL DEFAULT '',
+  details TEXT DEFAULT '',
+  reporter_name TEXT DEFAULT '',
+  reporter_phone TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open',   -- open | resolved
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  resolved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  resolved_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_property_reports_status ON property_reports(status);
+CREATE INDEX IF NOT EXISTS idx_property_reports_property ON property_reports(property_id);
+
+-- Website ဝယ်လိုသူ စာရင်းများ (Wanted — admin /app/wanted) (003)
+CREATE TABLE IF NOT EXISTS wanted_listings (
+  id SERIAL PRIMARY KEY,
+  client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+  name TEXT NOT NULL DEFAULT '',
+  phone TEXT DEFAULT '',
+  email TEXT DEFAULT '',
+  property_type TEXT DEFAULT '',
+  purpose TEXT NOT NULL DEFAULT 'sale',        -- sale | rent | both
+  region TEXT DEFAULT '',
+  township TEXT DEFAULT '',
+  budget_min NUMERIC,
+  budget_max NUMERIC,
+  currency TEXT NOT NULL DEFAULT 'MMK',
+  notes TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'new',          -- new | contacted | matched | closed
+  matched_property_id INTEGER REFERENCES properties(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_wanted_created ON wanted_listings (created_at DESC);
 
 -- Customer testimonials — ဖောက်သည် ချီးကျူးစာများ (Admin က ထည့်/အတည်ပြု → About page မှာ ပြသည်)
 CREATE TABLE IF NOT EXISTS testimonials (
@@ -660,3 +760,38 @@ CREATE TABLE IF NOT EXISTS chatbot_faqs (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_chatbot_faqs_active ON chatbot_faqs (active, sort_order, id);
+
+-- 📚 Chatbot learning logs — သုံးစွဲသူ မေးခွန်း မှတ်တမ်း (migration 017)
+-- Human-in-the-loop learning — Admin dashboard "မဖြေနိုင်သော မေးခွန်းများ" panel အတွက်
+-- Privacy — မေးခွန်း text + match result သာ သိမ်း (user identity / IP မသိမ်း)
+CREATE TABLE IF NOT EXISTS chatbot_logs (
+  id SERIAL PRIMARY KEY,
+  question TEXT NOT NULL,                          -- သုံးစွဲသူ မေးခွန်း (normalized — trim · 500 char max)
+  matched_faq_id INTEGER REFERENCES chatbot_faqs(id) ON DELETE SET NULL,  -- ကိုက်သော FAQ (null = မကိုက်)
+  answered BOOLEAN NOT NULL DEFAULT false,         -- bot က အဖြေပေးနိုင်ခဲ့လား (FAQ/article/feature မှ)
+  dismissed BOOLEAN NOT NULL DEFAULT false,        -- Admin က "မလိုအပ်တော့" အမှတ်အသား
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_chatbot_logs_unanswered ON chatbot_logs (dismissed, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_chatbot_logs_question ON chatbot_logs (question);
+
+-- ============================================================
+-- 005 — Remember Device (OTP/2FA ခဏခဏ မမေးရအောင်)
+-- verify-otp အောင်မြင်လျှင် ထုတ်ပေးသော 30 ရက် ကိရိယာ token များ (hashed)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS device_tokens (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash VARCHAR(64) NOT NULL UNIQUE,
+  user_agent VARCHAR(300) DEFAULT '',
+  ip VARCHAR(100) DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON device_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_device_tokens_expiry ON device_tokens(expires_at);
+
+-- 006 — Company/Agent Logo (Portal Profile Settings — personal avatar နှင့် သီးသန့်)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_logo TEXT DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_logo_data TEXT DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_logo_mime TEXT DEFAULT '';

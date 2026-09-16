@@ -35,7 +35,64 @@ export async function unsubscribeAlert(token) {
   await q1(`UPDATE property_alerts SET active = false, token = '' WHERE token = $1 AND active = true`, [token]);
 }
 
-// ---------------- Notify job — မကြာခဏ server မှ ခေါ်သည် ----------------
+// ---------------- Saved search matching ----------------
+// 💾 customer_saved_searches (login user ၏ filter state) — JSON query string ကို သိမ်းသည်
+// Listing အသစ် ပေါ်လာလျှင် — ကိုက်ညီသော saved search ရှင်ထံ customer notification ပို့ရန်
+// ဤနေရာတွင် query string (URLSearchParams) ကို filter object အဖြစ် ပြောင်းပြီး property နှင့် ကိုက်စစ်သည်
+function parseSavedQuery(qs) {
+  try {
+    const sp = new URLSearchParams(String(qs || ''));
+    return {
+      type: sp.get('type') || '',
+      purpose: sp.get('purpose') || '',
+      township: sp.get('township') || '',
+      region: sp.get('region') || '',
+      max_price: sp.get('max_price') ? Number(sp.get('max_price')) : null, // ကျပ် (Listing page က သိန်း × 100000 ပြောင်းပြီး သုံးသည်)
+    };
+  } catch { return null; }
+}
+
+// saved-search filter နှင့် property ကိုက်ညီမှု — property_alerts.matches နှင့် ခေါ်ဝေဟန် တူ (query key ကွဲ)
+function matchesSaved(f, p) {
+  if (!f) return false;
+  if (f.type && p.type && String(p.type) !== f.type) return false;
+  if (f.purpose && p.purpose && String(p.purpose) !== f.purpose) return false;
+  if (f.township && p.township && String(p.township) !== f.township) return false;
+  if (f.region && p.region && String(p.region) !== f.region) return false;
+  if (f.max_price && p.price != null && p.purpose !== 'rent') {
+    const price = Number(p.price);
+    if (Number.isFinite(price) && price > Number(f.max_price)) return false;
+  }
+  return true;
+}
+
+// စာရင်းအသစ် တစ်ခု ဖန်တီးပြီးသောအခါ ခေါ်သည် (properties.js / agent.js INSERT ပြီးပြီးချင်း)
+// customer_saved_searches ထဲ ကိုက်ညီသော filter ရှိသူတိုင်း customer notification ရသည် (in-app bell)
+export async function notifySavedSearchMatches(property) {
+  try {
+    if (!property || !property.id || property.is_active === false) return { matched: 0 };
+    const rows = await query(
+      `SELECT s.id, s.user_id, s.query, s.name FROM customer_saved_searches s
+       JOIN users u ON u.id = s.user_id AND u.active = true`
+    );
+    if (!rows.rows.length) return { matched: 0 };
+    let matched = 0;
+    for (const s of rows.rows) {
+      const f = parseSavedQuery(s.query);
+      if (!matchesSaved(f, property)) continue;
+      await q1(
+        `INSERT INTO customer_notifications (user_id, type, payload, created_at)
+         VALUES ($1, 'new_listing_match', $2, now())`,
+        [s.user_id, JSON.stringify({ property_id: property.id, title: property.title, search_id: s.id, search_name: s.name })]
+      );
+      matched++;
+    }
+    return { matched };
+  } catch (e) {
+    console.error('[savedSearchMatch]', e.message);
+    return { matched: 0, error: e.message };
+  }
+}
 // နောက်ဆုံး run ကတည်းက ထည့်ထားသော active အိမ်ခြံမြေ အသစ်များကို ရှာ → filter ကိုက်ညီသူများထံ ပို့
 // (run ကြားကာလ ၁၀ မိနစ်ထက် ပိုကြာလျှင် — ၂၄ နာရီအတွင်း စာရင်းများသာ ပို့ရန်)
 export async function runAlertJob() {

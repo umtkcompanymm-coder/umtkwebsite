@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, fmtMoney, timeAgoShort, thumbUrl } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
+import { EmptyState } from '../../components/EmptyState.jsx';
 
 export default function PortalDashboard() {
   const { t } = useLang();
@@ -55,7 +56,7 @@ export default function PortalDashboard() {
       {me && (
         <div className="chart-card mb-4" style={{ borderColor: 'var(--success, #16a34a)', background: 'var(--success-50, #f0fdf4)' }}>
           <div className="row-between">
-            <div className="card-title">🎫 {t('စာရင်းတင်ခြင်း')}: {t('လုံးဝ အခမဲ့ — အကန့်အသတ်မဲ့')}</div>
+            <div className="card-title">🎫 {t('စာရင်းတင်ခြင်း')}: {Number.isFinite(me?.plan?.listing_limit) ? `${t('Free plan')} — ${t('အများဆုံး')} ${me.plan.listing_limit} ${t('ခု')}` : t('လုံးဝ အခမဲ့ — အကန့်အသတ်မဲ့')}</div>
             <span className="muted text-sm">{t('စုစုပေါင်း စာရင်း')}: {s.total ?? 0}</span>
           </div>
         </div>
@@ -67,10 +68,13 @@ export default function PortalDashboard() {
           <Link to="/portal/properties" className="btn-link">{t('အားလုံးကြည့်ရန် →')}</Link>
         </div>
         {recent.length === 0 ? (
-          <div className="empty p-4">
-            <p className="muted">{t('စာရင်း မရှိသေးပါ — ပထမဆုံး စာရင်းတင်ရန် ခလုတ်ကို နှိပ်ပါ')}</p>
-            <Link to="/portal/properties/new" className="btn btn-primary">➕ {t('စာရင်းအသစ် တင်ရန်')}</Link>
-          </div>
+          <EmptyState
+            compact
+            icon="🏠"
+            title={t('စာရင်း မရှိသေးပါ')}
+            hint={t('ပထမဆုံး စာရင်းတင်ရန် ခလုတ်ကို နှိပ်ပါ')}
+            action={<Link to="/portal/properties/new" className="btn btn-primary">➕ {t('စာရင်းအသစ် တင်ရန်')}</Link>}
+          />
         ) : (
           <table className="table">
             <thead>

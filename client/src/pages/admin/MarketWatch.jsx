@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, fmtDate, toYmd, downloadWithAuth } from '../../api.js';
 import { useToast } from '../../components/Toast.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
-import { fmtNum, locLine, fmtAreaNum, CURRENCIES } from '../../components/Labels.jsx';
+import { fmtNum, locLine, fmtAreaNum } from '../../components/Labels.jsx';
 import Modal from '../../components/Modal.jsx';
 import useDraftCommit from '../../lib/useDraftCommit.js';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
@@ -51,7 +51,7 @@ const EMPTY_AD = { ad_id: '', ad_website: '', agent_name: '', agent_phone: '', p
 
 // ကြော်ငြာမှတ်တမ်း (အသစ်/ပြင်ဆင်) — မြေကွက်ရှာ → ရွေး → ad အချက်အလက် ထည့်မည်
 // editing ပါလာလျှင် ရှိပြီးသား ကြော်ငြာကို ပြင်ဆင်သည် (PUT)
-function AddAdModal({ open, onClose, onSaved, editing }) {
+function AddAdModal({ open, onClose, onSaved, editing, preSelect }) {
   const { t } = useLang();
   const { toast } = useToast();
   const [loc, setLoc] = useState({ township: '', ward_village: '', street: '', lot_no: '' });
@@ -91,12 +91,15 @@ function AddAdModal({ open, onClose, onSaved, editing }) {
         status: editing.status || 'active',
       });
       setSelected(editing.property_id ? { id: editing.property_id, code: editing.property_code || '', title: editing.property_title || '' } : null);
+    } else if (preSelect) {
+      setForm(EMPTY_AD);
+      setSelected({ id: preSelect.id, code: preSelect.code || preSelect.property_code || '', title: preSelect.title || preSelect.property_title || '' });
     } else {
       setForm(EMPTY_AD);
       setSelected(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editing]);
+  }, [open, editing, preSelect]);
 
   const setLocF = (k, v) => setLoc((f) => ({ ...f, [k]: v }));
 
@@ -215,7 +218,7 @@ function AddAdModal({ open, onClose, onSaved, editing }) {
               <div className="field" style={{ margin: 0 }}><label>{t('ကြော်ငြာ ID')}</label><input className="input mono" value={form.ad_id} onChange={(e) => setForm({ ...form, ad_id: e.target.value })} placeholder="iMyanmar-12345" /></div>
               <div className="field" style={{ margin: 0 }}><label>{t('ကြော်ငြာဈေး')}</label><input className="input" type="number" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder={t('ကျပ်')} /></div>
               <div className="field" style={{ margin: 0 }}><label>{t('ငွေကြေး')}</label>
-                <SearchableSelect options={CURRENCIES} value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} placeholder={t('ငွေကြေး')} />
+                <SearchableSelect options={['MMK', 'USD', 'THB', 'SGD']} value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} placeholder={t('ငွေကြေး')} />
               </div>
               <div className="field" style={{ margin: 0 }}><label>{t('မှတ်စု')}</label><input className="input" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder={t('ကြော်ငြာအကြောင်း')} /></div>
               <div className="field" style={{ margin: 0 }}><label>{t('အခြေအနေ')}</label>
@@ -253,6 +256,7 @@ export default function MarketWatch() {
   const [applied, setApplied] = useState(EMPTY_FILTERS);
   const [showAdd, setShowAdd] = useState(false);
   const [editingAd, setEditingAd] = useState(null);
+  const [preSelectProp, setPreSelectProp] = useState(null);
   const [view, setView] = useState(null); // ဇယားတန်း click → ဈေးနှုန်းအသေးစိတ် drawer (group)
   const [alertTh, setAlertTh] = useState(10);
   const [locs, setLocs] = useState({ regions: [], townships: [], wards: [], landTypes: [], townshipsByRegion: {}, wardsByTownship: {} });
@@ -411,7 +415,7 @@ export default function MarketWatch() {
           <button className="btn btn-outline" onClick={exportExcel} title={t('လက်ရှိ filter စာရင်းကို Excel ထုတ်ရန်')}><IconDownload /> Excel</button>
           <button className="btn btn-outline" onClick={exportPdf} title={t('လက်ရှိ filter စာရင်းကို PDF ထုတ်ရန်')}><IconDoc /> PDF</button>
           <button className="btn btn-outline" onClick={() => setShowEmail((v) => !v)} title={t('ကြော်ငြာမှတ်တမ်း PDF ကို email သို့ ပို့ရန်')}><IconMail /> {t('Email ပို့ရန်')}</button>
-          <button className="btn btn-primary" onClick={() => setShowAdd(true)}><IconPlus /> {t('ကြော်ငြာမှတ်တမ်း ထည့်ရန်')}</button>
+          <button className="btn btn-primary" onClick={() => { setPreSelectProp(null); setShowAdd(true); }}><IconPlus /> {t('ကြော်ငြာမှတ်တမ်း ထည့်ရန်')}</button>
         </div>
       </div>
 
@@ -485,7 +489,11 @@ export default function MarketWatch() {
               <th style={{ minWidth: colWidths[2] }}>{t('နေရာ')}<ResizeHandle idx={2} onResize={startResize} /></th>
               <th style={{ minWidth: colWidths[3] }}>{t('မြေအမျိုးအစား')}<ResizeHandle idx={3} onResize={startResize} /></th>
               <th style={{ minWidth: colWidths[4] }}>{t('ဧရိယာ')}<ResizeHandle idx={4} onResize={startResize} /></th>
-              <th style={{ minWidth: colWidths[5] || 500 }}>📊 {t('ဈေးနှုန်းမှတ်တမ်း — ရက် · အကျိုးဆောင် · Website/ID · ဈေး (ပြောင်းလဲမှုနှင့်အတူ)')}<ResizeHandle idx={5} onResize={startResize} /></th>
+              <th style={{ minWidth: colWidths[5] || 500 }}>
+                <span className="mw-col-head">📊 {t('ကြော်ငြာထားသည့် Website မှတ်တမ်းများ')}</span>
+                <span className="mw-col-sub">{t('Website · ရက် · ဈေး (ပြောင်းလဲမှုနှင့်အတူ)')}</span>
+                <ResizeHandle idx={5} onResize={startResize} />
+              </th>
             </tr></thead>
             <tbody>
               {grouped.map((g) => {
@@ -524,16 +532,30 @@ export default function MarketWatch() {
                             </span>
                           )}
                         </div>
-                        <div className="mw-meta">
-                          {last && (
-                            <span className="mw-ad-info">
-                              {last.ad_date && <span className="mw-ad-date">📅 {fmtDate(last.ad_date)}</span>}
-                              {last.ad_website && <span className="mw-ad-site">🌐 {last.ad_website}{last.ad_id ? `/${last.ad_id}` : ''}</span>}
-                              {last.agent_name && <span className="mw-ad-agent">👤 {last.agent_name}</span>}
-                            </span>
-                          )}
-                          <span className="mw-ad-count">{t('မှတ်တမ်း')} {g.ads.length} · {t('အသေးစိတ်ကြည့်ရန်')} ›</span>
+                        <div className="mw-site-head">
+                          <span className="mw-site-title">{t('ကြော်ငြာထားသည့် Website မှတ်တမ်းများ')}</span>
+                          {g.ads.length > 0 && <span className="mw-site-badge">{g.ads.length}</span>}
                         </div>
+                        <div className="mw-site-list">
+                          {g.ads.length === 0 && <div className="mw-site-empty">{t('မှတ်တမ်း မရှိသေးပါ')}</div>}
+                          {[...g.ads].reverse().slice(0, 3).map((a) => (
+                            <div key={a.id} className="mw-site-row" title={clickable ? t('ဈေးနှုန်းအသေးစိတ် ကြည့်ရန် — နှိပ်ပါ') : undefined}>
+                              <span className="mw-site-line1" title={(a.agent_name || '').trim() || undefined}>🌐 {a.ad_website || '—'}{a.ad_id ? `/${a.ad_id}` : ''}</span>
+                              <span className="mw-site-line2">
+                                <span>📅 {a.ad_date ? fmtDate(a.ad_date) : t('ရက်မသတ်မှတ်ရ')}</span>
+                                <span>💰 {a.price != null ? fmtNum(a.price, a.currency) : t('ဈေးမဖော်ပြ')}</span>
+                              </span>
+                            </div>
+                          ))}
+                          {g.ads.length > 3 && (
+                            <div className="mw-site-more">{t('› မှတ်တမ်း')} {g.ads.length} {t('ခုလုံး — အသေးစိတ်ကြည့်ရန်')}</div>
+                          )}
+                        </div>
+                        {p.property_id && (
+                          <button type="button" className="mw-add-ad" onClick={(e) => { e.stopPropagation(); setPreSelectProp({ id: p.property_id, code: p.property_code, title: p.title }); setShowAdd(true); }}>
+                            <IconPlus /> {t('ကြော်ငြာမှတ်တမ်း ထပ်ထည့်ရန်')}
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -640,8 +662,8 @@ export default function MarketWatch() {
         })()}
       </Modal>
 
-      <AddAdModal open={showAdd || !!editingAd} onClose={() => { setShowAdd(false); setEditingAd(null); }} editing={editingAd}
-        onSaved={(stayOpen) => { if (!stayOpen) { setShowAdd(false); setEditingAd(null); } load(filters); }} />
+      <AddAdModal open={showAdd || !!editingAd} onClose={() => { setShowAdd(false); setEditingAd(null); setPreSelectProp(null); }} editing={editingAd} preSelect={!editingAd ? preSelectProp : null}
+        onSaved={(stayOpen) => { if (!stayOpen) { setShowAdd(false); setEditingAd(null); setPreSelectProp(null); } load(filters); }} />
     </div>
   );
 }

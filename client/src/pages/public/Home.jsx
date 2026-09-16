@@ -9,6 +9,7 @@ import { lazy, Suspense } from 'react';
 const SiteLineChart = lazy(() => import('../../components/SiteLineChart.jsx'));
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
+import { EmptyState } from '../../components/EmptyState.jsx';
 import { SkChart } from '../../components/Skeleton.jsx';
 import { mergeDropdowns, placementLabel } from '../../components/Labels.jsx';
 import { IconMap, IconRuler, IconPhoto, IconUsers } from '../../components/Icons.jsx';
@@ -21,9 +22,9 @@ export default function Home() {
   const { t, lang } = useLang();
   const [items, setItems] = useState([]);
   const [itemsLoading, setItemsLoading] = useState(true); // properties fetch ပြီးသည့်တိုင် grid နေရာယူထားရန် (CLS မဖြစ်စေရန်)
+  // ⭐ ထိပ်တန်း စာရင်းများ — hero အောက်ရှိ horizontal-scroll strip (featured သက်ဝင်နေသော စာရင်း)
+  const [featured, setFeatured] = useState([]);
   const [banners, setBanners] = useState([]);
-  const [featured, setFeatured] = useState([]); // ⭐ ထိပ်တန်း ကြော်ငြာ (website ရှေ့မျက်နှာစာ)
-  const [featuredLoading, setFeaturedLoading] = useState(true);
   const [news, setNews] = useState([]);
   const [customGroups, setCustomGroups] = useState([]); // [{ key, label, items }] — စိတ်ကြိုက် placement များ
   const [annLoading, setAnnLoading] = useState(true); // ကြော်ငြာ/သတင်း fetch ပြီးသည့်တိုင် နေရာယူထားရန် (CLS မဖြစ်စေရန်)
@@ -75,20 +76,18 @@ export default function Home() {
 
   useEffect(() => {
     setItemsLoading(true);
-    api.get('/api/public/properties?limit=9').then((r) => {
+    // grid — featured များကို ဖယ် (အောက်ရှိ strip တွင် ပြထားပြီးသား — dup ရှောင်)
+    api.get('/api/public/properties?limit=9&exclude_featured=1').then((r) => {
       setItems(r.items);
       setTownships(r.townships);
       setWards(r.wards || []);
       setWardByTownship(r.wardByTownship || {});
       setTownshipByRegion(r.townshipByRegion || {});
     }).catch(() => {}).finally(() => setItemsLoading(false));
+    // ⭐ ထိပ်တန်း strip — featured သက်ဝင်နေသော စာရင်း (အများဆုံး ၁၀ ခု)
+    api.get('/api/public/properties?featured=1&limit=10').then((r) => setFeatured(r.items || [])).catch(() => {});
     // regions — main-thread long task မဖြစ်စေရန် အခြား arrivals များနှင့် မပေါင်းဘဲ သီးခြား task (setTimeout 0) ဖြင့် render
     api.get('/api/public/regions').then((r) => setTimeout(() => setRegions(r.regions || []), 0)).catch(() => {});
-    // ⭐ ထိပ်တန်း ကြော်ငြာများ — featured_until ရှိ စာရင်းများ (ရှေ့မျက်နှာစာ အပိုင်း)
-    api.get('/api/public/properties/featured').then((r) => setTimeout(() => {
-      setFeatured(r.items || []);
-      setFeaturedLoading(false);
-    }, 0)).catch(() => setTimeout(() => setFeaturedLoading(false), 0));
   }, []);
 
   // ကြော်ငြာ/သတင်းများ — placement စာရင်း ပြောင်းလဲချိန်တွင် ပြန်ယူသည် (label အသစ်များ ရရှိရန်)
@@ -215,7 +214,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Banner ဧရိယာ — data မရောက်မီကပင် 250px နေရာယူထားသည် (banner-stage ၏ min-height နှင့် အတိအကျ တူ —
+      {/* Banner ဧရိယာ — မူလနေရာ (hero အောက်ချင်း) — data မရောက်မီကပင် 250px နေရာယူထားသည် (banner-stage ၏ min-height နှင့် အတိအကျ တူ —
           ပေါ်လာချိန် layout shift မဖြစ်ရန် · ကြော်ငြာမရှိသော site မှသာ fetch ပြီးနောက် ကျုံ့သည်) */}
       {(banners.length > 0 || annLoading) && (
         <section className="site-banners">
@@ -223,7 +222,19 @@ export default function Home() {
         </section>
       )}
 
-      <FeaturedGrid items={featured} loading={featuredLoading} />
+      {/* ⭐ ထိပ်တန်း စာရင်းများ — banner အောက်တွင် သီးခြား horizontal-scroll strip (premium gold card +
+          neon tracing — /properties ရှိ strip နှင့် တစ်ထပ်တည်း .feat-strip class သုံးသည်) */}
+      {featured.length > 0 && (
+        <section className="site-section">
+          <div className="row-between" style={{ gap: 10, marginBottom: 10 }}>
+            <h2 style={{ margin: 0 }}>⭐ {t('ထိပ်တန်း စာရင်းများ')}</h2>
+            <button type="button" className="btn-link" onClick={() => navigate('/properties')}>{t('အားလုံးကြည့်ရန် →')}</button>
+          </div>
+          <div className="feat-strip">
+            {featured.map((p) => <PropCard key={p.id} p={p} />)}
+          </div>
+        </section>
+      )}
 
       <PropertyGrid items={items} itemsLoading={itemsLoading} />
 
@@ -327,23 +338,6 @@ function PropCardSkeleton({ i }) {
   );
 }
 
-// ⭐ ထိပ်တန်း ကြော်ငြာ (Featured) grid — featured_until ရှိသော စာရင်းများကို website ရှေ့မျက်နှာစာတွင် ပြသည်
-// (ကတ်တိုင်းတွင် featured badge + countdown ကို PropCard ထဲမှ ပြသည်) · မရှိလျှင် section လုံးဝ မပြ
-const FeaturedGrid = memo(function FeaturedGrid({ items, loading }) {
-  const { t } = useLang();
-  if (!items.length && !loading) return null; // featured မရှိ — နေရာ မယူ
-  return (
-    <section className="site-section cv-auto">
-      <h2>⭐ {t('ထိပ်တန်း ကြော်ငြာများ')}</h2>
-      <div className="sec-sub">{t('ပိုင်ရှင်များက တွန်းတင်ထားသော အထူး စာရင်းများ')}</div>
-      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
-        {loading && [0, 1, 2].map((i) => <PropCardSkeleton key={`ft-${i}`} i={i} />)}
-        {items.map((p) => <PropCard key={p.id} p={p} />)}
-      </div>
-    </section>
-  );
-});
-
 const PropertyGrid = memo(function PropertyGrid({ items, itemsLoading }) {
   const navigate = useNavigate();
   const { t } = useLang();
@@ -378,7 +372,7 @@ const PropertyGrid = memo(function PropertyGrid({ items, itemsLoading }) {
           {slots}
         </div>
       ) : (
-        <div className="empty"><h3>{t('အိမ်ခြံမြေ မရှိသေးပါ')}</h3><p>{t('မကြာမီ ထပ်ထည့်ပါမည်')}</p></div>
+        <EmptyState compact icon="🏠" title={t('အိမ်ခြံမြေ မရှိသေးပါ')} hint={t('မကြာမီ ထပ်ထည့်ပါမည်')} />
       )}
       {total > 0 && (
         // loading ချိန်ကပင် button နေရာယူထားသည် (items ရောက်ချိန် ပေါ်လာ၍ section ကြီးမလာ — CLS မဖြစ်ရန်)

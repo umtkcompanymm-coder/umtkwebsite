@@ -33,8 +33,8 @@ function fmtDetails(details) {
   }
   // keys array → "ပြောင်းခဲ့သည်: ..."
   if (Array.isArray(details.keys) && details.keys.length) return `ပြောင်းခဲ့သည်: ${details.keys.map((k) => FIELD_LABELS[k] || k).join(', ')}`;
-  // flat object (code, is_active, etc.) → readable
-  const entries = Object.entries(details).filter(([k]) => !['via', 'created', 'errors', 'autoTitled', 'merged', 'into'].includes(k));
+  // flat object (code, is_active, etc.) → readable · 'ua' (user-agent 200 chars) က row ကို ဖျက်စားသောကြောင့် ဖျောက် (tooltip title ထဲ အပြည့်အစုံ ရှိနေ)
+  const entries = Object.entries(details).filter(([k]) => !['via', 'created', 'errors', 'autoTitled', 'merged', 'into', 'ua'].includes(k));
   if (entries.length && entries.length <= 6) {
     return entries.map(([k, v]) => {
       const label = FIELD_LABELS[k] || k;
@@ -57,6 +57,16 @@ const ACTION_LABELS = {
   update_settings: 'ဆက်တင် ပြောင်း', create_backup: 'Backup ဖန်တီး', restore_backup: 'Backup ပြန်သွင်း',
 };
 
+// 🔐 M-10 — security events (entity_type='security') — အနီ badge ဖြင့် သီးခြား ပြသည်
+// (logSecurityEvent — login_fail · login_inactive · brute_force_lock · csrf_reject · captcha_fail)
+const SECURITY_LABELS = {
+  login_fail: 'ဝင်ရောက်မှု မအောင်မြင်',
+  login_inactive: 'ပိတ်ထားသော အကောင့် ဝင်ရန် ကြိုးစား',
+  brute_force_lock: 'Brute-force လော့ခ်',
+  csrf_reject: 'CSRF တောင်းဆိုမှု ငြင်း',
+  captcha_fail: 'CAPTCHA မအောင်မြင်',
+};
+
 export default function HistoryPage() {
   const { t } = useLang();
   const { toast } = useToast();
@@ -66,6 +76,8 @@ export default function HistoryPage() {
   const [filters, setFilters] = useState({ q: '', entity: '' });
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  // 🔐 M-10 — security events သီးသန့် ကြည့်ရန် quick filter (server က entity=security filter ပါပြီးသား)
+  const [securityOnly, setSecurityOnly] = useState(false);
   // ကော်လံအကျယ် ချိန်ညှိခြင်း — localStorage မှတ်မိသည် (tab တစ်ခုစီ သီးခြား)
   const activityR = useColumnResize('umtk:activity-table-col-widths');
   const changesR = useColumnResize('umtk:changes-table-col-widths');
@@ -75,11 +87,13 @@ export default function HistoryPage() {
     try {
       const params = new URLSearchParams({ page, per_page: 25 });
       if (filters.q) params.set('q', filters.q);
-      if (filters.entity) params.set('entity', filters.entity);
+      // securityOnly ဖွင့်ထားလျှင် entity dropdown ကို ကျော်၍ security events သီးသန့် fetch
+      const entity = securityOnly ? 'security' : filters.entity;
+      if (entity) params.set('entity', entity);
       const res = await api.get(`/api/admin/activity?${params}`);
       setActivity(res);
     } catch (e) { toast(e.message, 'error'); } finally { setLoading(false); }
-  }, [page, filters, toast]);
+  }, [page, filters, securityOnly, toast]);
 
   const loadChanges = useCallback(async () => {
     const res = await api.get(`/api/admin/property-history?page=${page}&per_page=25`);
@@ -112,7 +126,10 @@ export default function HistoryPage() {
               <IconSearch />
               <input className="input" placeholder={t('User / လုပ်ဆောင်ချက် ရှာရန်…')} value={filters.q} onChange={(e) => { setFilters({ ...filters, q: e.target.value }); setPage(1); }} />
             </div>
-            <SearchableSelect options={[{ value: 'property', label: t('အိမ်ခြံမြေ') }, { value: 'transaction', label: t('ရောင်း/ငှား') }, { value: 'client', label: 'Client' }, { value: 'user', label: 'User' }, { value: 'backup', label: 'Backup' }]} value={filters.entity} onChange={(v) => { setFilters({ ...filters, entity: v }); setPage(1); }} emptyLabel={t('Entity အားလုံး')} placeholder="Entity" />
+            <button type="button" className={`btn ${securityOnly ? 'btn-danger-outline' : 'btn-outline'}`} onClick={() => { setSecurityOnly(!securityOnly); setPage(1); }} title={t('login fail · brute-force lock · CSRF reject · CAPTCHA fail များ ကြည့်ရန်')}>
+              🛡️ {t('လုံခြုံရေး အဖြစ်အပျက်များ')}{securityOnly ? ` (${activity.total})` : ''}
+            </button>
+            <SearchableSelect options={[{ value: 'property', label: t('အိမ်ခြံမြေ') }, { value: 'transaction', label: t('ရောင်း/ငှား') }, { value: 'client', label: 'Client' }, { value: 'user', label: 'User' }, { value: 'backup', label: 'Backup' }]} value={filters.entity} onChange={(v) => { setFilters({ ...filters, entity: v }); setSecurityOnly(false); setPage(1); }} emptyLabel={t('Entity အားလုံး')} placeholder="Entity" />
           </div>
           <div className="table-wrap">
             <div className="table-scroll">
@@ -127,13 +144,15 @@ export default function HistoryPage() {
                 </tr></thead>
                 <tbody>
                   {activity.items.map((a) => (
-                    <tr key={a.id}>
+                    <tr key={a.id} className={a.entity_type === 'security' ? 'row-security' : ''}>
                       <td style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(a.created_at)}</td>
                       <td className="bold">{a.username || '—'}</td>
-                      <td><span className="badge badge-staff">{t(ACTION_LABELS[a.action]) || a.action}</span></td>
+                      <td>{a.entity_type === 'security'
+                        ? <span className="badge badge-security">🛡️ {t(SECURITY_LABELS[a.action]) || a.action}</span>
+                        : <span className="badge badge-staff">{t(ACTION_LABELS[a.action]) || a.action}</span>}</td>
                       <td className="text-sm muted">{a.entity_type} {a.entity_id ? `#${a.entity_id}` : ''}</td>
                       <td className="text-sm" style={{ maxWidth: 380 }}>
-                        {a.details ? <span style={{ fontSize: 12 }}>{fmtDetails(a.details)}</span> : '—'}
+                        {a.details ? <span style={{ fontSize: 12 }} title={typeof a.details === 'object' ? JSON.stringify(a.details) : String(a.details)}>{fmtDetails(a.details)}</span> : '—'}
                       </td>
                     </tr>
                   ))}
@@ -165,7 +184,7 @@ export default function HistoryPage() {
                     <td style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(c.changed_at)}</td>
                     <td><span className="mono text-sm">{c.property_code}</span> <span className="text-sm">{c.property_title}</span></td>
                     <td><span className="badge badge-pending">{c.field}</span></td>
-                    <td className="text-sm" style={{ color: 'var(--danger)', maxWidth: 220, wordBreak: 'break-word' }}>{formatVal(c.field, c.old_value)}</td>
+                    <td className="text-sm" style={{ color: 'var(--danger-readable)', maxWidth: 220, wordBreak: 'break-word' }}>{formatVal(c.field, c.old_value)}</td>
                     <td className="text-sm bold" style={{ color: 'var(--success-readable)', maxWidth: 220, wordBreak: 'break-word' }}>{formatVal(c.field, c.new_value)}</td>
                     <td>{c.username || '—'}</td>
                   </tr>

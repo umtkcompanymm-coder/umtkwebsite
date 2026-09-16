@@ -14,11 +14,13 @@
          ယှဉ်ပြိုင်ရာတွင် နောက်မကျစေရန် ဦးစားပေးသည် (နောက်ကျလျှင် font swap ဖြင့် LCP နောက်ကျသည်) -->
     <link rel="preload" href="/fonts/Pyidaungsu-latin.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high" />
     <link rel="preload" href="/fonts/Pyidaungsu-myanmar.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high" />
-    <!-- Homepage ဒေတာ API များကို t=0 ကပင် ဒေါင်း (fetch preload) — React mount နောက် (2.3s) ရောက်မည့်အစား
-         FCP မတိုင်မီ ရောက်၍ properties/banner များ render ချိန် TBT window (FCP→TTI) ပြင်ပ ဖြစ်စေသည် -->
-    <link rel="preload" href="/api/public/properties?limit=9" as="fetch" crossorigin fetchpriority="low" />
-    <link rel="preload" href="/api/public/announcements" as="fetch" crossorigin fetchpriority="low" />
-    <link rel="preload" href="/api/public/regions" as="fetch" crossorigin fetchpriority="low" />
+    <!-- Homepage ဒေတာ API preload (properties/announcements/regions) ကို **server** က ဤနေရာတွင် ထည့်သည်
+         (server/src/index.js — renderIndexHtml · HOME_API_PRELOADS)။ ဤဖိုင်တွင် hardcode ထားစရာ မလိုတော့ပါ —
+         အကြောင်းရင်း ၂ ချက်:
+           ၁) home ('/') သီးသန့်သာ လိုသည် — အခြား route (about/contact/properties/…) များတွင်ပါ index.html ကို
+              SPA fallback အဖြစ် ကျွေးသောကြောင့် ဤနေရာတွင် ထားလျှင် မလိုအပ်သော API request + DB hit များ ဖြစ်သည်
+           ၂) preload URL သည် app ၏ တကယ့် fetch URL နှင့် **အတိအကျ** ကိုက်ရမည် — မကိုက်လျှင် browser က preload ကို
+              မသုံးဘဲ ထပ်ဆွဲသည် + "preloaded but not used" warning ထွက်သည် (ယခင် ?limit=9 နှင့် အတိအကျ ဖြစ်ခဲ့သည်) -->
     <!-- Hero (Burmese) စာသား font swap ကြောင့် layout shift မဖြစ်ရန် — preload ပြီးသား font ကို main.jsx တွင်
          React mount မတိုင်မီ parse/apply လုပ်စေသည် (preload ဖြင့် network မစောင့်ရပါ — parse သာ စောင့်သည်) -->
     <link rel="manifest" href="/manifest.webmanifest" />

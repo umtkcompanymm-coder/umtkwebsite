@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
-import { KNOWLEDGE_CATEGORIES, postTypeOf, categoryOf, coverFor } from '../../lib/knowledgeCategories.js';
+import ShareMenu from '../../components/ShareMenu.jsx';
+import { KNOWLEDGE_CATEGORIES, categoryOf, coverFor } from '../../lib/knowledgeCategories.js';
+import { EmptyState } from '../../components/EmptyState.jsx';
 
 const FILE_ICONS = {
   pdf: '📄', doc: '📝', docx: '📝', xls: '📊', xlsx: '📊',
@@ -19,27 +21,6 @@ function fmtDate(iso, lang) {
   } catch {
     return new Date(iso).toLocaleDateString();
   }
-}
-
-// စာသား clipboard ကူးရန် — secure context ၌ Clipboard API၊ မရလျှင် execCommand fallback
-async function copyText(text) {
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch { /* fall through */ }
-  try {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    return ok;
-  } catch { return false; }
 }
 
 function FileChip({ file }) {
@@ -99,23 +80,6 @@ function ArticleCard({ a, open, onToggle, featured = false }) {
   const topic = coverFor(a);
   const files = a.files || [];
   const cat = categoryOf(a.category);
-  const pt = postTypeOf(a.post_type);
-  const [copied, setCopied] = useState(false);
-
-  const articleUrl = () => `${window.location.origin}${window.location.pathname}#a${a.id}`;
-
-  const share = async () => {
-    const url = articleUrl();
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: a.title, text: a.title, url });
-      } else {
-        await copyText(`${a.title}\n${url}`);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      }
-    } catch { /* user cancelled — no-op */ }
-  };
 
   const download = () => {
     const lines = [
@@ -143,20 +107,9 @@ function ArticleCard({ a, open, onToggle, featured = false }) {
         <div className="kn-card-top">
           <span className="kn-tile" style={{ background: `color-mix(in srgb, ${topic.color} 14%, transparent)`, color: topic.color }}>{topic.icon}</span>
           <div className="kn-card-head">
-            <h3 className="kn-title">
-              {a.post_type === 'qa' && <span className="kn-qa-q" aria-hidden>❓</span>}
-              {a.title}
-            </h3>
-            {a.post_type === 'interview' && a.interviewee && (
-              <span className="kn-interviewee">🎙️ {t('ဖိတ်ကြားသည်')}: {a.interviewee}</span>
-            )}
+            <h3 className="kn-title">{a.title}</h3>
             <span className="kn-date">{fmtDate(a.created_at, lang)}</span>
             <span className="kn-badges">
-              {a.post_type !== 'article' && (
-                <span className="kn-cat-badge" style={{ color: a.post_type === 'qa' ? '#7c3aed' : '#db2777', background: 'color-mix(in srgb, #0f766e 10%, transparent)' }}>
-                  {pt.icon} {t(pt.label)}
-                </span>
-              )}
               {a.pinned && (
                 <span className="kn-pin-badge" title={t('ထိပ်ဆုံး')}>★ {t('ထိပ်ဆုံး')}</span>
               )}
@@ -169,18 +122,10 @@ function ArticleCard({ a, open, onToggle, featured = false }) {
           </div>
         </div>
 
-        {a.post_type === 'qa' && (
-          <div className="kn-qa-block">
-            <div className="kn-qa-a-label">💡 {t('အဖြေ')}:</div>
-            {a.excerpt && <p className="kn-qa-excerpt">{a.excerpt}</p>}
-            {!open && <p className="kn-excerpt">{a.body}</p>}
-            {open && <div className="kn-body-open">{a.body}</div>}
-          </div>
+        {!open && (
+          <p className="kn-excerpt">{a.body}</p>
         )}
-        {a.post_type !== 'qa' && !open && (
-          <p className="kn-excerpt">{(a.post_type === 'interview' && a.excerpt) || a.body}</p>
-        )}
-        {a.post_type !== 'qa' && open && (
+        {open && (
           <div className="kn-body-open">{a.body}</div>
         )}
 
@@ -197,23 +142,15 @@ function ArticleCard({ a, open, onToggle, featured = false }) {
             {files.length > 0 && <span>· {files.length} {t('ဖိုင်')}</span>}
           </span>
           <div className="kn-actions">
-            <button
-              className={`kn-act${copied ? ' copied' : ''}`}
-              onClick={share}
-              title={copied ? t('လင့်ကို ကူးယူပြီးပါပြီ') : t('မျှဝေရန်')}
-              aria-label={t('မျှဝေရန်')}
-            >
-              {copied ? (
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M20 6L9 17l-5-5" />
-                </svg>
-              ) : (
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
-                  <path d="M8.59 13.51l6.83 3.98M15.41 6.51l-6.82 3.98" />
-                </svg>
-              )}
-            </button>
+            <ShareMenu url={`${window.location.origin}${window.location.pathname}#a${a.id}`} title={a.title}
+              trigger={
+                <button className="kn-act" title={t('မျှဝေရန်')} aria-label={t('မျှဝေရန်')}>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
+                    <path d="M8.59 13.51l6.83 3.98M15.41 6.51l-6.82 3.98" />
+                  </svg>
+                </button>
+              } />
             <button
               className="kn-act"
               onClick={download}
@@ -405,7 +342,7 @@ export default function SiteKnowledge() {
           </div>
         )}
         {!gridItems.length && !featured && (
-          <div className="kn-empty">{t('ရှာဖွေမှု ရလဒ် မရှိပါ')}</div>
+          <EmptyState compact icon="🔍" title={t('ရှာဖွေမှု ရလဒ် မရှိပါ')} hint={t('ကဏ္ဍ သို့မဟုတ် ရှာဖွေမှု ပြောင်းကြည့်ပါ')} />
         )}
       </section>
     </>

@@ -1,6 +1,6 @@
 // ============================================================
 //  Public read-only API — short-TTL in-memory cache
-//  Render (cloud DB) တွင် round-trip တစ်ခုစီ 50-150ms ကျသောကြောင့်
+//  round-trip တစ်ခုစီ 50-150ms ကျသောကြောင့်
 //  မပြောင်းလဲလေ့ရှိသော GET endpoints (settings/announcements/regions/
 //  stats/region-trend) ကို ခဏသာ မှတ်ဉာဏ်ထဲ သိမ်းထားပေးသည်။
 //  · TTL က short (၃၀-၃၀၀ စက္ကန့်) — ပြောင်းလဲမှုက ခဏအတွင်း သက်ရောက်သည်

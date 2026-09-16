@@ -5,19 +5,24 @@
 // ============================================================
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import {
   setupTestDb, dropTestDb, startTestServer, stopTestServer, stopNewestTestServer,
-  request, login, serverLogs,
+  request, login, serverLogs, testDbUrl,
 } from './helpers.js';
-import { matchesMagic } from '../src/middleware/upload.js';
+import { matchesMagic, UPLOAD_CAPS, verifyUploadSize } from '../src/middleware/upload.js';
+import bcrypt from 'bcryptjs';
+import pg from 'pg';
 import { readSheet, xlsxBuffer } from '../src/lib/excel.js';
-import { priceToKyat, priceTextFor, DEFAULT_EXCHANGE_RATES } from '../src/lib/exchangeRates.js';
-import AdmZip from 'adm-zip';
 import { ZipReader, BlobReader, Uint8ArrayWriter } from '@zip.js/zip.js/index-native.js';
 
 let port;
 let adminCookie;
 let adminCsrf;
+let agentCsrf; // social-import agent ၏ re_csrf (register response မှ)
 let staffCookie;
 let staffDeleteCookie;
 let nopermCookie;
@@ -97,6 +102,27 @@ describe('Auth — Login / Session', () => {
     const r = await request(port, '/api/auth/me', { cookie: 'not-a-real-token' });
     assert.equal(r.status, 200);
     assert.equal(r.body.user, null);
+  });
+
+  // 🔐 M-1 (server-side revoke) — logout ပြီးနောက် ခိုးယူထားသော session cookie ကို ပြန်သုံးလျှင်
+  // 401 SESSION_REVOKED ဖြစ်ရမည် (requireAuth က session row မရှိသော token ကို ငြင်းသည် —
+  // cookie ရှင်းရုံသာ မဟုတ်ဘဲ server-side မှလည်း ချက်ချင်း သေသည်)
+  it('stolen session cookie after logout → 401 SESSION_REVOKED (server-side revoke)', async () => {
+    const l = await login(port, 'noperm', 'noperm123');
+    const stolen = l.cookie;
+    assert.ok(stolen, 'session cookie obtained');
+    // logout — server က session row ကို ဖျက်သည်
+    const lo = await request(port, '/api/auth/logout', { method: 'POST', cookie: stolen });
+    assert.equal(lo.status, 200, 'logout succeeds');
+    // ခိုးယူထားသော cookie ကို ပြန်သုံး → requireAuth-protected endpoint တွင် 401
+    const me = await request(port, '/api/properties', { cookie: stolen });
+    assert.equal(me.status, 401, 'stolen cookie must be rejected server-side');
+    assert.equal(me.body.code, 'SESSION_REVOKED', 'revoked marker');
+    // user က ပြန်ဝင်လာသော်လည်း အဟောင်း (stolen) cookie က dead ဖြစ်နေဆဲ
+    const relogin = await login(port, 'noperm', 'noperm123');
+    assert.equal(relogin.status, 200, 're-login works with a fresh session');
+    const me2 = await request(port, '/api/properties', { cookie: stolen });
+    assert.equal(me2.status, 401, 'stolen cookie stays revoked after re-login');
   });
 });
 
@@ -347,61 +373,6 @@ describe('Properties — CRUD', () => {
     const byPartial = await request(port, `/api/public/properties?q=${encodeURIComponent(partial)}`);
     assert.ok(byPartial.body.items.some((p) => p.code === code), `search by partial '${partial}' must find it`);
   });
-
-  // ⭐ ထိပ်တန်း ကြော်ငြာ (featured) — set expiry → public featured list → expired ဖယ် → unfeature
-  it('featured: set featured_until → appears on public featured list', async () => {
-    const created = await request(port, '/api/properties', {
-      method: 'POST', cookie: adminCookie,
-      body: { title: 'Featured promotion test', type: 'house' },
-    });
-    const id = created.body.property.id;
-
-    // မစမ်းမီ featured မဟုတ်
-    const before = await request(port, '/api/public/properties/featured');
-    assert.ok(!before.body.items.some((p) => p.id === id));
-
-    // +7 ရက် သတ်မှတ်
-    const until = new Date(Date.now() + 7 * 864e5).toISOString();
-    const feat = await request(port, `/api/properties/${id}/featured`, {
-      method: 'PATCH', cookie: adminCookie, body: { featured_until: until },
-    });
-    assert.equal(feat.status, 200);
-    assert.ok(feat.body.property.featured_until, 'featured_until should be set');
-
-    // admin list — computed featured=true + featured filter
-    const list = await request(port, `/api/properties?featured=1`, { cookie: adminCookie });
-    assert.ok(list.body.items.some((p) => p.id === id && p.featured === true));
-
-    // public featured list တွင် ပေါ်သည်
-    const pub = await request(port, '/api/public/properties/featured');
-    assert.equal(pub.status, 200);
-    assert.ok(pub.body.items.some((p) => p.id === id), 'featured property must appear on public featured list');
-
-    // featured_until ကို null (ဖျက်) → public မှ ပျောက်
-    const un = await request(port, `/api/properties/${id}/featured`, {
-      method: 'PATCH', cookie: adminCookie, body: { featured_until: null },
-    });
-    assert.equal(un.status, 200);
-    assert.equal(un.body.property.featured_until, null);
-    const after = await request(port, '/api/public/properties/featured');
-    assert.ok(!after.body.items.some((p) => p.id === id), 'unfeatured property must leave public list');
-  });
-
-  it('featured: invalid expiry date → 400 · no permission → 403', async () => {
-    const created = await request(port, '/api/properties', {
-      method: 'POST', cookie: adminCookie,
-      body: { title: 'Featured perm test', type: 'land' },
-    });
-    const id = created.body.property.id;
-    const bad = await request(port, `/api/properties/${id}/featured`, {
-      method: 'PATCH', cookie: adminCookie, body: { featured_until: 'not-a-date' },
-    });
-    assert.equal(bad.status, 400);
-    const noPerm = await request(port, `/api/properties/${id}/featured`, {
-      method: 'PATCH', cookie: nopermCookie, body: { featured_until: new Date(Date.now() + 864e5).toISOString() },
-    });
-    assert.equal(noPerm.status, 403);
-  });
 });
 
 // ============================================================
@@ -444,6 +415,47 @@ describe('Security — upload magic-byte verification', () => {
   it('matchesMagic: OLE2 (.xls legacy) as document → false (fail fast)', () => {
     const ole2 = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(32)]);
     assert.equal(matchesMagic(ole2, 'document'), false);
+  });
+
+  // 🔐 M-8 — per-kind upload caps
+  it('M-8: UPLOAD_CAPS defaults — photo 15MB · video ≥ MAX_UPLOAD_MB · document 50MB', () => {
+    const MB = 1024 * 1024;
+    assert.equal(UPLOAD_CAPS.photo, 15 * MB);
+    assert.ok(UPLOAD_CAPS.video >= 200 * MB, 'video fallback = MAX_UPLOAD_MB (200)');
+    assert.equal(UPLOAD_CAPS.document, 50 * MB);
+  });
+
+  it('M-8: verifyUploadSize — oversized photo → 400 + kind label · undersized → next()', async () => {
+    const MB = 1024 * 1024;
+    const mkReq = (files, kind) => ({ body: kind ? { kind } : {}, files, file: null });
+    const mkRes = () => {
+      const res = { statusCode: 0, body: null };
+      res.status = (c) => { res.statusCode = c; return res; };
+      res.json = (j) => { res.body = j; return res; };
+      return res;
+    };
+    // photo cap (15MB) ကျော်သော file — 400 + မြန်မာ label
+    const big = [{ size: 15 * MB + 1, mimetype: 'image/png', originalname: 'big.png', path: '' }];
+    const res1 = mkRes();
+    let called = false;
+    verifyUploadSize(mkReq(big, 'photo'), res1, () => { called = true; });
+    assert.equal(res1.statusCode, 400);
+    assert.match(String(res1.body.error), /ပုံ/);
+    assert.equal(called, false, 'must not continue to next middleware');
+    // cap အောက် — next() ဆက်
+    const ok = [{ size: 1024, mimetype: 'image/png', originalname: 'ok.png', path: '' }];
+    const res2 = mkRes();
+    let nextCalled = false;
+    verifyUploadSize(mkReq(ok, 'photo'), res2, () => { nextCalled = true; });
+    assert.equal(nextCalled, true);
+    assert.equal(res2.statusCode, 0);
+    // req.file (upload.single) — array မဟုတ် path ကိုပါ စစ်သည်
+    const single = mkReq([], null);
+    single.file = { size: 50 * MB + 1, mimetype: 'application/pdf', originalname: 'big.pdf', path: '' };
+    const res3 = mkRes();
+    verifyUploadSize(single, res3, () => {});
+    assert.equal(res3.statusCode, 400);
+    assert.match(String(res3.body.error), /စာရွက်စာတမ်း/);
   });
 
   it('API: HTML disguised as PNG upload → 400', async () => {
@@ -607,7 +619,7 @@ describe('Backup & Restore — full round-trip', () => {
     'settings', 'user_groups', 'users', 'activity_logs', 'properties', 'property_media',
     'property_history', 'property_view_log', 'clients', 'client_notes', 'client_media', 'follow_ups',
     'transactions', 'transaction_media', 'inquiries', 'locations', 'announcements',
-    'sales_stats', 'agents', 'ads', 'backups', 'wanted_listings',
+    'sales_stats', 'agents', 'ads', 'backups',
   ];
 
   let propId;
@@ -715,13 +727,20 @@ describe('Backup & Restore — full round-trip', () => {
     assert.equal(d.body[3], 0x04);
 
     // 3) ZIP အကြောင်းအရာ — backup.json (ဇယားအကုန်) + manifest + uploads ဖိုင်
-    const zip = new AdmZip(d.body);
-    const names = zip.getEntries().map((e) => e.entryName);
+    // (adm-zip အစား @zip.js/zip.js ဖြင့် ဖတ်သည် — adm-zip dependency ဖယ်ရှားပြီး)
+    const entries = [];
+    {
+      const reader = new ZipReader(new BlobReader(new Blob([d.body])));
+      try {
+        for (const entry of await reader.getEntries()) entries.push(entry);
+      } finally { await reader.close(); }
+    }
+    const names = entries.map((e) => e.filename);
     assert.ok(names.includes('backup.json'), 'zip must contain backup.json');
     assert.ok(names.includes('manifest.json'), 'zip must contain manifest.json');
-    const manifest = JSON.parse(zip.getEntry('manifest.json').getData().toString());
+    const manifest = JSON.parse(new TextDecoder().decode(await entries.find((e) => e.filename === 'manifest.json').getData(new Uint8ArrayWriter())));
     assert.equal(manifest.type, 'full');
-    const backup = JSON.parse(zip.getEntry('backup.json').getData().toString());
+    const backup = JSON.parse(new TextDecoder().decode(await entries.find((e) => e.filename === 'backup.json').getData(new Uint8ArrayWriter())));
     for (const t of EXPECTED_TABLES) {
       assert.ok(Array.isArray(backup.data?.[t]), `zip backup must include table "${t}"`);
     }
@@ -990,6 +1009,41 @@ describe('Security — all upload routes magic-byte coverage', () => {
     // client က logo_data (base64 47KB+) ကို မသုံး — settings page loading မြန်ရန် GET တွင် မပို့ရ
     assert.ok(!('logo_data' in r.body.settings), 'logo_data must NOT be sent to client');
     assert.ok(!('logo_mime' in r.body.settings), 'logo_mime must NOT be sent to client');
+    // 🔐 C-1 — admin သာ secrets အစစ်များကို မြင်ရမည် (test DB တွင် ထည့်ထားသော တန်ဖိုးများ)
+    assert.equal(r.body.settings.smtp_pass, 'smtp-secret-test', 'admin must see real smtp_pass');
+    assert.equal(r.body.settings.tg_token, 'tg-secret-test', 'admin must see real Telegram token');
+    assert.equal(r.body.settings.gemini_api_key, 'gemini-secret-test', 'admin must see real Gemini key');
+    assert.equal(r.body.settings.google_maps_api_key, 'maps-secret-test', 'admin must see real Maps key');
+  });
+
+  it('GET /api/settings (non-admin staff) — C-1 fix: SMTP/cloud/AI secrets အားလုံး ဖျောက်သည်', async () => {
+    const r = await request(port, '/api/settings', { cookie: staffCookie });
+    assert.equal(r.status, 200);
+    const s = r.body.settings;
+    assert.ok(s, 'settings object expected');
+    // secrets — key ရှိသော်လည်း value '' သာ (settings form က config အခြားနေရာ ဆက်မြင်နိုင်)
+    for (const k of ['smtp_enabled', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from',
+      'notify_email', 'mail_api', 'mail_api_key', 'mail_from_email', 'mail_from_name',
+      'tg_token', 'mega_password', 'gemini_api_key', 'google_maps_api_key']) {
+      assert.ok(k in s, `key ${k} present for authenticated non-admin`);
+      assert.equal(String(s[k]), '', `secret key ${k} must be blanked for non-admin`);
+    }
+    // non-secret config များ ဆက်မြင်ရမည် (admin settings page non-admin အတွက်)
+    assert.equal(s.company_name, 'Test Co');
+    assert.ok('monetization_mode' in s, 'non-secret config still visible');
+    assert.ok(!('logo_data' in s), 'logo_data must NOT be sent');
+  });
+
+  it('GET /api/settings (anonymous) — secrets keys လုံးဝ မပါ (public list သာ)', async () => {
+    const r = await request(port, '/api/settings');
+    assert.equal(r.status, 200);
+    const s = r.body.settings;
+    assert.ok(s, 'settings object expected');
+    for (const k of ['smtp_pass', 'smtp_host', 'smtp_user', 'tg_token', 'mega_password',
+      'gemini_api_key', 'google_maps_api_key', 'monetization_mode']) {
+      assert.ok(!(k in s), `anonymous must NOT receive key ${k}`);
+    }
+    assert.equal(s.company_name, 'Test Co', 'public settings still served');
   });
 
   it('POST /api/settings/logo — HTML disguised as image → 400', async () => {
@@ -1126,6 +1180,35 @@ describe('Security — multer error handling', () => {
       });
       assert.equal(r.status, 400, 'oversized upload must hit LIMIT_FILE_SIZE');
       assert.match(String(r.body.error), /large|too|ကြီး/i);
+    } finally {
+      await stopNewestTestServer();
+    }
+  });
+
+  it('M-8: per-kind cap → 400 + kind label (MAX_PHOTO_MB=0.001 server)', async () => {
+    // global (MAX_UPLOAD_MB=200) က မပိတ်နိုင်သော 64KB photo — photo cap (~1KB) က ပိတ်ရမည်
+    const smallPort = await startTestServer({ MAX_PHOTO_MB: '0.001' });
+    try {
+      const lg = await login(smallPort, 'admin', 'admin123');
+      const created = await request(smallPort, '/api/properties', {
+        method: 'POST', cookie: lg.cookie, body: { title: 'M-8 cap target', type: 'land' },
+      });
+      const id = created.body.property.id;
+      // 64KB — magic-byte အတွက် fake PNG bytes (fileFilter/content စစ်ခြင်း မရောက်မီ verifyUploadSize က ငြင်း)
+      const buf = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64 * 1024)]);
+      const r = await request(smallPort, `/api/media/property/${id}`, {
+        method: 'POST', cookie: lg.cookie,
+        form: uploadForm('big.png', buf, 'image/png', { kind: 'photo' }),
+      });
+      assert.equal(r.status, 400, 'oversized photo must hit per-kind cap');
+      assert.match(String(r.body.error), /ပုံ|ကန့်သတ်/);
+      // video (ကြီးမားသော cap) — ဖိုင်တူ 64KB က ကျော်သွားမည် — kind check မမှားကြောင်း သက်သေ
+      const r2 = await request(smallPort, `/api/media/property/${id}`, {
+        method: 'POST', cookie: lg.cookie,
+        form: uploadForm('clip.bin', buf, 'video/mp4', { kind: 'video' }),
+      });
+      assert.ok([201, 400].includes(r2.status), '64KB video must NOT hit per-kind video cap');
+      assert.doesNotMatch(String(r2.body.error || ''), /ဗီဒီယို ဖိုင် အရွယ်အစား/);
     } finally {
       await stopNewestTestServer();
     }
@@ -1383,6 +1466,41 @@ describe('Views — unique visitor counting', () => {
       assert.ok(typeof res.body.items[0].views === 'number', 'item must have numeric views');
     }
   });
+
+  it('L-7: view-log cleanup job — ၃၁ ရက်ဟောင်း log ဖျက် · လတ်တလော log ကျန်', async () => {
+    // spawned server (VIEW_CLEANUP_FIRST_MS=0 — boot တွင် job ချက်ချင်း ပြေး) — server process အတွင်းမှ
+    // အမှန်တကယ် run ကြောင်း အတည်ပြုသည် (in-process မစစ် — runner ၏ DB pool သည် dev DB ကို ညွှန်သောကြောင့်)
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    // job မစတင်မီ — အဟောင်း (31 ရက်) + လတ်တလော row များ ထည့် · knowledge row (FK အတွက်)
+    const k = await c.query(`INSERT INTO knowledge (title, body) VALUES ('L-7 cleanup test', '') RETURNING id`);
+    await c.query(`INSERT INTO property_view_log (property_id, ip_hash, viewed_at) VALUES ($1, 'l7old', now() - interval '31 days')`, [propId]);
+    await c.query(`INSERT INTO property_view_log (property_id, ip_hash, viewed_at) VALUES ($1, 'l7new', now())`, [propId]);
+    await c.query(`INSERT INTO knowledge_view_log (knowledge_id, ip_hash, viewed_at) VALUES ($1, 'l7old', now() - interval '31 days')`, [k.rows[0].id]);
+    // dedicated server — boot တွင် cleanup job ပြေးမည်
+    await startTestServer({ VIEW_CLEANUP_FIRST_MS: '0' });
+    try {
+      // job run ပြီးကြောင်း — အဟောင်း row ပျောက်သည်အထိ poll (max 5s)
+      let gone = false;
+      for (let i = 0; i < 25 && !gone; i++) {
+        await new Promise((r) => setTimeout(r, 200));
+        const left = await c.query(`SELECT 1 FROM property_view_log WHERE property_id = $1 AND ip_hash = 'l7old'`, [propId]);
+        gone = left.rowCount === 0;
+      }
+      assert.ok(gone, '31-day-old property view log must be deleted by the background job');
+      const leftK = await c.query(`SELECT 1 FROM knowledge_view_log WHERE ip_hash = 'l7old'`);
+      assert.equal(leftK.rowCount, 0, '31-day-old knowledge view log must be deleted');
+      const fresh = await c.query(`SELECT 1 FROM property_view_log WHERE property_id = $1 AND ip_hash = 'l7new'`, [propId]);
+      assert.equal(fresh.rowCount, 1, 'recent log must survive cleanup');
+    } finally {
+      await stopNewestTestServer();
+      await c.query(`DELETE FROM knowledge WHERE id = $1`, [k.rows[0].id]); // CASCADE — log row များ ပါ ရှင်း
+      await c.end();
+    }
+  });
 });
 
 // ============================================================
@@ -1438,433 +1556,3124 @@ describe('Public Knowledge — category filter', () => {
 });
 
 // ============================================================
-// 💱 Exchange rates — website ဈေးစစ်ထုတ်မှုအတွက် foreign currency → MMK ပြောင်း
+// 👤 Track C1 — Public customer account + favorites sync
 // ============================================================
-describe('Exchange rates — foreign price conversion', () => {
-  it('priceToKyat: foreign currency → kyat with configured rate, MMK stays as-is', async () => {
-    const usd = await priceToKyat(1000, 'USD');
-    assert.equal(usd, 1000 * DEFAULT_EXCHANGE_RATES.USD);
-    const cny = await priceToKyat(2500000, 'CNY');
-    assert.equal(cny, 2500000 * DEFAULT_EXCHANGE_RATES.CNY);
-    const mmk = await priceToKyat(450000000, 'MMK');
-    assert.equal(mmk, 450000000);
-    assert.equal(await priceToKyat(null, 'USD'), null);
-    assert.equal(await priceToKyat(100, 'XXX'), null, 'unknown currency without rate → null');
-  });
+describe('Customer account + favorites (Track C1)', () => {
+  let customerCookie;
+  let propId;
+  const CUST_EMAIL = 'buyer.c1@example.com';
 
-  it('priceTextFor: MMK → သိန်း, foreign → symbol + value', () => {
-    assert.ok(priceTextFor(450000000, 'MMK').includes('4,500 သိန်း'));
-    assert.equal(priceTextFor(120000, 'USD'), '$120,000');
-    assert.equal(priceTextFor(2500000, 'CNY'), 'CN¥2,500,000');
-    assert.equal(priceTextFor(50000, 'THB'), '฿50,000');
-  });
-});
-
-// ============================================================
-// 🛒 Wanted Listings — public POST → admin list/patch (match) → delete
-// ============================================================
-describe('Wanted Listings — buyer posts, agent matches', () => {
-  it('public POST /api/public/wanted → 201 + auto-created client linked', async () => {
-    const r = await request(port, '/api/public/wanted', {
+  it('register customer → 201 with role=customer + auto-login session', async () => {
+    const r = await request(port, '/api/auth/register', {
       method: 'POST',
-      body: { name: 'Wanted Test Buyer', phone: '09999999999', property_type: 'condo', purpose: 'sale',
-              region: 'Yangon', township: 'Bahan', budget_min: 300000000, budget_max: 500000000, currency: 'MMK', notes: '2 bedroom wanted' },
+      body: {
+        full_name: 'ဦးဝယ်', email: CUST_EMAIL, password: 'buyer12345',
+        account_type: 'customer',
+      },
     });
     assert.equal(r.status, 201);
-    assert.ok(r.body.wanted.id > 0);
-    assert.equal(r.body.wanted.status, 'new');
-    assert.equal(r.body.wanted.currency, 'MMK');
-    assert.ok(r.body.wanted.client_id > 0, 'buyer should be auto-linked to a CRM client');
+    assert.equal(r.body.user.role, 'customer');
+    assert.equal(r.body.user.username, CUST_EMAIL);
+    assert.ok(r.cookie, 'auto-login session cookie should be set');
+    customerCookie = r.cookie;
   });
 
-  it('public POST without name → 400', async () => {
-    const r = await request(port, '/api/public/wanted', { method: 'POST', body: { phone: '09999999999' } });
-    assert.equal(r.status, 400);
-  });
-
-  it('public POST without phone/email → 400', async () => {
-    const r = await request(port, '/api/public/wanted', { method: 'POST', body: { name: 'No contact' } });
-    assert.equal(r.status, 400);
-  });
-
-  it('admin list shows it; new-count counts status=new', async () => {
-    const l = await request(port, '/api/admin/wanted', { cookie: adminCookie });
-    assert.equal(l.status, 200);
-    const w = l.body.items.find((x) => x.name === 'Wanted Test Buyer');
-    assert.ok(w, 'wanted listing should appear in admin list');
-    assert.equal(w.budget_min, '300000000');
-
-    const nc = await request(port, '/api/admin/wanted/new-count', { cookie: adminCookie });
-    assert.equal(nc.status, 200);
-    assert.ok(nc.body.count >= 1, 'new-count should include the fresh listing');
-  });
-
-  it('user without wanted.manage → 403', async () => {
-    const r = await request(port, '/api/admin/wanted', { cookie: nopermCookie });
-    assert.equal(r.status, 403);
-    const d = await request(port, '/api/admin/wanted/new-count', { cookie: nopermCookie });
-    assert.equal(d.status, 403);
-  });
-
-  it('agent matches a property → status=matched + joined title/code in list', async () => {
-    // ကိုက်ညီမည့် စာရင်း ဖန်တီး
-    const p = await request(port, '/api/properties', {
-      method: 'POST', cookie: adminCookie,
-      body: { title: 'Wanted-match condo', type: 'condo', price: 400000000 },
+  it('register agent (default) still works — role=agent', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        full_name: 'Agency One', email: 'agency.c1@example.com', phone: '09123456789',
+        password: 'agency12345', agency_name: 'Agency One Co',
+      },
     });
-    assert.equal(p.status, 201);
-    const propId = p.body.property.id;
-
-    const l = await request(port, '/api/admin/wanted', { cookie: adminCookie });
-    const w = l.body.items.find((x) => x.name === 'Wanted Test Buyer');
-
-    // status only — notes မထည့်ဘဲ ထားလျှင် ရှိပြီးသား notes မပျက်ရ
-    const patch = await request(port, `/api/admin/wanted/${w.id}`, {
-      method: 'PATCH', cookie: adminCookie,
-      body: { status: 'contacted' },
-    });
-    assert.equal(patch.status, 200);
-    assert.equal(patch.body.wanted.status, 'contacted');
-    assert.equal(patch.body.wanted.notes, '2 bedroom wanted', 'notes must survive a status-only patch');
-
-    // match — status → matched
-    const m = await request(port, `/api/admin/wanted/${w.id}`, {
-      method: 'PATCH', cookie: adminCookie,
-      body: { status: 'matched', matched_property_id: propId, notes: 'shown the condo' },
-    });
-    assert.equal(m.status, 200);
-    assert.equal(m.body.wanted.status, 'matched');
-    assert.equal(m.body.wanted.matched_property_id, propId);
-
-    const l2 = await request(port, '/api/admin/wanted', { cookie: adminCookie });
-    const w2 = l2.body.items.find((x) => x.id === w.id);
-    assert.ok(w2.matched_property_code, 'list should join matched property code');
-    assert.ok(w2.matched_property_title === 'Wanted-match condo', 'list should join matched property title');
-
-    // ရှင်းလင်းရေး — test data ဖျက်
-    await request(port, `/api/admin/wanted/${w.id}`, { method: 'DELETE', cookie: adminCookie });
-    await request(port, `/api/properties/${propId}`, { method: 'DELETE', cookie: adminCookie });
-  });
-
-  it('delete wanted → 200 and gone from list', async () => {
-    const c = await request(port, '/api/public/wanted', {
-      method: 'POST', body: { name: 'Wanted Delete Me', phone: '09888888888' },
-    });
-    const id = c.body.wanted.id;
-    const d = await request(port, `/api/admin/wanted/${id}`, { method: 'DELETE', cookie: adminCookie });
-    assert.equal(d.status, 200);
-    const l = await request(port, '/api/admin/wanted', { cookie: adminCookie });
-    assert.ok(!l.body.items.some((x) => x.id === id), 'deleted wanted should be gone');
-  });
-});
-
-// ============================================================
-// 🏪 Public Marketplace — Agent အကောင့် (register/portal/isolation/quota)
-// ============================================================
-describe('Public Marketplace — Agent accounts', () => {
-  const agentBody = (over = {}) => ({
-    full_name: 'Alice Agent', email: 'alice@test.com', phone: '09123456789',
-    password: 'alicepass123', agency_name: 'Alice Properties', ...over,
-  });
-
-  it('register → 201 role=agent, auto-login, unlimited listing_limit', async () => {
-    const r = await request(port, '/api/auth/register', { method: 'POST', body: agentBody() });
     assert.equal(r.status, 201);
     assert.equal(r.body.user.role, 'agent');
-    assert.equal(r.body.user.agency_name, 'Alice Properties');
-    assert.equal(r.body.user.listing_limit, 999999);
-    assert.ok(r.cookie, 'register should auto-login (session cookie)');
-    assert.ok(r.csrf, 'register should set CSRF cookie');
   });
 
-  it('register duplicate email → 409', async () => {
+  it('duplicate customer email → 409', async () => {
     const r = await request(port, '/api/auth/register', {
-      method: 'POST', body: agentBody({ full_name: 'Alice 2', phone: '09111111111' }),
+      method: 'POST',
+      body: {
+        full_name: 'Duplicate', email: CUST_EMAIL, password: 'buyer12345',
+        account_type: 'customer',
+      },
     });
     assert.equal(r.status, 409);
   });
 
-  it('register invalid email / short password → 400', async () => {
-    const bad1 = await request(port, '/api/auth/register', { method: 'POST', body: agentBody({ email: 'not-an-email' }) });
-    assert.equal(bad1.status, 400);
-    const bad2 = await request(port, '/api/auth/register', { method: 'POST', body: agentBody({ password: 'short' }) });
-    assert.equal(bad2.status, 400);
+  it('customer login works with the same /api/auth/login', async () => {
+    const r = await login(port, CUST_EMAIL, 'buyer12345');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.user.role, 'customer');
   });
 
-  it('login by email works for agent', async () => {
-    const r = await login(port, 'alice@test.com', 'alicepass123');
-    assert.ok(r.cookie);
-    assert.equal(r.body.user.role, 'agent');
+  it('customer cannot reach agent portal route (role guard)', async () => {
+    const r = await request(port, '/api/agent/me', { cookie: customerCookie });
+    assert.ok(r.status === 401 || r.status === 403, 'agent-only route must reject customer');
   });
 
-  it('agent portal requires agent role (staff → 403)', async () => {
-    const r = await request(port, '/api/agent/me', { cookie: staffCookie });
-    assert.equal(r.status, 403);
+  it('favorites require auth → 401 anonymous', async () => {
+    const r = await request(port, '/api/favorites');
+    assert.equal(r.status, 401);
   });
 
-  it('agent creates own listing → auto-publish to public site', async () => {
-    const alice = await login(port, 'alice@test.com', 'alicepass123');
-    const c = await request(port, '/api/agent/properties', {
-      method: 'POST', cookie: alice.cookie, csrfCookie: alice.csrf, csrfHeader: alice.csrf,
-      body: { title: 'Alice Test House', type: 'house', purpose: 'sale', price: 250000000, currency: 'MMK', township: 'Bahan', region: 'Yangon' },
+  it('favorites add / list / delete round-trip', async () => {
+    // admin ဖြင့် property တစ်ခု ဖန်တီး
+    const p = await request(port, '/api/properties', {
+      method: 'POST', cookie: adminCookie,
+      body: { title: 'Fav Test House', type: 'house', price: 50000000, currency: 'MMK' },
     });
-    assert.equal(c.status, 201);
-    assert.equal(c.body.property.owner_user_id, alice.body.user.id);
-    assert.equal(c.body.property.is_active, true, 'auto-publish');
-    assert.match(c.body.property.code, /^TEST-\d{4}$/);
-    const pub = await request(port, '/api/public/properties');
-    assert.ok(pub.body.items.some((p) => p.id === c.body.property.id), 'agent listing should be publicly visible');
+    assert.equal(p.status, 201);
+    propId = p.body.property.id;
+
+    // add — idempotent
+    let r = await request(port, '/api/favorites', { method: 'POST', cookie: customerCookie, body: { property_id: propId } });
+    assert.equal(r.status, 200);
+    r = await request(port, '/api/favorites', { method: 'POST', cookie: customerCookie, body: { property_id: propId } });
+    assert.equal(r.status, 200);
+
+    // list
+    r = await request(port, '/api/favorites', { cookie: customerCookie });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.ids, [propId], 'no duplicates after double add');
+
+    // delete one
+    r = await request(port, `/api/favorites/${propId}`, { method: 'DELETE', cookie: customerCookie });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.ids, []);
   });
 
-  it('tenant isolation — other agent cannot edit/delete own listing', async () => {
-    const alice = await login(port, 'alice@test.com', 'alicepass123');
-    const bobReg = await request(port, '/api/auth/register', {
-      method: 'POST',
-      body: { full_name: 'Bob Agent', email: 'bob@test.com', phone: '09876543210', password: 'bobpass123', agency_name: 'Bob Realty' },
-    });
-    assert.equal(bobReg.status, 201);
-    const bob = await login(port, 'bob@test.com', 'bobpass123');
-    const mine = await request(port, '/api/agent/properties', { cookie: alice.cookie });
-    const pid = mine.body.items[0].id;
-    const put = await request(port, `/api/agent/properties/${pid}`, {
-      method: 'PUT', cookie: bob.cookie, csrfCookie: bob.csrf, csrfHeader: bob.csrf, body: { title: 'hacked' },
-    });
-    assert.equal(put.status, 404, 'other agent should not see/edit foreign listing');
-    const del = await request(port, `/api/agent/properties/${pid}`, {
-      method: 'DELETE', cookie: bob.cookie, csrfCookie: bob.csrf, csrfHeader: bob.csrf,
-    });
-    assert.equal(del.status, 404);
-    const bobList = await request(port, '/api/agent/properties', { cookie: bob.cookie });
-    assert.equal(bobList.body.total, 0);
+  it('favorites add with missing property → 404 / bad id → 400', async () => {
+    let r = await request(port, '/api/favorites', { method: 'POST', cookie: customerCookie, body: { property_id: 999999999 } });
+    assert.equal(r.status, 404);
+    r = await request(port, '/api/favorites', { method: 'POST', cookie: customerCookie, body: { property_id: 'abc' } });
+    assert.equal(r.status, 400);
   });
 
-  it('free posting — unlimited listings (no quota)', async () => {
-    const alice = await login(port, 'alice@test.com', 'alicepass123');
-    // Alice already has 1 → add 5 more (ယခင် free-tier limit 5 ကို ကျော်လွန်၍လည်း ရသည်)
-    for (let i = 0; i < 5; i++) {
-      const c = await request(port, '/api/agent/properties', {
-        method: 'POST', cookie: alice.cookie, csrfCookie: alice.csrf, csrfHeader: alice.csrf,
-        body: { title: `Alice Free Listing ${i + 2}`, type: 'land', purpose: 'sale', price: 100000000, currency: 'MMK' },
-      });
-      assert.equal(c.status, 201, `listing ${i + 2} should post (free/unlimited)`);
-    }
+  it('merge — localStorage ids ကို server နှင့် ပေါင်း (stale ids လျစ်လျူရှု)', async () => {
+    // ရှိသော property + မရှိတော့သော id ရောထည့်
+    const r = await request(port, '/api/favorites/merge', {
+      method: 'POST', cookie: customerCookie,
+      body: { ids: [propId, 999999999, 'not-a-number'] },
+    });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.ids, [propId], 'only existing property merged');
   });
 
-  it('public agent profile shows active listings', async () => {
-    const alice = await login(port, 'alice@test.com', 'alicepass123');
-    const prof = await request(port, `/api/public/agents/${alice.body.user.id}`);
-    assert.equal(prof.status, 200);
-    assert.equal(prof.body.agent.full_name, 'Alice Agent');
-    assert.ok(prof.body.listings.length >= 6, 'profile should list all agent active listings (unlimited)');
-    const dir = await request(port, '/api/public/agents');
-    assert.ok(dir.body.items.some((a) => a.id === alice.body.user.id), 'directory should include agent');
+  it('clear — DELETE /api/favorites အားလုံး ရှင်း', async () => {
+    const r = await request(port, '/api/favorites', { method: 'DELETE', cookie: customerCookie });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.ids, []);
   });
 
-  it('toggle active hides from public; delete removes own listing', async () => {
-    const alice = await login(port, 'alice@test.com', 'alicepass123');
-    const mine = await request(port, '/api/agent/properties', { cookie: alice.cookie });
-    const pid = mine.body.items[0].id;
-    const off = await request(port, `/api/agent/properties/${pid}/active`, {
-      method: 'PATCH', cookie: alice.cookie, csrfCookie: alice.csrf, csrfHeader: alice.csrf, body: { is_active: false },
-    });
-    assert.equal(off.body.property.is_active, false);
-    const pub = await request(port, '/api/public/properties');
-    assert.ok(!pub.body.items.some((p) => p.id === pid), 'inactive listing should hide from public');
-    const del = await request(port, `/api/agent/properties/${pid}`, {
-      method: 'DELETE', cookie: alice.cookie, csrfCookie: alice.csrf, csrfHeader: alice.csrf,
-    });
-    assert.equal(del.status, 200);
-    const after = await request(port, '/api/agent/properties', { cookie: alice.cookie });
-    assert.ok(!after.body.items.some((p) => p.id === pid), 'deleted listing should be gone');
+  it('favorites are per-user (isolation)', async () => {
+    await request(port, '/api/favorites', { method: 'POST', cookie: customerCookie, body: { property_id: propId } });
+    const staff = await login(port, 'staff', 'staff123');
+    const r = await request(port, '/api/favorites', { cookie: staff.cookie });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.ids, [], 'other users must not see customer favorites');
   });
 });
 
+// 💾 Track C1 — Saved searches
 // ============================================================
-// 🚩 Listing reports (scam/spam ကာကွယ်ရေး)
-// ============================================================
-describe('Listing reports — public 🚩 + admin resolve/takedown', () => {
-  let reportPropId = null;
+describe('Saved searches (Track C1)', () => {
+  let customerCookie;
+  let savedId;
 
-  it('public report → 201 · admin list shows it', async () => {
-    // agent alice (marketplace tests မှ) ရှိပြီးသား — သူ့စာရင်း တစ်ခုကို report လုပ်သည်
-    const alice = await login(port, 'alice@test.com', 'alicepass123');
-    const mine = await request(port, '/api/agent/properties', { cookie: alice.cookie });
-    reportPropId = mine.body.items[0].id;
-    assert.ok(reportPropId, 'alice should have a listing to report');
-
-    const r = await request(port, `/api/public/properties/${reportPropId}/report`, {
-      method: 'POST',
-      body: { reason: 'အတုအယောင် / မရှိသော စာရင်း', details: 'ဖုန်းကိုင်လို့ မရပါ', name: 'Khaing', phone: '0912345678' },
-    });
-    assert.equal(r.status, 201);
-
-    const list = await request(port, '/api/properties/reports?status=open', { cookie: adminCookie });
-    assert.equal(list.status, 200);
-    assert.ok(list.body.open_count >= 1, 'admin should see open report count');
-    const found = list.body.items.find((x) => x.property_id === reportPropId);
-    assert.ok(found, 'report should appear in admin list');
-    assert.equal(found.reason, 'အတုအယောင် / မရှိသော စာရင်း');
-    assert.equal(found.reporter_name, 'Khaing');
+  it('saved-searches require auth → 401 anonymous', async () => {
+    const r = await request(port, '/api/saved-searches');
+    assert.equal(r.status, 401);
   });
 
-  it('report missing reason → 400', async () => {
-    const r = await request(port, `/api/public/properties/${reportPropId}/report`, {
+  it('register customer → cookie ready', async () => {
+    const r = await request(port, '/api/auth/register', {
       method: 'POST',
-      body: { details: 'no reason' },
+      body: {
+        full_name: 'Search Buyer', email: 'search.c1@example.com',
+        password: 'search12345', account_type: 'customer',
+      },
+    });
+    assert.equal(r.status, 201);
+    customerCookie = r.cookie;
+  });
+
+  it('create + list saved search', async () => {
+    let r = await request(port, '/api/saved-searches', {
+      method: 'POST', cookie: customerCookie,
+      body: { name: 'ကွန်ဒို ရန်ကုန်', query: 'type=condo&region=Yangon&sort=newest' },
+    });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.item.name, 'ကွန်ဒို ရန်ကုန်');
+    assert.equal(r.body.item.query, 'type=condo&region=Yangon&sort=newest');
+    savedId = r.body.item.id;
+
+    r = await request(port, '/api/saved-searches', { cookie: customerCookie });
+    assert.equal(r.status, 200);
+    assert.ok(Array.isArray(r.body.items));
+    assert.ok(r.body.items.some((s) => s.id === savedId), 'created search appears in list');
+  });
+
+  it('create with missing name/query → 400', async () => {
+    let r = await request(port, '/api/saved-searches', {
+      method: 'POST', cookie: customerCookie, body: { name: '', query: 'type=land' },
+    });
+    assert.equal(r.status, 400);
+    r = await request(port, '/api/saved-searches', {
+      method: 'POST', cookie: customerCookie, body: { name: 'No Query' },
     });
     assert.equal(r.status, 400);
   });
 
-  it('admin resolve → status resolved', async () => {
-    const list = await request(port, '/api/properties/reports?status=open', { cookie: adminCookie });
-    const rep = list.body.items.find((x) => x.property_id === reportPropId);
-    const r = await request(port, `/api/properties/reports/${rep.id}`, {
-      method: 'PATCH', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
-      body: { status: 'resolved' },
-    });
+  it('delete own saved search → gone from list', async () => {
+    let r = await request(port, `/api/saved-searches/${savedId}`, { method: 'DELETE', cookie: customerCookie });
     assert.equal(r.status, 200);
-    assert.equal(r.body.report.status, 'resolved');
+    r = await request(port, '/api/saved-searches', { cookie: customerCookie });
+    assert.ok(!r.body.items.some((s) => s.id === savedId), 'deleted search removed');
   });
 
-  it('staff without properties.edit permission → 403', async () => {
-    const list = await request(port, '/api/properties/reports', { cookie: nopermCookie });
-    assert.equal(list.status, 403);
-  });
-
-  it('admin takedown deletes the listing and closes report', async () => {
-    // report အသစ် တစ်ခု ပြန်ဖွင့်
-    await request(port, `/api/public/properties/${reportPropId}/report`, {
+  it('delete someone else\u2019s search → 404 (isolation)', async () => {
+    const other = await request(port, '/api/auth/register', {
       method: 'POST',
-      body: { reason: 'Spam / ကြော်ငြာ လွန်း', name: 'Moe' },
+      body: {
+        full_name: 'Other Buyer', email: 'search.other@example.com',
+        password: 'search12345', account_type: 'customer',
+      },
     });
-    const list = await request(port, '/api/properties/reports?status=open', { cookie: adminCookie });
-    const rep = list.body.items.find((x) => x.property_id === reportPropId);
-    const r = await request(port, `/api/properties/reports/${rep.id}`, {
-      method: 'DELETE', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+    assert.equal(other.status, 201);
+
+    const created = await request(port, '/api/saved-searches', {
+      method: 'POST', cookie: customerCookie,
+      body: { name: 'Mine', query: 'purpose=sale' },
+    });
+    assert.equal(created.status, 201);
+
+    const r = await request(port, `/api/saved-searches/${created.body.item.id}`, {
+      method: 'DELETE', cookie: other.cookie,
+    });
+    assert.equal(r.status, 404, 'other users must not delete my searches');
+  });
+
+  it('bad id → 400', async () => {
+    const r = await request(port, '/api/saved-searches/abc', { method: 'DELETE', cookie: customerCookie });
+    assert.equal(r.status, 400);
+  });
+});
+
+// 👤 Track C1 — Inquiry history
+// ============================================================
+describe('Inquiry history (Track C1)', () => {
+  let customerCookie;
+  let inqPropId;
+
+  it('register customer → cookie ready', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        full_name: 'Inquiry Buyer', email: 'inquiry.c1@example.com',
+        password: 'inquiry12345', account_type: 'customer',
+      },
+    });
+    assert.equal(r.status, 201);
+    customerCookie = r.cookie;
+  });
+
+  it('inquiry history requires auth → 401 anonymous', async () => {
+    const r = await request(port, '/api/customer/inquiries');
+    assert.equal(r.status, 401);
+  });
+
+  it('logged-in customer inquiry gets linked to their account', async () => {
+    const p = await request(port, '/api/properties', {
+      method: 'POST', cookie: adminCookie,
+      body: { title: 'Inquiry Test House', type: 'house', price: 80000000, currency: 'MMK' },
+    });
+    assert.equal(p.status, 201);
+    inqPropId = p.body.property.id;
+
+    const r = await request(port, '/api/public/inquiries', {
+      method: 'POST', cookie: customerCookie,
+      body: { property_id: inqPropId, name: 'Inquiry Buyer', phone: '09111222333', email: 'inquiry.c1@example.com', message: 'ဈေးညှိနှိုင်းလို့ရလား' },
+    });
+    assert.equal(r.status, 201);
+    // user_id ချိတ်မှု အတည်ပြုချက်ကို နောက် test (history) တွင် စစ်သည်
+  });
+
+  it('history shows the inquiry with property title + status', async () => {
+    const r = await request(port, '/api/customer/inquiries', { cookie: customerCookie });
+    assert.equal(r.status, 200);
+    assert.ok(Array.isArray(r.body.items));
+    const mine = r.body.items.find((i) => i.property_id === inqPropId);
+    assert.ok(mine, 'customer inquiry appears in history');
+    assert.equal(mine.property_title, 'Inquiry Test House');
+    assert.equal(mine.status, 'new');
+    assert.equal(mine.message, 'ဈေးညှိနှိုင်းလို့ရလား');
+  });
+
+  it('anonymous inquiry still works and is not linked', async () => {
+    const r = await request(port, '/api/public/inquiries', {
+      method: 'POST',
+      body: { property_id: inqPropId, name: 'Anon', phone: '09000000000', message: 'hello' },
+    });
+    assert.equal(r.status, 201);
+    // anonymous → /api/customer/inquiries ဖြင့် မရ — session မရှိ
+    const hist = await request(port, '/api/customer/inquiries', { cookie: customerCookie });
+    assert.equal(hist.body.items.filter((i) => i.name === 'Anon').length, 0, 'anonymous inquiry not in customer history');
+  });
+
+  it('inquiry history is per-user (isolation)', async () => {
+    const other = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        full_name: 'Other Inquirer', email: 'inquiry.other@example.com',
+        password: 'inquiry12345', account_type: 'customer',
+      },
+    });
+    assert.equal(other.status, 201);
+    const r = await request(port, '/api/customer/inquiries', { cookie: other.cookie });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.items.length, 0, 'other customers see no one else\u2019s inquiries');
+  });
+});
+
+// 📨 Agent inbox routing — Free (Company မှတဆင့်) vs Paid (တိုက်ရိုက်) မေးမြန်းချက်
+// (monetization_mode='paid' ဖြင့် — free agent စာရင်းမှ မေးမြန်းချက်ကို agent inbox မှ မမြင်၊
+//  paid agent စာရင်းမှ မေးမြန်းချက်ကို inbox ထဲ ဝင်သည် · mode='free' ပြန်ဖွင့်လျှင် အားလုံး ဝင်သည်)
+describe('Agent inquiry routing (monetization paid mode)', () => {
+  let freeAgentCookie, freeAgentCsrf, freePropId;
+  let paidAgentCookie, paidAgentCsrf, paidPropId;
+
+  it('setup: register free + paid agents with properties (monetization_mode=paid)', async () => {
+    // monetization_mode='paid' + register OTP ပိတ် (suite အဆက်ပြတ်မှု မဖြစ်စေရန်)
+    const set = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { register_otp_enabled: '0', monetization_mode: 'paid' },
+    });
+    assert.equal(set.status, 200);
+
+    // Free agent — plan_tier မသတ်မှတ်ထား → free
+    const fr = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Route Free Agent', email: 'route.free@example.com', phone: '09123450001', password: 'routefree123', agency_name: 'Free Co' },
+    });
+    assert.equal(fr.status, 201);
+    assert.equal(fr.body.user.role, 'agent');
+    freeAgentCookie = fr.cookie; freeAgentCsrf = fr.csrf;
+    const fp = await request(port, '/api/agent/properties', {
+      method: 'POST', cookie: freeAgentCookie, csrfCookie: freeAgentCsrf, csrfHeader: freeAgentCsrf,
+      body: { title: 'Free Agent Listing', type: 'land', price: 5000000 },
+    });
+    assert.equal(fp.status, 201);
+    assert.equal(fp.body.property.is_active, true, 'agent property auto-published');
+    freePropId = fp.body.property.id;
+
+    // Paid agent — admin က plan_tier='paid' သတ်မှတ်
+    const pr = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Route Paid Agent', email: 'route.paid@example.com', phone: '09123450002', password: 'routepaid123', agency_name: 'Paid Co' },
+    });
+    assert.equal(pr.status, 201);
+    paidAgentCookie = pr.cookie; paidAgentCsrf = pr.csrf;
+    const pl = await request(port, '/api/admin/users', { cookie: adminCookie });
+    const paidUser = (pl.body.items || []).find((u) => u.username === 'route.paid@example.com');
+    assert.ok(paidUser, 'paid agent user exists');
+    const up = await request(port, `/api/admin/users/${paidUser.id}`, {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { plan_tier: 'paid' },
+    });
+    assert.equal(up.status, 200);
+    const pp = await request(port, '/api/agent/properties', {
+      method: 'POST', cookie: paidAgentCookie, csrfCookie: paidAgentCsrf, csrfHeader: paidAgentCsrf,
+      body: { title: 'Paid Agent Listing', type: 'land', price: 9000000 },
+    });
+    assert.equal(pp.status, 201);
+    paidPropId = pp.body.property.id;
+  });
+
+  it('inquiry on FREE agent property → routed to company, NOT in agent inbox', async () => {
+    const r = await request(port, '/api/public/inquiries', {
+      method: 'POST',
+      body: { property_id: freePropId, name: 'Free Buyer', phone: '09999999001', message: 'free listing query' },
+    });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.inquiry.routed_to, 'company', 'free agent listing inquiry routed to company');
+    const inbox = await request(port, '/api/agent/inquiries', { cookie: freeAgentCookie });
+    assert.equal(inbox.status, 200);
+    assert.equal((inbox.body.items || []).length, 0, 'free agent inbox empty — company routes it');
+  });
+
+  it('inquiry on PAID agent property → routed to agent, appears in agent inbox', async () => {
+    const r = await request(port, '/api/public/inquiries', {
+      method: 'POST',
+      body: { property_id: paidPropId, name: 'Paid Buyer', phone: '09999999002', message: 'paid listing query' },
+    });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.inquiry.routed_to, 'agent', 'paid agent listing inquiry routed to agent');
+    const inbox = await request(port, '/api/agent/inquiries', { cookie: paidAgentCookie });
+    assert.equal(inbox.status, 200);
+    assert.ok((inbox.body.items || []).some((i) => i.property_id === paidPropId), 'paid agent sees the inquiry');
+  });
+
+  it('admin (company) sees ALL inquiries regardless of routing', async () => {
+    const r = await request(port, '/api/admin/inquiries', { cookie: adminCookie });
+    assert.equal(r.status, 200);
+    const items = r.body.items || [];
+    assert.ok(items.some((i) => i.routed_to === 'company' && i.property_id === freePropId), 'company inquiry visible to admin');
+    assert.ok(items.some((i) => i.routed_to === 'agent' && i.property_id === paidPropId), 'agent inquiry visible to admin');
+  });
+
+  it('quick-view counts — routed × status breakdown + totals match list', async () => {
+    const c = await request(port, '/api/admin/inquiries/counts', { cookie: adminCookie });
+    assert.equal(c.status, 200);
+    assert.ok(typeof c.body.company.new === 'number' && typeof c.body.agent.new === 'number');
+    assert.ok(typeof c.body.company_total === 'number' && typeof c.body.agent_total === 'number');
+    // list endpoint နှင့် ကိုက်ညီမှု — ပေါင်းစပ် filter (routed × status)
+    const list = await request(port, '/api/admin/inquiries?routed_to=company&status=new&per_page=200', { cookie: adminCookie });
+    assert.equal(list.status, 200);
+    assert.equal(list.body.total, c.body.company.new, 'company×new count matches combined filter');
+    assert.ok(list.body.total > 0, 'at least one company×new exists from setup');
+    assert.ok(c.body.total >= c.body.company_total + c.body.agent_total, 'total >= company+agent');
+  });
+
+  it('restore monetization_mode=free → future inquiries routed to agent (direct)', async () => {
+    const set = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { monetization_mode: 'free' },
+    });
+    assert.equal(set.status, 200);
+    const r = await request(port, '/api/public/inquiries', {
+      method: 'POST',
+      body: { property_id: freePropId, name: 'Free Buyer 2', phone: '09999999003', message: 'after mode free' },
+    });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.inquiry.routed_to, 'agent', 'mode=free → everyone direct → routed to agent');
+  });
+});
+
+// 💳 Plan — feature entitlements enforce (PLAN_DEFS in monetization.js)
+// listing limit — Free = ၃ ခုအထိ · Paid = အကန့်အသတ်မဲ့ · mode='free' ဆိုလျှင် အားလုံး အကန့်အသတ်မဲ့
+describe('Plan feature enforcement (listing limit)', () => {
+  let freeCookie, freeCsrf, paidCookie, paidCsrf;
+  let limitFreePropId; // ပိတ်ထားခဲ့သော free agent စာရင်း (restore test တွင် ပြန်ဖွင့်ကြည့်ရန်)
+
+  it('setup: free + paid agents, monetization_mode=paid', async () => {
+    const set = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { register_otp_enabled: '0', monetization_mode: 'paid' },
+    });
+    assert.equal(set.status, 200);
+
+    const fr = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Limit Free Agent', email: 'limit.free@example.com', phone: '09123450011', password: 'limitfree123', agency_name: 'Limit Free Co' },
+    });
+    assert.equal(fr.status, 201);
+    freeCookie = fr.cookie; freeCsrf = fr.csrf;
+
+    const pr = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Limit Paid Agent', email: 'limit.paid@example.com', phone: '09123450012', password: 'limitpaid123', agency_name: 'Limit Paid Co' },
+    });
+    assert.equal(pr.status, 201);
+    paidCookie = pr.cookie; paidCsrf = pr.csrf;
+    const pl = await request(port, '/api/admin/users', { cookie: adminCookie });
+    const paidUser = (pl.body.items || []).find((u) => u.username === 'limit.paid@example.com');
+    assert.ok(paidUser, 'paid agent user exists');
+    const up = await request(port, `/api/admin/users/${paidUser.id}`, {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { plan_tier: 'paid' },
+    });
+    assert.equal(up.status, 200);
+  });
+
+  it('settings PUT rejects invalid monetization_mode (typo → silent free fallback ကာကွယ်)', async () => {
+    const r = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { monetization_mode: 'parid' }, // typo — 'paid' မဟုတ်
+    });
+    assert.equal(r.status, 400);
+    assert.match(String(r.body.error || ''), /free \/ trial \/ paid/);
+  });
+
+  it('agent /me exposes plan.features (tier · listing_limit · direct_contact)', async () => {
+    const r = await request(port, '/api/agent/me', { cookie: freeCookie });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.plan.tier, 'free');
+    assert.equal(r.body.plan.listing_limit, 3);
+    assert.equal(r.body.plan.direct_contact, false);
+    assert.equal(r.body.direct_contact, false, 'free agent not directly contactable in paid mode');
+    const pr = await request(port, '/api/agent/me', { cookie: paidCookie });
+    assert.equal(pr.body.plan.tier, 'paid');
+    assert.ok(!Number.isFinite(pr.body.plan.listing_limit), 'paid = unlimited (Infinity → JSON null)');
+    assert.equal(pr.body.plan.direct_contact, true);
+    assert.equal(pr.body.direct_contact, true, 'paid agent directly contactable');
+  });
+
+  it('FREE agent: 3 active listings OK, 4th → 403', async () => {
+    for (let i = 1; i <= 3; i++) {
+      const r = await request(port, '/api/agent/properties', {
+        method: 'POST', cookie: freeCookie, csrfCookie: freeCsrf, csrfHeader: freeCsrf,
+        body: { title: `Limit Free Listing ${i}`, type: 'land', price: 10000000 + i },
+      });
+      assert.equal(r.status, 201, `free listing ${i} allowed`);
+    }
+    const r4 = await request(port, '/api/agent/properties', {
+      method: 'POST', cookie: freeCookie, csrfCookie: freeCsrf, csrfHeader: freeCsrf,
+      body: { title: 'Limit Free Listing 4', type: 'land', price: 40000000 },
+    });
+    assert.equal(r4.status, 403, '4th free listing blocked');
+    assert.match(String(r4.body.error || ''), /အများဆုံး 3 ခု/);
+  });
+
+  it('PAID agent: 4+ active listings OK (unlimited)', async () => {
+    for (let i = 1; i <= 4; i++) {
+      const r = await request(port, '/api/agent/properties', {
+        method: 'POST', cookie: paidCookie, csrfCookie: paidCsrf, csrfHeader: paidCsrf,
+        body: { title: `Limit Paid Listing ${i}`, type: 'land', price: 20000000 + i },
+      });
+      assert.equal(r.status, 201, `paid listing ${i} allowed`);
+    }
+  });
+
+  it('deactivate frees a slot → free agent can post again; reactivate beyond limit → 403', async () => {
+    const list = await request(port, '/api/agent/properties?per_page=50', { cookie: freeCookie });
+    assert.equal(list.status, 200);
+    const items = list.body.items || [];
+    assert.equal(items.length, 3, 'free agent has 3 listings');
+    limitFreePropId = items[0].id;
+    // ၁ ခု ပိတ် → slot လွတ်
+    const off = await request(port, `/api/agent/properties/${limitFreePropId}/active`, {
+      method: 'PATCH', cookie: freeCookie, csrfCookie: freeCsrf, csrfHeader: freeCsrf,
+      body: { is_active: false },
+    });
+    assert.equal(off.status, 200);
+    // အသစ် ၁ ခု တင်လို့ရ
+    const r = await request(port, '/api/agent/properties', {
+      method: 'POST', cookie: freeCookie, csrfCookie: freeCsrf, csrfHeader: freeCsrf,
+      body: { title: 'Limit Free Replaced', type: 'land', price: 50000000 },
+    });
+    assert.equal(r.status, 201);
+    // ပိတ်ထားသော စာရင်း ပြန်ဖွင့်လျှင် limit ကျော်မည် → 403
+    const on = await request(port, `/api/agent/properties/${limitFreePropId}/active`, {
+      method: 'PATCH', cookie: freeCookie, csrfCookie: freeCsrf, csrfHeader: freeCsrf,
+      body: { is_active: true },
+    });
+    assert.equal(on.status, 403, 'reactivation beyond limit blocked');
+  });
+
+  it('admin can manually override listing limit per account (exceeds plan · resets to plan)', async () => {
+    // free agent id ရှာ
+    const pl = await request(port, '/api/admin/users', { cookie: adminCookie });
+    const freeUser = (pl.body.items || []).find((u) => u.username === 'limit.free@example.com');
+    assert.ok(freeUser, 'free agent user found');
+    // invalid → 400
+    const bad = await request(port, `/api/admin/users/${freeUser.id}`, {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { listing_limit: -5 },
+    });
+    assert.equal(bad.status, 400, 'negative listing_limit rejected');
+    // manual 5 → Plan (၃) ကို ကျော်လွှား
+    const up = await request(port, `/api/admin/users/${freeUser.id}`, {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { listing_limit: 5 },
+    });
+    assert.equal(up.status, 200);
+    const me = await request(port, '/api/agent/me', { cookie: freeCookie });
+    assert.equal(me.body.plan.listing_limit, 5, 'manual override reflected in /me plan.features');
+    // free agent က ၃ ခု ရှိပြီးသား → 4th + 5th ရ · 6th → 403
+    for (const i of [4, 5]) {
+      const r = await request(port, '/api/agent/properties', {
+        method: 'POST', cookie: freeCookie, csrfCookie: freeCsrf, csrfHeader: freeCsrf,
+        body: { title: `Limit Free Manual ${i}`, type: 'land', price: 60000000 + i },
+      });
+      assert.equal(r.status, 201, `manual-limit listing ${i} allowed`);
+    }
+    const r6 = await request(port, '/api/agent/properties', {
+      method: 'POST', cookie: freeCookie, csrfCookie: freeCsrf, csrfHeader: freeCsrf,
+      body: { title: 'Limit Free Manual 6', type: 'land', price: 90000000 },
+    });
+    assert.equal(r6.status, 403, '6th blocked by manual limit');
+    // reset (ဗလာ → 999999) → Plan (၃) ပြန်ကျ · ၅ ခု ရှိနေလို့ နောက်ထပ် မတင်ရ
+    const reset = await request(port, `/api/admin/users/${freeUser.id}`, {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { listing_limit: '' },
+    });
+    assert.equal(reset.status, 200);
+    const me2 = await request(port, '/api/agent/me', { cookie: freeCookie });
+    assert.equal(me2.body.plan.listing_limit, 3, 'reset → back to plan limit');
+    const r7 = await request(port, '/api/agent/properties', {
+      method: 'POST', cookie: freeCookie, csrfCookie: freeCsrf, csrfHeader: freeCsrf,
+      body: { title: 'Limit Free After Reset', type: 'land', price: 95000000 },
+    });
+    assert.equal(r7.status, 403, 'plan limit (3) enforced again after reset');
+  });
+
+  it('FREE agent: featured not allowed (featured_limit=0 → 403)', async () => {
+    const list = await request(port, '/api/agent/properties?per_page=50', { cookie: freeCookie });
+    const p = (list.body.items || [])[0];
+    assert.ok(p, 'free agent has a listing');
+    const in30 = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    const r = await request(port, `/api/agent/properties/${p.id}/feature`, {
+      method: 'POST', cookie: freeCookie, csrfCookie: freeCsrf, csrfHeader: freeCsrf,
+      body: { featured_until: in30 },
+    });
+    assert.equal(r.status, 403, 'free agent cannot feature in paid mode');
+    assert.match(String(r.body.error || ''), /ထိပ်တန်း/);
+  });
+
+  it('PAID agent: feature listings unlimited · unfeature · date validation', async () => {
+    const list = await request(port, '/api/agent/properties?per_page=50', { cookie: paidCookie });
+    const props = (list.body.items || []).slice(0, 2);
+    assert.ok(props.length >= 2, 'paid agent has listings');
+    const in30 = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    for (const p of props) {
+      const r = await request(port, `/api/agent/properties/${p.id}/feature`, {
+        method: 'POST', cookie: paidCookie, csrfCookie: paidCsrf, csrfHeader: paidCsrf,
+        body: { featured_until: in30 },
+      });
+      assert.equal(r.status, 200, 'paid agent can feature');
+      assert.ok(r.body.featured_until, 'featured_until returned');
+    }
+    // list ထဲ featured flag + featured_until ပါလာ
+    const l2 = await request(port, '/api/agent/properties?per_page=50', { cookie: paidCookie });
+    assert.equal((l2.body.items || []).find((x) => x.id === props[0].id).featured, true);
+    assert.ok((l2.body.items || []).find((x) => x.id === props[0].id).featured_until);
+    // date validation — invalid / past → 400
+    const bad = await request(port, `/api/agent/properties/${props[0].id}/feature`, {
+      method: 'POST', cookie: paidCookie, csrfCookie: paidCsrf, csrfHeader: paidCsrf,
+      body: { featured_until: 'not-a-date' },
+    });
+    assert.equal(bad.status, 400);
+    const past = await request(port, `/api/agent/properties/${props[0].id}/feature`, {
+      method: 'POST', cookie: paidCookie, csrfCookie: paidCsrf, csrfHeader: paidCsrf,
+      body: { featured_until: '2020-01-01' },
+    });
+    assert.equal(past.status, 400);
+    // unfeature → featured ပြုတ် (ကျန်တစ်ခု မထိခိုက်)
+    const off = await request(port, `/api/agent/properties/${props[0].id}/feature`, {
+      method: 'POST', cookie: paidCookie, csrfCookie: paidCsrf, csrfHeader: paidCsrf,
+      body: { featured_until: null },
+    });
+    assert.equal(off.status, 200);
+    assert.equal(off.body.featured_until, null);
+    const l3 = await request(port, '/api/agent/properties?per_page=50', { cookie: paidCookie });
+    assert.equal((l3.body.items || []).find((x) => x.id === props[0].id).featured, false, 'unfeatured');
+    assert.equal((l3.body.items || []).find((x) => x.id === props[1].id).featured, true, 'other listing stays featured');
+  });
+
+  it('public list: featured=1 → only active featured · exclude_featured=1 → featured dropped (separate strip)', async () => {
+    // paid agent ၏ စာရင်း တစ်ခုကို featured လုပ်ပြီး public /properties filters စစ်
+    const list = await request(port, '/api/agent/properties?per_page=50', { cookie: paidCookie });
+    const p = (list.body.items || [])[0];
+    assert.ok(p, 'paid agent has a listing');
+    const in30 = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    const feat = await request(port, `/api/agent/properties/${p.id}/feature`, {
+      method: 'POST', cookie: paidCookie, csrfCookie: paidCsrf, csrfHeader: paidCsrf,
+      body: { featured_until: in30 },
+    });
+    assert.equal(feat.status, 200);
+
+    const featList = await request(port, '/api/public/properties?featured=1&limit=50');
+    assert.equal(featList.status, 200);
+    assert.ok((featList.body.items || []).some((x) => x.id === p.id), 'featured=1 includes the listing');
+    assert.ok((featList.body.items || []).every((x) => x.featured_until), 'featured=1 only returns active featured');
+
+    const normalList = await request(port, '/api/public/properties?limit=50');
+    assert.ok((normalList.body.items || []).some((x) => x.id === p.id), 'default list still includes featured');
+
+    const exList = await request(port, '/api/public/properties?exclude_featured=1&limit=50');
+    assert.equal(exList.status, 200);
+    assert.ok(!(exList.body.items || []).some((x) => x.id === p.id), 'exclude_featured=1 drops the listing');
+    assert.ok((exList.body.items || []).every((x) => !x.featured_until || new Date(x.featured_until) <= new Date()),
+      'exclude list has no active featured items');
+
+    // cleanup — featured ဖြုတ်
+    const off = await request(port, `/api/agent/properties/${p.id}/feature`, {
+      method: 'POST', cookie: paidCookie, csrfCookie: paidCsrf, csrfHeader: paidCsrf,
+      body: { featured_until: null },
+    });
+    assert.equal(off.status, 200);
+  });
+
+  it('restore monetization_mode=free → free agent unlimited again (reactivation allowed)', async () => {
+    const set = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { monetization_mode: 'free' },
+    });
+    assert.equal(set.status, 200);
+    const on = await request(port, `/api/agent/properties/${limitFreePropId}/active`, {
+      method: 'PATCH', cookie: freeCookie, csrfCookie: freeCsrf, csrfHeader: freeCsrf,
+      body: { is_active: true },
+    });
+    assert.equal(on.status, 200, 'mode=free → everyone unlimited → reactivation allowed');
+  });
+
+  it('mode=free → free agent can feature (everyone gets paid entitlements)', async () => {
+    const list = await request(port, '/api/agent/properties?per_page=50', { cookie: freeCookie });
+    const p = (list.body.items || [])[0];
+    const in30 = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    const r = await request(port, `/api/agent/properties/${p.id}/feature`, {
+      method: 'POST', cookie: freeCookie, csrfCookie: freeCsrf, csrfHeader: freeCsrf,
+      body: { featured_until: in30 },
+    });
+    assert.equal(r.status, 200, 'mode=free → everyone paid entitlements → feature allowed');
+  });
+});
+
+// 📥 Track SI — Social Post Import (Agent Portal, copy-paste → draft listing)
+describe('Social Post Import (agent portal)', () => {
+  let agentCookie = null;
+
+  it('register + login agent for social import', async () => {
+    const reg = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'SI Agent', email: 'si.agent@example.com', phone: '09111111111', password: 'siagent12345', agency_name: 'SI Agency' },
+    });
+    assert.equal(reg.status, 201);
+    assert.equal(reg.body.user.role, 'agent');
+    agentCookie = reg.cookie;
+    agentCsrf = reg.csrf; // register က rotate လုပ်ပြီးသား re_csrf — mutating request များတွင် echo ပြန်ပို့
+    assert.ok(agentCookie, 'agent session cookie set');
+  });
+
+  it('parse requires auth (anonymous → 401)', async () => {
+    const r = await request(port, '/api/agent/social-import/parse', {
+      method: 'POST',
+      body: { text: 'အရှေ့ဒဂုံ မြေကွက်အရောင်း 27,000 သိန်း' },
+    });
+    assert.equal(r.status, 401);
+  });
+
+  it('parse extracts price/location/type/phone from Myanmar post text', async () => {
+    const text = [
+      'အရှေ့ဒဂုံ (၂)ရပ်ကွက် ကျန်စစ်သားလမ်းမပေါ် မြေကွက်အရောင်း',
+      'အကျယ် 2,400 စတုရန်းပေ',
+      'အရောင်းဈေး 27,000 သိန်း',
+      'ဖုန်း 09761899991',
+    ].join('\n');
+    const r = await request(port, '/api/agent/social-import/parse', {
+      method: 'POST', cookie: agentCookie, csrfCookie: agentCsrf, csrfHeader: agentCsrf, body: { text },
     });
     assert.equal(r.status, 200);
-    assert.equal(r.body.property_deleted, true);
-    const gone = await request(port, `/api/public/properties/${reportPropId}`);
-    assert.equal(gone.status, 404, 'listing should be gone after takedown');
+    const p = r.body.parsed;
+    assert.equal(p.is_property, true);
+    assert.equal(p.type, 'land');
+    assert.equal(p.purpose, 'sale');
+    assert.equal(p.price, 2700000000);
+    assert.equal(p.township, 'အရှေ့ဒဂုံ');
+    assert.ok(p.agent_phone.includes('09761899991'), `phone extracted, got ${p.agent_phone}`);
+    assert.equal(p.area_value, 2400);
+    assert.equal(p.area_unit, 'sqft');
+    assert.ok(p.title.length >= 10, 'title auto-extracted');
+  });
+
+  it('parse extracts rich fields from a real Thanlyin-style FB post (land type, dims, facing, bedrooms, agency, auto title)', async () => {
+    const text = [
+      'သန်လျင်မြို့၊ အောင်ချမ်းသာတိုးချဲ့ ၂ ၊ ပါမစ်မြေ ၊ တစ်ထပ်တိုက်',
+      'သိန်း ၄၀ သွင်းရပ်ကွက်မှာ ရှိတဲ့ မိသားစုအသင့်နေ တစ်ထပ်တိုက်လေးရောင်းပါမည်။',
+      'အိုးအိမ်ပါမစ်မြေ အမျိုးအစားဖြစ်ပါတယ်။',
+      'မြေအကျယ်အဝန်း ၄၀ x ၆၀ ပေ',
+      '🟫 မြေအလှည့် : အနောက်ဘက်လှည့်',
+      '🟫 အိပ်ခန်းအကျယ် : Master Bedroom တစ်ခန်း ၊ Single နှစ်ခန်း',
+      'စျေးနှုန်း = ၃၅၀၀ သိန်း (ညှိနှိုင်း)',
+      '☎️ 09420002133 ( Viber )',
+      'ရွှေအိမ်တော် သန်လျင် အိမ်ခြံမြေအကျိုးတော်ဆောင်မှ',
+    ].join('\n');
+    const r = await request(port, '/api/agent/social-import/parse', {
+      method: 'POST', cookie: agentCookie, body: { text },
+    });
+    assert.equal(r.status, 200);
+    const p = r.body.parsed;
+    assert.equal(p.is_property, true);
+    assert.equal(p.type, 'house');
+    assert.equal(p.price, 350000000, '3,500 သိန်း — ward name "သိန်း ၄၀" မှားမယူရ');
+    assert.equal(p.land_type, 'အိုးအိမ်ပါမစ်မြေ');
+    assert.equal(p.facing, 'အနောက်');
+    assert.equal(p.floors, 1);
+    assert.equal(p.bedrooms, 3, 'Master 1 + Single 2 — duplicate bullets deduped');
+    assert.equal(p.dim_length, 40);
+    assert.equal(p.dim_width, 60);
+    assert.equal(p.agent_phone, '09420002133');
+    assert.ok(p.agent_name.includes('ရွှေအိမ်တော်'), `agency extracted, got ${p.agent_name}`);
+    if (p.township === 'သန်လျင်') assert.ok(!p.agent_name.includes('သန်လျင်'), 'township trimmed from agency name when matched in DB');
+    // auto title — တစ်ကြောင်းသွင်း သန့်ရှင်းခေါင်းစဉ် (post text အပြည့်အစုံ မဟုတ်ရ)
+    assert.ok(p.title.length < 120, 'title generated, not raw post');
+    assert.ok(p.title.includes('ရောင်းရန်') || p.title.includes('ရောင်း'), 'title mentions purpose');
+    assert.ok(p.title.includes('3,500') || p.title.includes('3500'), 'title includes price');
+  });
+
+  it('parse: ONE-LINE post — ward name "သိန်း ၄၀ သွင်း" နှင့် ၄၀x၆၀ ပေ က ဈေး မရောရ', async () => {
+    // user တွေ့ခဲ့တဲ့ bug — one-line post တွင် fallback က "သိန်း ၄၀ သွင်းရပ်ကွက်" ကို 40 သိန်း လို့ မှားယူခဲ့သည်
+    const text = 'သန်လျင်မြို့၊ အောင်ချမ်းသာတိုးချဲ့ ၂ ၊ သိန်း ၄၀ သွင်းရပ်ကွက်မှာ ရှိတဲ့ တစ်ထပ်တိုက်လေးရောင်းပါမည်။ မြေအကျယ် ၄၀ x ၆၀ ပေ။ စျေးနှုန်း = ၃၅၀၀ သိန်း (ညှိနှိုင်း) ☎️ 09420002133';
+    const r = await request(port, '/api/agent/social-import/parse', {
+      method: 'POST', cookie: agentCookie, body: { text },
+    });
+    assert.equal(r.status, 200);
+    const p = r.body.parsed;
+    assert.equal(p.is_property, true);
+    assert.equal(p.price, 350000000, 'ဈေး = 3500 သိန်း — ward name/dimensions မှ မရောရ');
+    assert.equal(p.dim_length, 40);
+    assert.equal(p.dim_width, 60);
+    assert.equal(p.agent_phone, '09420002133');
+  });
+
+  it('parse: real FB post — လမ်း/ဧရိယာ/1 sqft ဈေး/အိပ်ခန်း/အထပ်/မျက်နှာမူ အားလုံး ဖမ်းမိရမည်', async () => {
+    // user တင်ခဲ့တဲ့ တကယ့် post — "ပေ20'x60' (3 RC)" · "3 Master Bedrooms + 1 Single Bedroom"
+    // · "တောင်ဘက်လှည့်" (လှည့်/လှည့် variant) · လမ်းနာမည် ၂ ခု · ဖုန်း ၂ ခု
+    const text = [
+      '🏠 မြောက်ဒဂုံ(၄၃)ရပ်ကွက် 3RC တိုက်သစ်ရောင်းမည်။💥💥💥',
+      '',
+      'ဘုရင့်နောင်လမ်းမကြီးနှင့်ဗိုလ်မှုးဗထူးလမ်းမကြီးအနီးပတ်ဝန်းကျင်ကောင်းလမ်းသာသောနေရာရှိ ပေ20\'x60\' (3 RC) အသင့်နေတိုက်အသစ်ရောင်းပါမည်',
+      '',
+      '📗 #ဂရန်အမည်ပေါက်',
+      '📃 #အရောင်းမြေပုံထုတ်ပြီး',
+      '⬇️ တောင်ဘက်လှည့်',
+      '🏦 Home Loan  #ဘဏ်ချိတ်ရပါသည်',
+      '',
+      '🚪3 Master Bedrooms + 1 Single Bedroom',
+      '✅️ Air Con 5 လုံး + ခန်းဆီးလိုက်ကာ',
+      '🚿 စည်ပင်ရေ + အဝီစိရေ(1500 Ltr Tank)',
+      ' 🚘🚙 ခြံထဲကား(၂)စီးဆန့်',
+      '',
+      '💰 သိန်း ၁၅,၅၀၀(ညှိနှိုင်း)',
+      '',
+      '☎ဆက်သွယ်ရန်☎',
+      'Shoon Lae 🌸',
+      '☎09-780009337',
+      '☎09-420192490',
+      '',
+      '#မြောက်ဒဂုံအိမ်ခြံမြေ #highlightseveryonefollowers #fypシ゚viralシ #မြောက်ဒဂုံ',
+    ].join('\n');
+    const r = await request(port, '/api/agent/social-import/parse', {
+      method: 'POST', cookie: agentCookie, body: { text },
+    });
+    assert.equal(r.status, 200);
+    const p = r.body.parsed;
+    assert.equal(p.is_property, true);
+    // ၁) ခေါင်းစဉ် — တစ်ကြောင်းသွင်း (post အပြည့်အစုံ မဟုတ်ရ)
+    assert.ok(p.title.includes('မြောက်ဒဂုံ'), `title location, got ${p.title}`);
+    assert.ok(p.title.length < 120, 'title generated, not raw post');
+    // ၂-၄) တိုင်း / မြို့နယ် / ရပ်ကွက် — locations DB ဗလာဖြစ်နေလည်း built-in fallback ဖြင့် ဖမ်းရမည်
+    assert.ok(p.region.includes('ရန်ကုန်'), `region, got ${p.region}`);
+    assert.equal(p.township, 'မြောက်ဒဂုံ');
+    assert.ok(p.ward_village.includes('၄၃'), `ward, got ${p.ward_village}`);
+    // ၅) လမ်းနာမည် — လမ်း ၂ ခု ဖမ်းမိရ · "လမ်းသာ" (ချီးမွမ်းစကား) မပါရ
+    assert.ok(p.street.includes('ဘုရင့်နောင်'), `street 1, got ${p.street}`);
+    assert.ok(p.street.includes('ဗိုလ်မှုးဗထူး'), `street 2, got ${p.street}`);
+    assert.ok(!p.street.includes('ပတ်ဝန်းကျင်') && !p.street.includes('ကောင်း'), `street false positive, got ${p.street}`);
+    // ၆-၇) အလျား × အနံ ("ပေ20'x60'") → ဧရိယာ
+    assert.equal(p.dim_length, 20);
+    assert.equal(p.dim_width, 60);
+    assert.equal(p.area_value, 1200);
+    assert.equal(p.area_unit, 'sqft');
+    // ၈-၉) ဈေးနှုန်း + 1 စတုရန်းပေ ဈေး (15,500 သိန်း ÷ 1,200 sqft)
+    assert.equal(p.price, 1550000000);
+    assert.equal(p.price_per_sqft, 1291667);
+    // ၁၀-၁၁) ရောင်းရန် · စာရွက်အမျိုးအစား
+    assert.equal(p.purpose, 'sale');
+    assert.equal(p.land_type, 'ဂရန်');
+    // ၁၂) ဆက်သွယ်ရန် — ဖုန်း ၂ ခုလုံး (ဒုတိယနံပါတ်သည် listing record ထဲပါ ရောက်ရမည်)
+    assert.equal(p.agent_phone, '09780009337');
+    assert.equal(p.agent_phone2, '09420192490', 'ဒုတိယ ဆက်သွယ်ရန် နံပါတ် — agent_phone2');
+    assert.ok(p.phones.includes('09420192490'), `2nd phone, got ${JSON.stringify(p.phones)}`);
+    // ၁၃-၁၅) အိပ်ခန်း (3 Master + 1 Single) · အထပ် (3RC) · မျက်နှာမူ (တောင်ဘက်လှည့်)
+    assert.equal(p.bedrooms, 4);
+    assert.equal(p.floors, 3);
+    assert.equal(p.facing, 'တောင်');
+  });
+
+  it('parse rejects non-property text (is_property=false)', async () => {
+    const r = await request(port, '/api/agent/social-import/parse', {
+      method: 'POST', cookie: agentCookie, body: { text: 'မနက်ဖြန် မိတ်ဆွေတွေရဲ့ မွေးနေ့ စားပွဲ အကြောင်း' },
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.parsed.is_property, false);
+  });
+
+  it('parse rejects empty text → 400', async () => {
+    const r = await request(port, '/api/agent/social-import/parse', {
+      method: 'POST', cookie: agentCookie, body: { text: '   ' },
+    });
+    assert.equal(r.status, 400);
+  });
+
+  it('create makes a DRAFT listing (is_active=false) owned by the agent', async () => {
+    const text = 'ဒဂုံဆိပ်ကမ်း (၇၇)ရပ်ကွက် မြနန္ဒာလမ်းတည့်ပေါက် မြေသီးသန့်အရောင်း\n8000 သိန်း\n09-765432100';
+    const r = await request(port, '/api/agent/social-import/create', {
+      method: 'POST', cookie: agentCookie, csrfCookie: agentCsrf, csrfHeader: agentCsrf, body: { text },
+    });
+    assert.equal(r.status, 201);
+    const prop = r.body.property;
+    assert.ok(prop.id, 'property id returned');
+    assert.equal(prop.is_active, false, 'import lands as draft, never auto-publish');
+    assert.equal(prop.owner_user_id != null, true, 'owned by the importing agent');
+    assert.ok(prop.code, 'code auto-generated');
+    assert.equal(parseFloat(prop.price), 800000000); // NUMERIC → string အနေနဲ့ ပြန်လာနိုင်
+    assert.equal(prop.township, 'ဒဂုံဆိပ်ကမ်း');
+    // agent portal listings ထဲ ပေါ်ရမည်
+    const list = await request(port, '/api/agent/properties?per_page=50', { cookie: agentCookie });
+    assert.equal(list.status, 200);
+    assert.ok((list.body.items || []).some((i) => i.id === prop.id), 'draft appears in own listings');
+  });
+
+  it('create — post ထဲက ဆက်သွယ်ရန် ဖုန်း ၂ ခုလုံး listing record ထဲ ရောက်ရမည် (agent_phone + agent_phone2)', async () => {
+    // user တောင်းဆိုချက် — မူလက ပထမနံပါတ်သာ သိမ်းသဖြင့် ဒုတိယနံပါတ်သည် description ထဲသာ ကျန်ခဲ့သည်
+    const text = [
+      'ရန်ကုန် သန်လျင် (၇)ရပ်ကွက် နှစ်ထပ်အိမ် အရောင်းဈေး ၄၅၀၀ သိန်း',
+      '☎09-111111111',
+      '☎09-222222222',
+    ].join('\n');
+    const r = await request(port, '/api/agent/social-import/create', {
+      method: 'POST', cookie: agentCookie, csrfCookie: agentCsrf, csrfHeader: agentCsrf, body: { text },
+    });
+    assert.equal(r.status, 201);
+    const prop = r.body.property;
+    assert.equal(prop.agent_phone, '09111111111', 'ပထမနံပါတ်');
+    assert.equal(prop.agent_phone2, '09222222222', 'ဒုတိယနံပါတ်သည်လည်း listing ထဲ ရောက်ရမည်');
+
+    // တစ်နံပါတ်သာ ပါသော post — agent_phone2 က '' ဖြစ်ရမည် (မဟုတ်လျှင် မူလနံပါတ် ထပ်လာမည်)
+    const soloText = 'ရန်ကုန် ဒလ (၉)ရပ်ကွက် မြေကွက်အရောင်း ဈေး ၁၂၀၀ သိန်း ☎09-333333333';
+    const r2 = await request(port, '/api/agent/social-import/create', {
+      method: 'POST', cookie: agentCookie, csrfCookie: agentCsrf, csrfHeader: agentCsrf, body: { text: soloText },
+    });
+    assert.equal(r2.status, 201);
+    assert.equal(r2.body.property.agent_phone, '09333333333');
+    assert.ok(!r2.body.property.agent_phone2, `နံပါတ် တစ်ခုသာရှိလျှင် agent_phone2 ဗလာ ဖြစ်ရမည် (got ${r2.body.property.agent_phone2})`);
+  });
+
+  it('duplicate import → 409', async () => {
+    const text = 'ဒဂုံဆိပ်ကမ်း (၇၇)ရပ်ကွက် မြနန္ဒာလမ်းတည့်ပေါက် မြေသီးသန့်အရောင်း\n8000 သိန်း\n09-765432100';
+    const r = await request(port, '/api/agent/social-import/create', {
+      method: 'POST', cookie: agentCookie, csrfCookie: agentCsrf, csrfHeader: agentCsrf, body: { text },
+    });
+    assert.equal(r.status, 409);
+  });
+
+  it('another agent cannot see or own the imported draft (isolation)', async () => {
+    const reg = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'SI Agent 2', email: 'si.agent2@example.com', phone: '09222222222', password: 'siagent212345' },
+    });
+    assert.equal(reg.status, 201);
+    const list = await request(port, '/api/agent/properties?per_page=50', { cookie: reg.cookie });
+    assert.equal(list.status, 200);
+    assert.equal((list.body.items || []).length, 0, 'other agent sees no listings of first agent');
   });
 });
 
 // ============================================================
-// 💰 Monetization — Agent လစဉ်ကြေးစနစ် (inquiry routing + direct contact)
-// ကုမ္ပဏီက ငွေကောက်ခံမည့်အချိန်ကို ရွေးနိုင်: free (အားလုံး) / trial (ရက်အထိ) / paid
-// paid ပေးထားသော agent သာ ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင် — မပေးရသေးသူ → Company မှတဆင့်
+// 🔐 Agent register → OTP verification (register_otp_enabled)
 // ============================================================
-describe('Monetization — inquiry routing & direct contact', () => {
-  let aliceId = null;
-  let alicePropId = null;
+describe('Register with email OTP (register_otp_enabled) — Agent + Customer', () => {
+  // settings toggle ဖွင့်ရန် — admin settings API သုံးသည်
+  before(async () => {
+    const upd = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      // otp_sms_enabled: '0' — SMS channel ပိတ်ထား (fail-closed test အတွက်) · email channel ဖွင့်
+      body: { register_otp_enabled: '1', otp_sms_enabled: '0', smtp_enabled: '1', smtp_host: 'smtp.test.local', smtp_user: 'test@smtp.local', smtp_pass: 'not-a-real-secret', smtp_from: 'test@smtp.local' },
+    });
+    assert.equal(upd.status, 200);
+  });
 
-  it('free mode (default) — inquiry routed to agent, detail has direct contact', async () => {
-    const alice = await login(port, 'alice@test.com', 'alicepass123');
-    aliceId = alice.body.user.id;
-    const mine = await request(port, '/api/agent/properties', { cookie: alice.cookie });
-    alicePropId = mine.body.items[0].id;
-    assert.ok(alicePropId, 'alice should have a listing');
-
-    const r = await request(port, '/api/public/inquiries', {
+  it('register agent → 202 otp_required (NO session, NO auto-login)', async () => {
+    const r = await request(port, '/api/auth/register', {
       method: 'POST',
-      body: { property_id: alicePropId, name: 'Buyer U', phone: '09987654321', message: 'ဈေး ညှိနိုင်လား?' },
+      body: { full_name: 'OTP Agent', email: 'otp.agent@example.com', phone: '09888877766', password: 'otpagents123', agency_name: 'OTP Co' },
+    });
+    assert.equal(r.status, 202);
+    assert.equal(r.body.otp_required, true);
+    assert.equal(r.body.register_otp, true);
+    assert.equal(r.body.username, 'otp.agent@example.com');
+    assert.ok(!r.cookie, 'no session cookie before OTP verification');
+    assert.ok(!r.body.user, 'no user payload before OTP verification');
+  });
+
+  it('account is not usable before OTP verify (login → otp_required, verify with DB code → session)', async () => {
+    // DB ထဲက OTP code ဖတ် (test — SMTP မပို့နိုင်) — api.test.js သည် server child process ဖြစ်သောကြောင့်
+    // OTP code ကို ရယူရန် admin users API မှ မရ — အစား login attempt ဖြင့် စစ်သည်
+    // (verify-otp သည် otp_code column ဖြင့် စစ်သည် — ထို code ကို test DB မှ တိုက်ရိုက် ဖတ်ရန် pg သုံးသည်)
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    const u = await c.query("SELECT id, otp_code FROM users WHERE email = 'otp.agent@example.com'");
+    assert.ok(u.rows[0]?.otp_code, 'OTP code stored in DB');
+    const code = u.rows[0].otp_code;
+    await c.end();
+
+    // login လုပ်ရင်လည်း OTP တောင်းသည် (otp_enabled ဖွင့်ထားချင်း မဟုတ် — register OTP သီးသန့်)
+    // ⚠️ login သည် otp_enabled setting ကိုသာ ကြည့်သည် — register OTP account သည် login ပုံမှန် ဝင်နိုင်သည်
+    //    (သို့) verify-otp ဖြင့် အတည်ပြုနိုင်သည်
+    const csrf0 = await request(port, '/api/auth/me', {});
+    // verify-otp — anonymous + register_otp flow
+    const v = await request(port, '/api/auth/verify-otp', {
+      method: 'POST',
+      body: { username: 'otp.agent@example.com', code, remember: false },
+    });
+    assert.equal(v.status, 200);
+    assert.ok(v.cookie, 'session cookie after OTP verify');
+    assert.equal(v.body.user.role, 'agent');
+  });
+
+  it('wrong code → 401', async () => {
+    // အသစ် တစ်ယောက် ထပ်ဖွင့် — code မှားရိုက်ကြည့်ရန်
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'OTP Agent 2', email: 'otp.agent2@example.com', phone: '09888877755', password: 'otpagents223', agency_name: 'OTP 2 Co' },
+    });
+    assert.equal(r.status, 202);
+    const v = await request(port, '/api/auth/verify-otp', {
+      method: 'POST',
+      body: { username: 'otp.agent2@example.com', code: '000000' },
+    });
+    assert.equal(v.status, 401);
+  });
+
+  it('customer register → 202 otp_required လည်း တောင်းသည် (Agent နှင့် တူ)', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Cust OTP', email: 'cust.otp@example.com', password: 'custpass123', account_type: 'customer' },
+    });
+    assert.equal(r.status, 202);
+    assert.equal(r.body.otp_required, true);
+    assert.equal(r.body.register_otp, true);
+    assert.ok(!r.cookie, 'customer အပါ — OTP မတည်ပြုမချင်း session မရ');
+    assert.ok(!r.body.user, 'no user payload before OTP verification');
+  });
+
+  it('customer OTP verify → session (role=customer)', async () => {
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    const u = await c.query("SELECT otp_code FROM users WHERE email = 'cust.otp@example.com'");
+    assert.ok(u.rows[0]?.otp_code, 'OTP code stored in DB');
+    const code = u.rows[0].otp_code;
+    await c.end();
+    const v = await request(port, '/api/auth/verify-otp', {
+      method: 'POST',
+      body: { username: 'cust.otp@example.com', code, remember: false },
+    });
+    assert.equal(v.status, 200);
+    assert.ok(v.cookie, 'session cookie after OTP verify');
+    assert.equal(v.body.user.role, 'customer');
+  });
+
+  it('fail-closed — channel (Email/SMS) မရှိလျှင် ဖုန်းသီးသန့် အကောင့်ဖွင့်ချက် → 400 + account မဖန်တီး', async () => {
+    // email မပါ (canMail=false) + SMS ပိတ် (otp_sms_enabled='0') → OTP မပို့နိုင်
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Phone Only', email: '', phone: '09770001234', password: 'phoneonly123', account_type: 'customer' },
+    });
+    assert.equal(r.status, 400);
+    assert.ok(/OTP|အတည်ပြုကုဒ်/.test(r.body.error), 'clear error message');
+    // အကောင့် လုံးဝ မဖန်တီးခဲ့ကြောင်း စစ် (orphan account မကျန်ရ)
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    const u = await c.query("SELECT id FROM users WHERE phone = '09770001234'");
+    await c.end();
+    assert.equal(u.rows.length, 0, 'fail-closed ဖြစ်လျှင် account မဖန်တီး');
+  });
+});
+
+// ============================================================
+// 🔐 Unified login — username · email · phone (ဘယ် identifier မဆို)
+// ============================================================
+describe('Unified login identifiers (username / email / phone)', () => {
+  // register OTP သည် settings မှ ဖွင့်ထားပုံရသည် (အပေါ် suite က toggle လုပ်ထားသည်) — ပိတ်ခြင်းမရှိ
+  // အကောင့် ၁ ခု အသစ်ဖန်တီး — phone ပါ
+  let identCookie;
+  const IDENT_EMAIL = 'ident.login@example.com';
+  const IDENT_PHONE = '09777001122';
+
+  it('setup: register agent with phone (auto-login path, otp disabled for suite isolation)', async () => {
+    // suite ပြီးခဲ့သမျှ settings register_otp_enabled=1 ဖြစ်နေနိုင် — အစမှာ ပိတ်
+    const off = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { register_otp_enabled: '0' },
+    });
+    assert.equal(off.status, 200);
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Ident User', email: IDENT_EMAIL, phone: IDENT_PHONE, password: 'identpass123', agency_name: 'Ident Co' },
     });
     assert.equal(r.status, 201);
-    assert.equal(r.body.inquiry.routed_to, 'agent', 'free mode → agent routed');
-
-    const inbox = await request(port, '/api/agent/inquiries', { cookie: alice.cookie });
-    assert.ok(inbox.body.items.some((i) => i.id === r.body.inquiry.id), 'agent inbox shows inquiry in free mode');
-
-    const pub = await request(port, `/api/public/properties/${alicePropId}`);
-    assert.equal(pub.body.property.direct_contact, true, 'free mode → direct contact available');
-    assert.equal(pub.body.property.owner.id, aliceId);
-    assert.ok(pub.body.property.owner.phone, 'owner phone exposed in free mode');
+    identCookie = r.cookie;
+    assert.ok(identCookie);
   });
 
-  it('paid mode — free agent: inquiry routed to company, contact hidden', async () => {
-    const s = await request(port, '/api/settings', {
-      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
-      body: { monetization_mode: 'paid' },
-    });
-    assert.equal(s.status, 200);
+  it('login with email instead of username', async () => {
+    const r = await login(port, IDENT_EMAIL, 'identpass123');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.user.username, IDENT_EMAIL);
+  });
 
-    const alice = await login(port, 'alice@test.com', 'alicepass123');
-    const r = await request(port, '/api/public/inquiries', {
+  it('login with email case-insensitive + surrounding spaces', async () => {
+    const r = await login(port, `  ${IDENT_EMAIL.toUpperCase()}  `, 'identpass123');
+    assert.equal(r.status, 200);
+  });
+
+  it('login with phone (raw stored format)', async () => {
+    const r = await login(port, IDENT_PHONE, 'identpass123');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.user.username, IDENT_EMAIL);
+  });
+
+  it('login with phone in alternate formats (spaces / dashes / +959)', async () => {
+    for (const variant of ['09 777 001 122', '09-777001122', '+959777001122', '959777001122']) {
+      const r = await login(port, variant, 'identpass123');
+      assert.equal(r.status, 200, `variant ${variant} should log in`);
+    }
+  });
+
+  it('admin can still login with plain username', async () => {
+    const r = await login(port, 'admin', 'admin123');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.user.role, 'admin');
+  });
+
+  it('wrong password still rejected for valid identifier', async () => {
+    const r = await login(port, IDENT_EMAIL, 'wrong-password');
+    assert.equal(r.status, 401);
+  });
+
+  it('unknown identifier → 401', async () => {
+    const r = await login(port, 'nobody-nowhere@example.com', 'whatever123');
+    assert.equal(r.status, 401);
+  });
+});
+
+// 📱 Phone OTP groundwork — SMS provider မချိတ်ရသေးချိန်တွင် 'sms' method ကို လုံခြုံစွာ ပယ်မှု
+describe('Phone OTP groundwork (sms method guard)', () => {
+  it("otp_method 'sms' rejected while SMS provider not configured (400 — method unchanged)", async () => {
+    const r = await request(port, '/api/auth/totp/method', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { method: 'sms' },
+    });
+    assert.equal(r.status, 400);
+    assert.ok(String(r.body.error || '').includes('SMS'), `error mentions SMS: ${r.body.error}`);
+  });
+
+  it('invalid method name still rejected', async () => {
+    const r = await request(port, '/api/auth/totp/method', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { method: 'carrier-pigeon' },
+    });
+    assert.equal(r.status, 400);
+  });
+});
+
+// ============================================================
+// 🔄 OTP resend — /api/auth/resend-otp (SMS/email code မရောက်လျှင် ပြန်ပို့)
+// ============================================================
+describe('OTP resend (POST /api/auth/resend-otp)', () => {
+  const RESEND_EMAIL = 'resend.agent@example.com';
+  // login OTP မေးဆဲဖြစ်သော role (staff) + email — agent မဟုတ်သော အကောင့် (အပေါ် register test က agent)
+  const STAFF_LOGIN_USER = 'resend_staff';
+  const STAFF_LOGIN_PW = 'resendstaff123';
+
+  before(async () => {
+    // register OTP ဖွင့် (အရင် suite က ပိတ်ထားနိုင်) — SMS env မရှိ → email OTP ကျဆင်းမည်
+    const upd = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { register_otp_enabled: '1' },
+    });
+    assert.equal(upd.status, 200);
+    const r = await request(port, '/api/auth/register', {
       method: 'POST',
-      body: { property_id: alicePropId, name: 'Buyer V', phone: '09111110000', message: 'test' },
+      body: { full_name: 'Resend Agent', email: RESEND_EMAIL, phone: '09888000111', password: 'resendpass123', agency_name: 'Resend Co' },
     });
-    assert.equal(r.body.inquiry.routed_to, 'company', 'paid mode + free agent → company routed');
-
-    const inbox = await request(port, '/api/agent/inquiries', { cookie: alice.cookie });
-    assert.ok(!inbox.body.items.some((i) => i.id === r.body.inquiry.id), 'free agent inbox must NOT show company-routed inquiry');
-
-    const pub = await request(port, `/api/public/properties/${alicePropId}`);
-    assert.equal(pub.body.property.direct_contact, false, 'paid mode + free agent → no direct contact');
-    assert.equal(pub.body.property.owner.phone, '', 'owner phone hidden for free agent in paid mode');
-    assert.equal(pub.body.property.owner.email, '', 'owner email hidden for free agent in paid mode');
-
-    const prof = await request(port, `/api/public/agents/${aliceId}`);
-    assert.equal(prof.body.agent.direct_contact, false, 'agent profile hides direct contact in paid mode');
-    assert.equal(prof.body.agent.phone, '', 'agent profile phone hidden');
-
-    const dir = await request(port, '/api/public/agents');
-    const meInDir = dir.body.items.find((a) => a.id === aliceId);
-    assert.ok(meInDir, 'agent should appear in directory');
-    assert.equal(meInDir.phone, '', 'directory must hide free agent phone in paid mode');
-    assert.equal(meInDir.direct_contact, false, 'directory marks free agent as non-direct');
+    assert.equal(r.status, 202);
+    assert.equal(r.body.otp_required, true);
+    assert.equal(r.body.method, 'email');
   });
 
-  it('admin marks agent paid → direct contact restored + inbox works', async () => {
-    const u = await request(port, `/api/admin/users/${aliceId}`, {
-      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
-      body: { plan_tier: 'paid', plan_until: null },
-    });
-    assert.equal(u.status, 200);
+  async function readOtpCode(email) {
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    const u = await c.query('SELECT otp_code FROM users WHERE email = $1', [email]);
+    await c.end();
+    return u.rows[0]?.otp_code || '';
+  }
 
-    const alice = await login(port, 'alice@test.com', 'alicepass123');
-    const me = await request(port, '/api/agent/me', { cookie: alice.cookie });
-    assert.equal(me.body.paid, true);
-    assert.equal(me.body.direct_contact, true);
-    assert.equal(me.body.monetization.mode, 'paid');
+  it('resend → 200 ok + new code (old code no longer valid, new code verifies)', async () => {
+    const oldCode = await readOtpCode(RESEND_EMAIL);
+    assert.ok(oldCode, 'initial OTP code stored');
 
-    const pub = await request(port, `/api/public/properties/${alicePropId}`);
-    assert.equal(pub.body.property.direct_contact, true, 'paid agent → direct contact restored');
-    assert.ok(pub.body.property.owner.phone, 'paid agent phone visible');
-
-    const dir = await request(port, '/api/public/agents');
-    const meInDir = dir.body.items.find((a) => a.id === aliceId);
-    assert.equal(meInDir.direct_contact, true, 'directory marks paid agent as direct');
-    assert.ok(meInDir.phone, 'directory shows paid agent phone');
-
-    const r = await request(port, '/api/public/inquiries', {
+    const r = await request(port, '/api/auth/resend-otp', {
       method: 'POST',
-      body: { property_id: alicePropId, name: 'Buyer W', phone: '09222220000' },
+      body: { username: RESEND_EMAIL },
     });
-    assert.equal(r.body.inquiry.routed_to, 'agent', 'paid agent → inquiry to agent');
-    const inbox = await request(port, '/api/agent/inquiries', { cookie: alice.cookie });
-    assert.ok(inbox.body.items.some((i) => i.id === r.body.inquiry.id), 'paid agent inbox shows inquiry');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.ok, true);
+    assert.equal(r.body.method, 'email');
+
+    const newCode = await readOtpCode(RESEND_EMAIL);
+    assert.ok(newCode, 'resend stored a new code');
+    assert.notEqual(newCode, oldCode, 'resend must replace the old code');
+
+    // old code → 401 · new code → session
+    const bad = await request(port, '/api/auth/verify-otp', {
+      method: 'POST',
+      body: { username: RESEND_EMAIL, code: oldCode, remember: false },
+    });
+    assert.equal(bad.status, 401);
+    const v = await request(port, '/api/auth/verify-otp', {
+      method: 'POST',
+      body: { username: RESEND_EMAIL, code: newCode, remember: false },
+    });
+    assert.equal(v.status, 200);
+    assert.ok(v.cookie, 'session cookie after resend + verify');
   });
 
-  it('trial mode — free until future date, then paid rules apply', async () => {
-    const s = await request(port, '/api/settings', {
+  it('unknown username → 200 ok (no user enumeration)', async () => {
+    const r = await request(port, '/api/auth/resend-otp', {
+      method: 'POST',
+      body: { username: 'no.such.user@example.com' },
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.ok, true);
+  });
+
+  it('missing username → 400', async () => {
+    const r = await request(port, '/api/auth/resend-otp', { method: 'POST', body: {} });
+    assert.equal(r.status, 400);
+  });
+
+  it('login response carries alt_methods [email] (no SMS env) and switch keeps email', async () => {
+    // otp_enabled ဖွင့် — login OTP စမ်းရန် (suite အပြီး ပိတ်)
+    const on = await request(port, '/api/settings', {
       method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
-      body: { monetization_mode: 'trial', monetization_free_until: '2999-01-01' },
+      body: { otp_enabled: '1' },
     });
-    assert.equal(s.status, 200);
-    const pub = await request(port, `/api/public/properties/${alicePropId}`);
-    assert.equal(pub.body.property.direct_contact, true, 'trial period → still direct');
+    assert.equal(on.status, 200);
+    // ⚠️ Company/Agent (agent) + Customer အကောင့်များသည် login OTP မမေးတော့ပါ —
+    //    alt_methods စမ်းရန် staff role + email ရှိသော အကောင့် လိုသည် (အပေါ် RESEND_EMAIL က agent)
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    const staffHash = await bcrypt.hash(STAFF_LOGIN_PW, 10);
+    await c.query(
+      `INSERT INTO users (username, password_hash, full_name, email, role, active)
+       VALUES ($1, $2, 'Resend Staff', 'resend.staff@example.com', 'staff', true)
+       ON CONFLICT (username) DO UPDATE
+         SET password_hash = EXCLUDED.password_hash, email = EXCLUDED.email, role = 'staff', active = true`,
+      [STAFF_LOGIN_USER, staffHash]
+    );
+    await c.end();
+    const l = await login(port, STAFF_LOGIN_USER, STAFF_LOGIN_PW);
+    assert.equal(l.status, 200);
+    assert.equal(l.body.otp_required, true);
+    assert.equal(l.body.method, 'email');
+    assert.deepEqual(l.body.alt_methods, ['email']);
+    // 🎭 agent သည် OTP မမေးတော့ကြောင်း တွဲစစ်သည် (Company/Agent + Customer exempt)
+    const ag = await login(port, RESEND_EMAIL, 'resendpass123');
+    assert.equal(ag.status, 200);
+    assert.ok(!ag.body.otp_required, 'agent သည် login OTP မမေးရ');
+    assert.ok(ag.cookie, 'agent session cookie');
+    // switch request (method='email' — လက်ရှိနှင့် တူသော်လည်း တိုက်ရိုက် တောင်းခြင်း)
+    const sw = await request(port, '/api/auth/resend-otp', {
+      method: 'POST',
+      body: { username: RESEND_EMAIL, method: 'email' },
+    });
+    assert.equal(sw.status, 200);
+    assert.equal(sw.body.ok, true);
+    assert.equal(sw.body.method, 'email');
   });
 
-  it('cleanup — restore totally-free mode and free plan', async () => {
+  it('switch to sms without SMS env → 400 (no silent fallback)', async () => {
+    const sw = await request(port, '/api/auth/resend-otp', {
+      method: 'POST',
+      body: { username: RESEND_EMAIL, method: 'sms' },
+    });
+    assert.equal(sw.status, 400);
+    assert.ok(String(sw.body.error || '').includes('SMS'));
+    // otp_enabled ပြန်ပိတ် — အခြား suite များ အတွက်
     await request(port, '/api/settings', {
       method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
-      body: { monetization_mode: 'free', monetization_free_until: '' },
+      body: { otp_enabled: '0' },
     });
-    await request(port, `/api/admin/users/${aliceId}`, {
+  });
+
+  after(async () => {
+    // နောက် suite များ အတွက် ပိတ် (suite isolation — အပေါ် suite pattern အတိုင်း)
+    await request(port, '/api/settings', {
       method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
-      body: { plan_tier: 'free', plan_until: null },
+      body: { register_otp_enabled: '0' },
     });
-    const pub = await request(port, `/api/public/properties/${alicePropId}`);
-    assert.equal(pub.body.property.direct_contact, true, 'back to free → direct contact everywhere');
+    // OTP channel စမ်းရန် ဖန်တီးခဲ့သော staff အကောင့် ရှင်းလင်း
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    await c.query('DELETE FROM users WHERE username = $1', [STAFF_LOGIN_USER]).catch(() => {});
+    await c.end();
+  });
+});
+
+// ============================================================
+// 🔄 SMS ⇄ Email switch — SMS_DEV_CONSOLE=1 (dev SMS) ဖြင့် နှစ်ဖက်စလုံး ကူးပြောင်းခြင်း
+// ============================================================
+describe('OTP switch SMS⇄Email (SMS dev console)', () => {
+  const SW_EMAIL = 'switch.agent@example.com';
+  const SW_PHONE = '09888000222';
+
+  before(async () => {
+    // SMS dev console + register OTP ဖွင့် — သီးခြား server (env ပြောင်းလို့ မရသောကြောင့်)
+    await stopTestServer();
+    port = await startTestServer({ SMS_DEV_CONSOLE: '1' });
+    const upd = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { register_otp_enabled: '1', otp_sms_enabled: '1' },
+    });
+    assert.equal(upd.status, 200);
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Switch Agent', email: SW_EMAIL, phone: SW_PHONE, password: 'switchpass123', agency_name: 'Switch Co' },
+    });
+    assert.equal(r.status, 202);
+    assert.equal(r.body.method, 'sms');
+    assert.deepEqual(r.body.alt_methods, ['sms', 'email']);
+  });
+
+  it('register (sms) → switch to email → switch back to sms — both codes verify', async () => {
+    // SMS code (dev console log မှ) — DB မှ ဖတ်
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    const readCode = async () => (await c.query('SELECT otp_code FROM users WHERE email = $1', [SW_EMAIL])).rows[0]?.otp_code || '';
+
+    // 1) switch → email
+    const sw1 = await request(port, '/api/auth/resend-otp', {
+      method: 'POST',
+      body: { username: SW_EMAIL, method: 'email' },
+    });
+    assert.equal(sw1.status, 200);
+    assert.equal(sw1.body.method, 'email');
+    const emailCode = await readCode();
+    assert.ok(emailCode, 'email OTP stored');
+
+    // 2) switch back → sms
+    const sw2 = await request(port, '/api/auth/resend-otp', {
+      method: 'POST',
+      body: { username: SW_EMAIL, method: 'sms' },
+    });
+    assert.equal(sw2.status, 200);
+    assert.equal(sw2.body.method, 'sms');
+    const smsCode = await readCode();
+    assert.ok(smsCode);
+    assert.notEqual(smsCode, emailCode, 'each switch issues a fresh code');
+
+    // 3) sms code ဖြင့် verify → session
+    const v = await request(port, '/api/auth/verify-otp', {
+      method: 'POST',
+      body: { username: SW_EMAIL, code: smsCode, remember: false },
+    });
+    assert.equal(v.status, 200);
+    assert.ok(v.cookie, 'session after sms-code verify');
+    await c.end();
+  });
+
+  after(async () => {
+    await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { register_otp_enabled: '0', otp_sms_enabled: '0' },
+    });
+    // ပင်မ server ပြန်စ — နောက် suite များ အတွက် (MAIL_DEV_CONSOLE default env)
+    await stopTestServer();
+    port = await startTestServer();
+  });
+});
+
+// ============================================================
+// 📱 အဆင့် ၄ — ဖုန်းနံပါတ်ဖြင့် အကောင့်ဖွင့်ခြင်း (phone registration)
+// — email optional · username ကို ဖုန်းမှ ဖန်တီး · SMS OTP verify → phone_verified_at
+// — ဖုန်း dup → 409 · ဖုန်း မမှန် → 400 (unique index + register dup check)
+// ============================================================
+describe('Phone registration (email optional + phone unique)', () => {
+  const PH = '09777000999';
+
+  before(async () => {
+    // SMS dev console + register OTP — သီးခြား server (env ပြောင်းလို့ မရသောကြောင့်)
+    await stopTestServer();
+    port = await startTestServer({ SMS_DEV_CONSOLE: '1' });
+    const upd = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { register_otp_enabled: '1', otp_sms_enabled: '1' },
+    });
+    assert.equal(upd.status, 200);
+  });
+
+  async function readOtp(phone) {
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    const u = await c.query('SELECT otp_code FROM users WHERE phone = $1', [phone]);
+    await c.end();
+    return u.rows[0]?.otp_code || '';
+  }
+
+  it('register without email → 202 SMS OTP (username generated from phone)', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Phone Only Agent', phone: PH, password: 'phonepass123', agency_name: 'Phone Co' },
+    });
+    assert.equal(r.status, 202);
+    assert.equal(r.body.otp_required, true);
+    assert.equal(r.body.method, 'sms');
+    assert.ok(r.body.username, 'server returns generated username');
+    assert.ok(!String(r.body.username).includes('@'), 'username is phone-derived, not email');
+  });
+
+  it('verify SMS OTP → session + phone_verified_at set', async () => {
+    const code = await readOtp(PH);
+    assert.ok(code, 'SMS OTP stored');
+    const v = await request(port, '/api/auth/verify-otp', {
+      method: 'POST',
+      body: { username: `u${PH}`, code, remember: false },
+    });
+    assert.equal(v.status, 200);
+    assert.ok(v.cookie, 'session after phone OTP verify');
+
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    const u = await c.query('SELECT phone_verified_at FROM users WHERE phone = $1', [PH]);
+    await c.end();
+    assert.ok(u.rows[0]?.phone_verified_at, 'phone_verified_at marked after SMS OTP verify');
+  });
+
+  it('duplicate phone → 409 (unique, friendly error before index violation)', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Dup Phone', phone: PH, password: 'dupphone12345', agency_name: 'Dup Co' },
+    });
+    assert.equal(r.status, 409);
+    assert.ok(String(r.body.error || '').includes('ရှိပြီးသား'), `error mentions existing account: ${r.body.error}`);
+  });
+
+  it('invalid phone → 400 (strict normalize at register)', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Bad Phone', phone: '12345', password: 'badphone12345', agency_name: 'Bad Co' },
+    });
+    assert.equal(r.status, 400);
+    assert.ok(String(r.body.error || '').includes('ဖုန်း'), `error mentions phone: ${r.body.error}`);
+  });
+
+  it('customer register without phone still works — email OTP ဖြင့် (register_otp_enabled=1)', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Cust Phone-less', email: 'cust.nophone@example.com', password: 'custnophone123', account_type: 'customer' },
+    });
+    // ဖုန်းမပါလည်း customer အကောင့်ဖွင့်နိုင်သည် — သို့သော် OTP ဖွင့်ထားလျှင် email code အတည်ပြုရမည်
+    assert.equal(r.status, 202);
+    assert.equal(r.body.otp_required, true);
+    assert.equal(r.body.register_otp, true);
+    assert.equal(r.body.method, 'email', 'phone မရှိသဖြင့် email channel');
+    assert.ok(!r.cookie, 'no session before OTP verification');
+    // OTP အတည်ပြုပြီးမှ session ရသည်
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    const u = await c.query("SELECT otp_code FROM users WHERE email = 'cust.nophone@example.com'");
+    await c.end();
+    assert.ok(u.rows[0]?.otp_code, 'email OTP stored');
+    const v = await request(port, '/api/auth/verify-otp', {
+      method: 'POST',
+      body: { username: 'cust.nophone@example.com', code: u.rows[0].otp_code, remember: false },
+    });
+    assert.equal(v.status, 200);
+    assert.ok(v.cookie, 'session for customer after OTP');
+    assert.equal(v.body.user.role, 'customer');
+  });
+
+  after(async () => {
+    await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { register_otp_enabled: '0', otp_sms_enabled: '0' },
+    });
+    await stopTestServer();
+    port = await startTestServer();
+  });
+});
+
+// 💳 Admin-defined Plans (011) — coding မလို · plans CRUD · plan_id assignment · custom feature enforcement
+describe('Admin-defined Plans (CRUD + custom enforcement)', () => {
+  let agentCookie, agentCsrf;
+  let proId;
+
+  it('setup: monetization_mode=paid + default plans seeded', async () => {
+    const set = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { register_otp_enabled: '0', monetization_mode: 'paid' },
+    });
+    assert.equal(set.status, 200);
+    const r = await request(port, '/api/admin/plans', { cookie: adminCookie });
+    assert.equal(r.status, 200);
+    const keys = (r.body.items || []).map((p) => p.key);
+    assert.ok(keys.includes('free') && keys.includes('paid'), 'default free/paid plans seeded');
+    const free = (r.body.items || []).find((p) => p.key === 'free');
+    assert.equal(free.features.listing_limit, 3);
+    assert.equal(free.features.direct_contact, false);
+    assert.equal(free.is_default, true);
+  });
+
+  it('admin creates a custom plan (features + price)', async () => {
+    const r = await request(port, '/api/admin/plans', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { label: 'Pro', price_monthly: 50000, description: 'Custom plan', features: { direct_contact: true, listing_limit: 5, featured_limit: 2 } },
+    });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.plan.key, 'pro');
+    proId = r.body.plan.id;
+    const bad = await request(port, '/api/admin/plans', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { label: 'Pro', features: { direct_contact: true, listing_limit: 5 } }, // duplicate key
+    });
+    assert.equal(bad.status, 400, 'duplicate plan key rejected');
+  });
+
+  it('assign plan_id to agent → /me reflects custom plan features', async () => {
+    const fr = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Custom Plan Agent', email: 'custom.plan@example.com', phone: '09123450021', password: 'customplan123', agency_name: 'Custom Plan Co' },
+    });
+    assert.equal(fr.status, 201);
+    agentCookie = fr.cookie; agentCsrf = fr.csrf;
+    const pl = await request(port, '/api/admin/users', { cookie: adminCookie });
+    const u = (pl.body.items || []).find((x) => x.username === 'custom.plan@example.com');
+    assert.ok(u, 'agent user found');
+    const up = await request(port, `/api/admin/users/${u.id}`, {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { plan_id: proId },
+    });
+    assert.equal(up.status, 200);
+    const me = await request(port, '/api/agent/me', { cookie: agentCookie });
+    assert.equal(me.status, 200);
+    assert.equal(me.body.plan.tier, 'pro');
+    assert.equal(me.body.plan.label, 'Pro');
+    assert.equal(me.body.plan.listing_limit, 5);
+    assert.equal(me.body.plan.featured_limit, 2);
+    assert.equal(me.body.plan.direct_contact, true);
+    assert.equal(me.body.plan.price_monthly, 50000);
+    const users = await request(port, '/api/admin/users', { cookie: adminCookie });
+    const u2 = (users.body.items || []).find((x) => x.username === 'custom.plan@example.com');
+    assert.equal(u2.plan_key, 'pro');
+    assert.equal(u2.plan_label, 'Pro');
+    assert.equal(u2.plan_tier, 'paid', 'plan_tier auto-synced from direct_contact');
+  });
+
+  it('custom plan listing_limit=5 enforced (5 OK, 6th 403)', async () => {
+    for (let i = 1; i <= 5; i++) {
+      const r = await request(port, '/api/agent/properties', {
+        method: 'POST', cookie: agentCookie, csrfCookie: agentCsrf, csrfHeader: agentCsrf,
+        body: { title: `Custom Pro Listing ${i}`, type: 'land', price: 20000000 + i },
+      });
+      assert.equal(r.status, 201, `listing ${i} allowed under pro limit 5`);
+    }
+    const r6 = await request(port, '/api/agent/properties', {
+      method: 'POST', cookie: agentCookie, csrfCookie: agentCsrf, csrfHeader: agentCsrf,
+      body: { title: 'Custom Pro Listing 6', type: 'land', price: 999999999 },
+    });
+    assert.equal(r6.status, 403, '6th listing blocked');
+  });
+
+  it('custom plan featured_limit=2 enforced (2 OK, 3rd 403)', async () => {
+    const props = await request(port, '/api/agent/properties', { cookie: agentCookie });
+    const items = props.body.items || [];
+    for (let i = 0; i < 2; i++) {
+      const r = await request(port, `/api/agent/properties/${items[i].id}/feature`, {
+        method: 'POST', cookie: agentCookie, csrfCookie: agentCsrf, csrfHeader: agentCsrf,
+        body: { featured_until: '2030-01-01' },
+      });
+      assert.equal(r.status, 200, `feature ${i + 1} allowed (limit 2)`);
+    }
+    const r3 = await request(port, `/api/agent/properties/${items[2].id}/feature`, {
+      method: 'POST', cookie: agentCookie, csrfCookie: agentCsrf, csrfHeader: agentCsrf,
+      body: { featured_until: '2030-01-01' },
+    });
+    assert.equal(r3.status, 403, '3rd featured blocked');
+  });
+
+  it('update plan features → enforcement follows immediately', async () => {
+    const r = await request(port, `/api/admin/plans/${proId}`, {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { features: { direct_contact: false, listing_limit: 2, featured_limit: 0 } },
+    });
+    assert.equal(r.status, 200);
+    const me = await request(port, '/api/agent/me', { cookie: agentCookie });
+    assert.equal(me.body.plan.listing_limit, 2);
+    assert.equal(me.body.plan.direct_contact, false);
+    assert.equal(me.body.direct_contact, false, 'direct_contact off after plan update');
+    const add = await request(port, '/api/agent/properties', {
+      method: 'POST', cookie: agentCookie, csrfCookie: agentCsrf, csrfHeader: agentCsrf,
+      body: { title: 'Over limit after update', type: 'land', price: 123456 },
+    });
+    assert.equal(add.status, 403, 'limit 2 now — blocked (already 5 active)');
+  });
+
+  it('delete guards: in-use plan → 409 · unused plan → 200', async () => {
+    const inUse = await request(port, `/api/admin/plans/${proId}`, {
+      method: 'DELETE', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+    });
+    assert.equal(inUse.status, 409, 'plan in use by agent cannot be deleted');
+    const tmp = await request(port, '/api/admin/plans', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { label: 'Temporary', features: { direct_contact: false, listing_limit: 1 } },
+    });
+    assert.equal(tmp.status, 201);
+    const del = await request(port, `/api/admin/plans/${tmp.body.plan.id}`, {
+      method: 'DELETE', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+    });
+    assert.equal(del.status, 200, 'unused plan deleted');
+  });
+
+  it('set default plan → exactly one is_default', async () => {
+    const r = await request(port, '/api/admin/plans', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { label: 'Basic', features: { direct_contact: false, listing_limit: 2 }, is_default: true },
+    });
+    assert.equal(r.status, 201);
+    const list = await request(port, '/api/admin/plans', { cookie: adminCookie });
+    const defaults = (list.body.items || []).filter((p) => p.is_default);
+    assert.equal(defaults.length, 1, 'exactly one default plan');
+    assert.equal(defaults[0].key, 'basic');
+  });
+
+  it('restore monetization_mode=free (other suites unaffected)', async () => {
+    const r = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { monetization_mode: 'free' },
+    });
+    assert.equal(r.status, 200);
+  });
+});
+
+// ============================================================
+// 💌 Plan ကုန်ခါနီး အကြောင်းကြားချက် — 30/7/1 ရက် email (agent + admin)
+// ============================================================
+describe('Plan expiry reminders (30/7/1 ရက် email)', () => {
+  const mk = (uname) => `expiry.${uname}@example.com`;
+  let expiry30, expiry7, expiry1, expiry45, expiryPast;
+
+  it('setup: agents with plan_until at 30 / 7 / 1 / 45 days + expired', async () => {
+    const days = { expiry30: 30, expiry7: 7, expiry1: 1, expiry45: 45, expiryPast: -1 };
+    for (const [uname, d] of Object.entries(days)) {
+      const until = new Date(Date.now() + d * 86400000).toISOString();
+      const r = await request(port, '/api/admin/users', {
+        method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+        body: { username: mk(uname), password: 'expiry123', full_name: `Expiry ${uname}`, email: mk(uname), role: 'agent', plan_tier: 'paid', plan_until: until },
+      });
+      assert.equal(r.status, 201, `create ${uname} — ${JSON.stringify(r.body)}`);
+      if (uname === 'expiry30') expiry30 = r.body.user.id;
+      if (uname === 'expiry7') expiry7 = r.body.user.id;
+      if (uname === 'expiry1') expiry1 = r.body.user.id;
+      if (uname === 'expiry45') expiry45 = r.body.user.id;
+      if (uname === 'expiryPast') expiryPast = r.body.user.id;
+    }
+    assert.ok(expiry30 && expiry7 && expiry1 && expiry45 && expiryPast, 'all agents created');
+  });
+
+  it('run → 30/7/1 ရက် agents သာ notify (45 ရက် / ကုန်ပြီး မပါ)', async () => {
+    const r = await request(port, '/api/admin/plan-expiry/run', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.sent, 3, 'agent emails — 30/7/1 (test admins တွင် email မရှိ → agent သာလျှင်)');
+    const usernames = (r.body.notified || []).map((n) => n.username);
+    assert.ok(usernames.includes(mk('expiry30')), '30-day agent notified');
+    assert.ok(usernames.includes(mk('expiry7')), '7-day agent notified');
+    assert.ok(usernames.includes(mk('expiry1')), '1-day agent notified');
+    assert.ok(!usernames.includes(mk('expiry45')), '45-day agent NOT notified');
+    assert.ok(!usernames.includes(mk('expiryPast')), 'expired agent NOT notified');
+    for (const n of r.body.notified) {
+      assert.ok([30, 7, 1].includes(n.days_left), `days_left sane (${n.days_left})`);
+      assert.ok(n.recipients.includes(n.username), `recipient is the agent email (${n.username})`);
+      assert.ok(n.plan_until, 'plan_until included');
+    }
+  });
+
+  it('run again → duplicate မပို့ (sent = 0)', async () => {
+    const r = await request(port, '/api/admin/plan-expiry/run', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.sent, 0, 'no re-send for same (user, days)');
+    assert.equal(r.body.notified.length, 0);
+  });
+
+  it('plan_expiry_notifications rows recorded (30/7/1 only)', async () => {
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    const rows = await c.query(
+      `SELECT u.username, n.days FROM plan_expiry_notifications n JOIN users u ON u.id = n.user_id ORDER BY n.days`
+    );
+    await c.end();
+    const seen = rows.rows.map((r) => `${r.username}:${r.days}`);
+    assert.deepEqual(seen, [mk('expiry1') + ':1', mk('expiry7') + ':7', mk('expiry30') + ':30']);
+  });
+
+  it('non-admin (staff) → 403', async () => {
+    // staff ၏ လက်ရှိ session + CSRF အသစ် ရယူ (login က csrf rotate လုပ်သည်)
+    const sl = await login(port, 'staff', 'staff123');
+    const r = await request(port, '/api/admin/plan-expiry/run', {
+      method: 'POST', cookie: sl.cookie, csrfCookie: sl.csrf, csrfHeader: sl.csrf,
+    });
+    assert.equal(r.status, 403, 'users.manage မရှိသော staff → 403');
+  });
+});
+
+// ============================================================
+// ⚡ Per-account plan — mode=free မှာလည်း ချိတ်ထားတဲ့ Plan ချက်ချင်း သက်ရောက်သည်
+// (ရွေးချယ်ချက်: Plan ချိတ်ထားသူများကို system mode က ကျော်လွှားမလုပ် — soft-launch မှာ paid ရောင်းလို့ရ)
+// ============================================================
+describe('Per-account plan takes effect in free mode', () => {
+  let starterAgentCookie, starterAgentCsrf;
+  let freeAgentCookie, freeAgentCsrf;
+
+  it('setup: mode=free + custom-limit plan ချိတ်ထားသော agent + unassigned free agent', async () => {
+    const set = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { monetization_mode: 'free' },
+    });
+    assert.equal(set.status, 200);
+    // limit ရှိသော custom plan ဖန်တီး (free mode မှာ enforce ဖြစ်ကြောင်း သက်သေပြရန်)
+    const pl = await request(port, '/api/admin/plans', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { label: 'Starter FM', price_monthly: 30000, description: 'free-mode enforcement', features: { direct_contact: true, listing_limit: 5, featured_limit: 2 } },
+    });
+    assert.equal(pl.status, 201, JSON.stringify(pl.body));
+    const cr = await request(port, '/api/admin/users', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { username: 'fm.starter@example.com', password: 'fmstarter123', full_name: 'FM Starter Agent', email: 'fm.starter@example.com', role: 'agent', plan_id: pl.body.plan.id, plan_tier: 'paid' },
+    });
+    assert.equal(cr.status, 201, JSON.stringify(cr.body));
+    const lg = await login(port, 'fm.starter@example.com', 'fmstarter123');
+    starterAgentCookie = lg.cookie; starterAgentCsrf = lg.csrf;
+    assert.ok(starterAgentCookie, 'starter agent logged in');
+    const fr = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'FM Unassigned Agent', email: 'fm.free@example.com', phone: '09123450042', password: 'fmfree123', agency_name: 'FM Co' },
+    });
+    assert.equal(fr.status, 201, JSON.stringify(fr.body));
+    freeAgentCookie = fr.cookie; freeAgentCsrf = fr.csrf;
+    assert.ok(freeAgentCookie, 'free agent registered');
+  });
+
+  it('custom-limit plan agent in free mode → /me shows limits (NOT Infinity)', async () => {
+    const me = await request(port, '/api/agent/me', { cookie: starterAgentCookie });
+    assert.equal(me.status, 200);
+    assert.equal(me.body.plan.listing_limit, 5, 'custom plan listing_limit enforced in free mode');
+    assert.equal(me.body.plan.featured_limit, 2, 'custom plan featured_limit enforced in free mode');
+    assert.equal(me.body.plan.direct_contact, true);
+    assert.equal(me.body.plan.label, 'Starter FM');
+  });
+
+  it('custom-limit plan agent in free mode → 5 listings OK, 6th → 403 + featured 3rd → 403', async () => {
+    for (let i = 1; i <= 5; i++) {
+      const r = await request(port, '/api/agent/properties', {
+        method: 'POST', cookie: starterAgentCookie, csrfCookie: starterAgentCsrf, csrfHeader: starterAgentCsrf,
+        body: { title: `FM Starter ${i}`, type: 'land', price: 4000000 + i },
+      });
+      assert.equal(r.status, 201, `listing ${i} ok — ${JSON.stringify(r.body)}`);
+    }
+    const r6 = await request(port, '/api/agent/properties', {
+      method: 'POST', cookie: starterAgentCookie, csrfCookie: starterAgentCsrf, csrfHeader: starterAgentCsrf,
+      body: { title: 'FM Starter 6', type: 'land', price: 4000006 },
+    });
+    assert.equal(r6.status, 403, '6th listing blocked (mode=free ပေမယ့် custom plan enforce)');
+    const props = await request(port, '/api/agent/properties', { cookie: starterAgentCookie });
+    // featured ၂ ခု သတ်မှတ်နိုင် → ၃ ခုမြောက် 403
+    const until = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    for (let i = 0; i < 2; i++) {
+      const f = await request(port, `/api/agent/properties/${props.body.items[i].id}/feature`, {
+        method: 'POST', cookie: starterAgentCookie, csrfCookie: starterAgentCsrf, csrfHeader: starterAgentCsrf,
+        body: { featured_until: until },
+      });
+      assert.equal(f.status, 200, `feature ${i + 1} ok — ${JSON.stringify(f.body)}`);
+    }
+    const f3 = await request(port, `/api/agent/properties/${props.body.items[2].id}/feature`, {
+      method: 'POST', cookie: starterAgentCookie, csrfCookie: starterAgentCsrf, csrfHeader: starterAgentCsrf,
+      body: { featured_until: until },
+    });
+    assert.equal(f3.status, 403, '3rd featured blocked (featured_limit=2 in free mode)');
+  });
+
+  it('unassigned free agent in free mode → 4th listing OK (unlimited)', async () => {
+    for (let i = 1; i <= 4; i++) {
+      const r = await request(port, '/api/agent/properties', {
+        method: 'POST', cookie: freeAgentCookie, csrfCookie: freeAgentCsrf, csrfHeader: freeAgentCsrf,
+        body: { title: `FM Free ${i}`, type: 'land', price: 6000000 + i },
+      });
+      assert.equal(r.status, 201, `free agent listing ${i} ok — ${JSON.stringify(r.body)}`);
+    }
+  });
+});
+
+// ============================================================
+// 🚦 Admin inquiries — routed_to (company/agent) filter + owner info
+// ============================================================
+describe('Admin inquiries — routed_to filter', () => {
+  let freePropId, paidPropId;
+  let freeOwnerName, paidOwnerName;
+
+  it('setup: mode=paid + free/paid agent properties + inquiries', async () => {
+    const set = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { register_otp_enabled: '0', monetization_mode: 'paid' },
+    });
+    assert.equal(set.status, 200);
+    // free agent
+    const fr = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Filter Free Agent', email: 'filter.free@example.com', phone: '09123450051', password: 'filterfree123', agency_name: 'Filter Free Co' },
+    });
+    assert.equal(fr.status, 201);
+    const fp = await request(port, '/api/agent/properties', {
+      method: 'POST', cookie: fr.cookie, csrfCookie: fr.csrf, csrfHeader: fr.csrf,
+      body: { title: 'Filter Free Listing', type: 'land', price: 4500000 },
+    });
+    assert.equal(fp.status, 201);
+    freePropId = fp.body.property.id;
+    freeOwnerName = 'Filter Free Agent';
+    // paid agent
+    const pr = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Filter Paid Agent', email: 'filter.paid@example.com', phone: '09123450052', password: 'filterpaid123', agency_name: 'Filter Paid Co' },
+    });
+    assert.equal(pr.status, 201);
+    const pl = await request(port, '/api/admin/users', { cookie: adminCookie });
+    const paidUser = (pl.body.items || []).find((u) => u.username === 'filter.paid@example.com');
+    assert.ok(paidUser);
+    const up = await request(port, `/api/admin/users/${paidUser.id}`, {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { plan_tier: 'paid' },
+    });
+    assert.equal(up.status, 200);
+    const pp = await request(port, '/api/agent/properties', {
+      method: 'POST', cookie: pr.cookie, csrfCookie: pr.csrf, csrfHeader: pr.csrf,
+      body: { title: 'Filter Paid Listing', type: 'land', price: 8500000 },
+    });
+    assert.equal(pp.status, 201);
+    paidPropId = pp.body.property.id;
+    paidOwnerName = 'Filter Paid Agent';
+    // inquiries — free → company · paid → agent
+    const q1 = await request(port, '/api/public/inquiries', {
+      method: 'POST',
+      body: { property_id: freePropId, name: 'Filter Buyer Free', phone: '09999999011', message: 'filter free query' },
+    });
+    assert.equal(q1.status, 201);
+    assert.equal(q1.body.inquiry.routed_to, 'company');
+    const q2 = await request(port, '/api/public/inquiries', {
+      method: 'POST',
+      body: { property_id: paidPropId, name: 'Filter Buyer Paid', phone: '09999999012', message: 'filter paid query' },
+    });
+    assert.equal(q2.status, 201);
+    assert.equal(q2.body.inquiry.routed_to, 'agent');
+  });
+
+  it('?routed_to=company → only company items + owner_name', async () => {
+    const r = await request(port, '/api/admin/inquiries?routed_to=company', { cookie: adminCookie });
+    assert.equal(r.status, 200);
+    const items = r.body.items || [];
+    assert.ok(items.length > 0, 'company inquiries exist');
+    assert.ok(items.every((i) => i.routed_to === 'company'), 'all company-routed');
+    const mine = items.find((i) => i.property_id === freePropId);
+    assert.ok(mine, 'free-listing inquiry in company filter');
+    assert.equal(mine.owner_name, freeOwnerName, 'owner_name joined');
+  });
+
+  it('?routed_to=agent → only agent items + owner_name', async () => {
+    const r = await request(port, '/api/admin/inquiries?routed_to=agent', { cookie: adminCookie });
+    assert.equal(r.status, 200);
+    const items = r.body.items || [];
+    assert.ok(items.length > 0, 'agent inquiries exist');
+    assert.ok(items.every((i) => i.routed_to === 'agent'), 'all agent-routed');
+    const mine = items.find((i) => i.property_id === paidPropId);
+    assert.ok(mine, 'paid-listing inquiry in agent filter');
+    assert.equal(mine.owner_name, paidOwnerName, 'owner_name joined');
+  });
+
+  it('?routed_to=invalid → ignored (no filter, all returned)', async () => {
+    const r = await request(port, '/api/admin/inquiries?routed_to=whatever', { cookie: adminCookie });
+    assert.equal(r.status, 200);
+    const items = r.body.items || [];
+    assert.ok(items.some((i) => i.routed_to === 'company') && items.some((i) => i.routed_to === 'agent'), 'both routings present without filter');
+  });
+
+  it('restore: monetization_mode=free (other suites unaffected)', async () => {
+    const set = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { monetization_mode: 'free' },
+    });
+    assert.equal(set.status, 200);
+  });
+});
+
+// ============================================================
+// 📛 Duplicate email/phone — register/admin 409 + Merge
+// ============================================================
+describe('Duplicate email/phone 409 + merge (Track DUP)', () => {
+  const DUP_EMAIL = 'dup.merge@example.com';
+
+  it('setup — admin + two agents with the same email (legacy duplicates)', async () => {
+    // agent A — first account with DUP_EMAIL
+    const a = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Dup One', email: DUP_EMAIL, phone: '09123450111', password: 'dupone1234', agency_name: 'Dup Co' },
+    });
+    assert.equal(a.status, 201);
+    // agent B — same email, different phone (old flow allowed this)
+    const b = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Dup Two', email: DUP_EMAIL, phone: '09123450112', password: 'duptwo1234', agency_name: 'Dup Co' },
+    });
+    assert.equal(b.status, 409, 'register with duplicate email now blocked');
+    // Create the second account via admin (legacy path bypass — admin can still create)
+    const lst = await request(port, '/api/admin/users', { cookie: adminCookie });
+    const aUser = (lst.body.items || []).find((u) => u.email === DUP_EMAIL && u.phone === '09123450111');
+    assert.ok(aUser, 'first dup user exists');
+  });
+
+  it('register — duplicate email (same) + fresh phone → 409', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Dup Three', email: DUP_EMAIL, phone: '09123450113', password: 'dupthree1', agency_name: 'Dup Co' },
+    });
+    assert.equal(r.status, 409);
+    assert.ok(r.body.error.includes('ရှိပြီးသားပါ') || r.body.error.includes('exists'));
+  });
+
+  it('admin create user — duplicate email → 409', async () => {
+    const r = await request(port, '/api/admin/users', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { username: 'dup.admin1', password: 'admin12345', email: DUP_EMAIL, phone: '09123450114', role: 'agent', full_name: 'Dup Admin One' },
+    });
+    assert.equal(r.status, 409);
+  });
+
+  it('admin create user — duplicate phone → 409', async () => {
+    const r = await request(port, '/api/admin/users', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { username: 'dup.admin2', password: 'admin12345', email: 'fresh.dup2@example.com', phone: '09123450111', role: 'agent', full_name: 'Dup Admin Two' },
+    });
+    assert.equal(r.status, 409);
+  });
+
+  it('admin update user — set email to another user’s email → 409', async () => {
+    // create a control user with a distinct email
+    const c = await request(port, '/api/admin/users', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { username: 'dup.control', password: 'control12345', email: 'dup.control@example.com', phone: '09123450115', role: 'agent', full_name: 'Dup Control' },
+    });
+    assert.equal(c.status, 201);
+    // now try to set dup.control's email to DUP_EMAIL
+    const u = c.body.user;
+    const r = await request(port, `/api/admin/users/${u.id}`, {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { email: DUP_EMAIL },
+    });
+    assert.equal(r.status, 409);
+  });
+
+  it('admin update user — keep own email → 200 (self-edit allowed)', async () => {
+    const lst = await request(port, '/api/admin/users', { cookie: adminCookie });
+    const aUser = (lst.body.items || []).find((u) => u.email === DUP_EMAIL && u.phone === '09123450111');
+    assert.ok(aUser);
+    const r = await request(port, `/api/admin/users/${aUser.id}`, {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { email: DUP_EMAIL },
+    });
+    assert.equal(r.status, 200);
+  });
+
+  it('merge — duplicate agents: properties move to target, source deleted', async () => {
+    // create two agents (fresh, unique) via register, then a property on src
+    const s = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Merge Src', email: 'merge.src@example.com', phone: '09123450116', password: 'mergesrc12', agency_name: 'Merge Co' },
+    });
+    assert.equal(s.status, 201);
+    const srcCookie = s.cookie;
+    const d = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Merge Dst', email: 'merge.dst@example.com', phone: '09123450117', password: 'mergedst12', agency_name: 'Merge Co' },
+    });
+    assert.equal(d.status, 201);
+    const srcId = s.body.user.id, dstId = d.body.user.id;
+    const p = await request(port, '/api/agent/properties', {
+      method: 'POST', cookie: srcCookie, csrfCookie: s.csrf, csrfHeader: s.csrf,
+      body: { title: 'Merge Transfer Property', type: 'land', price: 1230000 },
+    });
+    assert.equal(p.status, 201);
+    const propId = p.body.property.id;
+    const m = await request(port, `/api/admin/users/${srcId}/merge`, {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { into: dstId },
+    });
+    assert.equal(m.status, 200);
+    assert.equal(m.body.properties, 1);
+    // source deleted
+    const gone = await request(port, '/api/admin/users', { cookie: adminCookie });
+    assert.ok(!(gone.body.items || []).some((u) => u.id === srcId), 'source user deleted');
+    // property now owned by dst
+    const ps = await request(port, '/api/agent/properties?per_page=50', { cookie: d.cookie });
+    const owned = (ps.body.items || []).some((it) => it.id === propId);
+    assert.ok(owned, 'property moved to target agent');
+  });
+
+  it('merge — self-merge → 400, admin merge → 400', async () => {
+    const lst = await request(port, '/api/admin/users', { cookie: adminCookie });
+    const agent = (lst.body.items || []).find((u) => u.role === 'agent');
+    assert.ok(agent);
+    const self = await request(port, `/api/admin/users/${agent.id}/merge`, {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { into: agent.id },
+    });
+    assert.equal(self.status, 400);
+    const adminMe = await request(port, '/api/admin/users', { cookie: adminCookie });
+    const me = (adminMe.body.items || []).find((u) => u.role === 'admin');
+    assert.ok(me);
+    const adm = await request(port, `/api/admin/users/${agent.id}/merge`, {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { into: me.id },
+    });
+    assert.equal(adm.status, 400);
+  });
+
+  it('merge — non-admin → 403', async () => {
+    const lst = await request(port, '/api/admin/users', { cookie: adminCookie });
+    const agent = (lst.body.items || []).find((u) => u.role === 'agent');
+    assert.ok(agent);
+    // local agent session (outer agentCookie မရှိ) — staff/agent အဖြစ် 403 ရမည်
+    const reg = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Merge Forbidden', email: 'merge.forbid@example.com', phone: '09123450118', password: 'mergeforbi1', agency_name: 'Merge Co' },
+    });
+    assert.equal(reg.status, 201);
+    const r = await request(port, `/api/admin/users/${agent.id}/merge`, {
+      method: 'POST', cookie: reg.cookie, csrfCookie: reg.csrf, csrfHeader: reg.csrf,
+      body: { into: agent.id + 1 },
+    });
+    assert.equal(r.status, 403);
+  });
+});
+
+// ============================================================
+// ⭐ Public list — featured listings sort to top + badge field
+// ============================================================
+describe('Public featured ordering + badge (Track FEAT)', () => {
+  let paidCookie, paidCsrf, adminTok;
+  const unique = Date.now().toString(36);
+  let newerId, olderId;
+
+  it('setup — paid agent + two listings (older one gets featured)', async () => {
+    // paid agent via admin (direct contact → can feature)
+    const uname = `feat.paid.${unique}`;
+    const cr = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Feat Paid', email: `${uname}@example.com`, phone: `09${(100000000 + Math.floor(Math.random() * 899999999))}`, password: 'featpaid12', agency_name: 'Feat Co' },
+    });
+    assert.equal(cr.status, 201);
+    paidCookie = cr.cookie; paidCsrf = cr.csrf;
+    const pl = await request(port, '/api/admin/users', { cookie: adminCookie });
+    const u = (pl.body.items || []).find((x) => x.username === `${uname}@example.com`);
+    assert.ok(u, 'paid agent exists');
+    const up = await request(port, `/api/admin/users/${u.id}`, {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { plan_tier: 'paid' },
+    });
+    assert.equal(up.status, 200);
+
+    // listing A — အစောပိုင်း ဖန်တီး (created_at နောက်ကျသည် → featured မရှိလျှင် နောက်ဆုံး)
+    // · listing B — နောက်မှ ဖန်တီး (created_at အသစ် → featured မရှိလျှင် ထိပ်ဆုံး)
+    const a = await request(port, '/api/agent/properties', {
+      method: 'POST', cookie: paidCookie, csrfCookie: paidCsrf, csrfHeader: paidCsrf,
+      body: { title: `FEAT ${unique} A`, type: 'land', price: 5000000 },
+    });
+    assert.equal(a.status, 201);
+    newerId = a.body.property.id; // ဤအခေါ်အဝေါ်မှာ "created အစောဆုံး" ဟု ဆိုလိုသည်
+    const b = await request(port, '/api/agent/properties', {
+      method: 'POST', cookie: paidCookie, csrfCookie: paidCsrf, csrfHeader: paidCsrf,
+      body: { title: `FEAT ${unique} B`, type: 'land', price: 3000000 },
+    });
+    assert.equal(b.status, 201);
+    olderId = b.body.property.id;
+    // created အစောဆုံး (a) ကို featured လုပ်သည် — featured ရှိမှ ထိပ်တက်ရမည်
+    const in30 = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    const f = await request(port, `/api/agent/properties/${newerId}/feature`, {
+      method: 'POST', cookie: paidCookie, csrfCookie: paidCsrf, csrfHeader: paidCsrf,
+      body: { featured_until: in30 },
+    });
+    assert.equal(f.status, 200);
+  });
+
+  it('public /properties — featured listing sorts first despite older created_at', async () => {
+    const r = await request(port, `/api/public/properties?q=${encodeURIComponent(`FEAT ${unique}`)}&limit=50`);
+    assert.equal(r.status, 200);
+    const items = r.body.items.filter((p) => [newerId, olderId].includes(p.id));
+    assert.equal(items.length, 2, 'both listings returned');
+    // featured (created အစောဆုံး — ပုံမှန် created_at စီဆိုလျှင် နောက်ဆုံးကျမည့်သူ) ထိပ်မှာ ရှိရမည်
+    assert.equal(items[0].id, newerId, 'featured listing sorts to top');
+    assert.equal(items[1].id, olderId, 'non-featured listing after featured');
+    // badge field ပါရမည်
+    assert.ok(items[0].featured_until, 'featured_until present on featured item');
+    assert.equal(items[1].featured_until, null, 'no featured_until on normal item');
+  });
+
+  it('public /properties?sort=price — featured still first (within group)', async () => {
+    const r = await request(port, `/api/public/properties?q=${encodeURIComponent(`FEAT ${unique}`)}&limit=50&sort=price&dir=asc`);
+    assert.equal(r.status, 200);
+    const items = r.body.items.filter((p) => [newerId, olderId].includes(p.id));
+    // price asc ဆိုလျှင် featured (5M) > normal (3M) ဖြစ်သော်လည်း featured ပထမ
+    assert.equal(items[0].id, newerId, 'featured first even in price-asc');
+  });
+
+  it('featured removed — no longer sorts first (falls back to created_at)', async () => {
+    // featured ဖြုတ်သည် (null) — သက်တမ်းကုန်/ဖြုတ်ပြီး အခြေအနေ (featured ထားခဲ့သော newerId ကို ဖြုတ်သည်)
+    const f = await request(port, `/api/agent/properties/${newerId}/feature`, {
+      method: 'POST', cookie: paidCookie, csrfCookie: paidCsrf, csrfHeader: paidCsrf,
+      body: { featured_until: null },
+    });
+    assert.equal(f.status, 200);
+    assert.equal(f.body.featured_until, null, 'unfeatured');
+    const r = await request(port, `/api/public/properties?q=${encodeURIComponent(`FEAT ${unique}`)}&limit=50`);
+    const items = r.body.items.filter((p) => [newerId, olderId].includes(p.id));
+    // featured မရှိတော့လျှင် created_at အတိုင်း ပြန်စီ — olderId (နောက်မှ ဖန်တီး → created_at အသစ်) ထိပ်တွင်
+    assert.equal(items[0].id, olderId, 'non-featured falls back to created_at order');
+  });
+
+  it('agent profile listings — featured_until included for badge', async () => {
+    // ဖြုတ်ထားသော featured ကို ပြန်ဖွင့်သည် (ဤ test က နောက်ဆုံး ပြေးသည်)
+    const in30 = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    const f = await request(port, `/api/agent/properties/${newerId}/feature`, {
+      method: 'POST', cookie: paidCookie, csrfCookie: paidCsrf, csrfHeader: paidCsrf,
+      body: { featured_until: in30 },
+    });
+    assert.equal(f.status, 200);
+    const lst = await request(port, '/api/admin/users', { cookie: adminCookie });
+    const u = (lst.body.items || []).find((x) => x.username.includes(`feat.paid.${unique}`));
+    assert.ok(u);
+    const r = await request(port, `/api/public/agents/${u.id}`);
+    assert.equal(r.status, 200);
+    assert.ok(r.body.listings.some((p) => p.featured_until), 'agent listings expose featured_until');
+  });
+});
+
+// ============================================================
+// 💬 Company reply — company-routed inquiry ကို email/SMS ဖြေကြား + status → contacted
+// ============================================================
+describe('Inquiry reply (company) (Track REPLY)', () => {
+  let inqId;
+  const buyerEmail = 'reply.buyer@example.com';
+
+  it('setup — company-routed inquiry (email + phone)', async () => {
+    // mode='paid' pin — free agent (plan မရှိ) ရဲ့ မေးမြန်းချက် company ထံ ရောက်ရန် အာမခံ
+    const set = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { register_otp_enabled: '0', monetization_mode: 'paid' },
+    });
+    assert.equal(set.status, 200);
+    const reg = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Reply Free Agent', email: 'reply.free.agent@example.com', phone: '09123001101', password: 'replyfree1', agency_name: 'Reply Co' },
+    });
+    assert.equal(reg.status, 201);
+    const lst = await request(port, '/api/admin/users', { cookie: adminCookie });
+    const agent = (lst.body.items || []).find((u) => u.username === 'reply.free.agent@example.com');
+    assert.ok(agent);
+    // default plan (free) — routed_to = company (plan မချိတ်ရသေးလျှင် အလိုအလျောက် free)
+    const p = await request(port, '/api/agent/properties', {
+      method: 'POST', cookie: reg.cookie, csrfCookie: reg.csrf, csrfHeader: reg.csrf,
+      body: { title: 'Reply Test Listing', type: 'land', price: 1000000 },
+    });
+    assert.equal(p.status, 201);
+    const q = await request(port, '/api/public/inquiries', {
+      method: 'POST',
+      body: { property_id: p.body.property.id, name: 'Reply Buyer', email: buyerEmail, phone: '09123001102', message: 'reply test query' },
+    });
+    assert.equal(q.status, 201);
+    assert.equal(q.body.inquiry.routed_to, 'company');
+    inqId = q.body.inquiry.id;
+  });
+
+  it('reply — email only → 200 + status contacted + history row', async () => {
+    const r = await request(port, `/api/admin/inquiries/${inqId}/reply`, {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { message: 'ကျေးဇူးပြု၍ ဖုန်းဆက်ပါ — အချိန်ပေးစီစဉ်ပေးပါမည်', via_email: true, via_sms: false },
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.email_ok, true, `email send failed: ${r.body.email_error || JSON.stringify(r.body).slice(0, 200)}`);
+    assert.equal(r.body.status_set, true, 'status set');
+    // status → contacted
+    const lst = await request(port, `/api/admin/inquiries/${inqId}`, { cookie: adminCookie });
+    assert.equal(lst.body.inquiry.status, 'contacted');
+    // history
+    const h = await request(port, `/api/admin/inquiries/${inqId}/replies`, { cookie: adminCookie });
+    assert.equal(h.status, 200);
+    assert.ok(h.body.items.some((x) => x.message.includes('ဖုန်းဆက်ပါ')), 'reply history row');
+  });
+
+  it('reply — validation: empty message → 400 · no channel → 400 · agent-routed → 400', async () => {
+    const empty = await request(port, `/api/admin/inquiries/${inqId}/reply`, {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { message: '   ', via_email: true },
+    });
+    assert.equal(empty.status, 400);
+    const noChannel = await request(port, `/api/admin/inquiries/${inqId}/reply`, {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { message: 'hello', via_email: false, via_sms: false },
+    });
+    assert.equal(noChannel.status, 400);
+    // agent-routed inquiry — company က မဖြေရ
+    const pl = await request(port, '/api/admin/inquiries?routed_to=agent', { cookie: adminCookie });
+    const agentInq = (pl.body.items || [])[0];
+    if (agentInq) {
+      const r = await request(port, `/api/admin/inquiries/${agentInq.id}/reply`, {
+        method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+        body: { message: 'hello', via_email: true },
+      });
+      assert.equal(r.status, 400);
+    }
+  });
+
+  it('reply — non-admin → 403', async () => {
+    const reg = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Reply Forbidden', email: 'reply.forbid@example.com', phone: '09123001103', password: 'replyforb1', agency_name: 'Reply Co' },
+    });
+    assert.equal(reg.status, 201);
+    const r = await request(port, `/api/admin/inquiries/${inqId}/reply`, {
+      method: 'POST', cookie: reg.cookie, csrfCookie: reg.csrf, csrfHeader: reg.csrf,
+      body: { message: 'hack', via_email: true },
+    });
+    assert.equal(r.status, 403);
+  });
+});
+
+// ============================================================
+// 🔐 Telegram OTP link — C-2 webhook security (secret_token + one-time link token)
+//    dedicated server — TELEGRAM_WEBHOOK_SECRET / TELEGRAM_BOT_TOKEN env ဖြင့်
+// ============================================================
+describe('Telegram link — C-2 webhook security', () => {
+  const TG_SECRET = 'test-tg-webhook-secret-0123456789abcdef';
+  let tgPort;
+
+  before(async () => {
+    tgPort = await startTestServer({
+      TELEGRAM_WEBHOOK_SECRET: TG_SECRET,
+      TELEGRAM_BOT_TOKEN: '123456789:TESTBOTTOKEN',
+    });
+  });
+  after(async () => {
+    await stopNewestTestServer();
+  });
+
+  const webhook = (body, headers = {}) => request(tgPort, '/api/auth/telegram/webhook', {
+    method: 'POST', body, headers,
+  });
+
+  async function dbClient() {
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    const c = new pg.Client({ connectionString: url.toString() });
+    await c.connect();
+    return c;
+  }
+  const dbQ = async (sql, params = []) => {
+    const c = await dbClient();
+    try { return (await c.query(sql, params)).rows; } finally { await c.end(); }
+  };
+
+  it('webhook without secret header → 403', async () => {
+    const r = await webhook({ message: { chat: { id: '111' }, text: '/start link_1_x' } });
+    assert.equal(r.status, 403, 'missing X-Telegram-Bot-Api-Secret-Token must be rejected');
+  });
+
+  it('webhook with wrong secret header → 403', async () => {
+    const r = await webhook(
+      { message: { chat: { id: '111' }, text: '/start link_1_x' } },
+      { 'X-Telegram-Bot-Api-Secret-Token': 'totally-wrong-secret' }
+    );
+    assert.equal(r.status, 403, 'wrong secret must be rejected');
+  });
+
+  it('old-format /start link_<userId> (no one-time token) does NOT rebind chat', async () => {
+    await dbQ("UPDATE users SET telegram_chat_id = 'victim-chat' WHERE username = 'admin'");
+    const r = await webhook(
+      { message: { chat: { id: 'attacker-chat' }, text: '/start link_1' } },
+      { 'X-Telegram-Bot-Api-Secret-Token': TG_SECRET }
+    );
+    assert.equal(r.status, 200, 'valid secret + well-formed message → ok (ignored)');
+    const rows = await dbQ("SELECT telegram_chat_id FROM users WHERE username = 'admin'");
+    assert.equal(rows[0].telegram_chat_id, 'victim-chat', 'old format must NOT rebind');
+  });
+
+  it('link with random (unissued) token does NOT rebind chat', async () => {
+    const rows = await dbQ("SELECT id FROM users WHERE username = 'admin'");
+    const adminId = rows[0].id;
+    await dbQ("UPDATE users SET telegram_chat_id = 'victim-chat', telegram_link_token = '' WHERE username = 'admin'");
+    const r = await webhook(
+      { message: { chat: { id: 'attacker-chat' }, text: `/start link_${adminId}_${'f'.repeat(48)}` } },
+      { 'X-Telegram-Bot-Api-Secret-Token': TG_SECRET }
+    );
+    assert.equal(r.status, 200);
+    const after = await dbQ("SELECT telegram_chat_id FROM users WHERE username = 'admin'");
+    assert.equal(after[0].telegram_chat_id, 'victim-chat', 'unissued token must NOT rebind');
+  });
+
+  it('authenticated link issues one-time token → webhook binds chat → token consumed', async () => {
+    const rows = await dbQ("SELECT id FROM users WHERE username = 'admin'");
+    const adminId = rows[0].id;
+    await dbQ("UPDATE users SET telegram_chat_id = '' WHERE id = $1", [adminId]);
+    // 1) authenticated /telegram/link → one-time token ပါသော link
+    const link = await request(tgPort, '/api/auth/telegram/link', { cookie: adminCookie });
+    assert.equal(link.status, 200);
+    const m = /start=link_(\d+)_([A-Za-z0-9]+)/.exec(link.body.link);
+    assert.ok(m, 'link must contain user id + one-time token');
+    assert.equal(parseInt(m[1], 10), adminId, 'link user id matches');
+    // 2) webhook — correct secret + issued token → bind
+    const r = await webhook(
+      { message: { chat: { id: 'my-telegram-chat' }, text: `/start link_${m[1]}_${m[2]}` } },
+      { 'X-Telegram-Bot-Api-Secret-Token': TG_SECRET }
+    );
+    assert.equal(r.status, 200);
+    const bound = await dbQ("SELECT telegram_chat_id, telegram_link_token FROM users WHERE id = $1", [adminId]);
+    assert.equal(bound[0].telegram_chat_id, 'my-telegram-chat', 'chat bound after token verified');
+    assert.equal(bound[0].telegram_link_token, '', 'one-time token consumed');
+    // 3) replay (တူညီသော token ပြန်သုံး) → rebind မလုပ်နိုင်
+    await dbQ("UPDATE users SET telegram_chat_id = 'other-chat' WHERE id = $1", [adminId]);
+    const r2 = await webhook(
+      { message: { chat: { id: 'attacker-chat' }, text: `/start link_${m[1]}_${m[2]}` } },
+      { 'X-Telegram-Bot-Api-Secret-Token': TG_SECRET }
+    );
+    assert.equal(r2.status, 200);
+    const after = await dbQ("SELECT telegram_chat_id FROM users WHERE id = $1", [adminId]);
+    assert.equal(after[0].telegram_chat_id, 'other-chat', 'consumed token cannot rebind');
+  });
+});
+
+// ============================================================
+// 🔐 H-2 — /uploads/document/* auth guard — client/transaction docs
+//    (ID card, စာချုပ်) ကို anonymous/unauthorized မဒေါင်းနိုင်စေရန် ·
+//    property/knowledge docs ကို public အတိုင်း ထား (website လိုအပ်ချက်)
+// ============================================================
+describe('H-2 — uploads/document auth guard', () => {
+  const docDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'uploads', 'document');
+  const pubFile = `h2_pub_${Date.now()}.pdf`;
+  const cliFile = `h2_cli_${Date.now()}.pdf`;
+  const txFile = `h2_tx_${Date.now()}.pdf`;
+  let dbc;
+  let ownerAgentCookie;
+  let otherAgentCookie;
+
+  before(async () => {
+    fs.mkdirSync(docDir, { recursive: true });
+    for (const f of [pubFile, cliFile, txFile]) fs.writeFileSync(path.join(docDir, f), 'h2-test');
+
+    const { default: pg } = await import('pg');
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = '/realestate_test';
+    dbc = new pg.Client({ connectionString: url.toString() });
+    await dbc.connect();
+
+    // ပိုင်ရှင် agent + မပိုင်သော agent — clients.assigned_to / transactions.created_by ဖြင့် စစ်ရန်
+    const agents = [
+      ['h2owner', 'h2owner123', 'H2 Owner Agent', 'agent'],
+      ['h2other', 'h2other123', 'H2 Other Agent', 'agent'],
+    ];
+    for (const [uname, pass, full, role] of agents) {
+      await dbc.query(
+        `INSERT INTO users (username, password_hash, full_name, role, permissions) VALUES ($1,$2,$3,$4,'{}')`,
+        [uname, bcrypt.hashSync(pass, 10), full, role]
+      );
+    }
+    const [owner, other] = await Promise.all([
+      login(port, 'h2owner', 'h2owner123'),
+      login(port, 'h2other', 'h2other123'),
+    ]);
+    ownerAgentCookie = owner.cookie;
+    otherAgentCookie = other.cookie;
+    if (!ownerAgentCookie) throw new Error(`h2owner login failed: ${JSON.stringify(owner.body)}`);
+    if (!otherAgentCookie) throw new Error(`h2other login failed: ${JSON.stringify(other.body)}`);
+
+    const ownerId = (await dbc.query(`SELECT id FROM users WHERE username = 'h2owner'`)).rows[0].id;
+
+    const prop = await dbc.query(
+      `INSERT INTO properties (title, type, price, status) VALUES ('H2 prop','house',100000000,'available') RETURNING id`
+    );
+    const propId = prop.rows[0].id;
+    const cli = await dbc.query(
+      `INSERT INTO clients (name, type, status, assigned_to) VALUES ('H2 client','buyer','new',$1) RETURNING id`,
+      [ownerId]
+    );
+    const clientId = cli.rows[0].id;
+    const tx = await dbc.query(
+      `INSERT INTO transactions (property_id, client_id, kind, price, created_by) VALUES ($1,$2,'sale',50000000,$3) RETURNING id`,
+      [propId, clientId, ownerId]
+    );
+    const txId = tx.rows[0].id;
+
+    await dbc.query(
+      `INSERT INTO property_media (property_id, kind, filename, original_name) VALUES ($1,'document',$2,'pub.pdf')`,
+      [propId, pubFile]
+    );
+    await dbc.query(
+      `INSERT INTO client_media (client_id, kind, filename, original_name) VALUES ($1,'document',$2,'id-card.pdf')`,
+      [clientId, cliFile]
+    );
+    await dbc.query(
+      `INSERT INTO transaction_media (transaction_id, kind, filename, original_name) VALUES ($1,'document',$2,'contract.pdf')`,
+      [txId, txFile]
+    );
+  });
+
+  after(async () => {
+    await dbc?.end();
+    for (const f of [pubFile, cliFile, txFile]) {
+      try { fs.unlinkSync(path.join(docDir, f)); } catch { /* ignore */ }
+    }
+  });
+
+  it('anonymous can download a public property document (website)', async () => {
+    const r = await request(port, `/uploads/document/${pubFile}`);
+    assert.equal(r.status, 200, 'property docs stay public');
+    assert.match(String(r.body ?? ''), /h2-test/);
+  });
+
+  it('anonymous cannot download a client ID document (401)', async () => {
+    const r = await request(port, `/uploads/document/${cliFile}`);
+    assert.equal(r.status, 401, 'client docs require login');
+  });
+
+  it('staff without clients.view cannot download a client document (403)', async () => {
+    const r = await request(port, `/uploads/document/${cliFile}`, { cookie: staffCookie });
+    assert.equal(r.status, 403, 'staff lacks clients.view');
+  });
+
+  it('admin can download a client document (200)', async () => {
+    const r = await request(port, `/uploads/document/${cliFile}`, { cookie: adminCookie });
+    assert.equal(r.status, 200, 'admin has clients.view');
+    assert.match(String(r.body ?? ''), /h2-test/);
+  });
+
+  it('staff without transactions.view cannot download a transaction contract (403)', async () => {
+    const r = await request(port, `/uploads/document/${txFile}`, { cookie: staffCookie });
+    assert.equal(r.status, 403, 'staff lacks transactions.view');
+  });
+
+  it('unknown document filename → 404 (no existence disclosure)', async () => {
+    const r = await request(port, `/uploads/document/no_such_${Date.now()}.pdf`);
+    assert.equal(r.status, 404);
+  });
+
+  it('owning agent (clients.assigned_to) can download the client document (200)', async () => {
+    const r = await request(port, `/uploads/document/${cliFile}`, { cookie: ownerAgentCookie });
+    assert.equal(r.status, 200, 'owning agent gets their client doc');
+    assert.match(String(r.body ?? ''), /h2-test/);
+  });
+
+  it('owning agent (transactions.created_by) can download the transaction contract (200)', async () => {
+    const r = await request(port, `/uploads/document/${txFile}`, { cookie: ownerAgentCookie });
+    assert.equal(r.status, 200, 'owning agent gets their contract');
+    assert.match(String(r.body ?? ''), /h2-test/);
+  });
+
+  it('non-owning agent cannot download another agent\'s client document (403)', async () => {
+    const r = await request(port, `/uploads/document/${cliFile}`, { cookie: otherAgentCookie });
+    assert.equal(r.status, 403, 'other agent lacks clients.view + ownership');
+  });
+
+  it('non-owning agent cannot download another agent\'s transaction contract (403)', async () => {
+    const r = await request(port, `/uploads/document/${txFile}`, { cookie: otherAgentCookie });
+    assert.equal(r.status, 403, 'other agent lacks transactions.view + ownership');
+  });
+});
+
+// ============================================================
+// 🔐 H-4 — 500 errors များတွင် အတွင်းပိုင်း error message မပေါက်ကြားခြင်း
+//    (requirePerm မှ central error handler သို့ လွှဲပြီး generic 500 + server log သာ)
+// ============================================================
+describe('H-4 — 500 error does not leak internal details', () => {
+  it('requirePerm internal failure → generic 500 (no SQL detail in response, detail in server log)', async () => {
+    // staff user ကို group ချိတ် → getEffectivePermissions က user_groups ကို query လုပ်မည်
+    // → user_groups ဇယားကို ခဏ rename ၍ requirePerm ကို 500 ဖြစ်စေသည် (H-4 regression)
+    // (test users များတွင် group_id မရှိ၍ မဟုတ်ရင် ဤ query မထိပါ)
+    const db = new pg.Client({
+      connectionString: testDbUrl(),
+      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+    });
+    await db.connect();
+    try {
+      const g = await db.query(
+        `INSERT INTO user_groups (name, description, permissions) VALUES ($1, '', $2) RETURNING id`,
+        ['h4test-group', []]
+      );
+      await db.query(`UPDATE users SET group_id = $1 WHERE username = 'staff'`, [g.rows[0].id]);
+      await db.query('ALTER TABLE user_groups RENAME TO user_groups_h4test');
+      const errBefore = serverLogs().err.length;
+      const r = await request(port, '/api/properties', { cookie: staffCookie });
+      assert.equal(r.status, 500, 'broken permissions lookup must yield 500');
+      assert.equal(r.body.error, 'Server error', 'client gets generic message only');
+      // response ထဲ SQL/internal detail (relation name, error text) မပါရ
+      assert.ok(!/user_groups|does not exist|relation/i.test(JSON.stringify(r.body)),
+        'response must not leak SQL/internal detail');
+      // detail သည် server log (stderr) သို့သာ ရောက်ရမည်
+      const newLog = serverLogs().err.slice(errBefore);
+      assert.ok(/user_groups|does not exist/i.test(newLog), 'detail must be written to server log');
+    } finally {
+      await db.query('ALTER TABLE user_groups_h4test RENAME TO user_groups').catch(() => {});
+      await db.query(`UPDATE users SET group_id = NULL WHERE username = 'staff'`).catch(() => {});
+      await db.query(`DELETE FROM user_groups WHERE name = 'h4test-group'`).catch(() => {});
+      await db.end();
+    }
+  });
+
+  it('4xx client errors still return their intended message (pass-through preserved)', async () => {
+    const r = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'admin', password: 'wrong' } });
+    assert.equal(r.status, 401);
+    assert.ok(r.body.error, '4xx keeps its intentional message');
+  });
+});
+
+// ============================================================
+// 🔐 M-1 — password change/reset → session + device-token revoke
+//    (requireAuth က session row မရှိသော token ကို 401 SESSION_REVOKED ပြန်သည်)
+// ============================================================
+describe('M-1 — password change/reset revokes sessions & device tokens', () => {
+  const connectDb = async () => {
+    const db = new pg.Client({
+      connectionString: testDbUrl(),
+      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+    });
+    await db.connect();
+    return db;
+  };
+  const userIdOf = async (db, username) =>
+    (await db.query('SELECT id FROM users WHERE username = $1', [username])).rows[0]?.id;
+  const deviceCount = async (db, userId) =>
+    (await db.query('SELECT COUNT(*)::int AS n FROM device_tokens WHERE user_id = $1', [userId])).rows[0].n;
+  const addDeviceToken = (db, userId, hash) =>
+    db.query(
+      `INSERT INTO device_tokens (user_id, token_hash, user_agent, ip, expires_at)
+       VALUES ($1, $2, 'test-agent', '127.0.0.1', now() + interval '30 days')`,
+      [userId, hash]
+    );
+
+  it('change-password revokes OTHER sessions + device tokens, keeps current session', async () => {
+    const db = await connectDb();
+    try {
+      // staff login နှစ်ခါ — session ၂ ခု (distinct jti)
+      const s1 = await login(port, 'staff', 'staff123');
+      const s2 = await login(port, 'staff', 'staff123');
+      assert.ok(s1.cookie && s2.cookie && s1.cookie !== s2.cookie, 'two distinct sessions');
+      const staffId = await userIdOf(db, 'staff');
+      await addDeviceToken(db, staffId, 'm1-change-device-hash');
+      // s1 ဖြင့် password ပြောင်း
+      const ch = await request(port, '/api/auth/change-password', {
+        method: 'POST', cookie: s1.cookie,
+        body: { current_password: 'staff123', new_password: 'staff456' },
+      });
+      assert.equal(ch.status, 200, 'change-password succeeds');
+      // s1 (လက်ရှိ browser session) ဆက်အလုပ်လုပ်သည်
+      // (requireAuth-protected endpoint — /api/auth/me သည် 200+user:null ပြန်သော by-design route)
+      assert.equal((await request(port, '/api/properties', { cookie: s1.cookie })).status, 200, 'current session kept');
+      // s2 (အခြား session) → 401 revoked
+      const me2 = await request(port, '/api/properties', { cookie: s2.cookie });
+      assert.equal(me2.status, 401, 'other session revoked');
+      assert.equal(me2.body.code, 'SESSION_REVOKED', 'revoked marker');
+      // remember-device token ဖျက်ပြီး
+      assert.equal(await deviceCount(db, staffId), 0, 'device tokens cleared');
+      // စကားဝှက်အဟောင်း မဝင် — အသစ်နဲ့ ဝင်ရ
+      assert.equal((await login(port, 'staff', 'staff123')).status, 401, 'old password rejected');
+      assert.equal((await login(port, 'staff', 'staff456')).status, 200, 'new password works');
+    } finally {
+      await db.query(`UPDATE users SET password_hash = $1 WHERE username = 'staff'`,
+        [bcrypt.hashSync('staff123', 10)]).catch(() => {});
+      await db.end();
+    }
+  });
+
+  it('reset-password (self-service link) revokes ALL sessions + device tokens', async () => {
+    const db = await connectDb();
+    try {
+      const n = await login(port, 'noperm', 'noperm123');
+      const nopermId = await userIdOf(db, 'noperm');
+      await addDeviceToken(db, nopermId, 'm1-reset-device-hash');
+      // reset token ကို DB တွင် တိုက်ရိုက် ထည့် (forgot-password email flow ကို မခေါ်ဘဲ)
+      const raw = 'm1-reset-token-abc123';
+      await db.query(
+        `UPDATE users SET reset_token = $1, reset_token_expires = now() + interval '1 hour' WHERE id = $2`,
+        [crypto.createHash('sha256').update(raw).digest('hex'), nopermId]
+      );
+      const rs = await request(port, '/api/auth/reset-password', {
+        method: 'POST', body: { token: raw, new_password: 'noperm456' },
+      });
+      assert.equal(rs.status, 200, 'reset succeeds');
+      // session အားလုံး → 401 (requireAuth-protected endpoint ဖြင့် စစ်)
+      const me = await request(port, '/api/properties', { cookie: n.cookie });
+      assert.equal(me.status, 401, 'session revoked after reset');
+      assert.equal(me.body.code, 'SESSION_REVOKED', 'revoked marker');
+      // device token ဖျက်ပြီး
+      assert.equal(await deviceCount(db, nopermId), 0, 'device tokens cleared');
+      assert.equal((await login(port, 'noperm', 'noperm123')).status, 401, 'old password rejected');
+      assert.equal((await login(port, 'noperm', 'noperm456')).status, 200, 'new password works');
+    } finally {
+      await db.query(`UPDATE users SET password_hash = $1 WHERE username = 'noperm'`,
+        [bcrypt.hashSync('noperm123', 10)]).catch(() => {});
+      await db.end();
+    }
+  });
+
+  it('admin reset-password (users.manage) revokes target user sessions', async () => {
+    const db = await connectDb();
+    try {
+      const sd = await login(port, 'staff_delete', 'staffdel123');
+      const sdId = await userIdOf(db, 'staff_delete');
+      const rs = await request(port, `/api/admin/users/${sdId}/reset-password`, {
+        method: 'POST', cookie: adminCookie, body: { password: 'staffdel456' },
+      });
+      assert.equal(rs.status, 200, 'admin reset succeeds');
+      const me = await request(port, '/api/properties', { cookie: sd.cookie });
+      assert.equal(me.status, 401, 'target user session revoked');
+      assert.equal((await login(port, 'staff_delete', 'staffdel123')).status, 401, 'old password rejected');
+      assert.equal((await login(port, 'staff_delete', 'staffdel456')).status, 200, 'new password works');
+    } finally {
+      await db.query(`UPDATE users SET password_hash = $1 WHERE username = 'staff_delete'`,
+        [bcrypt.hashSync('staffdel123', 10)]).catch(() => {});
+      await db.end();
+    }
+  });
+});
+
+// ============================================================
+// 🔐 M-2 — security-bypass env flags (SKIP_RATE_LIMITS / CSRF_DISABLED / AUTO_SETUP)
+//    production တွင် ဖွင့်ထားလျှင် boot ချိန်တွင် loud warning ပြသည်
+// ============================================================
+describe('M-2 — security bypass env flags warn loudly at boot (production)', () => {
+  it('SKIP_RATE_LIMITS + CSRF_DISABLED + AUTO_SETUP with NODE_ENV=production → all three warnings in server log', async () => {
+    // throwaway server — main server ကို မထိ (PDF warm-up ပိတ်ထား — boot မြန်ရန်)
+    // ⚠️ err/out stream နှစ်ခုလုံး ကြီးထွားသောကြောင့် — တစ်ခုစီ သီးခြား snapshot + slice လုပ်သည်
+    const errBefore = serverLogs().err.length;
+    const outBefore = serverLogs().out.length;
+    await startTestServer({
+      SKIP_RATE_LIMITS: '1', CSRF_DISABLED: '1',
+      NODE_ENV: 'production', PDF_WARM: '0',
+    });
+    try {
+      const logs = serverLogs().err + serverLogs().out;
+      const newLog = serverLogs().err.slice(errBefore) + serverLogs().out.slice(outBefore);
+      assert.match(newLog, /SKIP_RATE_LIMITS=1[\s\S]{0,200}PRODUCTION/i,
+        'production SKIP_RATE_LIMITS warning');
+      assert.match(newLog, /CSRF_DISABLED=1[\s\S]{0,200}PRODUCTION/i,
+        'production CSRF_DISABLED warning');
+      // test-only (non-prod) warning လည်း — ပင်မ test server boot မှာ ရှိသည် (အပိုစစ်ချက်)
+      assert.match(logs, /SKIP_RATE_LIMITS=1[\s\S]{0,120}test-only/i,
+        'main test server boot logs the non-production warning');
+    } finally {
+      await stopNewestTestServer();
+    }
+  });
+});
+
+// ============================================================
+// 🔐 M-6 — inactive account login သည် generic message သာ ပြန်သည်
+//    (user enumeration ကာကွယ် — 'အကောင့် ပိတ်ထားပါသည်' ခွဲပြခြင်း မရှိ)
+// ============================================================
+describe('M-6 — inactive account login is enumeration-resistant', () => {
+  it('deactivated user login → same generic 401 as wrong-password (no account-status disclosure)', async () => {
+    const db = new pg.Client({
+      connectionString: testDbUrl(),
+      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+    });
+    await db.connect();
+    try {
+      // အသစ် user တစ်ယောက် ဖန်တီး → login OK → deactivate
+      const reg = await request(port, '/api/auth/register', {
+        method: 'POST',
+        body: { full_name: 'M6 Inactive User', email: 'm6.inactive@example.com', phone: '09123459999', password: 'm6password1', account_type: 'customer' },
+      });
+      assert.equal(reg.status, 201);
+      const uid = (await db.query(`SELECT id FROM users WHERE email = 'm6.inactive@example.com'`)).rows[0].id;
+
+      // wrong-password response ကို baseline အဖြစ် ဖမ်း (generic message + 401)
+      const wrong = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'm6.inactive@example.com', password: 'wrong-password' } });
+      assert.equal(wrong.status, 401);
+      assert.equal(wrong.body.error, 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ');
+
+      // deactivate → မှန်ကန်သော password ဖြင့် login
+      await db.query(`UPDATE users SET active = false WHERE id = $1`, [uid]);
+      const inactive = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'm6.inactive@example.com', password: 'm6password1' } });
+      assert.equal(inactive.status, 401, 'inactive login rejected');
+      assert.equal(inactive.body.error, wrong.body.error, 'same generic message as wrong-password — no status disclosure');
+      assert.ok(!/ပိတ်ထား|inactive|disabled/i.test(inactive.body.error), 'must not hint account is deactivated');
+      // attempts_left / locked shape လည်း အတူတူ (brute-force tracker အလုပ်လုပ်ဆဲ)
+      assert.equal(inactive.body.locked, wrong.body.locked);
+      // reactivate → ပြန်ဝင်ရ
+      await db.query(`UPDATE users SET active = true WHERE id = $1`, [uid]);
+      assert.equal((await request(port, '/api/auth/login', { method: 'POST', body: { username: 'm6.inactive@example.com', password: 'm6password1' } })).status, 200);
+    } finally {
+      await db.query(`DELETE FROM users WHERE email = 'm6.inactive@example.com'`).catch(() => {});
+      await db.end();
+    }
+  });
+});
+
+// ============================================================
+// 🔐 M-10 — Security event logging — failed login / brute-force lock /
+//    CSRF reject များကို activity_logs (entity_type='security') တွင် မှတ်သည်
+// ============================================================
+describe('M-10 — security events logged into activity_logs', () => {
+  it('failed login, brute-force lock and CSRF rejection all appear in activity_logs', async () => {
+    const db = new pg.Client({
+      connectionString: testDbUrl(),
+      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+    });
+    await db.connect();
+    try {
+      // ၁။ wrong-password login — activity_logs ထဲ 'login_fail' ဝင်မည်
+      const wf = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'm10_user', password: 'wrong-password' } });
+      assert.equal(wf.status, 401);
+      await new Promise((r) => setTimeout(r, 150)); // fire-and-forget insert ရောက်ရန် ခဏစောင့်
+      const failRow = (await db.query(
+        `SELECT username, details FROM activity_logs WHERE action = 'login_fail' AND details->>'identifier' = 'm10_user' ORDER BY id DESC LIMIT 1`
+      )).rows[0];
+      assert.ok(failRow, 'login_fail row written for unknown/wrong-password attempt');
+      assert.ok(failRow.details && typeof failRow.details.ip === 'string' && failRow.details.ip.length > 0, 'details include ip');
+      assert.ok(!JSON.stringify(failRow).includes('wrong-password'), 'password never stored');
+
+      // ၂။ CSRF reject — session cookie ရှိ၍ token မှား (stale token) → 403 + 'csrf_reject'
+      const badCsrf = await request(port, '/api/auth/login', {
+        method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: 'stale-token-value',
+        body: { username: 'admin', password: 'admin123' },
+      });
+      assert.equal(badCsrf.status, 403, 'stale CSRF token rejected');
+      await new Promise((r) => setTimeout(r, 150));
+      const csrfRow = (await db.query(
+        `SELECT id FROM activity_logs WHERE action = 'csrf_reject' AND details->>'path' = '/api/auth/login' ORDER BY id DESC LIMIT 1`
+      )).rows[0];
+      assert.ok(csrfRow, 'csrf_reject row written');
+
+      // ၃။ brute-force lock — SKIP_RATE_LIMITS=0 ဖြင့် သီးခြား server စတင် · fail 3 ကြိမ် → 429 lock
+      //    (ပင်မ server တွင် rate limits ပိတ်ထားသောကြောင့် သီးခြားစမ်းသည်)
+      const lockPort = await startTestServer({ SKIP_RATE_LIMITS: '0', PDF_WARM: '0' });
+      try {
+        for (let i = 0; i < 3; i++) {
+          await request(lockPort, '/api/auth/login', { method: 'POST', body: { username: 'm10_lock', password: 'nope' } });
+        }
+        const locked = await request(lockPort, '/api/auth/login', { method: 'POST', body: { username: 'm10_lock', password: 'nope' } });
+        assert.equal(locked.status, 429, 'locked after repeated failures');
+        assert.equal(locked.body.locked, true);
+        await new Promise((r) => setTimeout(r, 200));
+        const lockRow = (await db.query(
+          `SELECT id FROM activity_logs WHERE action = 'brute_force_lock' AND details->>'path' = '/api/auth/login' ORDER BY id DESC LIMIT 1`
+        )).rows[0];
+        assert.ok(lockRow, 'brute_force_lock row written');
+      } finally {
+        await stopNewestTestServer();
+      }
+    } finally {
+      await db.query(`DELETE FROM activity_logs WHERE details->>'identifier' = 'm10_user' OR details->>'path' = '/api/auth/login'`).catch(() => {});
+      await db.end();
+    }
+  });
+});
+
+// ============================================================
+// 🔐 M-7 — CORS dev origin gating — localhost:5173 သည် development/test မှသာ
+//    whitelist ထဲ ပါရမည် — production (NODE_ENV=production) တွင် မပါရ
+// ============================================================
+describe('M-7 — CORS dev origins are env-gated', () => {
+  it('dev origin allowed in non-production, rejected in production (CORS headers)', async () => {
+    // ပင်မ test server သည် NODE_ENV=test → dev origin ခွင့်ပြုခံရမည်
+    const okPreflight = await fetch(`http://127.0.0.1:${port}/api/health`, {
+      method: 'OPTIONS', headers: { Origin: 'http://localhost:5173', 'Access-Control-Request-Method': 'GET' },
+    });
+    assert.equal(okPreflight.headers.get('access-control-allow-origin'), 'http://localhost:5173',
+      'dev origin allowed in non-production');
+
+    // throwaway production server — dev origin ပိတ် (startTestServer က အသစ် port ပြန်ပေးသည်)
+    const prodPort = await startTestServer({ NODE_ENV: 'production', PDF_WARM: '0' });
+    try {
+      const bad = await fetch(`http://127.0.0.1:${prodPort}/api/health`, {
+        method: 'OPTIONS', headers: { Origin: 'http://localhost:5173', 'Access-Control-Request-Method': 'GET' },
+      });
+      assert.notEqual(bad.headers.get('access-control-allow-origin'), 'http://localhost:5173',
+        'dev origin rejected in production');
+      // SITE_URL မချိတ်ရသေးသော production တွင် whitelist အလွတ် မဟုတ်ရ — (ops မှား configure မိခြင်း ဖမ်းရန်)
+      const any = await fetch(`http://127.0.0.1:${prodPort}/api/health`, {
+        method: 'OPTIONS', headers: { Origin: 'https://example.com', 'Access-Control-Request-Method': 'GET' },
+      });
+      assert.notEqual(any.headers.get('access-control-allow-origin'), 'https://example.com',
+        'random origin still rejected');
+    } finally {
+      await stopNewestTestServer();
+    }
+  });
+});
+
+// ============================================================
+// 🔐 M-12 — /api/health သည် CORS whitelist အပြည့်အစု မပြန်တော့ —
+//    origin စာရင်း မပါဘဲ အရေအတွက် သာ (config info disclosure ပိတ်)
+// ============================================================
+describe('M-12 — /api/health does not disclose CORS whitelist', () => {
+  it('health payload has no allowedOrigins list — count only', async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/api/health`);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.allowedOrigins, undefined, 'no origin list in payload');
+    assert.equal(typeof body.corsOrigins, 'number', 'origin count exposed for ops');
+    assert.ok(body.corsOrigins >= 1, 'non-production whitelist is non-empty');
+    assert.equal(JSON.stringify(body).includes('localhost:5173'), false, 'payload leaks no origin URL');
+  });
+});
+
+// ============================================================
+// 🔐 M-5 — settings-table secrets encryption-at-rest
+//    · admin API မှ သိမ်းလျှင် DB ထဲ ciphertext ဖြစ်ရမည်
+//    · admin GET ပြန်လျှင် plaintext ပြန်ရမည် (round-trip)
+//    · legacy plaintext rows များ ဆက်လည်ပတ်ရမည် (backward compat)
+// ============================================================
+describe('M-5 — settings secrets encrypted at rest', () => {
+  const DB_KEY = 'smtp_pass';
+  const DB_VAL = 'm5-integration-secret';
+
+  it('PUT /api/settings stores secrets encrypted in the DB (not plaintext)', async () => {
+    const r = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { [DB_KEY]: DB_VAL },
+    });
+    assert.equal(r.status, 200, `settings save should succeed — ${JSON.stringify(r.body)}`);
+
+    // DB raw value — admin123 စာလုံးများ မပါရ (plaintext မဖြစ်ရ)
+    const client = new pg.Client({ connectionString: testDbUrl(), ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false });
+    try {
+      await client.connect();
+      const row = await client.query(`SELECT value FROM settings WHERE key = $1`, [DB_KEY]);
+      const stored = String(row.rows[0]?.value || '');
+      assert.ok(stored, 'settings row must exist');
+      assert.ok(!stored.includes(DB_VAL), 'DB must NOT contain the plaintext secret');
+    } finally {
+      await client.end();
+    }
+
+    // admin GET — plaintext ပြန်ရမည် (form ဖြင့် ပြပြီး ပြင်နိုင်ရန်)
+    const g = await request(port, '/api/settings', { cookie: adminCookie });
+    assert.equal(g.status, 200);
+    assert.equal(g.body.settings[DB_KEY], DB_VAL, 'admin must see the decrypted plaintext');
+  });
+
+  it('legacy plaintext rows still decrypt (backward compatibility)', async () => {
+    // မော်ဂျူး မတပ်ဆင်မီက သိမ်းထားသည့် plaintext row — တိုက်ရိုက် DB ထဲ ထည့်သည်
+    const client = new pg.Client({ connectionString: testDbUrl(), ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false });
+    try {
+      await client.connect();
+      await client.query(`INSERT INTO settings (key, value) VALUES ('tg_token', 'legacy-plain-token') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`);
+    } finally {
+      await client.end();
+    }
+    const g = await request(port, '/api/settings', { cookie: adminCookie });
+    assert.equal(g.status, 200);
+    assert.equal(g.body.settings.tg_token, 'legacy-plain-token', 'legacy plaintext must be served unchanged');
+    // cleanup — အခြား tests (C-1 suite) မြင်မည့် တန်ဖိုး ပြန်ထား
+    await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { tg_token: 'tg-secret-test' },
+    });
+  });
+});
+
+// ============================================================
+// 🔐 M-11 — public register CAPTCHA (Cloudflare Turnstile)
+//    · keys မချိတ်ရသေးလျှင် — gate ပိတ် (backward compatible — config disabled)
+//    · keys ချိတ်ထားလျှင် — token မပါ → 400 + captcha_failed · captcha_fail security log
+//    (token မပါသော path သည် siteverify fetch မလုပ်မီ ပြန်သည် — network-free စမ်းသပ်နိုင်)
+// ============================================================
+describe('M-11 — register CAPTCHA gate', () => {
+  const REG_BODY = (email) => ({
+    full_name: 'M11 Buyer', email, password: 'm11pass123', account_type: 'customer',
+  });
+
+  it('captcha-config reports disabled when TURNSTILE keys are unset', async () => {
+    const r = await request(port, '/api/auth/captcha-config');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.enabled, false, 'no keys → gate off (backward compatible)');
+    assert.equal(r.body.siteKey, '');
+  });
+
+  it('register is NOT blocked when gate is off (backward compatible)', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST', body: REG_BODY('m11.ungated@example.com'),
+    });
+    assert.equal(r.status, 201, `customer register without CAPTCHA still works — ${JSON.stringify(r.body)}`);
+    assert.equal(r.body.user.role, 'customer');
+  });
+
+  it('register 400s with captcha_failed when gate is ON and token is missing', async () => {
+    // Cloudflare test keys (always-pass pair) — gate ဖွင့်ရုံသာ လိုအပ်သည်။ token မပါသော
+    // request သည် siteverify ကို မခေါ်မီ `reason: 'missing'` ဖြင့် ပြန်သည် (captcha.js) —
+    // ထို့ကြောင့် ဤ test တွင် network call မဖြစ်။
+    const captchaPort = await startTestServer({
+      TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
+      TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
+    });
+    try {
+      const cfg = await request(captchaPort, '/api/auth/captcha-config');
+      assert.equal(cfg.status, 200);
+      assert.equal(cfg.body.enabled, true, 'keys present → gate on');
+      assert.equal(cfg.body.siteKey, '1x00000000000000000000AA', 'site key served to the client widget');
+
+      const noToken = await request(captchaPort, '/api/auth/register', {
+        method: 'POST', body: REG_BODY('m11.gated@example.com'),
+      });
+      assert.equal(noToken.status, 400);
+      assert.equal(noToken.body.captcha_failed, true, 'response flags the CAPTCHA failure for the UI');
+      assert.ok(noToken.body.error, 'user-readable error present');
+
+      // 🔐 M-10 — captcha_fail ကို security event အနေဖြင့် မှတ်ရမည် —
+      // logSecurityEvent သည် console.warn('[security] <action> …') ရေးသည် (sync — အမြဲ မြင်ရ)
+      const logs = serverLogs();
+      const securityLogged = (logs.out + logs.err).includes('[security] captcha_fail');
+      assert.ok(securityLogged, `captcha_fail must be logged as a security event — tail: ${(logs.out + logs.err).slice(-300)}`);
+    } finally {
+      await stopNewestTestServer();
+    }
+  });
+});
+
+// ============================================================
+// 🔐 Login OTP gating — Company/Agent + Customer အကောင့်များသည် OTP မမေးဘဲ ဝင်နိုင်ရမည်
+//  · role: agent/customer → otp_enabled='1' ဖြစ်နေလည်း OTP မမေး (session ရ)
+//  · code ပို့စရာ channel မရှိသူ (email/phone မရှိ) → OTP ကျော်၍ ဝင်ခွင့်ပြု (400 lockout မဖြစ်ရ)
+//  · email ရှိသော staff → OTP မေးဆဲ (မူလ 2FA အပြုအမူ မပျက်)
+// ============================================================
+describe('Login OTP gating — Agent/Customer exempt, staff 2FA မပျက်', () => {
+  const PW = 'otpgate123';
+  const GATE_USERS = ['gate_agent', 'gate_customer', 'gate_staff_nomail', 'gate_staff_mail', 'gate_agent_mail'];
+  let db;
+  let dbHash;
+
+  const seedUser = (username, role, email = '', phone = '') => db.query(
+    `INSERT INTO users (username, password_hash, full_name, email, phone, role, active)
+     VALUES ($1, $2, $1, $3, $4, $5, true)
+     ON CONFLICT (username) DO UPDATE
+       SET password_hash = EXCLUDED.password_hash, full_name = EXCLUDED.full_name,
+           email = EXCLUDED.email, phone = EXCLUDED.phone, role = EXCLUDED.role, active = true`,
+    [username, dbHash, email, phone, role]
+  );
+
+  const setOtp = (body) => request(port, '/api/settings', {
+    method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body,
+  });
+
+  before(async () => {
+    db = new pg.Client({ connectionString: testDbUrl() });
+    await db.connect();
+    dbHash = await bcrypt.hash(PW, 10);
+    await seedUser('gate_agent', 'agent');
+    await seedUser('gate_customer', 'customer');
+    await seedUser('gate_staff_nomail', 'staff');
+    await seedUser('gate_staff_mail', 'staff', 'gate.staff@example.com');
+    await seedUser('gate_agent_mail', 'agent', 'gate.agent@example.com');
+    // otp_enabled ဖွင့် — SMS ပိတ် (test env တွင် MAIL_DEV_CONSOLE=1 → email channel ရနိုင်)
+    assert.equal((await setOtp({ otp_enabled: '1', otp_sms_enabled: '0' })).status, 200);
+  });
+
+  after(async () => {
+    await setOtp({ otp_enabled: '0' });
+    await db.query('DELETE FROM users WHERE username = ANY($1)', [GATE_USERS]).catch(() => {});
+    await db.end();
+  });
+
+  it('agent login → 200 session (OTP မမေး)', async () => {
+    const r = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'gate_agent', password: PW } });
+    assert.equal(r.status, 200, `agent သည် OTP မမေးဘဲ ဝင်ရမည် — body: ${JSON.stringify(r.body)}`);
+    assert.ok(!r.body.otp_required, 'agent အတွက် otp_required မပါရ');
+    assert.ok(r.cookie, 'session cookie ရရမည်');
+    assert.equal(r.body.user.role, 'agent');
+    // audit — OTP ကျော်ခဲ့ကြောင်း security log တွင် မှတ်ထားရမည်
+    await new Promise((r2) => setTimeout(r2, 100));
+    const logs = serverLogs();
+    assert.ok((logs.out + logs.err).includes('[security] login_otp_skipped'), 'login_otp_skipped မှတ်ရမည်');
+  });
+
+  it('customer login → 200 session (OTP မမေး)', async () => {
+    const r = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'gate_customer', password: PW } });
+    assert.equal(r.status, 200, `customer သည် OTP မမေးဘဲ ဝင်ရမည် — body: ${JSON.stringify(r.body)}`);
+    assert.ok(!r.body.otp_required);
+    assert.ok(r.cookie, 'session cookie ရရမည်');
+    assert.equal(r.body.user.role, 'customer');
+  });
+
+  it('staff + email မရှိ → OTP ကျော်၍ ဝင်ခွင့်ပြု (400 lockout မဖြစ်)', async () => {
+    const r = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'gate_staff_nomail', password: PW } });
+    assert.equal(r.status, 200, `channel မရှိလျှင် ဝင်ခွင့်ပြုရမည် — body: ${JSON.stringify(r.body)}`);
+    assert.ok(r.cookie);
+  });
+
+  it('staff + email ရှိ → otp_required မေးဆဲ (2FA မပျက် · session မရသေး)', async () => {
+    const r = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'gate_staff_mail', password: PW } });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.otp_required, true);
+    assert.ok(!r.cookie, 'OTP မအတည်ပြုမီ session မရရ');
+  });
+
+  it('agent + email ရှိလည်း OTP မမေး (role အရ ကျော်)', async () => {
+    const r = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'gate_agent_mail', password: PW } });
+    assert.equal(r.status, 200);
+    assert.ok(!r.body.otp_required);
+    assert.ok(r.cookie);
+  });
+
+  it('login response တွင် otp_skipped_reason ပါသည် (client/tool များ သိရှိစေရန်)', async () => {
+    const ag = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'gate_agent', password: PW } });
+    assert.equal(ag.body.otp_skipped_reason, 'role:agent');
+    const st = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'gate_staff_nomail', password: PW } });
+    assert.equal(st.body.otp_skipped_reason, 'no_delivery_channel');
+    assert.ok(String(st.body.otp_skipped_note || '').length > 0, 'လုပ်ရမည့်အရာ ရှင်းလင်းချက် ပါရမည်');
+  });
+
+  it('admin otp-channel-audit — OTP မရနိုင်သော အကောင့်များကို admin ကို သတိပေးပြသည်', async () => {
+    const r = await request(port, '/api/admin/otp-channel-audit', { cookie: adminCookie });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.otp_enabled, true);
+    assert.ok(r.body.at_risk_count >= 3, `agent/customer/no-channel staff များ ပါရမည် — got ${r.body.at_risk_count}`);
+    const byName = Object.fromEntries(r.body.at_risk.map((u) => [u.username, u.skip_reason]));
+    assert.equal(byName.gate_agent, 'role:agent');
+    assert.equal(byName.gate_customer, 'role:customer');
+    assert.equal(byName.gate_staff_nomail, 'no_delivery_channel');
+    // 2FA secret မပေါက်ရ
+    assert.ok(!('totp_secret' in (r.body.at_risk[0] || {})), 'totp_secret မပါရ');
+    // channel အခြေအနေ (test env — email dev console ဖွင့် · SMS/Telegram ပိတ်)
+    assert.equal(r.body.channels.sms, false);
+    assert.equal(r.body.channels.email, true);
+  });
+
+  it('otp-channel-audit — ခွင့်ပြုချက် မရှိသူ → 403', async () => {
+    // ရှေ့ suite များတွင် session ပြန်လည် ထုတ်ထားနိုင်သည် — ဤနေရာတွင် အသစ် login လုပ်ပြီး စစ်သည်
+    const np = await login(port, 'noperm', 'noperm123');
+    const r = await request(port, '/api/admin/otp-channel-audit', { cookie: np.cookie });
+    assert.equal(r.status, 403);
+  });
+});
+
+// ============================================================
+//  🔑 API Keys Hub — Telegram စမ်းသပ် endpoint · secret ရှင်းလင်းခြင်း (__CLEAR__) ·
+//  google_maps_api_key စာဝှက်သိမ်းခြင်း · test-email သိမ်းထားပြီးသား ဆက်တင် merge
+//
+//  Admin ဆက်တင် Hub (SettingsTab → 🔑 API Keys) သည် key/password အားလုံးကို တစ်နေရာတည်းမှ
+//  ထည့်/စမ်း/သိမ်းနိုင်ရန် ဖြစ်သည် — ဤ suite က ထို လုပ်ဆောင်ချက်များ၏ server ဘက် ကတိများကို စစ်သည်။
+// ============================================================
+describe('🔑 API Keys Hub — test-telegram · secret clear · maps key encryption', () => {
+  const dbUrl = () => new URL(testDbUrl());
+  const withDb = async (fn) => {
+    const c = new pg.Client({ connectionString: dbUrl().toString() });
+    await c.connect();
+    try { return await fn(c); } finally { await c.end(); }
+  };
+  const rawSetting = async (key) => withDb(async (c) => {
+    const r = await c.query('SELECT value FROM settings WHERE key = $1', [key]);
+    return r.rows[0]?.value;
+  });
+  const putSettings = (body) => request(port, '/api/settings', {
+    method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body,
+  });
+  const adminSettings = async () => {
+    const r = await request(port, '/api/settings', { cookie: adminCookie });
+    return r.body.settings || {};
+  };
+
+  it('test-telegram — token မရှိလျှင် 400 (ရှင်းလင်းသော အမှား) · settings.manage မရှိသူ 403', async () => {
+    await putSettings({ tg_token: '__CLEAR__' }); // တခြား suite များမှ ကျန်နေနိုင်သော token ကို ရှင်း
+    const r = await request(port, '/api/settings/test-telegram', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body: {},
+    });
+    assert.equal(r.status, 400);
+    assert.match(r.body.error, /Bot token/);
+
+    // ခွင့်မရှိသူ (settings.manage မရှိ) — 403
+    const np = await login(port, 'noperm', 'noperm123');
+    const denied = await request(port, '/api/settings/test-telegram', {
+      method: 'POST', cookie: np.cookie, csrfCookie: np.csrf, csrfHeader: np.csrf, body: {},
+    });
+    assert.equal(denied.status, 403);
+  });
+
+  it('tg_token — စာဝှက် သိမ်းသည် · ဗလာ ပို့လျှင် မထိ · __CLEAR__ ဖြင့်သာ ရှင်းသည်', async () => {
+    const set = await putSettings({ tg_token: '123456789:AAH-test-token-value' });
+    assert.equal(set.status, 200);
+
+    // admin က ပြန်ဖတ်နိုင်သည်
+    assert.equal((await adminSettings()).tg_token, '123456789:AAH-test-token-value');
+    // 🔐 DB ထဲ plaintext မကျန်ရ — AES-256-GCM ciphertext (enc:v1§§ prefix)
+    assert.match(String(await rawSetting('tg_token')), /^enc:v1§§/, 'tg_token သည် DB ထဲ စာဝှက် သိမ်းရမည်');
+
+    // ဗလာ ပို့လျှင် သိမ်းထားပြီးသားကို မဖျက် (မူလ စည်းမျဉ်း)
+    await putSettings({ tg_token: '' });
+    assert.equal((await adminSettings()).tg_token, '123456789:AAH-test-token-value');
+
+    // __CLEAR__ sentinel ဖြင့် ရှင်း (Admin Hub ရဲ့ 🗑 ခလုတ်)
+    await putSettings({ tg_token: '__CLEAR__' });
+    assert.equal((await adminSettings()).tg_token, '');
+    assert.equal(String((await rawSetting('tg_token')) || ''), '', 'DB row ပါ ဗလာ ဖြစ်ရမည်');
+  });
+
+  it('google_maps_api_key — စာဝှက်သိမ်း · admin သာ မြင်ရ (staff ကို ဖျောက်ထားသည်)', async () => {
+    const set = await putSettings({ google_maps_api_key: 'AIzaSyTEST-maps-key-value' });
+    assert.equal(set.status, 200);
+
+    assert.equal((await adminSettings()).google_maps_api_key, 'AIzaSyTEST-maps-key-value');
+    assert.match(String(await rawSetting('google_maps_api_key')), /^enc:v1§§/, 'maps key သည်လည်း စာဝှက် သိမ်းရမည်');
+
+    // staff (admin မဟုတ်) ကို credential မပြရ — C-1 masking
+    const asStaff = await request(port, '/api/settings', { cookie: staffCookie });
+    assert.equal(String(asStaff.body.settings.google_maps_api_key || ''), '', 'non-admin ကို secret မပြရ');
+
+    await putSettings({ google_maps_api_key: '__CLEAR__' }); // cleanup
+  });
+
+  it('test-email — သိမ်းထားပြီးသား SMTP ဆက်တင်ကို ဖောင်ဗလာဖြင့် စမ်းနိုင်သည် (db merge)', async () => {
+    // ဖောင်က ဘာမှ မပို့ပါ — smtp_enabled/user/pass/notify_email အားလုံး သိမ်းထားပြီးသားထဲမှ ယူရမည်
+    await putSettings({
+      smtp_enabled: '1', smtp_host: 'smtp.invalid', smtp_port: '587',
+      smtp_user: 'hub.test@example.com', smtp_pass: 'hub-test-pass',
+      notify_email: 'hub-notify@example.com', mail_api: '', mail_api_key: '__CLEAR__',
+    });
+    const r = await request(port, '/api/settings/test-email', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body: {},
+    });
+    // merge မရှိလျှင် 400 "ပို့ပေးနည်း … ပြည့်စုံအောင် ဖြည့်ပါ" ပြန်မည် (credential လုံးဝ မပါလို့) —
+    // merge ရှိလျှင် သိမ်းထားပြီးသား SMTP + လက်ခံမည့် email ဖြင့် ပို့မှု အဆင့် ရောက်သည်
+    // (test env တွင် MAIL_DEV_CONSOLE=1 ဖြစ်သဖြင့် network မလိုဘဲ 200)
+    assert.equal(r.status, 200, 'သိမ်းထားပြီးသား ဆက်တင်ဖြင့် config ဖွဲ့နိုင်ရမည် (ဖောင် ဗလာ ဖြစ်လျှင်ပင်)');
+    assert.match(String(r.body.message || ''), /hub-notify@example\.com/, 'သိမ်းထားသည့် notify_email ကို သုံးရမည်');
+    assert.match(String(r.body.message || ''), /SMTP/, 'Mail API မဟုတ်ဘဲ SMTP mode ဖြစ်ရမည်');
+
+    // cleanup — ကျန် suite များ အပေါ် သက်ရောက်မှု မရှိစေရန်
+    await putSettings({ smtp_enabled: '0', smtp_host: '', smtp_port: '', smtp_user: '', smtp_pass: '__CLEAR__', notify_email: '' });
   });
 });

@@ -4,7 +4,7 @@ import path from 'path';
 import multer from 'multer';
 import bcrypt from 'bcryptjs';
 import { ZipWriter, ZipReader, BlobReader, Uint8ArrayWriter, Uint8ArrayReader, TextReader, configure } from '@zip.js/zip.js/index-native.js';
-// Node — Web Worker မသုံး (embedded JS zlib) — Render ကဲ့သို့ environment တွင် ပိုတည်ငြိမ်
+// Node — Web Worker မသုံး (embedded JS zlib)
 configure({ useWebWorkers: false });
 import { fileURLToPath } from 'url';
 import { query, q1, pool } from '../db.js';
@@ -27,7 +27,7 @@ const TABLES = [
   // Website view log (unique visitor dedup) — properties ပြီးမှ re-insert (FK: property_id → properties)
   'property_view_log',
   'clients', 'client_notes', 'client_media', 'follow_ups', 'transactions', 'transaction_media',
-  'inquiries', 'wanted_listings', 'locations', 'announcements', 'sales_stats',
+  'inquiries', 'locations', 'announcements', 'sales_stats',
   // အကျိုးဆောင်များ (agents) နှင့် ကြော်ငြာမှတ်တမ်း (ads — Market Watch) —
   // backup/restore တွင် ပါဝင်စေရန် (ads.property_id → properties ON DELETE CASCADE ဖြစ်၍
   // restore စဉ် DELETE FROM properties က ads ကိုပါ cascade ဖျက်နိုင်သည် — TABLES ထဲမပါလျှင် ပျောက်သွားမည်)
@@ -67,11 +67,6 @@ const RESET_SCOPES = {
     label: 'Website မေးမြန်းချက်များ',
     desc: 'Website Contact နှင့် အိမ်ခြံမြေအသေးစိတ်မှ မေးမြန်းချက်များ',
     tables: ['inquiries'],
-  },
-  wanted: {
-    label: 'ဝယ်လိုသူ စာရင်းများ (Wanted)',
-    desc: 'Website မှ Buyer များ တင်သော ဝယ်လိုသည့်စာရင်းများ',
-    tables: ['wanted_listings'],
   },
   ads: {
     label: 'ကြော်ငြာ/သတင်းများ',
@@ -152,9 +147,6 @@ router.post('/reset', async (req, res) => {
     }
     if (valid.includes('inquiries')) {
       await clearTables(RESET_SCOPES.inquiries.tables);
-    }
-    if (valid.includes('wanted')) {
-      await clearTables(RESET_SCOPES.wanted.tables);
     }
 
     if (valid.includes('ads')) {
@@ -312,6 +304,13 @@ async function buildFullZipBuffer({ note = '', password = '' } = {}) {
 
 // Encrypted/unencrypted ZIP ဖတ်ခြင်း — backup.json + uploads ဖိုင်များ ပြန်ထုတ်
 // password မှားလျှင် (သို့) ZIP ပျက်နေလျှင် → throw (caller က ကိုင်တွယ်သည်)
+//
+// 🔐 L-6 — ZIP password verification (restore ဘက်):
+// Backup သည် WinZIP AES-256 (zip.js `password` option) ဖြင့် ကာကွယ်ထားပြီး — entry.getData()
+// ခေါ်တိုင်း AES HMAC auth tag ကို အတည်ပြုသည်။ စကားဝှက် မှားလျှင် decrypt/auth fail → throw
+// → ဤ function က null backup ပြန်ပြီး caller က 400 (စကားဝှက် မှားနေပါသည်) ပြန်သည် —
+// ဆိုလိုသည်မှာ မှားယွင်းသော စကားဝှက်ဖြင့် restore လုပ်၍ မရ (tamper လုပ်ထားသော ZIP လည်း
+// auth tag ကြောင့် မဖွင့်နိုင်)။ unencrypted (အဟောင်း) ZIP များ ဆက်လည်ပတ်ရန် '' ဖြင့် ပြန်စမ်းသည်။
 async function extractFullZip(buf, password = '') {
   const zipReader = new ZipReader(new BlobReader(new Blob([buf])), password ? { password } : {});
   try {
@@ -522,6 +521,15 @@ router.delete('/:id', async (req, res) => {
 // Full backup (ZIP — ဒေတာ + ပုံ/ဖိုင်) အတွက် ပိုကြီးသော ကန့်သတ်ချက် (1GB)
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 * 1024 } });
 
+// 🔐 M-1 — restore သည် `DELETE FROM users` ဖြင့် FK CASCADE အားဖြင့် user_sessions/device_tokens
+// အားလုံးပါ ဖျက်ပစ်သည် (ဤဇယားများသည် backup TABLES ထဲတွင် မပါ — ရည်ရွယ်ချက်ရှိသည်:
+// ဟောင်းနေသော backup မှ session များ ပြန်ရှင်လာခြင်း မဖြစ်စေရန်)။
+// Restore က login အားလုံးကို မဖြုတ်ချသင့်သောကြောင့် — wipe မတိုင်မီ လက်ရှိ sessions/device tokens
+// များကို သိမ်း၍ re-insert ပြီးနောက် ပြန်ထည့်သည် (ထို session ၏ user သည် restore ပြီးနောက်
+// ရှိနေမှသာ — backup ထဲ မပါသော user ၏ session ကို ကျော်သည်)
+const SESSION_COLS = ['user_id', 'token_jti', 'user_agent', 'ip', 'last_seen'];
+const DEVICE_COLS = ['user_id', 'token_hash', 'user_agent', 'ip', 'created_at', 'expires_at'];
+
 // restore core — upload (ဖိုင်ရွေး) နှင့် by-id (စာရင်းထဲက ဖိုင်တိုက်ရိုက်) နှစ်မျိုးလုံး သုံးသည်
 async function performRestore(backup) {
   if (!backup?.data || backup.app !== 're-app') {
@@ -531,6 +539,13 @@ async function performRestore(backup) {
   }
   const client = await pool.connect();
   try {
+    // 🔐 M-1 — wipe မတိုင်မီ လက်ရှိ sessions + remember-device tokens ကို သိမ်းထားသည်
+    const keptSessions = (await client.query(
+      `SELECT ${SESSION_COLS.join(', ')} FROM user_sessions`
+    )).rows;
+    const keptDevices = (await client.query(
+      `SELECT ${DEVICE_COLS.join(', ')} FROM device_tokens`
+    )).rows;
     // JSONB/json ကော်လံများ — plain-string တန်ဖိုးများကို JSON အနေနှင့် ပြန်ထည့်ရန်
     // (property_history.old_value/new_value ကဲ့သို့ စာသားတန်ဖိုးများ — "invalid input syntax for type json" မဖြစ်စေရန်)
     const jsonCols = {};
@@ -596,6 +611,25 @@ async function performRestore(backup) {
         }
       } catch { /* မမျှော်လင့်သော error — ထို ဇယားကိုသာ ကျော်သည် */ }
     }
+    // 🔐 M-1 — wipe မတိုင်မီ သိမ်းထားသော လက်ရှိ sessions + remember-device tokens ပြန်ထည့်
+    // (user သည် restore ပြီးနောက် ရှိနေမှသာ — backup ထဲ မပါသော user ၏ row ကို ကျော်)
+    const restoredUserIds = new Set((await client.query('SELECT id FROM users')).rows.map((r) => r.id));
+    for (const s of keptSessions) {
+      if (!restoredUserIds.has(s.user_id)) continue;
+      await client.query(
+        `INSERT INTO user_sessions (${SESSION_COLS.join(', ')})
+         VALUES ($1,$2,$3,$4,$5) ON CONFLICT (token_jti) DO NOTHING`,
+        [s.user_id, s.token_jti, s.user_agent || '', s.ip || '', s.last_seen]
+      );
+    }
+    for (const d of keptDevices) {
+      if (!restoredUserIds.has(d.user_id)) continue;
+      await client.query(
+        `INSERT INTO device_tokens (${DEVICE_COLS.join(', ')})
+         VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (token_hash) DO NOTHING`,
+        [d.user_id, d.token_hash, d.user_agent || '', d.ip || '', d.created_at, d.expires_at]
+      );
+    }
     await client.query('COMMIT');
   } catch (e) {
     await client.query('ROLLBACK');
@@ -616,6 +650,9 @@ router.post('/restore', upload.single('file'), verifyUploadContent, async (req, 
   try {
     if (isZip) {
       // Full backup (ZIP — admin စကားဝှက်ဖြင့် ကာကွယ်ထားနိုင်) — backup.json ဖတ်၍ DB restore ပြီး
+      // 🔐 L-6 — password verify ပုံ — extractFullZip() က zip.js AES HMAC auth tag ဖြင့် စကားဝှက်
+      // အတည်ပြုသည် (မှားလျှင် throw → အောက်တွင် 400 ပြန်) · အစီအစဉ် — '' (unencrypted/အဟောင်း) ဖြင့်
+      // အရင်စမ်း → မရလျှင် settings မှ admin စကားဝှက် (getZipPassword) ဖြင့် ပြန်စမ်း → မရလျှင် 400
       // uploads/ ဖိုင်များ ပြန်ထည့် · password မရှိသော (အဟောင်း) ZIP များလည်း ဖွင့်နိုင်
       let ext = null;
       try { ext = await extractFullZip(req.file.buffer, ''); } catch { ext = null; }
@@ -657,6 +694,9 @@ router.post('/restore', upload.single('file'), verifyUploadContent, async (req, 
 });
 
 // Restore #2 — စာရင်းထဲက backup ကို ဖိုင်ရွေးစရာမလိုဘဲ တိုက်ရိုက် ပြန်သွင်းခြင်း
+// 🔐 L-6 — ဤ path သည် local `backups/` ထဲက JSON file (server ကိုယ်တိုင် ဖန်တီးထားသော) ကိုသာ
+// ဖတ်သည် — ZIP/password မပါ (ZIP များကို `POST /restore` (upload) မှသာ လက်ခံသည်)။
+// server-local ဖိုင် ဖြစ်သောကြောင့် အခြားသူ စကားဝှက်ထည့်ပြင်၍ မရ — password verify မလို။
 router.post('/:id/restore', async (req, res) => {
   const row = await q1('SELECT * FROM backups WHERE id = $1', [parseInt(req.params.id, 10)]);
   if (!row) return res.status(404).json({ error: 'Backup not found' });

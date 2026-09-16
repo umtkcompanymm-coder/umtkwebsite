@@ -5,6 +5,7 @@ import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import SocialLinks from '../../components/SocialLinks.jsx';
 import { TYPE_LABELS, CURRENCIES } from '../../components/Labels.jsx';
+import { inquirySchema, wantedSchema, parseOr400 } from '../../../../shared/schemas.js';
 
 export default function SiteContact() {
   const { settings } = useSettings() || {};
@@ -13,31 +14,32 @@ export default function SiteContact() {
   const { t } = useLang();
   const [form, setForm] = useState({ name: '', phone: '', email: '', message: '' });
   const [busy, setBusy] = useState(false);
+  // 🛒 ဝယ်လိုသည့် စာရင်း (Wanted) — buyer များက လိုချင်သော အိမ်ခြံမြေ တင် · agents များက ကြည့်၍ ကိုက်ညီသော စာရင်း ပို့နိုင်
   const [want, setWant] = useState({ name: '', phone: '', email: '', property_type: '', purpose: 'sale', region: '', township: '', budget_min: '', budget_max: '', currency: 'MMK', notes: '' });
   const [wantBusy, setWantBusy] = useState(false);
 
-  const submit = async (e) => {
-    e.preventDefault();
-    if (!form.name.trim()) { toast(t('အမည် ထည့်ပါ'), 'warning'); return; }
-    if (!form.phone.trim() && !form.email.trim()) { toast(t('ဖုန်း သို့မဟုတ် အီးမေးလ် ထည့်ပါ'), 'warning'); return; }
-    setBusy(true);
-    try {
-      await api.post('/api/public/inquiries', form);
-      toast(t('ပေးပို့ပြီးပါပြီ — မကြာမီ ဆက်သွယ်ပါမည်'));
-      setForm({ name: '', phone: '', email: '', message: '' });
-    } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
-  };
-
   const submitWanted = async (e) => {
     e.preventDefault();
-    if (!want.name.trim()) { toast(t('အမည် ထည့်ပါ'), 'warning'); return; }
-    if (!want.phone.trim() && !want.email.trim()) { toast(t('ဖုန်း သို့မဟုတ် အီးမေးလ် ထည့်ပါ'), 'warning'); return; }
+    const check = parseOr400(wantedSchema, want);
+    if (check.error) { toast(t(check.error), 'warning'); return; }
     setWantBusy(true);
     try {
       const res = await api.post('/api/public/wanted', want);
       toast(res.message || t('ဝယ်လိုသည့် စာရင်း တင်ပြီးပါပြီ — မကြာမီ ဆက်သွယ်ပါမည်'));
       setWant({ name: '', phone: '', email: '', property_type: '', purpose: 'sale', region: '', township: '', budget_min: '', budget_max: '', currency: 'MMK', notes: '' });
     } catch (err) { toast(err.message, 'error'); } finally { setWantBusy(false); }
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const check = parseOr400(inquirySchema, form);
+    if (check.error) { toast(t(check.error), 'warning'); return; }
+    setBusy(true);
+    try {
+      await api.post('/api/public/inquiries', form);
+      toast(t('ပေးပို့ပြီးပါပြီ — မကြာမီ ဆက်သွယ်ပါမည်'));
+      setForm({ name: '', phone: '', email: '', message: '' });
+    } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
   };
 
   return (

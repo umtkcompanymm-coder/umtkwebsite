@@ -1,0 +1,21 @@
+{
+  "$comment": [
+    "npm audit allowlist — advisories that CI's audit job WAIVES instead of failing.",
+    "",
+    "⚠️ Last resort only — fix first (npm audit fix / upgrade), allowlist only when the fix",
+    "   is genuinely unavailable (no upstream release, waiting on a transitive dep, etc.).",
+    "",
+    "Each entry in \"advisories\":",
+    "  id      — required. Advisory ID, e.g. \"GHSA-xxxx-xxxx-xxxx\" (from the audit output).",
+    "  package — required. npm package name the advisory applies to.",
+    "  path    — required. Which lockfile: \"root\" | \"server\" | \"client\".",
+    "  reason  — required. WHY this is waived (shown in CI logs; reviewers read this).",
+    "  added   — required. ISO date when the waiver was added.",
+    "  expires — required. ISO date (<= 90 days ahead). Script FAILS once expired —",
+    "            forced re-review: fix may exist by now, or renew with a fresh reason.",
+    "  fixed_by— optional. Dependency/upgrade expected to resolve it (for re-review).",
+    "",
+    "Everything is enforced by scripts/audit-allowlist.mjs (schema, expiry, staleness)."
+  ],
+  "advisories": []
+}

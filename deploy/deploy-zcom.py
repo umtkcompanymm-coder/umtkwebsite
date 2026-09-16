@@ -278,22 +278,43 @@ def main():
             return
 
         # ---------- [6/8] upload ----------
+        # 🔁 network ယာယီပြတ်မှု (WinError 10054/10060 …) — ၃ ကြိမ်အထိ backoff ဖြင့် ပြန်ကြိုးစားသည်
+        def sftp_upload(host, password, local_path, remote_path, tries=3):
+            import time as _t
+            paramiko = ensure_paramiko()
+            last = None
+            for attempt in range(1, tries + 1):
+                try:
+                    t = paramiko.Transport((host, 22))
+                    t.connect(username=SSH_USER, password=password)
+                    sftp = paramiko.SFTPClient.from_transport(t)
+                    try:
+                        sftp.put(local_path, remote_path)
+                        size = sftp.stat(remote_path).st_size
+                        print(f"       ✓ uploaded {remote_path} ({size} bytes)" + (f"  (retry {attempt})" if attempt > 1 else ""))
+                        return
+                    finally:
+                        sftp.close()
+                        t.close()
+                except Exception as e:
+                    last = e
+                    print(f"       ⚠️ upload failed ({e}) — retry {attempt}/{tries} in {attempt * 5}s…")
+                    _t.sleep(attempt * 5)
+            raise last
+
         print("\n[6/8] Uploading bundle to server (SFTP)...")
-        paramiko = ensure_paramiko()
-        t = paramiko.Transport((host, 22))
-        t.connect(username=SSH_USER, password=password)
-        sftp = paramiko.SFTPClient.from_transport(t)
-        try:
-            sftp.put(app_bundle, REMOTE_BUNDLE)
-            print(f"       ✓ uploaded {REMOTE_BUNDLE} ({sftp.stat(REMOTE_BUNDLE).st_size} bytes)")
-        finally:
-            sftp.close()
-            t.close()
+        sftp_upload(host, password, app_bundle, REMOTE_BUNDLE)
 
         # ---------- [7/8] run update.sh ----------
-        print("\n[7/8] Running /root/update.sh on server (5-15 min)...")
+        # ⚠️ /root/update.sh သည် server ပေါ်က အဟောင်း ဖြစ်နိုင်သဖြင့် — bundle ထဲက local
+        # deploy/update.sh (နောက်ဆုံး version) ကို အရင် upload ပြီးမှ run သည် —
+        # မဟုတ်ရင် local fix များ (ဥပမာ root npm install) ဘယ်တော့မှ မရောက် (silent stale)
+        print("\n[7/8] Uploading latest update.sh + running on server (5-15 min)...")
+        sftp_upload(host, password, os.path.join(SCRIPT_DIR, "update.sh"), "/root/update.sh")
         client = ssh_connect(host, password)
         try:
+            ssh_exec(client, "chmod 755 /root/update.sh", timeout=15)
+            print("       ✓ /root/update.sh refreshed from local deploy/update.sh")
             code, out, err = ssh_exec(client, f"bash /root/update.sh {REMOTE_BUNDLE}", timeout=1500)
             if out:
                 print(out[-4000:])

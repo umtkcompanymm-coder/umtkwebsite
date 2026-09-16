@@ -2,7 +2,7 @@
 //  Rate-limit store — Redis (multi-instance) + in-memory fallback
 // ------------------------------------------------------------
 //  Single-instance / local dev  → REDIS_URL မထားလျှင် in-memory (အရင်အတိုင်း)
-//  Multi-instance deploy (Render/VPS scaling) → REDIS_URL ထားလျှင် Redis
+//  Multi-instance deploy (VPS scaling) → REDIS_URL ထားလျှင် Redis
 //  သုံးသည် — instance တစ်ခုစီ၏ counter များ တစ်နေရာတည်းတွင် စုပြီး
 //  limit ကို cluster တစ်ခုလုံးတွင် တစ်ပြေးညီ ကျင့်သုံးနိုင်သည်။
 //
@@ -11,11 +11,11 @@
 //  မထိခိုက်စေရန် (error ကို log လုပ်သည်)။
 // ============================================================
 import Redis from 'ioredis';
-import dotenv from 'dotenv';
+// ESM import hoisting ကြောင့် index.js ၏ load မပြေးမီ module တန်ဖိုးများ ဖတ်နိုင်သည် —
+// .env မှ REDIS_URL ရရှိရန် ဤ module ကိုယ်တိုင် load လုပ်သည် (db.js နှင့် တူ · idempotent)
+import { loadServerEnv } from './loadEnv.js';
 
-// ESM import hoisting ကြောင့် index.js ၏ dotenv.config() မပြေးမီ module တန်ဖိုးများ
-// ဖတ်နိုင်သည် — .env မှ REDIS_URL ရရှိရန် ဤ module ကိုယ်တိုင် load လုပ်သည် (db.js နှင့် တူ)
-dotenv.config();
+loadServerEnv();
 
 const REDIS_URL = process.env.REDIS_URL || '';
 
@@ -147,6 +147,12 @@ const memory = {
   async clear(key) {
     memFails.delete(key);
   },
+  async failCount(key, windowMs) {
+    const e = memFails.get(key);
+    if (!e) return 0;
+    const now = Date.now();
+    return e.fails.filter((t) => now - t < windowMs).length;
+  },
 };
 
 // ---------------- Unified store API ----------------
@@ -189,5 +195,15 @@ export const store = {
     const r = await ensureRedis();
     if (!r) return memory.clear(key);
     try { await r.del(`fail:${key}`, `lock:${key}`); } catch (e) { logOpError(e); }
+  },
+
+  // လက်ရှိ window အတွင်း မအောင်မြင်မှု အရေအတွက် (UI — "ကျန် X ကြိမ်" ပြရန်)
+  async failCount(key, windowMs) {
+    const r = await ensureRedis();
+    if (!r) return memory.failCount(key, windowMs);
+    try {
+      await r.zremrangebyscore(`fail:${key}`, 0, Date.now() - windowMs);
+      return await r.zcard(`fail:${key}`);
+    } catch (e) { logOpError(e); return 0; }
   },
 };

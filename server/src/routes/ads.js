@@ -3,7 +3,7 @@ import { query, q1 } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
-import { buildPdf, fmtMoney } from '../lib/pdf.js';
+import { buildPdf, fmtMoney, brandingPdfFields } from '../lib/pdf.js';
 import { getBranding } from '../lib/branding.js';
 import { xlsxBuffer } from '../lib/excel.js';
 
@@ -329,13 +329,7 @@ async function buildMarketPdf(src, user) {
   const grouped = groupByProperty(rows.rows);
   const moneyUnit = b.moneyUnit || 'lakh';
   const buf = await buildPdf({
-    companyName: b.companyName,
-    tagline: b.tagline,
-    logoUrl: b.logoUrl,
-    logoBg: b.logoBg,
-    logoShape: b.logoShape,
-    logoSize: b.logoSize,
-    logoPadding: b.logoPadding,
+    ...brandingPdfFields(b), // branding payload — lib/pdf.js တွင် တစ်နေရာတည်း
     moneyUnit,
     title: 'ကြော်ငြာမှတ်တမ်း (ဈေးကွက် စောင့်ကြည့်)',
     subtitle: `မြေကွက် ${grouped.length} ခု · ကြော်ငြာစုစုပေါင်း ${rows.rows.length} ခု`,

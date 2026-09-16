@@ -2,9 +2,8 @@ import { Router } from 'express';
 import { query, q1 } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
-import { buildPdf } from '../lib/pdf.js';
+import { buildBrandedPdf } from '../lib/pdf.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
-import { getBranding } from '../lib/branding.js';
 import { xlsxBuffer } from '../lib/excel.js';
 import { FIELD_LABELS, formatChangeValue } from '../lib/history.js';
 
@@ -44,10 +43,10 @@ async function fetchReportRows(from, to, kind) {
 router.get('/summary', async (req, res) => {
   const [props, typeDist, statusDist, purposeDist, clients, followups, revenue, txnsRecent] = await Promise.all([
     q1(`SELECT COUNT(*)::int AS total,
-        COUNT(*) FILTER (WHERE status='available') AS available,
-        COUNT(*) FILTER (WHERE status='sold') AS sold,
-        COUNT(*) FILTER (WHERE status='rented') AS rented,
-        COUNT(*) FILTER (WHERE status='withdrawn') AS withdrawn,
+        COUNT(*) FILTER (WHERE status='available')::int AS available,
+        COUNT(*) FILTER (WHERE status='sold')::int AS sold,
+        COUNT(*) FILTER (WHERE status='rented')::int AS rented,
+        COUNT(*) FILTER (WHERE status='withdrawn')::int AS withdrawn,
         COALESCE(SUM(CASE WHEN status='available' THEN COALESCE(price,0) END),0) AS inventory_value
         FROM properties WHERE is_active = true`),
     query(`SELECT type, COUNT(*)::int AS n FROM properties WHERE is_active=true GROUP BY type ORDER BY n DESC`),
@@ -55,13 +54,13 @@ router.get('/summary', async (req, res) => {
     query(`SELECT purpose, COUNT(*)::int AS n FROM properties WHERE is_active=true GROUP BY purpose`),
     q1(`SELECT COUNT(*)::int AS total FROM clients WHERE is_active=true`),
     q1(`SELECT COUNT(*)::int AS pending,
-           COUNT(*) FILTER (WHERE due_date < CURRENT_DATE AND status='pending') AS overdue
+           COUNT(*) FILTER (WHERE due_date < CURRENT_DATE AND status='pending')::int AS overdue
         FROM follow_ups WHERE status='pending'`),
     q1(`SELECT
          COALESCE(SUM(CASE WHEN kind='sale' AND status='completed' THEN COALESCE(price,0) END),0) AS sale_revenue,
          COALESCE(SUM(CASE WHEN kind='rent' AND status='completed' THEN COALESCE(price,0) END),0) AS rent_revenue,
          COALESCE(SUM(commission),0) AS total_commission,
-         COUNT(*) FILTER (WHERE status='completed') AS deals_completed
+         COUNT(*) FILTER (WHERE status='completed')::int AS deals_completed
         FROM transactions`),
     query(`SELECT t.*, p.title AS property_title, c.name AS client_name,
                   (SELECT '/uploads/photo/' || m.filename FROM client_media m
@@ -107,7 +106,7 @@ router.get('/timeline', async (req, res) => {
 
 // ---------------- BREAKDOWNS ----------------
 router.get('/breakdown', async (req, res) => {
-  // Render (cloud DB) မှာ round-trip တစ်ခုစီ နှေးသောကြောင့် — query ၄ ခုကို parallel (Promise.all) ပြေးသည်
+  // round-trip တစ်ခုစီ နှေးသောကြောင့် — query ၄ ခုကို parallel (Promise.all) ပြေးသည်
   // (အရင်က await ဆင့်ပြေးလို့ breakdown တစ်ခုတည်းက 4× ကြာခဲ့သည်)
   const [byTownship, byOwner, topProperties, mediaStats] = await Promise.all([
     query(
@@ -119,17 +118,17 @@ router.get('/breakdown', async (req, res) => {
        FROM properties WHERE is_active=true GROUP BY 1 ORDER BY n DESC LIMIT 10`),
     query(
       `SELECT p.id, p.code, p.title, p.township, p.ward_village, p.type,
-         (SELECT COUNT(*) FROM transactions t WHERE t.property_id=p.id) AS deals,
+         (SELECT COUNT(*)::int FROM transactions t WHERE t.property_id=p.id) AS deals,
          p.views,
          COALESCE(SUM(CASE WHEN t.status='completed' THEN t.price END),0) AS realized_value
        FROM properties p LEFT JOIN transactions t ON t.property_id = p.id
        WHERE p.is_active=true
        GROUP BY p.id ORDER BY deals DESC, views DESC LIMIT 10`),
     q1(
-      `SELECT (SELECT COUNT(*) FROM property_media) AS media_files,
-         (SELECT COUNT(*) FROM property_media WHERE kind='photo') AS photos,
-         (SELECT COUNT(*) FROM property_media WHERE kind='video') AS videos,
-         (SELECT COUNT(*) FROM property_media WHERE kind='document') AS documents`),
+      `SELECT (SELECT COUNT(*)::int FROM property_media) AS media_files,
+         (SELECT COUNT(*)::int FROM property_media WHERE kind='photo') AS photos,
+         (SELECT COUNT(*)::int FROM property_media WHERE kind='video') AS videos,
+         (SELECT COUNT(*)::int FROM property_media WHERE kind='document') AS documents`),
   ]);
   res.json({ by_township: byTownship.rows, by_owner: byOwner.rows, top_properties: topProperties.rows, media_stats: mediaStats });
 });
@@ -375,8 +374,8 @@ router.get('/properties', async (req, res) => {
     `SELECT p.id, p.code, p.title, p.type, p.status, p.purpose, p.currency,
        p.price, p.rent_price, p.area_value, p.area_unit, p.township, p.region, p.agent_name,
        p.entry_date, p.updated_at, p.views,
-       (SELECT COUNT(*) FROM transactions t WHERE t.property_id = p.id AND t.status='completed') AS deals,
-       (SELECT COUNT(*) FROM property_media m WHERE m.property_id = p.id) AS media_count
+       (SELECT COUNT(*)::int FROM transactions t WHERE t.property_id = p.id AND t.status='completed') AS deals,
+       (SELECT COUNT(*)::int FROM property_media m WHERE m.property_id = p.id) AS media_count
      FROM properties p WHERE ${where.join(' AND ')} ORDER BY p.updated_at DESC`,
     params
   );
@@ -393,13 +392,13 @@ router.get('/agents', async (req, res) => {
   const rows = await query(
     `SELECT COALESCE(NULLIF(a.name,''), '(မသတ်မှတ်ရသေး)') AS name,
        COALESCE(NULLIF(a.phone,''), '') AS phone,
-       (SELECT COUNT(*) FROM properties p2 WHERE p2.is_active=true AND p2.agent_name = a.name) AS listings,
+       (SELECT COUNT(*)::int FROM properties p2 WHERE p2.is_active=true AND p2.agent_name = a.name) AS listings,
        COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed') AS deals,
        COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed' AND t.kind='sale') AS sales,
        COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed' AND t.kind='rent') AS rentals,
        COALESCE(SUM(t.price) FILTER (WHERE t.status='completed'), 0) AS revenue,
        COALESCE(SUM(t.commission) FILTER (WHERE t.status='completed'), 0) AS commission,
-       (SELECT COUNT(*) FROM ads ad WHERE ad.agent_name = a.name) AS ads
+       (SELECT COUNT(*)::int FROM ads ad WHERE ad.agent_name = a.name) AS ads
      FROM agents a
      LEFT JOIN transactions t ON t.agent_name = a.name
      GROUP BY a.id
@@ -414,8 +413,8 @@ router.get('/clients', async (req, res) => {
     `SELECT c.id, c.name, c.phone, c.type, c.lead_source AS source, c.status,
        COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed') AS deals,
        COALESCE(SUM(t.price) FILTER (WHERE t.status='completed'), 0) AS revenue,
-       (SELECT COUNT(*) FROM follow_ups f WHERE f.client_id = c.id AND f.status='pending') AS pending_followups,
-       (SELECT COUNT(*) FROM follow_ups f2 WHERE f2.client_id = c.id AND f2.status='pending' AND f2.due_date < CURRENT_DATE) AS overdue_followups
+       (SELECT COUNT(*)::int FROM follow_ups f WHERE f.client_id = c.id AND f.status='pending') AS pending_followups,
+       (SELECT COUNT(*)::int FROM follow_ups f2 WHERE f2.client_id = c.id AND f2.status='pending' AND f2.due_date < CURRENT_DATE) AS overdue_followups
      FROM clients c
      LEFT JOIN transactions t ON t.client_id = c.id
      WHERE c.is_active = true
@@ -490,9 +489,9 @@ router.get('/property-timeline', async (req, res) => {
   const propRows = await query(
     `SELECT p.id, p.code, p.title, p.type, p.status, p.purpose, p.currency, p.price, p.township, p.region,
        p.entry_date, p.updated_at, p.views,
-       (SELECT COUNT(*) FROM transactions t WHERE t.property_id = p.id AND t.status='completed') AS deals,
-       (SELECT COUNT(*) FROM property_history h WHERE h.property_id = p.id) AS changes,
-       (SELECT COUNT(*) FROM ads a WHERE a.property_id = p.id) AS ad_count
+       (SELECT COUNT(*)::int FROM transactions t WHERE t.property_id = p.id AND t.status='completed') AS deals,
+       (SELECT COUNT(*)::int FROM property_history h WHERE h.property_id = p.id) AS changes,
+       (SELECT COUNT(*)::int FROM ads a WHERE a.property_id = p.id) AS ad_count
      FROM properties p WHERE ${pWhere.join(' AND ')} ORDER BY p.updated_at DESC`,
     pParams
   );
@@ -627,8 +626,8 @@ async function fetchTabRows(tab, req) {
     const rows = await query(
       `SELECT p.code, p.title, p.type, p.status, p.purpose, p.currency, p.price, p.rent_price,
          p.area_value, p.area_unit, p.township, p.region, p.agent_name, p.entry_date, p.updated_at, p.views,
-         (SELECT COUNT(*) FROM transactions t WHERE t.property_id = p.id AND t.status='completed') AS deals,
-         (SELECT COUNT(*) FROM property_media m WHERE m.property_id = p.id) AS media_count
+         (SELECT COUNT(*)::int FROM transactions t WHERE t.property_id = p.id AND t.status='completed') AS deals,
+         (SELECT COUNT(*)::int FROM property_media m WHERE m.property_id = p.id) AS media_count
        FROM properties p WHERE ${where.join(' AND ')} ORDER BY p.updated_at DESC`, params);
     return rows.rows.map((r) => ({
       code: r.code, title: r.title, type: r.type, status: r.status, purpose: r.purpose, currency: r.currency,
@@ -641,13 +640,13 @@ async function fetchTabRows(tab, req) {
   if (tab === 'agents') {
     const rows = await query(
       `SELECT COALESCE(NULLIF(a.name,''), '(မသတ်မှတ်ရသေး)') AS name, COALESCE(NULLIF(a.phone,''), '') AS phone,
-         (SELECT COUNT(*) FROM properties p2 WHERE p2.is_active=true AND p2.agent_name = a.name) AS listings,
+         (SELECT COUNT(*)::int FROM properties p2 WHERE p2.is_active=true AND p2.agent_name = a.name) AS listings,
          COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed') AS deals,
          COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed' AND t.kind='sale') AS sales,
          COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed' AND t.kind='rent') AS rentals,
          COALESCE(SUM(t.price) FILTER (WHERE t.status='completed'), 0) AS revenue,
          COALESCE(SUM(t.commission) FILTER (WHERE t.status='completed'), 0) AS commission,
-         (SELECT COUNT(*) FROM ads ad WHERE ad.agent_name = a.name) AS ads
+         (SELECT COUNT(*)::int FROM ads ad WHERE ad.agent_name = a.name) AS ads
        FROM agents a LEFT JOIN transactions t ON t.agent_name = a.name
        GROUP BY a.id ORDER BY deals DESC, revenue DESC`);
     return rows.rows;
@@ -657,8 +656,8 @@ async function fetchTabRows(tab, req) {
       `SELECT c.name, c.phone, c.type, c.lead_source AS source, c.status,
          COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed') AS deals,
          COALESCE(SUM(t.price) FILTER (WHERE t.status='completed'), 0) AS revenue,
-         (SELECT COUNT(*) FROM follow_ups f WHERE f.client_id = c.id AND f.status='pending') AS pending_followups,
-         (SELECT COUNT(*) FROM follow_ups f2 WHERE f2.client_id = c.id AND f2.status='pending' AND f2.due_date < CURRENT_DATE) AS overdue_followups
+         (SELECT COUNT(*)::int FROM follow_ups f WHERE f.client_id = c.id AND f.status='pending') AS pending_followups,
+         (SELECT COUNT(*)::int FROM follow_ups f2 WHERE f2.client_id = c.id AND f2.status='pending' AND f2.due_date < CURRENT_DATE) AS overdue_followups
        FROM clients c LEFT JOIN transactions t ON t.client_id = c.id
        WHERE c.is_active = true GROUP BY c.id ORDER BY deals DESC, revenue DESC LIMIT 100`);
     return rows.rows;
@@ -758,9 +757,6 @@ const PURPOSE_LABELS = { sale: 'ရောင်း', rent: 'ငှား', both:
 
 async function buildReportPdf(req, from, to, kind, tab = 'transactions') {
   const rows = tab === 'timeline' ? await fetchTimelineRows(req) : await fetchTabRows(tab, req);
-
-  // brand settings များကို query တစ်ခုတည်းဖြင့် ရယူသည် (အရင်က ၈ ခု ဆင့်ပြေးခဲ့ရာ PDF export နှေးနေခြင်း)
-  const b = await getBranding();
 
   const period = from || to
     ? `${from ? 'မှ ' + from : ''} ${to ? 'ထိ ' + to : ''}`.trim()
@@ -876,15 +872,8 @@ async function buildReportPdf(req, from, to, kind, tab = 'transactions') {
     ];
   }
 
-  const buf = await buildPdf({
-    companyName: b.companyName,
-    tagline: b.tagline,
-    logoUrl: b.logoUrl,
-    logoBg: b.logoBg,
-    logoShape: b.logoShape,
-    logoSize: b.logoSize,
-    logoPadding: b.logoPadding,
-    moneyUnit: b.moneyUnit,
+  // branding (ကုမ္ပဏီ/logo/ငွေယူနစ်) ကို buildBrandedPdf က query တစ်ခုတည်းဖြင့် ဆွဲပေးသည်
+  const buf = await buildBrandedPdf({
     title: titles[tab] || 'အစီရင်ခံစာ',
     subtitle: `ကာလ: ${period}`,
     user: req.user.full_name,

@@ -6,8 +6,9 @@ import { useLang } from '../../context/LangContext.jsx';
 import SocialLinks from '../../components/SocialLinks.jsx';
 import ThemeBar from '../../components/ThemeBar.jsx';
 import AIChatWidget from '../../components/AIChatWidget.jsx';
-import { IconUser, IconMenu, IconX } from '../../components/Icons.jsx';
+import { IconUser, IconMenu, IconX, IconShield, IconPin, IconMoney, IconClock, IconHeart, IconGlobe, IconAgent, IconSettings } from '../../components/Icons.jsx';
 import { useFavorites } from '../../hooks/useFavorites.js';
+import CustomerBell from '../../components/CustomerBell.jsx';
 
 // Website အကြောင်းအရာ အကျယ် — Administration → ဆက်တင်မှ ရွေးနိုင်သည် (site_width)
 // --site-width ကို root မှာ inline ထားလို့ site.css ရှိ max-width အားလုံး ချက်ချင်း သက်ရောက်သည် (flash မရှိ)
@@ -16,7 +17,9 @@ const SITE_WIDTHS = {
   '1400': '1400px',
   '1600': '1600px',
   'auto': 'min(94%, 1600px)',
-};  // click သည် ref များထဲမှ တစ်ခုခု အတွင်းမှ လာလျှင် true — အပြင်နှိပ်မှသာ menu ပိတ်ရန်။
+};
+
+// click သည် ref များထဲမှ တစ်ခုခု အတွင်းမှ လာလျှင် true — အပြင်နှိပ်မှသာ menu ပိတ်ရန်။
 // composedPath ကို သုံးသောကြောင့် click ဖြင့် React re-render (icon swap) ကြောင့် target က DOM မှ
 // ဖြုတ်ခံရလျှင်ပင် မူလ နှိပ်ခဲ့သော path (button/menu အတွင်း) ကို မှန်ကန်စွာ သိသည် —
 // contains(e.target) သည် target detached ဖြစ်လျှင် false ပြန်ပြီး menu ကို မှားယွင်းစွာ ပိတ်တတ်သည်။
@@ -66,30 +69,31 @@ export default function SiteLayout() {
     <div className="site-page" style={{ '--site-width': SITE_WIDTHS[s.site_width] || '1200px' }}>
       <nav className="site-nav">
         <div className="site-nav-inner">
-          <div className="site-nav-top">
-            <Link to="/" className="site-logo">
-              {s.logo ? <img src={s.logo} alt="" aria-hidden="true" /> : <img src="/icons/umtk-logo.png" alt="" aria-hidden="true" />}
-              <span>{s.company_name || 'အိမ်ခြံမြေစနစ်'}</span>
-            </Link>
-            <div className="site-actions">
-              <NavLink to="/favorites" className={({ isActive }) => `nav-fav${isActive ? ' active' : ''}`} title={t('သိမ်းထားသော စာရင်းများ')}>
-                ❤️{favIds.length > 0 ? <span className="fav-count">{favIds.length}</span> : null}
-              </NavLink>
-              <ThemeBar topbar />
-              <div className="site-login">
-                <Link to="/portal/login" className="site-login-btn"><IconUser /> {t('ဝင်ရန်')}</Link>
-              </div>
-            </div>
-          </div>
+          <Link to="/" className="site-logo">
+            {s.logo ? <img src={s.logo} alt="" aria-hidden="true" /> : <img src="/icons/umtk-logo.png" alt="" aria-hidden="true" />}
+            <span>{s.company_name || 'အိမ်ခြံမြေစနစ်'}</span>
+          </Link>
           <div className="site-links">
             <NavLink to="/" end className={({ isActive }) => (isActive ? 'active' : '')}>{t('ပင်မ')}</NavLink>
             <NavLink to="/properties" className={({ isActive }) => (isActive ? 'active' : '')}>{t('အိမ်ခြံမြေများ')}</NavLink>
             <NavLink to="/knowledge" className={({ isActive }) => (isActive ? 'active' : '')}>{t('အသိပညာ')}</NavLink>
-            <NavLink to="/loan-calculator" className={({ isActive }) => (isActive ? 'active' : '')}>{t('ချေးငွေတွက်စက်')}</NavLink>
             <NavLink to="/about" className={({ isActive }) => (isActive ? 'active' : '')}>{t('အကြောင်း')}</NavLink>
             <NavLink to="/contact" className={({ isActive }) => (isActive ? 'active' : '')}>{t('ဆက်သွယ်ရန်')}</NavLink>
-            <NavLink to="/agents" className={({ isActive }) => (isActive ? 'active' : '')}>{t('အကျိုးဆောင်များ')}</NavLink>
+            <NavLink to="/favorites" className={({ isActive }) => `nav-fav${isActive ? ' active' : ''}`} title={t('သိမ်းထားသော စာရင်းများ')}>
+              <IconHeart aria-hidden="true" />{favIds.length > 0 ? <span className="fav-count">{favIds.length}</span> : null}
+            </NavLink>
+            {/* ဝင်ရန် — customer ဝင်ထားလျှင် 🔔 bell + အကောင့်လင့် · မဝင်ရသေးလျှင် “ဝင်ရန်” pill တစ်လုံးတည်း
+                (/login တွင် register tab — Customer/Agent ရွေးလျှင် ရသည်) */}
+            {user && user.role === 'customer' ? (
+              <>
+                <CustomerBell />
+                <Link to="/account" className="admin-link" title={t('အကောင့်')}><IconUser /> {user.full_name || user.username}</Link>
+              </>
+            ) : (
+              <Link to="/login" className="admin-link" title={t('ဝင်ရန် (သို့) အကောင့်ဖွင့်ရန်')}><IconUser /> {t('ဝင်ရန်')}</Link>
+            )}
           </div>
+          <ThemeBar topbar />
           <button type="button" ref={menuBtnRef}
             className={`site-menu-btn ${menuOpen ? 'open' : ''}`}
             aria-label={t('မီနူး')} aria-expanded={menuOpen}
@@ -102,18 +106,21 @@ export default function SiteLayout() {
           <NavLink to="/" end className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('ပင်မ')}</NavLink>
           <NavLink to="/properties" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('အိမ်ခြံမြေများ')}</NavLink>
           <NavLink to="/knowledge" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('အသိပညာ')}</NavLink>
-          <NavLink to="/loan-calculator" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('ချေးငွေတွက်စက်')}</NavLink>
           <NavLink to="/about" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('အကြောင်း')}</NavLink>
           <NavLink to="/contact" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('ဆက်သွယ်ရန်')}</NavLink>
-          <NavLink to="/agents" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('အကျိုးဆောင်များ')}</NavLink>
-          <NavLink to="/favorites" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>❤️ {t('သိမ်းထားသော စာရင်းများ')}{favIds.length > 0 ? ` (${favIds.length})` : ''}</NavLink>
-          <div className="mobile-login">
-            <Link to="/portal/login" onClick={() => setMenuOpen(false)}>🏪 {t('Agent / Company ဝင်ရန်')}</Link>
-          </div>
+          <NavLink to="/favorites" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}><IconHeart aria-hidden="true" /> {t('သိမ်းထားသော စာရင်းများ')}{favIds.length > 0 ? ` (${favIds.length})` : ''}</NavLink>
+          {user && user.role === 'customer' ? (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 4px' }}><CustomerBell /><span className="text-sm muted">{t('အသိပေးချက်များ')}</span></div>
+              <Link to="/account" className="admin-link" onClick={() => setMenuOpen(false)}><IconUser /> {user.full_name || user.username}</Link>
+            </>
+          ) : (
+            <Link to="/login" className="admin-link" title={t('ဝင်ရန် (သို့) အကောင့်ဖွင့်ရန်')} onClick={() => setMenuOpen(false)}><IconUser /> {t('ဝင်ရန်')}</Link>
+          )}
           {/* ဘာသာစကား ပြောင်းရန် — footer မသွားရဘဲ ချက်ချင်း */}
           <div className="mobile-lang">
             {/* text node တစ်ခုတည်း — server prerender (home-shell-parts.js) နှင့် hydration ယှဉ်ရန် */}
-            <span className="mobile-lang-label">{`🌐 ${t('ဘာသာစကား')}`}</span>
+            <span className="mobile-lang-label"><IconGlobe aria-hidden="true" /> {t('ဘာသာစကား')}</span>
             <div className="mobile-lang-toggle" role="group" aria-label={t('ဘာသာစကား')}>
               <button type="button" className={lang === 'my' ? 'on' : ''}
                 aria-pressed={lang === 'my'}
@@ -134,10 +141,10 @@ export default function SiteLayout() {
       <footer className="site-foot">
         {/* ယုံကြည်စိတ်ချရမှု အချက် ၄ ခု — ကြည့်လိုက်တာနဲ့ Company ကို ယုံကြည်စိတ်ချစေရန် */}
         <div className="foot-trust">
-          <span className="ft-item"><span className="ft-ico">✅</span>{t('လိုင်စင်ရ အိမ်ခြံမြေ ဝန်ဆောင်မှု')}</span>
-          <span className="ft-item"><span className="ft-ico">📍</span>{t('မြေပုံပေါ်တွင် နေရာအတိအကျ')}</span>
-          <span className="ft-item"><span className="ft-ico">🤝</span>{t('ပွင့်လင်းသော ဈေးနှုန်း')}</span>
-          <span className="ft-item"><span className="ft-ico">⏱️</span>{t('မြန်ဆန်သော တုံ့ပြန်မှု')}</span>
+          <span className="ft-item"><span className="ft-ico"><IconShield aria-hidden="true" /></span>{t('လိုင်စင်ရ အိမ်ခြံမြေ ဝန်ဆောင်မှု')}</span>
+          <span className="ft-item"><span className="ft-ico"><IconPin aria-hidden="true" /></span>{t('မြေပုံပေါ်တွင် နေရာအတိအကျ')}</span>
+          <span className="ft-item"><span className="ft-ico"><IconMoney aria-hidden="true" /></span>{t('ပွင့်လင်းသော ဈေးနှုန်း')}</span>
+          <span className="ft-item"><span className="ft-ico"><IconClock aria-hidden="true" /></span>{t('မြန်ဆန်သော တုံ့ပြန်မှု')}</span>
         </div>
         <div className="site-foot-inner">
           <div>
@@ -157,11 +164,10 @@ export default function SiteLayout() {
             <Link to="/">{t('ပင်မ')}</Link>
             <Link to="/properties">{t('အိမ်ခြံမြေများ')}</Link>
             <Link to="/knowledge">{t('အသိပညာ')}</Link>
-            <Link to="/loan-calculator">💰 {t('ချေးငွေတွက်စက်')}</Link>
             <Link to="/about">{t('အကြောင်း')}</Link>
             <Link to="/contact">{t('ဆက်သွယ်ရန်')}</Link>
-            <Link to="/agents">🏪 {t('အကျိုးဆောင်များ')}</Link>
-            <Link to="/portal/login">🏪 Agent Portal</Link>
+            <Link to="/login"><IconAgent aria-hidden="true" /> ကုမ္ပဏီ/အကျိုးဆောင် Portal</Link>
+            <Link to="/login" className="foot-admin"><IconSettings aria-hidden="true" /> Admin</Link>
             {/* ဆိုရှယ်မီဒီယာ — Links ကော်လံအောက်တွင် (သီးခြားကော်လံ မဟုတ်) */}
             <div className="foot-social-block">
               <h2>{t('ဆိုရှယ်မီဒီယာ')}</h2>
@@ -169,7 +175,7 @@ export default function SiteLayout() {
             </div>
           </div>
           <div>
-            <h2>{`🌐 ${lang === 'my' ? 'Language' : 'ဘာသာစကား'}`}</h2>
+            <h2><IconGlobe aria-hidden="true" /> {lang === 'my' ? 'Language' : 'ဘာသာစကား'}</h2>
             <div className="lang-switch-row">
               <span className={`lang-label ${lang === 'my' ? 'on' : ''}`}>မြန်မာ</span>
               <button type="button" role="switch" aria-checked={lang === 'en'}

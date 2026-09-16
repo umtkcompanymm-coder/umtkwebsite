@@ -1,21 +1,19 @@
 // Shared DB ensure/setup logic — applies schema.sql + seeds admin/defaults.
-// Used by:
-//   1) npm run setup (setup.js) — full one-time setup incl. creating the DB
-//   2) Server boot when AUTO_SETUP=true (index.js) — idempotent, safe on every
-//      restart, so Render free tier (which does NOT support preDeployCommand)
-//      gets its schema + admin user automatically without manual Shell steps.
+// Used by: npm run setup (setup.js) — full one-time setup incl. creating the DB
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import bcrypt from 'bcryptjs';
 import { pool } from '../db.js';
+// 🔐 M-5 — seed စဉ် zip_password ကို စာဝှက်သိမ်းရန် (SETTINGS_ENCRYPTION_KEY မချိတ်ရသေးလျှင် plaintext passthrough)
+import { encryptSecret } from './secretCrypto.js';
+import { runMigrations } from '../migrations/runner.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /**
- * DB အသင့်မဖြစ်သေးချိန် (Render မှာ DB အသစ်ဖန်တီးပြီးချင်း web service deploy လုပ်သည့်အခါ DNS
- * မပေါ်သေးခြင်း — getaddrinfo ENOTFOUND ကဲ့သို့) အတွက် အချိန်ပေးစောင့်ပြီး ပြန်စမ်းသည်။
- * DB ရောက်ရှိနိုင်သည်နှင့် ချက်ချင်း ဆက်လုပ်သည် (retry များကို မစောင့်ပါ).
+ * DB ချိတ်ဆက်နိုင်ခြင်း မရှိသေးချိန် (DB provisioning/DNS နှောင့်နှေးခြင်း) အတွက်
+ * အချိန်ပေးစောင့်ပြီး ပြန်စမ်းသည်။ DB ရောက်ရှိနိုင်သည်နှင့် ချက်ချင်း ဆက်လုပ်သည်။
  * @param {number} [attempts] — စုစုပေါင်း စမ်းကြိမ် (12 × 5s ≈ 60s)
  * @param {number} [delayMs] — စမ်းကြိမ်ကြား စောင့်ချိန်
  */
@@ -42,10 +40,8 @@ export async function ensureSetup() {
   // 0) wait until the DB is reachable (provisioning race on cloud deploys)
   await waitForDb();
 
-  // 1) apply schema (idempotent)
-  const schema = fs.readFileSync(path.join(__dirname, '../schema.sql'), 'utf8');
-  await pool.query(schema);
-  console.log('✅ Schema applied');
+  // 1) apply schema via migrations (idempotent — only pending migrations run)
+  await runMigrations(pool);
 
   // 2) seed admin user if no users exist — this also marks a true first-run
   const u = await pool.query('SELECT COUNT(*)::int AS n FROM users');
@@ -57,16 +53,17 @@ export async function ensureSetup() {
       [hash]
     );
     // backup ZIP password = admin ၏ စကားဝှက် (ပထမအဆင့် — admin ပြောင်းလျှင် auth route မှ အလိုအလျောက် update)
+    // 🔐 M-5 — SETTINGS_ENCRYPTION_KEY ချိတ်ထားလျှင် စာဝှက်ပြီး သိမ်း (မချိတ်ရသေးလျှင် plaintext — backward compat)
     await pool.query(
-      `INSERT INTO settings (key, value) VALUES ('zip_password', 'admin123') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`
+      `INSERT INTO settings (key, value) VALUES ('zip_password', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+      [encryptSecret('admin123')]
     );
     console.log('✅ Admin user created → username: admin  password: admin123  (ပထမဆုံး ဝင်ပြီးနောက် password ပြောင်းရန် ဖိအားပေးမည်!)');
   }
 
   // 🔐 အားနည်းသော မူလ password (admin123) ဖြင့် ကျန်နေသော ရှိပြီးသား အကောင့်များကိုပါ အလံထောင် —
   // (ဤ fix မတိုင်ခင် ဖန်တီးထားသော admin အကောင့် — deploy ပြီးတာနဲ့ ပထမဆုံး ဝင်တာနဲ့ ပြောင်းခိုင်းသည်)
-  // bcrypt compare သည် per-user ~100ms ကြာသည် — Render free tier က restart မကြာခဏလုပ်သောကြောင့်
-  // ဤ scan ကို တစ်ကြိမ်သာ လုပ်ပြီး settings marker ဖြင့် မှတ်သည် (နောက် boot များတွင် ပြန်မလုပ်တော့)
+  // bcrypt compare သည် per-user ~100ms ကြာသည် — ဤ scan ကို တစ်ကြိမ်သာ လုပ်ပြီး settings marker ဖြင့် မှတ်သည်
   const scanDone = (await pool.query(`SELECT value FROM settings WHERE key = 'weak_password_scan_done'`)).rows[0]?.value;
   if (!scanDone) {
     const weak = await pool.query('SELECT id, password_hash FROM users');
@@ -83,10 +80,12 @@ export async function ensureSetup() {
   }
 
   // 3) settings defaults (do not overwrite existing values)
+  //    primary_color — production (www.umtkrealestate.com) တွင် သတ်မှတ်ထားသော ကုမ္ပဏီအစိမ်း #007a2d သည် မူလအရောင် —
+  //    client CSS base (--brand) နှင့် lib/theme.js DEFAULT_THEME တို့နှင့် တသမတ်တည်း
   const defaults = {
     company_name: 'UMTK Real Estate',
     tagline: 'စေတနာကောင်းလျှင် ကံကောင်းမည်',
-    primary_color: '#16a34a',
+    primary_color: '#007a2d',
     accent_color: '#ef4444',
     font_scale: '1',
     font_family: 'pyidaungsu',
@@ -100,12 +99,15 @@ export async function ensureSetup() {
   // brand_align — မူလ default ကို 'center' အဖြစ် ပြောင်းသည် (အရင်က 'left' default ဖြင့် သိမ်းထားသော
   // စာရင်းများကိုပါ center ဖြစ်စေရန် — Admin က ကိုယ်တိုင် ရွေးထားလျှင် dropdown မှ ပြန်ပြောင်းနိုင်သည်)
   await pool.query(`UPDATE settings SET value = 'center' WHERE key = 'brand_align' AND value = 'left'`);
+  // ယခင် default အရောင် (sky cyan #0284c7) ဖြင့် ကျန်နေသော DB များကိုပါ မူလအစိမ်းသို့ ပြောင်းသည် —
+  // Admin ကိုယ်တိုင် ရွေးထားသော အခြားအရောင်များကို မထိပါ (brand_align 'left' → 'center' migration နည်းတူ)
+  await pool.query(`UPDATE settings SET value = '#007a2d' WHERE key = 'primary_color' AND LOWER(value) = '#0284c7'`);
 
   // 4) sample content — announcements (banner + news) + company intro (about).
   //    Seeded ONCE per database, guarded by a settings marker, so that:
   //      · previously-deployed DBs (which predate this feature) also get the defaults, and
   //      · a user who deliberately deletes/empties announcements later is NOT re-seeded
-  //        on every server restart (Render free tier restarts on wake).
+  //        on every server restart.
   const contentMarker = (await pool.query("SELECT value FROM settings WHERE key = 'sample_content_seeded'")).rows[0]?.value;
   if (!contentMarker) {
     const ads = [

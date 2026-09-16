@@ -3,7 +3,7 @@
 //  ပြင်ပ Company/Agency/Agent အကောင့်များအတွက် —
 //  · ကိုယ့်စာရင်းများကိုသာ စီမံနိုင် (tenant isolation: owner_user_id)
 //  · တင်သည်နှင့် ချက်ချင်း ပေါ်သည် (auto-publish)
-//  · စာရင်းတင်ခြင်း လုံးဝ အခမဲ့ — အကန့်အသတ်မဲ့ (users.listing_limit မလိုအပ်)
+//  · စာရင်းတင်ခြင်း — Plan အလိုက် ကန့်သတ် (Free = ၃ ခုအထိ · Paid = အကန့်အသတ်မဲ့) · anti-spam rate-limit (၁ နာရီ/၁၀)
 // ============================================================
 import { Router } from 'express';
 import fs from 'fs';
@@ -11,12 +11,14 @@ import path from 'path';
 import { query, q1 } from '../db.js';
 import { store as rateStore } from '../lib/rateLimitStore.js';
 import { requireAuth, requireAgent } from '../middleware/auth.js';
-import { getMonetizationConfig, isEffectivelyPaid } from '../lib/monetization.js';
+import { getMonetizationConfig, isEffectivelyPaid, getPlanFeatures, getPlanFeatureValue } from '../lib/monetization.js';
 import { logActivity } from '../lib/audit.js';
 import { recordPropertyChanges } from '../lib/history.js';
 import { makePhotoThumb } from '../lib/images.js';
 import { PHOTOS_COL, COVER_POS_COL } from '../lib/media.js';
-import { upload, UPLOAD_DIR, fixMojibake, imageToDbPayload, MAX_DB_PROPERTY_PHOTO, verifyUploadContent } from '../middleware/upload.js';
+import { notifySavedSearchMatches } from '../lib/propertyAlerts.js';
+import { insertPropertyRow } from '../lib/propertyInsert.js';
+import { upload, UPLOAD_DIR, fixMojibake, imageToDbPayload, MAX_DB_PROPERTY_PHOTO, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import {
   pickProperty, applyPolygonAreas, findDuplicateProperty, dupMsg,
   applyNewLocation, applyNewOptions, applyNewAgent, syncPropertyAds,
@@ -30,17 +32,16 @@ async function ownProperty(id, userId) {
   return q1('SELECT * FROM properties WHERE id = $1 AND owner_user_id = $2', [parseInt(id, 10), userId]);
 }
 
-function isPaid(user) {
-  // paid tier — plan_until မရှိ (အကန့်အသတ်မဲ့) သို့မဟုတ် သက်တမ်း မကုန်သေးလျှင်
-  if (user.plan_tier !== 'paid') return false;
-  if (!user.plan_until) return true;
-  return new Date(user.plan_until) > new Date();
+// 💳 Plan — req.user (JWT/session) တွင် plan fields မပါ — DB မှ လတ်တလော plan fields ဖတ်ရန်
+async function planUser(req) {
+  return q1('SELECT id, plan_tier, plan_until, plan_id, listing_limit FROM users WHERE id = $1', [req.user.id]);
 }
 
 // ---------------- Profile + stats (dashboard) ----------------
 router.get('/me', async (req, res) => {
   const me = await q1('SELECT * FROM users WHERE id = $1', [req.user.id]);
   const mcfg = await getMonetizationConfig();
+  const feats = await getPlanFeatures(me, mcfg);
   const stats = await q1(
     `SELECT
        (SELECT COUNT(*)::int FROM properties WHERE owner_user_id = $1) AS total,
@@ -51,16 +52,27 @@ router.get('/me', async (req, res) => {
          WHERE p.owner_user_id = $1 AND i.status = 'new') AS new_inquiries`,
     [req.user.id]
   );
+  // 💳 Quota — listing limit enforce နှင့် အတိအကျ တူညီသော တွက်ချက်မှု (UI CTA အတွက်)
+  // (တက်ကြွသော + ရောင်းချနေသော စာရင်းများသာ ရေတွက်သည် — draft/ပိတ်ထား/ရောင်းပြီး မပါ)
+  const quotaUsed = await q1(
+    `SELECT COUNT(*)::int AS n FROM properties WHERE owner_user_id = $1 AND is_active = true AND status = 'available'`,
+    [req.user.id]
+  );
   res.json({
     user: {
       id: me.id, username: me.username, full_name: me.full_name, email: me.email,
       phone: me.phone, role: me.role, avatar: me.avatar || '', agency_name: me.agency_name || '',
+      agency_logo: me.agency_logo || '',
       agent_verified: !!me.agent_verified, plan_tier: me.plan_tier || 'free',
       plan_until: me.plan_until || null,
       listing_limit: me.listing_limit ?? 999999, created_at: me.created_at,
     },
-    paid: isPaid(me),
-    direct_contact: isEffectivelyPaid(me, mcfg),
+    paid: await isEffectivelyPaid(me, mcfg),
+    direct_contact: await isEffectivelyPaid(me, mcfg),
+    // 💳 Plan — feature entitlements (tier · label · direct_contact · listing_limit · featured_limit)
+    plan: feats,
+    // 💳 Quota — စာရင်း limit ၏ လက်ရှိအသုံးပြုမှု (UI မှာ upgrade CTA ပြရန်)
+    quota: { used: quotaUsed.n, limit: feats.listing_limit },
     monetization: { mode: mcfg.mode, free_until: mcfg.free_until, price_monthly: mcfg.price_monthly },
     stats,
   });
@@ -77,7 +89,41 @@ router.put('/me', async (req, res) => {
   params.push(req.user.id);
   const row = await q1(`UPDATE users SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING *`, params);
   await logActivity(req.user, 'agent_update_profile', 'user', req.user.id, { fields: ['full_name', 'phone', 'email', 'agency_name'].filter((f) => b[f] !== undefined) });
-  res.json({ user: { id: row.id, full_name: row.full_name, email: row.email, phone: row.phone, agency_name: row.agency_name || '', avatar: row.avatar || '' } });
+  res.json({ user: { id: row.id, full_name: row.full_name, email: row.email, phone: row.phone, agency_name: row.agency_name || '', agency_logo: row.agency_logo || '', avatar: row.avatar || '' } });
+});
+
+// 🏪 ကုမ္ပဏီ/အေဂျင်စီ Logo တင်ခြင်း — ပုံဖိုင်သာ (personal avatar နှင့် သီးသန့်)
+router.post('/me/logo', requireAgent, upload.single('file'), verifyUploadSize, verifyUploadContent, async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'ပုံဖိုင် လိုအပ်ပါသည်' });
+  if (!String(req.file.mimetype || '').startsWith('image/')) {
+    return res.status(400).json({ error: 'ပုံဖိုင် (JPG/PNG/WebP) သာ တင်နိုင်ပါသည်' });
+  }
+  const logo = `/uploads/photo/${req.file.filename}`;
+  const { data, mime } = imageToDbPayload(req.file);
+  // အဟောင်း logo ဖိုင် ဖျက် (best-effort) — orphan မကျန်စေရန်
+  const old = (await q1('SELECT agency_logo FROM users WHERE id = $1', [req.user.id]))?.agency_logo;
+  await q1('UPDATE users SET agency_logo = $1, agency_logo_data = $2, agency_logo_mime = $3 WHERE id = $4', [logo, data, mime, req.user.id]);
+  if (old && old !== logo) {
+    const m = /^\/uploads\/photo\/([^/]+)$/.exec(old);
+    if (m) { try { fs.unlinkSync(path.join(UPLOAD_DIR, 'photo', m[1])); } catch { /* ဖိုင် မရှိလျှင် ဒုက္ခမရှိ */ } }
+  }
+  await logActivity(req.user, 'update_agency_logo', 'user', req.user.id);
+  res.json({ logo });
+});
+
+// 🏪 ကုမ္ပဏီ/အေဂျင်စီ Logo ဖျက်ခြင်း
+router.delete('/me/logo', requireAgent, async (req, res) => {
+  const me = await q1('SELECT agency_logo FROM users WHERE id = $1', [req.user.id]);
+  if (!me) return res.status(404).json({ error: 'User not found' });
+  if (me.agency_logo) {
+    const m = /^\/uploads\/photo\/([^/]+)$/.exec(me.agency_logo);
+    if (m) {
+      try { fs.unlinkSync(path.join(UPLOAD_DIR, 'photo', m[1])); } catch { /* ဖိုင် မရှိလျှင် ဒုက္ခမရှိ */ }
+    }
+  }
+  await q1(`UPDATE users SET agency_logo = '', agency_logo_data = '', agency_logo_mime = '' WHERE id = $1`, [req.user.id]);
+  await logActivity(req.user, 'remove_agency_logo', 'user', req.user.id);
+  res.json({ ok: true });
 });
 
 // ---------------- Own properties ----------------
@@ -117,19 +163,30 @@ router.get('/properties/:id', async (req, res) => {
 });
 
 router.post('/properties', async (req, res) => {
-  const account = await q1('SELECT plan_tier, plan_until, listing_limit FROM users WHERE id = $1', [req.user.id]);
-  const paid = isPaid(account || {}) || account?.plan_tier === 'totally_free';
-  const total = await q1('SELECT COUNT(*)::int AS n FROM properties WHERE owner_user_id = $1', [req.user.id]);
-  // Free = စုစုပေါင်း limit မရှိ၊ တစ်နာရီ ၁၀ ခုသာ; Totally Free/Paid = post အကန့်အသတ်မရှိ
-  // စာရင်းတင်ခြင်း — Free အတွက် rate limit ကို အောက်တွင် စစ်သည်
+  // စာရင်းတင်ခြင်း — anti-spam rate-limit (၁ နာရီအတွင်း ၁၀ ခု) · အောက်တွင် Plan listing_limit လည်း စစ်သည်
   // Anti-spam: agent တစ်ဦး ၁ နာရီအတွင်း အများဆုံး ၁၀ ခုသာ (ပုံမှန် agent တွေကို မထိခိုက် — bot/flood သာ ပိတ်)
-  const rl = account?.plan_tier === 'free'
-    ? await rateStore.hit(`agent-post:${req.user.id}`, 60 * 60 * 1000, 10)
-    : { ok: true };
+  const rl = await rateStore.hit(`agent-post:${req.user.id}`, 60 * 60 * 1000, 10);
   if (!rl.ok) {
     const retryAfter = Math.max(1, Math.ceil(rl.retryAfterMs / 1000));
     res.set('Retry-After', String(retryAfter));
     return res.status(429).json({ error: `စာရင်းတင်ခြင်း များလွန်းနေပါသည် — ${Math.ceil(retryAfter / 60)} မိနစ်အကြာတွင် ပြန်ကြိုးစားပါ (anti-spam)` });
+  }
+  // 💳 Plan — စာရင်းတင်ခွင့် (listing limit) — Free = ၃ ခုအထိ · Paid = အကန့်အသတ်မဲ့
+  // (တက်ကြွသော + ရောင်းချနေသော စာရင်းများကိုသာ ရေတွက်သည် — draft/ပိတ်ထားသော/ရောင်းပြီး မပါ)
+  const mcfg = await getMonetizationConfig();
+  const planInfo = await planUser(req);
+  const listingLimit = await getPlanFeatureValue(planInfo, mcfg, 'listing_limit');
+  if (Number.isFinite(listingLimit)) {
+    const feats = await getPlanFeatures(planInfo, mcfg);
+    const cnt = await q1(
+      `SELECT COUNT(*)::int AS n FROM properties WHERE owner_user_id = $1 AND is_active = true AND status = 'available'`,
+      [req.user.id]
+    );
+    if (cnt.n >= listingLimit) {
+      return res.status(403).json({
+        error: `စာရင်း အများဆုံး ${listingLimit} ခုသာ တင်နိုင်ပါသည် (${feats.label}) — ⭐ Paid သို့ အဆင့်မြှင့်ရန် Company ကို ဆက်သွယ်ပါ သို့မဟုတ် စာရင်းဟောင်း ပိတ်/ဖျက်ပါ`,
+      });
+    }
   }
   const raw = await applyNewLocation(req, await applyNewOptions(req, await applyNewAgent(req, req.body || {})));
   const body = pickProperty(raw);
@@ -138,19 +195,11 @@ router.post('/properties', async (req, res) => {
   if (dup) return res.status(409).json({ error: dupMsg(dup) });
   // auto-publish — တင်သည်နှင့် ချက်ချင်း ပေါ်သည်
   if (body.is_active === undefined) body.is_active = true;
-  const keys = Object.keys(body);
-  const cols = [...keys, 'created_by', 'owner_user_id'];
-  const vals = [...keys.map((k) => body[k]), req.user.id, req.user.id];
-  const placeholders = vals.map((_, i) => `$${i + 1}`).join(', ');
-  const row = await q1(`INSERT INTO properties (${cols.join(', ')}) VALUES (${placeholders}) RETURNING *`, vals);
-  if (!row.code) {
-    const upd = await q1(
-      `UPDATE properties SET code = COALESCE((SELECT NULLIF(BTRIM(value), '') FROM settings WHERE key = 'code_prefix'), 'PR') || '-' || LPAD($1::text, 4, '0') WHERE id = $1 RETURNING code`,
-      [row.id]
-    );
-    if (upd) row.code = upd.code;
-  }
+  // INSERT + auto code — lib/propertyInsert.js (owner_user_id = agent ကိုယ်တိုင်)
+  const row = await insertPropertyRow(body, { createdBy: req.user.id, ownerUserId: req.user.id });
   if (body.polygon) await applyPolygonAreas(row.id, body.polygon);
+  // 🔔 Saved-search matching — စာရင်းအသစ် နှင့် ကိုက်ညီသော saved searches ရှင်များထံ in-app notification (best-effort · response မနှောင့်)
+  notifySavedSearchMatches(row).catch(() => {});
   await syncPropertyAds(req, row.id, req.body || {}, { price: row.price, currency: row.currency, agent_name: row.agent_name, agent_phone: row.agent_phone });
   await logActivity(req.user, 'agent_create_property', 'property', row.id, { code: row.code, title: row.title });
   res.status(201).json({ property: row });
@@ -185,10 +234,64 @@ router.patch('/properties/:id/active', async (req, res) => {
   const existing = await ownProperty(req.params.id, req.user.id);
   if (!existing) return res.status(404).json({ error: 'Property not found' });
   const next = req.body && typeof req.body.is_active === 'boolean' ? req.body.is_active : !existing.is_active;
+  // 💳 Plan — ပိတ်ထားသော စာရင်းကို ပြန်ဖွင့်လျှင်လည်း listing limit စစ်သည် (limit ကျော်မသွားစေရန်)
+  if (next && !existing.is_active) {
+    const mcfg = await getMonetizationConfig();
+    const planInfo = await planUser(req);
+    const listingLimit = await getPlanFeatureValue(planInfo, mcfg, 'listing_limit');
+    if (Number.isFinite(listingLimit)) {
+      const feats = await getPlanFeatures(planInfo, mcfg);
+      const cnt = await q1(
+        `SELECT COUNT(*)::int AS n FROM properties WHERE owner_user_id = $1 AND is_active = true AND status = 'available'`,
+        [req.user.id]
+      );
+      if (cnt.n >= listingLimit) {
+        return res.status(403).json({
+          error: `စာရင်း အများဆုံး ${listingLimit} ခုသာ ဖွင့်ထားနိုင်ပါသည် (${feats.label}) — စာရင်းဟောင်း ပိတ်/ဖျက်ပြီးမှ ပြန်ဖွင့်ပါ`,
+        });
+      }
+    }
+  }
   const row = await q1(`UPDATE properties SET is_active = $1, updated_at = now() WHERE id = $2 RETURNING *`, [next, existing.id]);
   await recordPropertyChanges(existing.id, existing, row, req.user);
   await logActivity(req.user, 'agent_update_property', 'property', existing.id, { code: row.code, is_active: next });
   res.json({ property: row });
+});
+
+// ⭐ ထိပ်တန်း (Featured) — ကိုယ့်စာရင်းကို featured_until သတ်မှတ်/ဖြုတ်
+// (💳 Plan — featured_limit စစ်သည် · Free = 0 → 403 · ⭐Paid = အကန့်အသတ်မဲ့ ·
+//  ရက်စွဲ ကျော်လွန်ပါက အလိုအလျောက် ပြန် normal (cron မလို — featured_until > now() စစ်သည်))
+router.post('/properties/:id/feature', async (req, res) => {
+  const existing = await ownProperty(req.params.id, req.user.id);
+  if (!existing) return res.status(404).json({ error: 'Property not found' });
+  const rawUntil = req.body?.featured_until;
+  // ဖြုတ်ရန် — null / '' / 'null' → featured ပြုတ် (limit မစစ်ပါ)
+  if (rawUntil === null || rawUntil === undefined || rawUntil === '' || String(rawUntil).toLowerCase() === 'null') {
+    await q1('UPDATE properties SET featured_until = NULL WHERE id = $1', [existing.id]);
+    await logActivity(req.user, 'agent_unfeature_property', 'property', existing.id, { code: existing.code });
+    return res.json({ ok: true, featured_until: null });
+  }
+  const until = new Date(rawUntil);
+  if (Number.isNaN(until.getTime())) return res.status(400).json({ error: 'featured_until ရက်စွဲ မမှန်ပါ' });
+  if (until <= new Date()) return res.status(400).json({ error: 'ထိပ်တန်း ရက်စွဲသည် အနာဂတ် ဖြစ်ရမည်' });
+  // 💳 Plan — featured_limit (Free = 0 → မရ · ⭐Paid = အကန့်အသတ်မဲ့)
+  const mcfg = await getMonetizationConfig();
+  const limit = await getPlanFeatureValue(await planUser(req), mcfg, 'featured_limit');
+  if (Number.isFinite(limit)) {
+    const cnt = await q1(
+      `SELECT COUNT(*)::int AS n FROM properties
+       WHERE owner_user_id = $1 AND featured_until > now() AND id <> $2`,
+      [req.user.id, existing.id]
+    );
+    if (cnt.n >= limit) {
+      return res.status(403).json({
+        error: `ထိပ်တန်း (Featured) စာရင်း အများဆုံး ${limit} ခုသာ ထားနိုင်ပါသည် — ⭐ Paid plan တွင် အကန့်အသတ်မဲ့ ရသည်`,
+      });
+    }
+  }
+  await q1('UPDATE properties SET featured_until = $1 WHERE id = $2', [until, existing.id]);
+  await logActivity(req.user, 'agent_feature_property', 'property', existing.id, { code: existing.code, featured_until: until.toISOString() });
+  res.json({ ok: true, featured_until: until });
 });
 
 router.delete('/properties/:id', async (req, res) => {
@@ -200,7 +303,7 @@ router.delete('/properties/:id', async (req, res) => {
 });
 
 // ---------------- Own media (photos/videos) ----------------
-router.post('/properties/:id/media', upload.array('files', 20), verifyUploadContent, async (req, res) => {
+router.post('/properties/:id/media', upload.array('files', 20), verifyUploadSize, verifyUploadContent, async (req, res) => {
   const prop = await ownProperty(req.params.id, req.user.id);
   if (!prop) return res.status(404).json({ error: 'Property not found' });
   if (!req.files || !req.files.length) return res.status(400).json({ error: 'No files uploaded' });

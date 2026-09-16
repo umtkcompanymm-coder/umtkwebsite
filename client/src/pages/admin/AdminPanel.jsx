@@ -9,7 +9,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { can, PERMISSION_GROUPS, PERM_LABELS } from '../../lib/permissions.js';
 import { extractColorsFromImage, loadImage, PRESET_THEMES, DEFAULT_THEME, isHex, applyThemeVars, deriveShades } from '../../lib/theme.js';
 import { FONT_STACKS, useSettings } from '../../context/SettingsContext.jsx';
-import { mergeDropdowns, CURRENCIES } from '../../components/Labels.jsx';
+import { mergeDropdowns } from '../../components/Labels.jsx';
 import { IconPlus, IconEdit, IconTrash, IconShield, IconMail, IconGlobe, IconPin, IconUsers, IconPalette, IconBackup, IconClock } from '../../components/Icons.jsx';
 import ListEditor from '../../components/ListEditor.jsx';
 import SocialLinks from '../../components/SocialLinks.jsx';
@@ -19,6 +19,7 @@ import UserAvatar from '../../components/UserAvatar.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { myanmarOnly } from '../../lib/myanmarText.js';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 // Full admin settings payload ဖြစ်မဖြစ် — server က admin (token ပါ) အား SMTP/notify_email ကဲ့သို့
 // admin-သာ fields အကုန်ပါသော full payload ကိုသာ ပေးသည် (public cache / brand cache တွင် မပါ)
@@ -31,7 +32,6 @@ const isFullSettings = (s) => !!s && typeof s === 'object' && ('smtp_enabled' in
 // (ကြော်ငြာများ + အသိပညာကို sidebar "Website" အဖွဲ့သို့ ရွှေ့ထားသည် — Announcements.jsx / Knowledge.jsx)
 const ADMIN_TABS = [
   { key: 'users', label: 'User များ', icon: <IconShield />, perm: 'users.manage' },
-  { key: 'accounts', label: 'Company/Agent Plans', icon: <IconGlobe />, perm: 'users.manage' },
   { key: 'groups', label: 'User အဖွဲ့များ', icon: <IconUsers />, perm: 'groups.manage' },
   { key: 'email', label: 'အီးမေးလ် အသိပေးချက်', icon: <IconMail />, perm: 'settings.manage' },
   { key: 'units', label: 'Unit စာရင်းများ', icon: '📋', perm: 'settings.manage' },
@@ -45,8 +45,20 @@ export default function AdminPanel() {
   const { user } = useAuth();
   const perms = user?.permissions || [];
   const tabs = ADMIN_TABS.filter((t) => !t.perm || can(perms, t.perm));
-  const [tab, setTab] = useState(tabs[0]?.key || 'users');
-  const [accountMode, setAccountMode] = useState('list');
+  // ?tab=email ကဲ့သို့ deep link (API Keys hub မှ ညွှန်သည်) — ခွင့်မရှိသော/မမှန်သော tab ဖြစ်လျှင် ပထမ tab
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [tab, setTab] = useState(() => {
+    const w = searchParams.get('tab');
+    return tabs.some((x) => x.key === w) ? w : (tabs[0]?.key || 'users');
+  });
+  // tab ပြောင်းတိုင်း ?tab= ကို အမှန်အတိုင်း ထားသည် — refresh လုပ်လျှင် မှန်သော tab ပြန်ရောက်ရန်
+  // (deep link /app/admin?tab=email ကဲ့သို့ လင့်များ အလုပ်လုပ်သည်)
+  const pickTab = (k) => {
+    setTab(k);
+    const n = new URLSearchParams(searchParams);
+    n.set('tab', k);
+    setSearchParams(n, { replace: true });
+  };
   return (
     <div>
       <div className="row-between mb-4">
@@ -57,11 +69,10 @@ export default function AdminPanel() {
       </div>
       <div className="tabs">
         {tabs.map((t) => (
-          <button key={t.key} className={`tab ${tab === t.key ? 'active' : ''}`} onClick={() => setTab(t.key)}>{t.icon} {tr(t.label)}</button>
+          <button key={t.key} className={`tab ${tab === t.key ? 'active' : ''}`} onClick={() => pickTab(t.key)}>{t.icon} {tr(t.label)}</button>
         ))}
       </div>
       {tab === 'users' && <UsersTab />}
-      {tab === 'accounts' && <CompanyAccountsTab mode={accountMode} onModeChange={setAccountMode} />}
       {tab === 'groups' && <GroupsTab />}
       {tab === 'email' && <EmailSettingsTab />}
       {tab === 'units' && <UnitSettingsTab />}
@@ -70,111 +81,6 @@ export default function AdminPanel() {
       {tab === 'alerts' && <AlertsTab />}
     </div>
   );
-}
-
-/* ---------------- Company / Agent account management ---------------- */
-function CompanyAccountsTab({ mode, onModeChange }) {
-  const { t } = useLang();
-  const { toast } = useToast();
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [limitUser, setLimitUser] = useState(null);
-  const [selected, setSelected] = useState(null);
-  const load = useCallback(async () => {
-    try {
-      const res = await api.get('/api/admin/users');
-      setItems((res.items || []).filter((u) => u.role === 'agent'));
-    } catch (e) { toast(e.message, 'error'); }
-    finally { setLoading(false); }
-  }, [toast]);
-  useEffect(() => { load(); }, [load]);
-  const update = async (u, body, message) => {
-    try { await api.put(`/api/admin/users/${u.id}`, body); toast(message); load(); }
-    catch (e) { toast(e.message, 'error'); }
-  };
-  if (loading) return <PageSkeleton />;
-  if (mode === 'detail' && selected) return <AccountDetailModal user={selected} onClose={() => onModeChange('list')} onSaved={() => { onModeChange('list'); load(); }} inline />;
-  return (
-    <div className="card card-pad">
-        <div className="row-between" style={{ marginBottom: 14, gap: 10, flexWrap: 'wrap' }}>
-        <div>
-          <div className="card-title" style={{ margin: 0 }}>🏢 {t('Company/Agent အကောင့်များ')} ({items.length})</div>
-          <div className="muted text-sm">{t('အကောင့်ဖွင့်ထားသူများကို စီမံခြင်း၊ လစဉ်ကြေး Plan၊ သက်တမ်းနှင့် အသုံးပြုခွင့် သတ်မှတ်ခြင်း')}</div>
-        </div>
-        <button className="btn btn-outline btn-sm" onClick={load}>🔄 {t('ပြန်စစ်မည်')}</button>
-      </div>
-      {!items.length ? <div className="empty">{t('Company/Agent အကောင့် မရှိသေးပါ')}</div> : (
-        <div className="table-wrap"><div className="table-scroll"><table className="data-table">
-          <thead><tr><th>{t('အကောင့်')}</th><th>{t('အီးမေးလ် / ဖုန်း')}</th><th>{t('Plan')}</th><th>{t('စာရင်း Limit')}</th><th>{t('အခြေအနေ')}</th><th>{t('လုပ်ဆောင်ချက်')}</th></tr></thead>
-          <tbody>{items.map((u) => {
-            const paid = u.plan_tier === 'paid' && (!u.plan_until || new Date(u.plan_until) > new Date());
-            return <tr key={u.id}>
-              <td><button type="button" className="account-name-cell btn btn-ghost" onClick={() => { setSelected(u); onModeChange('detail'); }}><span className="bold">{u.full_name || u.username}</span><span className="text-xs muted">@{u.username}</span><span className="account-manage-link">အသေးစိတ် စီမံရန် →</span></button></td>
-              <td className="text-sm">{u.email || '—'}{u.phone ? ` · ${u.phone}` : ''}</td>
-              <td><span className="badge" style={{ background: paid ? '#fef3c7' : 'var(--surface-2)', color: paid ? '#92400e' : 'var(--text-2)' }}>{paid ? '⭐ Paid' : 'Free'}</span><div className="text-xs muted">{u.plan_until ? String(u.plan_until).slice(0, 10) : t('သက်တမ်းမကုန်')}</div></td>
-              <td><span className="bold">{u.listing_limit ?? '—'}</span> {t('ခု')}</td>
-              <td><span className={`badge ${u.active ? 'badge-available' : 'badge-cancelled'}`}>{u.active ? t('ဖွင့်ထား') : t('ပိတ်ထား')}</span></td>
-              <td><div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                <button className="btn btn-sm btn-outline" onClick={() => update(u, { active: !u.active }, u.active ? t('အကောင့် ပိတ်ပြီးပါပြီ') : t('အကောင့် ဖွင့်ပြီးပါပြီ'))}>{u.active ? t('ပိတ်မည်') : t('ဖွင့်မည်')}</button>
-                <button className="btn btn-sm btn-outline" onClick={() => update(u, { plan_tier: paid ? 'free' : 'paid', plan_until: paid ? null : new Date(Date.now() + 30 * 86400000).toISOString() }, t('Plan သိမ်းပြီးပါပြီ'))}>{paid ? 'Free' : '⭐ Paid 30d'}</button>
-                <button className="btn btn-sm btn-outline" onClick={() => setLimitUser(u)}>{t('Limit')}</button>
-              </div></td>
-            </tr>;
-          })}</tbody>
-        </table></div></div>
-      )}
-      <LimitModal user={limitUser} onClose={() => setLimitUser(null)} onSaved={() => { setLimitUser(null); load(); }} />
-    </div>
-  );
-}
-
-function AccountDetailModal({ user, onClose, onSaved, inline = false }) {
-  const { t } = useLang();
-  const { toast } = useToast();
-  const [plan, setPlan] = useState('free');
-  const [until, setUntil] = useState('');
-  const [limit, setLimit] = useState('5');
-  const [ads, setAds] = useState(false);
-  const [direct, setDirect] = useState(false);
-  useEffect(() => { if (user) { setPlan(user.plan_tier || 'free'); setUntil(user.plan_until ? String(user.plan_until).slice(0, 10) : ''); setLimit(String(user.listing_limit ?? 5)); setAds(['totally_free', 'paid'].includes(user.plan_tier)); setDirect(['totally_free', 'paid'].includes(user.plan_tier)); } }, [user]);
-  if (!user) return null;
-  const save = async () => {
-    if (!/^\\d+$/.test(limit)) { toast(t('စာရင်း Limit ကို ဂဏန်းဖြင့် ထည့်ပါ'), 'warning'); return; }
-    try { await api.put(`/api/admin/users/${user.id}`, { plan_tier: plan, plan_until: until || null, listing_limit: Number(limit) }); toast(t('Subscription Plan သိမ်းပြီးပါပြီ')); onSaved(); }
-    catch (e) { toast(e.message, 'error'); }
-  };
-  if (inline) return <div className="card card-pad"><div className="row-between" style={{ gap: 12, marginBottom: 16 }}><div><h2 style={{ margin: 0 }}>🏢 {user.full_name || user.username}</h2><div className="muted text-sm">{t('Company/Agent အကောင့် အသေးစိတ် စီမံရန်')}</div></div><button className="btn btn-ghost" onClick={onClose}>← {t('စာရင်းသို့ ပြန်')}</button></div><div className="hint" style={{ marginBottom: 14 }}>{t('ဤ Company/Agent အကောင့်တစ်ခုလုံးကို ဒီနေရာမှ စီမံနိုင်ပါသည်')}</div><div className="grid grid-2"><div><div className="text-xs muted">{t('Username')}</div><div className="bold">@{user.username}</div></div><div><div className="text-xs muted">{t('Email')}</div><div className="bold">{user.email || '—'}</div></div><div className="field"><label>{t('Subscription Plan')}</label><select className="select" value={plan} onChange={(e) => setPlan(e.target.value)}><option value="free">Free — Unlimited total / 1 hour 10 posts</option><option value="totally_free">Totally Free — All features</option><option value="paid">Paid — All features</option></select></div><div className="field"><label>{t('Plan သက်တမ်းကုန်ဆုံးရက်')}</label><input className="input" type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></div><div className="field"><label>{t('Post တင်ခွင့် Limit')}</label><input className="input" type="number" min="0" value={limit} onChange={(e) => setLimit(e.target.value)} /></div><div><div className="text-xs muted">{t('လက်ရှိအခြေအနေ')}</div><div className="bold">{user.active ? t('ဖွင့်ထား') : t('ပိတ်ထား')}</div></div></div><div className="card" style={{ padding: 14, marginTop: 16 }}><div className="bold">Feature Controls</div><label className="row" style={{ gap: 8, marginTop: 10 }}><input type="checkbox" checked={ads} onChange={(e) => setAds(e.target.checked)} /> {t('ကြော်ငြာတင်ခွင့်')}</label><label className="row" style={{ gap: 8, marginTop: 8 }}><input type="checkbox" checked={direct} onChange={(e) => setDirect(e.target.checked)} /> {t('ဖောက်သည်နှင့် တိုက်ရိုက်ဆက်သွယ်ခွင့်')}</label></div>    <div className="hint" style={{ marginTop: 16 }}>{t('Payment မှတ်တမ်းနှင့် Plan သက်တမ်းကို ဤ Account နှင့်အတူ စီမံနိုင်ပါသည်')}</div><div className="row" style={{ justifyContent: 'flex-end', marginTop: 16 }}><button className="btn btn-primary" onClick={save}>{t('သိမ်းမည်')}</button></div></div>;
-  return <Modal open onClose={onClose} title={`🏢 ${user.full_name || user.username}`} size="lg"
-    footer={<div className="row"><button className="btn btn-ghost" onClick={onClose}>{t('ပိတ်မည်')}</button><button className="btn btn-primary" onClick={save}>{t('သိမ်းမည်')}</button></div>}>
-    <div className="hint" style={{ marginBottom: 14 }}>{t('ဤ Company/Agent အကောင့်တစ်ခုလုံးကို ဒီနေရာမှ စီမံနိုင်ပါသည်')}</div>
-    <div className="grid grid-2">
-      <div><div className="text-xs muted">{t('Username')}</div><div className="bold">@{user.username}</div></div>
-      <div><div className="text-xs muted">{t('Email')}</div><div className="bold">{user.email || '—'}</div></div>
-      <div><div className="text-xs muted">{t('အခြေအနေ')}</div><div className="bold">{user.active ? t('ဖွင့်ထား') : t('ပိတ်ထား')}</div></div>
-      <div><div className="text-xs muted">{t('Plan')}</div><div className="bold">{user.plan_tier === 'paid' ? '⭐ Paid' : 'Free'}</div></div>
-      <div><div className="text-xs muted">{t('သက်တမ်း')}</div><div className="bold">{user.plan_until ? String(user.plan_until).slice(0, 10) : t('သက်တမ်းမကုန်')}</div></div>
-    </div>
-    <div className="hint" style={{ marginTop: 12 }}>{t('Payment မှတ်တမ်းနှင့် အသေးစိတ် Plan များကို ဤ Account detail အောက်တွင် စီမံနိုင်ပါသည်')}</div>
-
-  </Modal>;
-}
-
-function LimitModal({ user, onClose, onSaved }) {
-  const { t } = useLang();
-  const { toast } = useToast();
-  const [value, setValue] = useState('5');
-  useEffect(() => { if (user) setValue(String(user.listing_limit ?? 5)); }, [user]);
-  if (!user) return null;
-  const save = async () => {
-    if (!/^\\d+$/.test(value)) { toast(t('ဂဏန်းဖြင့်သာ ထည့်ပါ'), 'warning'); return; }
-    try { await api.put(`/api/admin/users/${user.id}`, { listing_limit: Number(value) }); toast(t('စာရင်း Limit သိမ်းပြီးပါပြီ')); onSaved(); }
-    catch (e) { toast(e.message, 'error'); }
-  };
-  return <Modal open onClose={onClose} title={`📋 ${t('စာရင်း Limit')} — ${user.full_name || user.username}`} size="sm"
-    footer={<div className="row"><button className="btn btn-ghost" onClick={onClose}>{t('ပိတ်မည်')}</button><button className="btn btn-primary" onClick={save}>{t('သိမ်းမည်')}</button></div>}>
-    <div className="field"><label>{t('စာရင်း Limit အရေအတွက်')}</label><input className="input" type="number" min="0" step="1" value={value} onChange={(e) => setValue(e.target.value)} autoFocus /></div>
-    <div className="hint">{t('ဤ Company/Agent အကောင့် တင်နိုင်သော အိမ်ခြံမြေစာရင်း အများဆုံးအရေအတွက်')}</div>
-  </Modal>;
 }
 
 /* ---------------- Property Alerts (Website မှ စာရင်းသွင်းသူများ) ---------------- */
@@ -241,13 +147,12 @@ function UsersTab() {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState(null);
   const [resetUser, setResetUser] = useState(null);
-  const [planUser, setPlanUser] = useState(null);
+  const [planUser, setPlanUser] = useState(null); // 💳 Agent plan (paid/free) သတ်မှတ်ရန်
 
   const load = useCallback(async () => {
     try {
       const u = await api.get('/api/admin/users');
-      // User tab သည် internal staff/user များသာ — Company/Agent များကို သီးခြား tab တွင် စီမံသည်
-      setUsers((u.items || []).filter((item) => item.role !== 'agent'));
+      setUsers(u.items);
     }
     catch (e) { toast(e.message, 'error'); }
     // အဖွဲ့စာရင်း — users.manage သာရှိပြီး groups.manage မရှိသူများအတွက် ချို့ယွင်းမှု မဖြစ်စေရန် သီးခြားခေါ်သည် (မရလျှင် ဗလာဖြင့်ထား)
@@ -257,11 +162,6 @@ function UsersTab() {
 
   const toggleActive = async (u) => {
     try { await api.put(`/api/admin/users/${u.id}`, { active: !u.active }); toast(u.active ? t('အကောင့် ပိတ်ပြီးပါပြီ') : t('အကောင့် ဖွင့်ပြီးပါပြီ')); load(); }
-    catch (e) { toast(e.message, 'error'); }
-  };
-  // ✔️ Verified အမှတ်အသား — ပြင်ပ Agent အကောင့်ကို အတည်ပြုလျှင် public profile/စာရင်းများတွင် ✔️ ပြသည်
-  const toggleVerify = async (u) => {
-    try { await api.put(`/api/admin/users/${u.id}`, { agent_verified: !u.agent_verified }); toast(u.agent_verified ? t('Verified ဖြုတ်ပြီးပါပြီ') : t('✔️ Verified ပေးပြီးပါပြီ')); load(); }
     catch (e) { toast(e.message, 'error'); }
   };
   const del = async (u) => {
@@ -279,6 +179,7 @@ function UsersTab() {
         </div>
         <button className="btn btn-primary btn-sm" onClick={() => { setEditing(null); setShowForm(true); }}><IconPlus />{t('User အသစ်')}</button>
       </div>
+      <div className="hint" style={{ marginBottom: 10 }}>💡 {t('Company/Agent Portal အကောင့်များကို အကျိုးဆောင်/Portal module → အကောင့်စီမံခန့်ခွဲမှု တွင် သီးခြား စီမံပါ — ဤစာရင်းတွင် WebOwner ၏ Admin/Staff အကောင့်များသာ ပါဝင်သည်')}</div>
       <div className="table-wrap">
         <div className="table-scroll">
           <table className="data-table">
@@ -293,7 +194,7 @@ function UsersTab() {
               <th style={{ minWidth: colWidths[6] }}>{t('လုပ်ဆောင်ချက်')}<ResizeHandle idx={6} onResize={startResize} /></th>
             </tr></thead>
             <tbody>
-              {users.map((u) => (
+              {users.filter((u) => u.role !== 'agent').map((u) => (
                 <tr key={u.id}>
                   <td>
                     <div className="row" style={{ gap: 10 }}>
@@ -308,12 +209,9 @@ function UsersTab() {
                     <div className="col" style={{ gap: 3, alignItems: 'flex-start' }}>
                       <span className={`badge badge-${u.role}`}>{ROLE_LABELS[u.role] || u.role}</span>
                       {u.role === 'agent' && (
-                        <>
-                          {u.plan_tier === 'paid' && (!u.plan_until || new Date(u.plan_until) > new Date())
-                            ? <span className="badge" style={{ background: '#fef3c7', color: '#92400e' }}>⭐ Paid{u.plan_until ? ` · ${String(u.plan_until).slice(0, 10)}` : ''}</span>
-                            : <span className="badge" style={{ background: 'var(--surface-2)', color: 'var(--text-2)' }}>Free</span>}
-                          {u.agent_verified && <span className="badge" style={{ background: '#dcfce7', color: '#166534' }}>✔️ {t('Verified')}</span>}
-                        </>
+                        u.plan_tier === 'paid' && (!u.plan_until || new Date(u.plan_until) > new Date())
+                          ? <span className="badge" style={{ background: '#fef3c7', color: '#92400e' }}>⭐ Paid{u.plan_until ? ` · ${String(u.plan_until).slice(0, 10)}` : ''}</span>
+                          : <span className="badge" style={{ background: 'var(--surface-2)', color: 'var(--text-2)' }}>Free</span>
                       )}
                     </div>
                   </td>
@@ -323,14 +221,7 @@ function UsersTab() {
                   <td><span className={`badge ${u.active ? 'badge-available' : 'badge-cancelled'}`}>{u.active ? t('ဖွင့်ထား') : t('ပိတ်ထား')}</span></td>
                   <td>
                     <div className="row" style={{ gap: 5 }}>
-                      {u.role === 'agent' && (
-                        <>
-                          <button className="btn btn-sm btn-outline" onClick={() => toggleVerify(u)} title={t('ပြင်ပ Agent ကို အတည်ပြုချက် ✔️ ပေး/ဖြုတ်')}>
-                            {u.agent_verified ? '✔️ ' + t('ဖြုတ်မည်') : '✔️ ' + t('Verify')}
-                          </button>
-                          <button className="btn btn-sm btn-outline" onClick={() => setPlanUser(u)}>💳 Plan</button>
-                        </>
-                      )}
+                      {u.role === 'agent' && <button className="btn btn-sm btn-outline" onClick={() => setPlanUser(u)}>💳 Plan</button>}
                       <button className="btn btn-sm btn-outline" onClick={() => setResetUser(u)}>{t('စကားဝှက်ပြန်')}</button>
                       <button className="icon-btn" onClick={() => { setEditing(u); setShowForm(true); }}><IconEdit /></button>
                       <button className="icon-btn danger" onClick={() => del(u)} disabled={me?.id === u.id}><IconTrash /></button>
@@ -352,44 +243,125 @@ function UsersTab() {
 
 // Monetization — Agent အကောင့်၏ လစဉ်ကြေးအစီအစဉ်ကို Admin မှ သတ်မှတ်ရန်
 // (ငွေပေးချေမှု gateway မချိတ်ရသေးခင်အထိ — paid ဖြစ်ရန် ဤနေရာမှ သတ်မှတ်ပေးသည်)
-function PlanModal({ user, onClose, onSaved }) {
+export function PlanModal({ user, onClose, onSaved }) {
   const { t } = useLang();
   const { toast } = useToast();
-  const [form, setForm] = useState({ plan_tier: 'free', plan_until: '' });
+  const [plans, setPlans] = useState([]);
+  const [form, setForm] = useState({ plan_id: '', plan_until: '', listing_limit: '' });
+  // ⚙️ စနစ်အဆင့် monetization ပုံစံ (free/trial/paid) — Plan သတ်မှတ်ချက်နှင့် ဆက်စပ်မှုကို ပြရန်
+  const [mcfg, setMcfg] = useState(null);
   useEffect(() => {
     if (user) {
       const until = user.plan_until ? String(user.plan_until).slice(0, 10) : '';
-      setForm({ plan_tier: user.plan_tier || 'free', plan_until: until });
+      // listing_limit — 999999 (default) = Plan အတိုင်း auto · အခြားဂဏန်း = ကိုယ်တိုင် သတ်မှတ်
+      const manual = user.listing_limit !== undefined && user.listing_limit !== null && Number(user.listing_limit) !== 999999 ? String(user.listing_limit) : '';
+      setForm({ plan_id: user.plan_id ? String(user.plan_id) : '', plan_until: until, listing_limit: manual });
+      api.get('/api/admin/plans').then((r) => setPlans(r.items || [])).catch(() => setPlans([]));
+      api.get('/api/settings').then((r) => {
+        const s = r.settings || {};
+        setMcfg({ mode: s.monetization_mode || 'free', free_until: s.monetization_free_until || '' });
+      }).catch(() => setMcfg(null));
     }
   }, [user]);
   if (!user) return null;
+  // စနစ်ပုံစံ free / trial ကာလအတွင်း — free-plan (ချိတ်မထားသော) အကောင့်များသာ အခမဲ့ (unlimited)
+  // (server monetization.js အတိုင်း — Plan ချိတ်ထားသူများတွင် ချက်ချင်း သက်ရောက်သည်)
+  const sysGrantsAllPaid = !!mcfg && (mcfg.mode === 'free'
+    || (mcfg.mode === 'trial' && (!mcfg.free_until || new Date() < new Date(mcfg.free_until))));
+  const selPlan = plans.find((p) => String(p.id) === String(form.plan_id)) || null;
+  // ရွေးထားသော Plan သည် paid/custom ဆိုလျှင် mode မရွေး ချက်ချင်း သက်ရောက်သည် —
+  // free-plan ရွေးထားပြီး mode=free ဖြစ်မှသာ "သက်ရောက်မှု မရှိ" သတိပေးချက် ပြသည်
+  const selIsPaid = !!selPlan && (selPlan.key !== 'free' || selPlan.features?.direct_contact === true);
+  const planNoEffect = sysGrantsAllPaid && !selIsPaid;
   const submit = async () => {
     try {
-      await api.put(`/api/admin/users/${user.id}`, { plan_tier: form.plan_tier, plan_until: form.plan_until || null });
+      await api.put(`/api/admin/users/${user.id}`, {
+        plan_id: form.plan_id ? parseInt(form.plan_id, 10) : null,
+        plan_until: form.plan_until || null,
+        listing_limit: form.listing_limit === '' ? 999999 : parseInt(form.listing_limit, 10),
+      });
       toast(t('Plan သိမ်းပြီးပါပြီ'));
       onSaved();
     } catch (e) { toast(e.message, 'error'); }
   };
+  const fmtPlanLimit = (v) => (v === Infinity || v === null || v === undefined || v === '' ? t('အကန့်အသတ်မဲ့') : v);
   return (
     <Modal open={!!user} onClose={onClose} title={`💳 Plan — ${user.full_name || user.username}`}
       footer={<div className="row"><button className="btn btn-ghost" onClick={onClose}>{t('ပိတ်မည်')}</button><button className="btn btn-primary" onClick={submit}>{t('သိမ်းမည်')}</button></div>}>
       <div className="field">
         <label>{t('Plan အဆင့်')}</label>
-        <select className="select" value={form.plan_tier} onChange={(e) => setForm({ ...form, plan_tier: e.target.value })}>
-          <option value="free">Free — {t('Company မှတဆင့်သာ ဆက်သွယ်နိုင်')}</option>
-          <option value="paid">⭐ Paid — {t('ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်')}</option>
+        <select className="select" value={form.plan_id} onChange={(e) => setForm({ ...form, plan_id: e.target.value })}>
+          {(plans || []).map((p) => (
+            <option key={p.id} value={p.id}>{p.label}{Number(p.price_monthly) > 0 ? ` — ${p.price_monthly}` : ''}{p.is_default ? ` (${t('မူလ')})` : ''}</option>
+          ))}
         </select>
+        <div className="hint" style={{ marginTop: 8 }}>
+          {selPlan
+            ? `${selPlan.label} — ${selPlan.features?.direct_contact ? t('ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်') : t('Company မှတဆင့်သာ ဆက်သွယ်နိုင်')} · ${t('စာရင်း')}: ${fmtPlanLimit(selPlan.features?.listing_limit)} · ${t('Featured')}: ${fmtPlanLimit(selPlan.features?.featured_limit)}`
+            : t('Plan မရှိသေးပါ — 💳 Plan များ စီမံရန် မှ ဖန်တီးပါ')}
+        </div>
       </div>
       <div className="field">
         <label>{t('သက်တမ်း ဆုံးမည့်ရက် (ဗလာထားလျှင် အကန့်အသတ်မဲ့)')}</label>
         <input className="input" type="date" value={form.plan_until} onChange={(e) => setForm({ ...form, plan_until: e.target.value })} />
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+          {[{ label: t('၁ လ'), months: 1 }, { label: t('၃ လ'), months: 3 }, { label: t('၆ လ'), months: 6 }, { label: t('၁ နှစ်'), months: 12 }].map((pr) => {
+            const d = new Date();
+            d.setMonth(d.getMonth() + pr.months);
+            const val = d.toISOString().slice(0, 10);
+            const active = form.plan_until === val;
+            return (
+              <button key={pr.months} type="button" className={`pill${active ? ' active' : ''}`}
+                onClick={() => setForm({ ...form, plan_until: val })}
+                title={`${pr.label} → ${val}`}>
+                ⏱ {pr.label}
+              </button>
+            );
+          })}
+          {form.plan_until && (
+            <button type="button" className="pill" onClick={() => setForm({ ...form, plan_until: '' })}>✕ {t('ရှင်းမည်')}</button>
+          )}
+        </div>
+        <div className="hint" style={{ marginTop: 6 }}>{t('အမြန်ရွေးချယ်မှုများ — ခလုတ်နှိပ်ရုံဖြင့် ယနေ့မှ လ/နှစ် အကြာ ရက်စွဲ သတ်မှတ်သည် · ပြက္ခဒိန်မှ လိုသလို ပြန်ပြင်လို့လည်း ရသည်')}</div>
       </div>
+      <div className="field">
+        <label>{t('စာရင်း Limit (ကိုယ်တိုင်)')}</label>
+        <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+          <input className="input mono" type="number" min="0" style={{ maxWidth: 130 }} value={form.listing_limit}
+            onChange={(e) => setForm({ ...form, listing_limit: e.target.value })} placeholder={t('Plan အတိုင်း')} aria-label={t('စာရင်း Limit')} />
+          <span className="text-sm muted">
+            {form.listing_limit === ''
+              ? t('Plan အတိုင်း (Free=၃ · ⭐Paid=အကန့်အသတ်မဲ့)')
+              : t('ကိုယ်တိုင် သတ်မှတ်ထားသည်')}
+          </span>
+        </div>
+        <div className="hint">{t('ဗလာထားပါက Plan အတိုင်း (Free=၃ · Paid=အကန့်အသတ်မဲ့) — ဂဏန်းထည့်ပါက ထိုအကောင့်အတွက် အများဆုံး တက်ကြွစာရင်း အရေအတွက် သတ်မှတ်သည် (Plan ကို ကျော်လွှားနိုင်)')}</div>
+      </div>
+      {mcfg && (
+        <div className="hint" style={{ marginTop: 8, padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface-2, #f8fafc)' }}>
+          <div>
+            ⚙️ {t('စနစ် ငွေကောက်ခံမှုပုံစံ')}:{' '}
+            <b>{mcfg.mode === 'paid' ? t('လစဉ်ကြေးစနစ် (Paid)') : mcfg.mode === 'trial'
+              ? `${t('အခမဲ့ကာလ')}${mcfg.free_until ? ` — ${String(mcfg.free_until).slice(0, 10)} အထိ` : ''}`
+              : t('လုံးဝ အခမဲ့')}</b>
+          </div>
+          {planNoEffect ? (
+            <div style={{ marginTop: 6, color: '#b45309' }}>
+              ⚠️ {t('Free mode တွင် free-plan အကောင့်များ အကန့်အသတ်မဲ့ (unlimited) — ဤ Plan (Free) ကို လောလောဆယ် သက်ရောက်မှု မရှိပါ · "လစဉ်ကြေးစနစ်" သို့ ပြောင်းမှသာ ကန့်သတ်ချက်များ သက်ရောက်မည်')}
+            </div>
+          ) : (
+            <div style={{ marginTop: 6, color: '#166534' }}>
+              ✅ {t('ဤ Plan သည် ချက်ချင်း သက်ရောက်သည် — mode မရွေး ထိုအကောင့်တွင် enforce ပါမည်')}
+            </div>
+          )}
+        </div>
+      )}
       <div className="hint">{t('ဤရက်ကျော်လွန်ပါက agent သည် Free သို့ ပြန်ကျပြီး မေးမြန်းချက်များကို Company မှတဆင့်သာ လက်ခံရတော့မည် — သက်တမ်းတိုးရန် ဤနေရာမှ ရက်အသစ် သတ်မှတ်ပါ')}</div>
     </Modal>
   );
 }
 
-function UserFormModal({ open, onClose, editing, groups, onSaved }) {
+export function UserFormModal({ open, onClose, editing, groups, onSaved }) {
   const { t } = useLang();
   const { toast } = useToast();
   const [form, setForm] = useState({ username: '', full_name: '', email: '', phone: '', role: 'staff', group_id: '', permissions: [], active: true, password: '' });
@@ -591,7 +563,7 @@ function GroupFormModal({ open, onClose, editing, onSaved }) {
   );
 }
 
-function ResetModal({ user, onClose }) {
+export function ResetModal({ user, onClose }) {
   const { t } = useLang();
   const { toast } = useToast();
   const [pw, setPw] = useState('');
@@ -610,6 +582,61 @@ function ResetModal({ user, onClose }) {
 
 /* ---------------- Brand (Logo & Company) / Settings (Units & Dropdowns) ---------------- */
 // BrandTab နဲ့ SettingsTab နှစ်ခုလုံး အတူတူ form/actions ကို သုံးကြသည်
+// ⚠️ OTP မရနိုင်သော အကောင့်များ — Admin သတိပေးချက်
+// otp_enabled ဖွင့်ထားချိန်တွင် code ပို့စရာ လမ်း မရှိသော အကောင့်များသည် OTP မမေးဘဲ (စကားဝှက်ဖြင့်သာ) ဝင်ခွင့်ရသည် —
+// ဒါကို ဖုံးထားမနေဘဲ ဤနေရာတွင် စာရင်းနှင့်တကွ ပြသည် (မူလက user ဘက်တွင် 400 dead-end error ဖြင့်သာ သိနိုင်ခဲ့သည်)
+function OtpChannelWarning({ enabled }) {
+  const { t } = useLang();
+  const [info, setInfo] = useState(null);
+  const [showList, setShowList] = useState(false);
+  useEffect(() => {
+    if (!enabled) { setInfo(null); return; }
+    let alive = true;
+    api.get('/api/admin/otp-channel-audit')
+      .then((d) => { if (alive) setInfo(d); })
+      .catch(() => { if (alive) setInfo(null); });
+    return () => { alive = false; };
+  }, [enabled]);
+  if (!enabled || !info || !info.at_risk_count) return null;
+  const ch = info.channels || {};
+  const noChannel = (info.at_risk || []).filter((u) => u.skip_reason === 'no_delivery_channel');
+  const roleExempt = (info.at_risk || []).filter((u) => String(u.skip_reason).startsWith('role:'));
+  return (
+    <div style={{ gridColumn: '1 / -1', marginTop: 10, background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', borderRadius: 10, padding: '10px 14px' }}>
+      <b>⚠️ {t('OTP မမေးဘဲ ဝင်ခွင့်ရသော အကောင့်')} — {info.at_risk_count} {t('ခု')}</b>
+      <div className="hint" style={{ marginTop: 6, color: 'inherit' }}>
+        {t('လမ်းကြောင်း အခြေအနေ')}: Email {ch.email ? '✅' : '✕'} · SMS {ch.sms ? '✅' : '✕'} · Telegram {ch.telegram ? '✅' : '✕'}
+        {' · '}
+        {noChannel.length > 0 && <>{t('code ပို့နိုင်သော လမ်း မရှိသော အကောင့်')} <b>{noChannel.length}</b>{t(' ခု — email/ဖုန်း ထည့်ပေးပါ (သို့) Email/SMS ဆက်တင် ဖွင့်ပါ')}</>}
+        {noChannel.length > 0 && roleExempt.length > 0 && ' · '}
+        {roleExempt.length > 0 && <>{t('ကုမ္ပဏီ/အကျိုးဆောင် + ဝယ်သူ/ငှားသူ')} <b>{roleExempt.length}</b>{t(' ခု — ရည်ရွယ်ချက်အတိုင်း OTP မမေးသည်')}</>}
+      </div>
+      <button className="btn btn-outline" style={{ marginTop: 8 }} onClick={() => setShowList((v) => !v)}>
+        {showList ? t('စာရင်း ပိတ်မည်') : t('စာရင်း ကြည့်မည်')}
+      </button>
+      {showList && (
+        <div className="table-wrap" style={{ marginTop: 10, maxHeight: 260, overflow: 'auto' }}>
+          <table className="table">
+            <thead>
+              <tr><th>{t('အမည်')}</th><th>{t('အမျိုးအစား')}</th><th>Email / {t('ဖုန်း')}</th><th>{t('အကြောင်းရင်း')}</th></tr>
+            </thead>
+            <tbody>
+              {info.at_risk.map((u) => (
+                <tr key={u.id}>
+                  <td>{u.full_name || u.username}<div className="text-xs muted">{u.username}</div></td>
+                  <td><span className="badge" style={{ background: 'var(--surface-2)' }}>{u.role}</span></td>
+                  <td className="text-xs">{u.email || '—'}<br />{u.phone || '—'}</td>
+                  <td className="text-xs">{u.skip_reason === 'no_delivery_channel' ? t('code ပို့နိုင်သော လမ်း မရှိပါ') : t('role အရ OTP မမေးပါ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function useBrandForm() {
   const { t } = useLang();
   const { toast } = useToast();
@@ -773,7 +800,7 @@ function useBrandForm() {
 
   // Logo မှ ရှာတွေ့သော အရောင်တစ်ခုကို Theme အဖြစ် ချိန်ရန် (ကျန် အရောင်ကို မပြောင်း)
   const applyLogoColor = async (hex, role) => {
-    const primary = role === 'accent' ? (form.primary_color || '#16a34a') : hex;
+    const primary = role === 'accent' ? (form.primary_color || '#007a2d') : hex;
     const accent = role === 'accent' ? hex : (form.accent_color || '#ef4444');
     await saveColors(primary, accent);
   };
@@ -967,7 +994,7 @@ function BrandTab() {
           <form onSubmit={confirmPwSubmit}>
             <input className="input mono" type="password" autoFocus placeholder={t("စကားဝှက်")}
               value={pwVal} onChange={(e) => setPwVal(e.target.value)} autoComplete="current-password" />
-            {pwErr && <div className="text-sm" style={{ color: 'var(--danger)', marginTop: 8 }}>⚠️ {pwErr}</div>}
+            {pwErr && <div className="text-sm" style={{ color: 'var(--danger-readable)', marginTop: 8 }}>⚠️ {pwErr}</div>}
             <div className="row" style={{ gap: 8, marginTop: 16, justifyContent: 'flex-end' }}>
               <button type="button" className="btn btn-ghost" onClick={confirmPwCancel}>{t('မလုပ်တော့ပါ')}</button>
               <button type="submit" className="btn btn-primary" disabled={pwBusy}>{pwBusy ? t('စစ်နေသည်…') : t('✅ အတည်ပြုပြီး သိမ်းမည်')}</button>
@@ -1072,7 +1099,25 @@ function BrandTab() {
               onChange={(e) => applyWatermark(e.target.checked)} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
             <b>{t('Company Logo watermark — ပုံပြ + Download ချိန်တွင် ထည့်ရန်')}</b>
           </label>
-          <div className="hint" style={{ marginTop: 6 }}>{t('တင်ထားသော မူရင်းပုံသည် သန့်ရှင်းနေသည် — Website ပုံပြချိန် ထောင့်မှာ logo ပြ + Download ဆွဲချိန်တွင် ဖိုင်ထဲ ထည့်ပေးမည် (Banner စသည်ဖြင့် logo ဖြတ်မခံရအောင်)')}</div>
+          <div className="hint" style={{ marginTop: 6 }}>{t('တင်ထားသော မူရင်းပုံသည် သန့်ရှင်းနေသည် — Website ပုံပြချိန် ထောင့်မှာ logo ပြ + Download ဆွဲချိန်တွင် ဖိုင်ထဲ ထည့်ပေးမည် (Banner စသည်ဖြင့် logo ဖြတ်မခံရအောင်) · Download အောက်ခြေ contact strip ၏ စာလုံးအရွယ်နှင့် နောက်ခံထူမှုကို အောက်နားက "PDF Watermark" slider များက အတူ ချိန်ပေးသည်')}</div>
+          {/* ထောင့် logo watermark ၏ ထူမှု — Download ဖိုင်ထဲ ရိုက်တဲ့ အပေါ်ညာဘက်ထောင့် logo ကို ချိန်သည် */}
+          <div className="row" style={{ gap: 18, marginTop: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+            <label className="col" style={{ gap: 4, alignItems: 'flex-start' }}>
+              <span className="text-sm" style={{ fontWeight: 600 }}>{t('ထောင့် Logo ထူမှု — Download (Opacity)')}</span>
+              <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+                <input type="range" min="10" max="100" step="1"
+                  value={Math.round((parseFloat(form.photo_watermark_opacity) || 100) * 100)}
+                  onChange={(e) => {
+                    const v = (Number(e.target.value) / 100).toFixed(2);
+                    set('photo_watermark_opacity', v);
+                    api.put('/api/settings', { photo_watermark_opacity: v }, { skipGuard: true }).catch(() => {});
+                  }}
+                  style={{ width: 140, accentColor: 'var(--brand)' }} aria-label={t('ထောင့် Logo ထူမှု (Download)')} />
+                <span className="mono text-sm">{Math.round((parseFloat(form.photo_watermark_opacity) || 100) * 100)}%</span>
+              </div>
+            </label>
+          </div>
+          <div className="hint" style={{ marginTop: 6 }}>{t('📸 Photo download ၏ အပေါ်ညာဘက်ထောင့် logo watermark ထူမှုကို ဤ slider ဖြင့် ချိန်သည် (100% = မူလပုံစံ) — Website ပေါ်က အပေါ်ယံ logo ပြပုံကို မပြောင်းပါ')}</div>
         </div>
 
         <div className="card card-pad">
@@ -1081,7 +1126,7 @@ function BrandTab() {
             <input type="checkbox" checked={String(form.pdf_watermark ?? '1') !== '0'}
               onChange={(e) => {
                 const v = e.target.checked ? '1' : '0';
-                set((s) => ({ ...s, pdf_watermark: v }));
+                set('pdf_watermark', v);
                 api.put('/api/settings', { pdf_watermark: v }, { skipGuard: true }).catch(() => {});
                 toast(e.target.checked ? t('📄 PDF watermark ဖွင့်ပြီးပါပြီ') : t('📄 PDF watermark ပိတ်ပြီးပါပြီ'));
               }} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
@@ -1098,7 +1143,7 @@ function BrandTab() {
                   value={Math.round((parseFloat(form.pdf_watermark_opacity) || 14) * 100)}
                   onChange={(e) => {
                     const v = (Number(e.target.value) / 100).toFixed(2);
-                    set((s) => ({ ...s, pdf_watermark_opacity: v }));
+                    set('pdf_watermark_opacity', v);
                     api.put('/api/settings', { pdf_watermark_opacity: v }, { skipGuard: true }).catch(() => {});
                   }}
                   style={{ width: 140, accentColor: 'var(--brand)' }} />
@@ -1111,7 +1156,7 @@ function BrandTab() {
                 value={parseFloat(form.pdf_watermark_font) || 56}
                 onChange={(e) => {
                   const v = String(Number(e.target.value) || 56);
-                  set((s) => ({ ...s, pdf_watermark_font: v }));
+                  set('pdf_watermark_font', v);
                   api.put('/api/settings', { pdf_watermark_font: v }, { skipGuard: true }).catch(() => {});
                 }}
                 style={{ width: 80 }} />
@@ -1122,11 +1167,28 @@ function BrandTab() {
                 value={parseFloat(form.pdf_watermark_spacing) || 140}
                 onChange={(e) => {
                   const v = String(Number(e.target.value) || 140);
-                  set((s) => ({ ...s, pdf_watermark_spacing: v }));
+                  set('pdf_watermark_spacing', v);
                   api.put('/api/settings', { pdf_watermark_spacing: v }, { skipGuard: true }).catch(() => {});
                 }}
                 style={{ width: 90 }} />
             </label>
+          </div>
+          <div className="hint" style={{ marginTop: 8 }}>{t('📸 Photo download ၏ အောက်ခြေ contact strip — စာလုံးအရွယ် နှင့် နောက်ခံ band ထူမှု — ကိုလည်း ဤ slider များဖြင့် ချိန်ပေးသည် (56pt + 14% = မူလ ပုံစံ)')}</div>
+
+          {/* 👁 Live နမူနာ ကြိုကြည့် — watermark slider တစ်ခုခု ပြောင်းသည်နှင့် ဤပုံက update ဖြစ်သည်
+              (download အစစ်နှင့် တူညီသော server pipeline — /api/public/photo-watermark-preview) */}
+          <div style={{ marginTop: 12 }}>
+            <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 6, flexWrap: 'wrap' }}>
+              <span className="text-sm" style={{ fontWeight: 600 }}>{t('👁 နမူနာ ကြိုကြည့်ရန် (Live)')}</span>
+              <span className="text-sm muted">{t('ဤ slider များကို ချိန်သည်နှင့် ချက်ချင်း update — Photo Download ဖိုင်ထဲ ရမည့် ပုံစံအတိုင်း')}</span>
+            </div>
+            <div style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', border: '1px solid var(--border)' }}>
+              <img
+                src={`/api/public/photo-watermark-preview?v=${encodeURIComponent([String(form.photo_watermark ?? '1'), form.photo_watermark_opacity || '1', form.pdf_watermark_font || '56', form.pdf_watermark_opacity || '0.14', form.logo || ''].join('|'))}`}
+                alt={t('နမူနာ watermark ကြိုကြည့်')}
+                style={{ width: '100%', height: 'auto', display: 'block', background: '#0f172a' }}
+              />
+            </div>
           </div>
         </div>
 
@@ -1160,7 +1222,7 @@ function ThemeTab() {
   if (!isFullSettings(settings)) return <PageSkeleton variant="form" />;
 
   // ကိုယ်ပိုင် Theme — localStorage မှ ရှိလျှင် ထို၊ မရှိလျှင် စနစ်ဆက်တင်ကို ပြသည်
-  const myPrimary = personalTheme?.primary || settings.primary_color || '#16a34a';
+  const myPrimary = personalTheme?.primary || settings.primary_color || '#007a2d';
   const myAccent = personalTheme?.accent || settings.accent_color || '#ef4444';
 
   // ကိုယ်ပိုင် Theme ချိန် — ချက်ချင်း သက်ရောက် + localStorage တွင် သိမ်း (password မလို)
@@ -1231,7 +1293,7 @@ function ThemeTab() {
               <div className="field">
                 <label>{t('အဓိကအရောင် (My)')}</label>
                 <div className="row" style={{ gap: 8 }}>
-                  <input type="color" value={isHex(myPrimary) ? myPrimary : '#16a34a'}
+                  <input type="color" value={isHex(myPrimary) ? myPrimary : '#007a2d'}
                     onChange={(e) => applyMyTheme(e.target.value, myAccent)} style={{ width: 48, height: 36, border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer' }} aria-label={t('အဓိကအရောင် (My)')} />
                   <input className="input" value={myPrimary} onChange={(e) => applyMyTheme(e.target.value, myAccent)} placeholder="#14532d" />
                 </div>
@@ -1287,9 +1349,9 @@ function ThemeTab() {
             <div className="field">
               <label>{t('အဓိကအရောင် (စနစ်)')}</label>
               <div className="row" style={{ gap: 8 }}>
-                <input type="color" value={isHex(form.primary_color) ? form.primary_color : '#16a34a'}
+                <input type="color" value={isHex(form.primary_color) ? form.primary_color : '#007a2d'}
                   onChange={(e) => set('primary_color', e.target.value)} style={{ width: 48, height: 36, border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer' }} aria-label={t('အဓိကအရောင် (စနစ်)')} />
-                <input className="input" value={form.primary_color || ''} onChange={(e) => set('primary_color', e.target.value)} placeholder="#14532d" />
+                <input className="input" value={form.primary_color || ''} onChange={(e) => set('primary_color', e.target.value)} placeholder="#007a2d" />
               </div>
             </div>
             <div className="field">
@@ -1330,6 +1392,7 @@ const SETTINGS_TABS = [
   { key: 'brand', label: 'အမှတ်တံဆိပ်', icon: '🏢' },
   { key: 'theme', label: 'Theme', icon: '🎨' },
   { key: 'system', label: 'စနစ် ဆက်တင်များ', icon: '⚙️' },
+  { key: 'api', label: 'API Keys (AI)', icon: '🔑' },
   { key: 'markers', label: 'မြေပုံ marker အရောင်များ', icon: '📍' },
 ];
 
@@ -1337,7 +1400,12 @@ export function SettingsTab() {
   const { t } = useLang();
   const h = useBrandForm();
   const { settings, form, set, save, saveMarkerColors, applyMoneyUnit, applySiteWidth, applyGlassEffect, applyGlassBlur, applyDarkMode } = h;
-  const [tab, setTab] = useState('brand');
+  // ?tab=api ကဲ့သို့ deep link (API Keys hub မှ အခြား tab သို့ ညွှန်ရန်) — မမှန်လျှင် 'brand'
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [tab, setTab] = useState(() => {
+    const w = searchParams.get('tab');
+    return SETTINGS_TABS.some((x) => x.key === w) ? w : 'brand';
+  });
   if (!isFullSettings(settings)) return <PageSkeleton variant="form" />;
   // ငွေလဲနှုန်း — settings တွင် JSON string အဖြစ် သိမ်း · ဖောင်ထဲ ပြန်ခွဲပြ (မပြောင်းလျှင် form သိမ်းချိန်တွင် မပျက်စေရန်)
   const rates = (() => { try { return JSON.parse(form.exchange_rates || '{}') || {}; } catch { return {}; } })();
@@ -1346,7 +1414,14 @@ export function SettingsTab() {
     set('exchange_rates', JSON.stringify(r));
   };
 
-  const switchTab = (k) => { setTab(k); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  // tab ပြောင်းတိုင်း ?tab= ကို အမှန်အတိုင်း ထားသည် — refresh/မျှဝေလင့် တွင် မှန်သော tab ရောက်ရန်
+  const switchTab = (k) => {
+    setTab(k);
+    const n = new URLSearchParams(searchParams);
+    n.set('tab', k);
+    setSearchParams(n, { replace: true });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   return (
     <div>
@@ -1367,7 +1442,7 @@ export function SettingsTab() {
         <div className="card card-pad">
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
             <div className="field"><label>{t('မူလငွေကြေး')}</label>
-              <SearchableSelect options={CURRENCIES} value={form.currency || 'MMK'} onChange={(v) => set('currency', v)} placeholder={t("ငွေကြေး")} />
+              <SearchableSelect options={['MMK', 'USD', 'THB', 'SGD', 'EUR', 'JPY']} value={form.currency || 'MMK'} onChange={(v) => set('currency', v)} placeholder={t("ငွေကြေး")} />
               <div className="hint">{t('အိမ်ခြံမြေအသစ်ဖောင်မှာ ကြိုရွေးထားပေးမည့် ငွေကြေး')}</div>
             </div>
             <div className="field">
@@ -1440,7 +1515,15 @@ export function SettingsTab() {
                 <input type="checkbox" checked={form.otp_enabled === '1'} onChange={(e) => set('otp_enabled', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
                 <b>{t('🔐 ဝင်ရောက်မှု OTP / 2FA (Email Code)')}</b>
               </label>
-              <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — ဝန်ထမ်းတစ်ဦးဦး စကားဝှက်ဖြင့် ဝင်ပြီးနောက် ၎င်းတို့၏ email သို့ ပို့ပေးသော 6 လုံးကုဒ်ကို ထပ်ထည့်ရမည် (အီးမေးလ်ဆက်တင်များ ဖွင့်ထားရန် လိုအပ်သည်)')}</div>
+              <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — စကားဝှက်ဖြင့် ဝင်ပြီးနောက် ၎င်းတို့၏ email (သို့) SMS သို့ ပို့ပေးသော 6 လုံးကုဒ်ကို ထပ်ထည့်ရမည် (အကောင့် တိုင်း မဟုတ် — ဤအချက်များသာ)။ 🏪 ကုမ္ပဏီ/အကျိုးဆောင် (agent) နှင့် ဝယ်သူ/ငှားသူ (customer) အကောင့်များ — OTP လုံးဝ မမေးပါ (website မှ ဝင်သည်)။ 🛡️ Admin/Manager/Staff/Viewer — code ပို့နိုင်သော လမ်း (Email · SMS · Telegram · Authenticator) မရှိလျှင် OTP မမေးဘဲ ဝင်ခွင့်ပြုသည် (မှတ်တမ်းတွင် login_otp_skipped ဖြင့် မှတ်ထား) — ထို့ကြောင့် 2FA ကို အမှန်တကယ် အလုပ်လုပ်စေလိုလျှင် Admin ဆက်တင်တွင် အီးမေးလ်/SMS ကို အရင် ဖွင့်ထားပါ။ အရေးေပါ် ပြန်ပိတ်ရန် (server ထဲမှ) npm run otp:off')}</div>
+              <OtpChannelWarning enabled={form.otp_enabled === '1'} />
+            </div>
+            <div className="field" style={{ gridColumn: '1 / -1' }}>
+              <label className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'center' }}>
+                <input type="checkbox" checked={form.register_otp_enabled === '1'} onChange={(e) => set('register_otp_enabled', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
+                <b>{t('📝 အကောင့်အသစ်ဖွင့်ချိန် OTP (Email Code)')}</b>
+              </label>
+              <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — အကောင့်အသစ် **၂ မျိုးလုံး** (ကုမ္ပဏီ/အကျိုးဆောင် · ဝယ်သူ/ငှားသူ) ဖွင့်လိုက်လျှင် SMS (သို့) email သို့ ပို့ပေးသော 6 လုံးကုဒ် အတည်ပြုပြီးမှသာ session ရမည်။ ⚠️ code ပို့ရန် နည်းလမ်း (SMS/Email) မရှိလျှင် အကောင့်ဖွင့်ခွင့် လုံးဝ မပြုတော့ပါ — အီးမေးလ်/SMS ဆက်တင် အရင် ဖွင့်ထားရန် လိုသည် (မဟုတ်လျှင် ဖုန်းသီးသန့် အကောင့်ဖွင့်သူများ ငြင်းခံရမည်)')}</div>
             </div>
             {form.otp_enabled === '1' && (
               <div className="field" style={{ gridColumn: '1 / -1' }}>
@@ -1450,45 +1533,68 @@ export function SettingsTab() {
 
               </div>
             )}
+            {form.otp_enabled === '1' && (
+              <div className="field" style={{ gridColumn: '1 / -1' }}>
+                <label className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'center' }}>
+                  <input type="checkbox" checked={form.otp_sms_enabled === '1'} onChange={(e) => set('otp_sms_enabled', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
+                  <b>{t('📱 OTP via SMS (ဖုန်းနံပါတ်)')}</b>
+                </label>
+                <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — user ၏ 2FA က sms ရွေးထားလျှင် login OTP ကို SMS ဖြင့် ပို့သည် · register OTP ဖွင့်ထားလျှင်လည်း SMS သို့ ပို့သည်။ Provider ချိတ်ရန် server .env တွင် SMS_HTTP_URL (+ SMS_API_KEY · SMS_SENDER) — မချိတ်ရသေး dev/test အတွက် SMS_DEV_CONSOLE=1 ထားလျှင် code ကို server log တွင် ပြသည်။ အသေးစိတ် — docs/PHONE-OTP-PLAN.md')}</div>
+              </div>
+            )}
           </div>
-          <button className="btn btn-primary btn-block" onClick={save}>{t('💾 စနစ်ဆက်တင်များ သိမ်းမည်')}</button>
         </div>
       </section>
 
       <section>
-        <div className="section-title"><span className="s-icon">💰</span> Monetization — Agent စာရင်းသွင်းဝန်ဆောင်မှု
-          <span className="section-sub">{t('လစဉ်ကြေးပေးထားသော Agent ကို ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်သည် — မပေးရသေးသူကို Company မှတဆင့်သာ')}</span>
+        <div className="section-title"><span className="s-icon">💳</span> {t('Portal Plan / Monetization')}
+          <span className="section-sub">{t('Portal အကောင့်များ (Free/Paid) — စနစ်ပုံစံ နှင့် အကောင့်တစ်ခုချင်းစီ၏ Plan ဆက်စပ်ပုံ')}</span>
         </div>
         <div className="card card-pad">
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
             <div className="field">
-              <label>{t('ငွေကောက်ခံမှု ပုံစံ')}</label>
-              <select className="select" value={form.monetization_mode || 'free'} onChange={(e) => set('monetization_mode', e.target.value)}>
-                <option value="free">{t('Totally Free — အားလုံး တိုက်ရိုက် ဆက်သွယ်နိုင်')}</option>
-                <option value="trial">{t('Free Trial — သတ်မှတ်ရက်အထိ အခမဲ့')}</option>
-                <option value="paid">{t('Paid — လစဉ်ကြေးပေးမှသာ တိုက်ရိုက် ဆက်သွယ်နိုင်')}</option>
-              </select>
-              <div className="hint">{t('ငွေကောက်ခံခြင်း စတင်မည့်အချိန်ကို သင့်သဘောကျချိန်တွင်မှ ပြောင်းနိုင်သည် — ပြောင်းလိုက်သည်နှင့် website တွင် ချက်ချင်း သက်ရောက်သည်')}</div>
+              <label>{t('ငွေကောက်ခံမှုပုံစံ (Monetization Mode)')}</label>
+              <SearchableSelect
+                options={[
+                  { value: 'free', label: `${t('🆓 လုံးဝ အခမဲ့')} — ${t('အားလုံး Paid အတိုင်း')}` },
+                  { value: 'trial', label: `${t('🕐 အခမဲ့ကာလ (Trial)')} — ${t('ရက်အထိ အားလုံး Paid')}` },
+                  { value: 'paid', label: `${t('💳 လစဉ်ကြေးစနစ် (Paid)')} — ${t('Plan ရှိသူသာ')}` },
+                ]}
+                value={form.monetization_mode || 'free'}
+                onChange={(v) => set('monetization_mode', v)}
+                placeholder={t('ပုံစံ ရွေးပါ')}
+              />
+              <div className="hint">
+                {String(form.monetization_mode || 'free') === 'free'
+                  ? t('🆓 ဤပုံစံတွင် Plan မချိတ်ရသေးသော (free-plan) အကောင့်များသာ အခမဲ့ — စာရင်း အကန့်အသတ်မဲ့ + ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်။ ⚡ သို့သော် Paid/စိတ်ကြိုက် Plan ချိတ်ထားသော အကောင့်များတွင် ချက်ချင်း သက်ရောက်သည် (soft-launch မှာ paid ရောင်းလို့ရ)')
+                  : String(form.monetization_mode || 'free') === 'trial'
+                    ? t('ရက်အထိ free-plan အကောင့်များ Paid entitlements ရသည် — Paid/စိတ်ကြိုက် Plan ချိတ်ထားသူများတွင် ချက်ချင်း သက်ရောက်သည် · ရက်ကျော်လွန်ပါက free-plan အကောင့်များလည်း 💳 Plan အတိုင်း ပြန်ခွဲမည်')
+                    : t('အကောင့်၏ 💳 Plan အတိုင်း အကုန် သက်ရောက်သည် — Plan ရှိသူသာ Paid entitlements ရသည် · Free = စာရင်း ၃ ခုအထိ + Company မှတဆင့်သာ')}
+              </div>
             </div>
             {String(form.monetization_mode || 'free') === 'trial' && (
               <div className="field">
-                <label>{t('အခမဲ့ကာလ ဆုံးမည့်ရက် (Free until)')}</label>
+                <label>{t('အခမဲ့ကာလ ဆုံးမည့်ရက်')}</label>
                 <input className="input" type="date" value={form.monetization_free_until || ''} onChange={(e) => set('monetization_free_until', e.target.value)} />
-                <div className="hint">{t('ဤရက်နောက်ပိုင်း — လစဉ်ကြေး မပေးရသေးသော Agent စာရင်းများကို Company မှတဆင့်သာ ဆက်သွယ်ရတော့မည်')}</div>
+                {!form.monetization_free_until && <div className="hint">⚠️ {t('ရက် မသတ်မှတ်ပါက trial က မကုန်နိုင်ပါ — အားလုံး အခမဲ့ ဆက်နေမည်')}</div>}
               </div>
             )}
-            <div className="field">
-              <label>{t('လစဉ်ကြေး (ကျပ် — ပြသရန်သာ)')}</label>
-              <input className="input" type="number" min="0" step="any" value={form.plan_price_monthly || ''} onChange={(e) => set('plan_price_monthly', e.target.value)} placeholder="30000" />
-              <div className="hint">{t('ငွေကောက်ခံခြင်းကို နောက်ပိုင်း KBZ Pay / Wave Pay ချိတ်ဆက်မှသာ စတင်မည် — ယခုအဆင့်တွင် Agent ကို Admin မှ "Users → Plan" ဖြင့် paid သတ်မှတ်ပေးနိုင်သည်')}</div>
-            </div>
+            {(String(form.monetization_mode || 'free') === 'paid' || String(form.monetization_mode || 'free') === 'trial') && (
+              <div className="field">
+                <label>{t('လစဉ်ကြေး (ပြသရန် — ကျပ်)')}</label>
+                <input className="input" type="number" min="0" value={form.plan_price_monthly || ''} onChange={(e) => set('plan_price_monthly', e.target.value)} placeholder="0" />
+                <div className="hint">{t('Portal အကောင့်၏ ဆက်တင်များတွင် ပြသရန် — ငွေကောက်ခံခြင်းကို နောက်ပိုင်း payment gateway ဖြင့် ချိတ်ဆက်မည်')}</div>
+              </div>
+            )}
           </div>
-          <div className="row" style={{ gap: 10, justifyContent: 'space-between', flexWrap: 'wrap', marginTop: 8 }}>
-            <div className="text-sm muted">{t('Free mode တွင် အားလုံး (ယခုအတိုင်း) — Paid mode တွင် plan_tier=paid နှင့် plan_until မကုန်သေးသူသာ ဖုန်း/အီးမေးလ် တိုက်ရိုက် ပြပြီး မေးမြန်းချက် agent inbox သို့ ရောက်သည်')}</div>
-            <button className="btn btn-primary" onClick={save}>{t('💾 သိမ်းမည်')}</button>
+          <div className="hint" style={{ marginTop: 10, padding: '10px 12px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface-2, #f8fafc)' }}>
+            {String(form.monetization_mode || 'free') === 'paid'
+              ? <span>💡 {t('အကောင့်တစ်ခုချင်းစီ၏ Plan ကို — Portal အကောင့်များ → 💳 Plan ခလုတ်မှ သတ်မှတ်ပါ · Free = စာရင်း ၃ ခုအထိ + Company မှတဆင့်သာ · ⭐ Paid = အကန့်အသတ်မဲ့ + တိုက်ရိုက် ဆက်သွယ်နိုင်')}</span>
+              : <span>💡 {t('Plan မချိတ်ရသေးသော (free) အကောင့်များသာ ဤပုံစံအတိုင်း အခမဲ့ — ⚡ Paid/စိတ်ကြိုက် Plan ချိတ်ထားသူများတွင် ချက်ချင်း သက်ရောက်သည် · အကောင့်တစ်ခုချင်းစီ၏ 💳 Plan ကို Portal အကောင့်များ စာမျက်နှာမှ သတ်မှတ်ပါ')}</span>}
           </div>
         </div>
       </section>
+      <button className="btn btn-primary btn-block" onClick={save}>{t('💾 စနစ်ဆက်တင်များ သိမ်းမည်')}</button>
       </div>
       )}
 
@@ -1533,7 +1639,275 @@ export function SettingsTab() {
       </section>
       </div>
       )}
+      {tab === 'api' && <ApiKeysTab />}
 
+    </div>
+  );
+}
+
+/* ---------------- 🔑 API Keys / ချိတ်ဆက်မှုများ Hub (SettingsTab → 🔑 API Keys tab) ---------------- */
+// တစ်နေရာတည်းမှ — ထည့် · စမ်း · သိမ်း · ရှင်း (Gemini · Telegram · Email/Mail API · MEGA · Maps)
+// key အားလုံးသည် settings table တစ်ခုတည်းတွင် (PUT /api/settings) — မူလစာမျက်နှာများနှင့် တူညီသော key
+//
+// 🔐 လုံခြုံရေး — secret များကို ဖောင်ထဲ မဆွဲမတင်ပါ ("write-only" UI):
+//   · သိမ်းထားပြီးသားဆို •••••••• + "သိမ်းပြီး" badge သာ ပြ (browser/DOM ထဲ plaintext မကျန်)
+//   · မရိုက်ဘဲ သိမ်းလျှင် ထို key ကို လုံးဝ မပို့ — server က သိမ်းထားပြီးသားကို ထိန်းထားသည်
+//   · "ဖျက်မည်" နှိပ်မှသာ __CLEAR__ sentinel ပို့၍ ရှင်းသည် (ဗလာ = မထိ)
+const HUB_SECRETS = ['gemini_api_key', 'tg_token', 'smtp_pass', 'mail_api_key', 'mega_password', 'google_maps_api_key'];
+const HUB_CLEAR = '__CLEAR__';
+
+export function ApiKeysTab() {
+  const { t } = useLang();
+  const { toast } = useToast();
+  const navigate = useNavigate();
+  const { settings, refresh } = useSettings();
+  // ⚠️ server ကဲ့သို့ — secret များကို admin (role='admin') ကိုသာ ပြန်ပေးသည်။
+  // settings.manage ရှိသော admin-မဟုတ်သူ (manager) အတွက် value များ ဗလာ ပြန်လာမည် — ထိုအခါ
+  // badge ကို "မသတ်မှတ်ရသေး" ဟု မှားမပြရ (🔒 Admin သာ မြင်ရ) ဟု ပြသည်
+  const { user } = useAuth();
+  const seer = user?.role === 'admin';
+  const [open, setOpen] = useState('gemini');
+  const [busy, setBusy] = useState('');
+  // ဖောင်တန်ဖိုးများ — secret များ အတွက် ရိုက်ထားသည့် တန်ဖိုးသာ (သိမ်းထားပြီးသား တန်ဖိုး မပါ)
+  const [vals, setVals] = useState({});
+  const [typed, setTyped] = useState({}); // secret တစ်ခုကို လက်ရှိ ရိုက်ထားသည်/မထား
+  if (!isFullSettings(settings)) return <PageSkeleton variant="form" />;
+
+  const stored = (k) => String(settings?.[k] ?? '').trim();
+  // non-secret အကွက်များ — settings မှ ကြိုဖြည့် · secret များ — ရိုက်ထားသည့် တန်ဖိုးသာ
+  const val = (f) => (vals[f.k] !== undefined ? vals[f.k] : (f.secret ? '' : stored(f.k)));
+  const onChangeField = (f, v) => {
+    setVals((s) => ({ ...s, [f.k]: v }));
+    if (f.secret) setTyped((s) => ({ ...s, [f.k]: true }));
+  };
+
+  // ဤ integration အတွက် ပို့မည့် body — secret မရိုက်လျှင် ထို key ကို လုံးဝ မပါစေ (သိမ်းထားပြီးသား မထိစေရ)
+  // ရိုက်ပြီး ပြန်ဖျက်လိုက်သူ (ဗလာ) ကို "မပြောင်း" ဟု ယူသည် — ရှင်းလိုလျှင် "🗑 ရှင်းမည်" ကို သီးသန့် နှိပ်ရမည်
+  const groupBody = (g) => {
+    const body = {};
+    for (const f of g.fields) {
+      if (f.secret) {
+        if (!typed[f.k]) continue;
+        const v = String(vals[f.k] ?? '').trim();
+        if (v === '') continue;
+        body[f.k] = v;
+      } else {
+        body[f.k] = String(val(f)).trim();
+      }
+    }
+    return body;
+  };
+
+  // သိမ်းထားပြီးသား secret ကို ရှင်းခြင်း (__CLEAR__ sentinel) — ဗလာ ပို့ခြင်းနှင့် မတူ
+  const clearSecret = async (g, f) => {
+    if (!window.confirm(t('သိမ်းထားပြီးသား တန်ဖိုးကို ရှင်းမည်လား?') + '\n' + f.label)) return;
+    setBusy('save:' + g.key);
+    try {
+      await api.put('/api/settings', { [f.k]: HUB_CLEAR }, { skipGuard: true });
+      toast(t('ရှင်းပြီးပါပြီ — ဤဆက်တင် ပြန်လည် သတ်မှတ်ရန် လိုအပ်ပါသည်'));
+      setTyped((s) => { const n = { ...s }; delete n[f.k]; return n; });
+      setVals((s) => { const n = { ...s }; delete n[f.k]; return n; });
+      refresh();
+    } catch (e) { toast(e.message, 'error'); }
+    finally { setBusy(''); }
+  };
+
+  const saveGroup = async (g) => {
+    const body = groupBody(g);
+    const hasSecret = Object.keys(body).some((k) => HUB_SECRETS.includes(k));
+    if (!Object.keys(body).length) { toast(t('ပြောင်းလဲမှု မရှိပါ — တန်ဖိုး ရိုက်ပြီးမှ သိမ်းပါ'), 'warning'); return; }
+    if (hasSecret && !window.confirm(t('Secret (key/password) ပြောင်းလဲမှုကို သိမ်းမည်လား?'))) return;
+    setBusy('save:' + g.key);
+    try {
+      const res = await api.put('/api/settings', body, { skipGuard: true });
+      const warn = res?.telegramWebhook && !res.telegramWebhook.ok ? ` — ⚠️ Telegram webhook: ${res.telegramWebhook.error}` : '';
+      toast(t('✅ သိမ်းပြီးပါပြီ — restart မလိုဘဲ ချက်ချင်း သက်ရောက်သည်') + warn, warn ? 'warning' : 'success');
+      // ရိုက်ထားသော secret များကို ရှင်းလိုက် (သိမ်းပြီးသားဆို badge က ပြမည်)
+      setTyped((s) => { const n = { ...s }; for (const f of g.fields) if (f.secret) delete n[f.k]; return n; });
+      setVals((s) => { const n = { ...s }; for (const f of g.fields) if (f.secret) delete n[f.k]; return n; });
+      refresh();
+    } catch (e) { toast(e.message, 'error'); }
+    finally { setBusy(''); }
+  };
+
+  const testGroup = async (g) => {
+    if (!g.test) return;
+    setBusy('test:' + g.key);
+    try {
+      let res = null;
+      if (g.test === 'gemini') {
+        res = await api.post('/api/settings/test-gemini', {
+          gemini_api_key: typed.gemini_api_key ? String(vals.gemini_api_key || '').trim() : undefined,
+          gemini_model: String(val({ k: 'gemini_model', secret: false }) || '').trim() || undefined,
+        });
+      } else if (g.test === 'telegram') {
+        res = await api.post('/api/settings/test-telegram', {
+          tg_token: typed.tg_token ? String(vals.tg_token || '').trim() : undefined,
+          tg_chat_id: String(val({ k: 'tg_chat_id', secret: false }) || '').trim(),
+        });
+      } else if (g.test === 'email') {
+        const b = {};
+        for (const f of g.fields) {
+          if (f.secret) { if (typed[f.k]) b[f.k] = String(vals[f.k] || '').trim(); }
+          else b[f.k] = String(val(f) || '').trim();
+        }
+        res = await api.post('/api/settings/test-email', b); // server က သိမ်းထားပြီးသား secret နှင့် ပေါင်းစမ်းသည်
+      } else if (g.test === 'mega') {
+        res = await api.post('/api/settings/test-mega', {
+          mega_email: String(val({ k: 'mega_email', secret: false }) || '').trim(),
+          mega_password: typed.mega_password ? String(vals.mega_password || '').trim() : undefined,
+        });
+      }
+      toast(res?.message || t('✅ စမ်းသပ်မှု အောင်မြင်ပါပြီ'));
+    } catch (e) { toast(e.message, 'error'); }
+    finally { setBusy(''); }
+  };
+
+  const fieldInput = (f) => {
+    if (f.select) {
+      return <SearchableSelect options={f.select} value={val(f)} onChange={(v) => onChangeField(f, v)} placeholder={f.label} />;
+    }
+    if (f.secret) {
+      const has = !!stored(f.k);
+      return (
+        <input type="password" className="input mono" value={vals[f.k] || ''} onChange={(e) => onChangeField(f, e.target.value)}
+          placeholder={has ? '•••••••• (သိမ်းပြီး — ပြောင်းလိုမှ ရိုက်ပါ)' : (f.placeholder || '••••••••')} autoComplete="new-password" />
+      );
+    }
+    return <input className="input mono" value={val(f)} onChange={(e) => onChangeField(f, e.target.value)} placeholder={f.placeholder || ''} />;
+  };
+
+  // Row တစ်ခုချင်း — ဖွင့်လျှင် အကွက်များ + စမ်း/သိမ်း/အပြည့်အစုံ link
+  const row = (g) => {
+    const isOpen = open === g.key;
+    const ready = !!stored(g.secretKey);
+    const TestIcon = { gemini: '🤖', telegram: '💬', email: '📧', mega: '☁️' }[g.test] || '🔌';
+    return (
+      <div key={g.key} style={{ border: '1px solid var(--border)', borderRadius: 10, overflow: 'hidden' }}>
+        <button type="button" onClick={() => setOpen(isOpen ? '' : g.key)} className="row-between"
+          style={{ width: '100%', gap: 10, padding: '10px 12px', background: 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
+          <div className="col" style={{ gap: 2, minWidth: 0, flex: 1 }}>
+            <span className="text-sm bold">{g.icon} {g.name}
+              {!seer
+                ? <span className="badge" style={{ marginLeft: 8 }}>{t('🔒 Admin သာ မြင်ရ')}</span>
+                : ready
+                  ? <span className="badge badge-available" style={{ marginLeft: 8 }}>{t('✅ သတ်မှတ်ပြီး')}</span>
+                  : <span className="badge badge-withdrawn" style={{ marginLeft: 8 }}>{t('⚠️ မသတ်မှတ်ရသေး')}</span>}
+            </span>
+            <span className="text-xs muted">{g.use}</span>
+          </div>
+          <span className="text-xs muted" style={{ whiteSpace: 'nowrap' }}>{isOpen ? t('ပိတ် ↑') : t('ဖွင့် ▾')}</span>
+        </button>
+        {isOpen && (
+          <div style={{ padding: '4px 12px 12px', borderTop: '1px solid var(--border)' }}>
+            {g.note && <div className="text-xs" style={{ margin: '10px 0', padding: '8px 10px', border: '1px dashed var(--border-2)', borderRadius: 8, background: 'var(--surface)' }}>{g.note}</div>}
+            <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', marginTop: 10 }}>
+              {g.fields.map((f) => (
+                <div className="field" key={f.k}>
+                  <label>{f.label}{f.secret && stored(f.k) ? <span className="text-xs muted"> — {t('သိမ်းထားပြီး')}</span> : null}</label>
+                  <div className="row" style={{ gap: 8 }}>
+                    {fieldInput(f)}
+                    {f.secret && stored(f.k) && !typed[f.k] && (
+                      <button className="btn btn-outline" type="button" disabled={busy === 'save:' + g.key}
+                        title={t('သိမ်းထားပြီးသား တန်ဖိုးကို ရှင်းမည်')} onClick={() => clearSecret(g, f)}>🗑</button>
+                    )}
+                  </div>
+                  {f.hint && <div className="hint">{f.hint}</div>}
+                </div>
+              ))}
+            </div>
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+              {g.test && (
+                <button className="btn btn-outline" disabled={busy === 'test:' + g.key} onClick={() => testGroup(g)}>
+                  {busy === 'test:' + g.key ? t('စမ်းနေသည်…') : `${TestIcon} ${t('စမ်းသပ်မည်')}`}
+                </button>
+              )}
+              <button className="btn btn-primary" disabled={busy === 'save:' + g.key || !typedSecretAny(g)} onClick={() => saveGroup(g)}>
+                {busy === 'save:' + g.key ? t('သိမ်းနေသည်…') : '💾 ' + t('သိမ်းမည်')}
+              </button>
+              {g.link && (
+                <button className="btn btn-outline" onClick={() => navigate(g.link.to)}>📍 {g.link.label}</button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  // အနည်းဆုံး တစ်ကွက် ပြောင်းထားမှ သိမ်း/ဖျက် ခလုတ် အလုပ်လုပ်စေရန်
+  function typedSecretAny(g) {
+    return g.fields.some((f) => (f.secret ? typed[f.k] : String(val(f)) !== stored(f.k)));
+  }
+
+  const GROUPS = [
+    {
+      key: 'gemini', icon: '🤖', name: 'AI — Gemini', secretKey: 'gemini_api_key', test: 'gemini',
+      use: t('Script Studio · FB/TikTok Script · AI ဖော်ပြချက် · Smart Search'),
+      fields: [
+        { k: 'gemini_api_key', label: 'Gemini API Key', secret: true, placeholder: 'AIza…', hint: t('aistudio.google.com/apikey တွင် အခမဲ့ ရယူနိုင်သည် · server/.env → GEMINI_API_KEY လည်း အလုပ်လုပ်သည် (ဤနေရာက ဦးစားပေး)') },
+        { k: 'gemini_model', label: 'Model', select: [{ value: 'gemini-2.5-flash', label: 'gemini-2.5-flash (အမြန် — မူလ)' }, { value: 'gemini-2.5-flash-lite', label: 'gemini-2.5-flash-lite (အသေး/ဈေးသက်သာ)' }, { value: 'gemini-2.5-pro', label: 'gemini-2.5-pro (ပိုတိကျ)' }], hint: t('env GEMINI_MODEL မရှိလျှင် ဤတန်ဖိုး သုံးမည်') },
+      ],
+    },
+    {
+      key: 'telegram', icon: '💬', name: t('Telegram Bot'), secretKey: 'tg_token', test: 'telegram',
+      use: t('OTP code · မေးမြန်းချက် အသိပေးချက် · Cloud Backup ကို Telegram သို့ ပို့ရန်'),
+      fields: [
+        { k: 'tg_token', label: t('Bot Token'), secret: true, placeholder: '123456789:AA…', hint: t('@BotFather → /newbot · သိမ်းလိုက်သည်နှင့် webhook + bot အမည် အလိုအလျောက် မှတ်ပုံတင်ပေးမည်') },
+        { k: 'tg_chat_id', label: 'Chat ID', placeholder: '-1001234567890', hint: t('OTP/အသိပေးချက် ရမည့် chat သို့ channel အမှတ် — မသိလျှင် @userinfobot သို့ /start ပို့ပါ') },
+      ],
+      link: { to: '/app/admin?tab=email', label: t('အီးမေးလ် tab → Telegram အပိုင်း') },
+    },
+    {
+      key: 'email', icon: '📧', name: t('Email (SMTP / Mail API)'), secretKey: 'mail_api_key', test: 'email',
+      use: t('Customer မေးမြန်းချက်အသစ် email အသိပေးချက် · OTP'),
+      fields: [
+        { k: 'mail_api', label: t('ပို့ပေးနည်း'), select: [{ value: '', label: 'Gmail/SMTP (smtp.gmail.com)' }, { value: 'brevo', label: 'Brevo API ⭐ (SMTP ပိတ်ထားသော hosting အတွက် — အခမဲ့ 300 စောင်/နေ့)' }, { value: 'sendgrid', label: 'SendGrid API' }, { value: 'resend', label: 'Resend API' }], hint: t('Mail API ရွေးလျှင် HTTPS ဖြင့် ပို့သည် (SMTP ထက် ဦးစားပေး)') },
+        { k: 'mail_api_key', label: 'Mail API Key', secret: true, placeholder: 'API key…', hint: t('Brevo → SMTP & API → API Keys · SendGrid/Resend → API Keys') },
+        { k: 'mail_from_email', label: t('ပို့မည့် လိပ်စာ (From Email)'), placeholder: 'info@company.com', hint: t('API provider တွင် အတည်ပြုထားသော လိပ်စာ — ဗလာလျှင် SMTP User သုံး') },
+        { k: 'smtp_host', label: 'SMTP Host', placeholder: 'smtp.gmail.com' },
+        { k: 'smtp_port', label: 'SMTP Port', placeholder: '587' },
+        { k: 'smtp_user', label: t('ပို့မည့် လိပ်စာ (SMTP User)'), placeholder: 'umtk.realestate@gmail.com' },
+        { k: 'smtp_pass', label: t('SMTP App Password'), secret: true, placeholder: 'abcd efgh ijkl mnop', hint: t('Gmail → App Password (space ပါလျှင်လည်း အလိုအလျောက် ဖြုတ်ပေးသည်) · အသိပေးချက် ဖွင့်/ပိတ်နှင့် လက်ခံမည့် email ကို ဤ tab တွင် သတ်မှတ်သည်') },
+      ],
+      link: { to: '/app/admin?tab=email', label: t('အပြည့်အစုံ (ဖွင့်/ပိတ် · လက်ခံမည့် email)') },
+    },
+    {
+      key: 'mega', icon: '☁️', name: 'MEGA (Cloud Backup)', secretKey: 'mega_password', test: 'mega',
+      use: t('backup ဖိုင်ကို MEGA သို့ အလိုအလျောက် တင်ရန်'),
+      fields: [
+        { k: 'mega_email', label: 'MEGA Email', placeholder: 'name@example.com' },
+        { k: 'mega_password', label: 'MEGA Password', secret: true, placeholder: '••••••••' },
+      ],
+      note: t('MEGA အပိုင်း အပြည့်အစုံ (ဖွင့်/ပိတ် · folder · အလိုအလျောက် backup အချိန်) ကို "Backup & Restore" စာမျက်နှာတွင် ဆက်လက် သတ်မှတ်နိုင်သည် — key များမှာ တူညီသည်'),
+      link: { to: '/app/backup', label: t('Backup & Restore →') },
+    },
+    {
+      // 📍 ကို emoji ဖြင့် — 🗺️ (U+1F5FA) သည် font တချို့တွင် glyph မရှိဘဲ အမဲကွက် ဖြစ်နေသည်
+      key: 'maps', icon: '📍', name: t('Google Maps API Key'), secretKey: 'google_maps_api_key', test: null,
+      use: t('မြေပုံ key များအတွက် နေရာ — လက်ရှိ မြေပုံများတွင် အသုံးမပြုသေးပါ'),
+      fields: [{ k: 'google_maps_api_key', label: 'Google Maps API Key', secret: true, placeholder: 'AIza…' }],
+      note: t('⚠️ လက်ရှိ မြေပုံများသည် key မလိုသော OpenStreetMap / CARTO / Esri tiles ဖြင့် ပြသသည် — ဤ key ကို ယခု အသုံးမပြုသေးပါ (သိမ်းထားနိုင်သည် · စာဝှက်ပြီး သိမ်းမည်)'),
+    },
+  ];
+
+  return (
+    <div className="col" style={{ gap: 22 }}>
+      <section>
+        <div className="section-title"><span className="s-icon">🔑</span> {t('API Keys / ချိတ်ဆက်မှုများ')}
+          <span className="section-sub">{t('System မှ သုံးသော key/password အားလုံး — ဤတစ်နေရာတည်းမှ ထည့် · စမ်း · သိမ်းနိုင်သည်')}</span>
+        </div>
+        <div className="card card-pad">
+          <div className="text-xs muted" style={{ marginBottom: 10, lineHeight: 1.8 }}>
+            🔐 {t('လုံခြုံရေး — သိမ်းထားပြီးသား key/password များကို ဤစာမျက်နှာတွင် ပြန်မပြပါ (•••••••• သာ)။ မရိုက်ဘဲ သိမ်းလျှင် ရှိပြီးသား တန်ဖိုးကို မထိပါ · "ဖျက်မည်" ကသာ ရှင်းသည်။ သိမ်းပြီးတာနှင့် server restart မလိုဘဲ ချက်ချင်း သက်ရောက်သည်။')}
+            {!seer && <div style={{ marginTop: 6 }}>ℹ️ {t('သင်သည် Admin မဟုတ်သဖြင့် သိမ်းထားပြီးသား key/password များကို server က မပြသပါ — badge ကို "🔒 Admin သာ မြင်ရ" ဟု ပြထားသည် (ရိုက်ထည့်၍ သိမ်းနိုင်ပါသည်)')}</div>}
+          </div>
+          <div className="col" style={{ gap: 8 }}>{GROUPS.map(row)}</div>
+        </div>
+      </section>
+      <div className="text-xs muted" style={{ lineHeight: 1.8, padding: '8px 12px', border: '1px dashed var(--border-2)', borderRadius: 8, background: 'var(--surface)' }}>
+        💡 {t('key မရှိလျှင်လည်း AI/အီးမေးလ်/backup မဟုတ်သော အင်္ဂါရပ်အားလုံး ပုံမှန် အလုပ်လုပ်သည်')}
+      </div>
     </div>
   );
 }
@@ -1559,6 +1933,7 @@ function EmailSettingsTab() {
           <div className="field" style={{ maxWidth: 520, marginBottom: 12 }}>
             <label>{t('ပို့ပေးနည်း')}</label>
             <SearchableSelect options={[{ value: '', label: 'Gmail/SMTP (smtp.gmail.com)' }, { value: 'brevo', label: t('Brevo API — Render ကဲ့သို့ SMTP ပိတ်ထားသော hosting အတွက် ⭐ (အခမဲ့ 300 စောင်/နေ့)') }, { value: 'sendgrid', label: 'SendGrid API' }, { value: 'resend', label: 'Resend API' }]} value={form.mail_api || ''} onChange={(v) => set('mail_api', v)} placeholder={t("ပို့ပေးနည်း")} />
+            <div className="hint">{t('Render ပေါ်တွင် Gmail SMTP က ပိတ်ထားတတ်သည် — ရွေးပြီး API Key ထည့်လျှင် HTTPS ဖြင့် ပို့သည် (SMTP ထက် ဦးစားပေး)')}</div>
           </div>
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
             {(form.mail_api || '') !== '' && (<>
@@ -1581,12 +1956,7 @@ function EmailSettingsTab() {
             <div className="field">
               <label>SMTP Host</label>
               <input className="input mono" value={form.smtp_host || ''} onChange={(e) => set('smtp_host', e.target.value)} placeholder="smtp.gmail.com" />
-              <div className="hint">{t('Gmail အတွက် smtp.gmail.com (SMTP mode အတွက်သာ)')}</div>
-            </div>
-            <div className="field">
-              <label>SMTP Host</label>
-              <input className="input mono" value={form.smtp_host || ''} onChange={(e) => set('smtp_host', e.target.value)} placeholder="smtp.gmail.com" />
-              <div className="hint">{t('Gmail အတွက် smtp.gmail.com (မူလအတိုင်း ထားနိုင်သည်)')}</div>
+              <div className="hint">{t('Gmail အတွက် smtp.gmail.com (SMTP mode အတွက်သာ — အခြားဆာဗာများ မူလအတိုင်း ထားနိုင်သည်)')}</div>
             </div>
             <div className="field">
               <label>SMTP Port</label>
@@ -1656,6 +2026,10 @@ function EmailSettingsTab() {
             <div className="text-xs muted" style={{ marginTop: 6 }}>{t('💡 သတိ — App Password ကို တစ်ခါပဲ ပြပါသည်။ ပျောက်သွားလျှင် အသစ်ထုတ်လို့ရပါသည်။')}</div>
           </details>
 
+          <div className="text-xs muted" style={{ marginTop: 10, lineHeight: 1.8, padding: '8px 12px', border: '1px dashed var(--border-2)', borderRadius: 8, background: 'var(--surface)' }}>
+            ⚠️ <b>{t('Test email မှာ timeout / ဆိုင်းနေလျှင်:')}</b> Render (နှင့် cloud hosting အများစု) မှ SMTP port များ (587/465) ကို ပိတ်ထားသည် — Gmail ဖြစ်ဖြစ် ဘယ် SMTP ဖြစ်ဖြစ် မရနိုင်ပါ။
+            ✅ ဖြေရှင်းနည်း: အပေါ်က <b>{t('ပို့ပေးနည်း → Brevo API')}</b>{t('ရွေးပါ —')}<b>brevo.com</b>{t('တွင် အခမဲ့ အကောင့်ဖွင့်ပြီး')}<b>SMTP & API → API Keys</b> မှ key ယူကာ အပေါ်မှာ ထည့်ပါ (၁ မိနစ်ခန့်) — HTTPS ဖြင့် ပို့သောကြောင့် Render ပေါ်တွင် အလုပ်လုပ်သည် (နေ့စဉ် ၃၀၀ စောင် အခမဲ့၊ ကဒ်မလို)
+          </div>
           <div className="row" style={{ gap: 10, justifyContent: 'space-between', flexWrap: 'wrap', marginTop: 12 }}>              <div className="text-sm muted">{t('ဖြည့်ပြီးပါက အရင် "Test email စမ်းပို့ပါ" ဖြင့် စစ်ပါ — ပြီးမှ "သိမ်းမည်" နှိပ်ပါ')}</div>
             <div className="row email-actions" style={{ gap: 8 }}>
               <button className="btn btn-outline" onClick={testEmail}><IconMail />{t('Test email စမ်းပို့ပါ')}</button>
@@ -1692,7 +2066,7 @@ function UnitSettingsTab() {
               <div className="field">
                 <label>{t('ငွေကြေးများ (Currency)')}</label>
                 <ListEditor value={dd.currencies || []} onChange={(arr) => setDdList('currencies', arr)} placeholder={t("ဥပမာ — USD")} />
-                <div className="hint">{t('MMK, USD, THB, CNY, SGD, EUR, JPY — နိုင်ငံတကာ ကုဒ် (code) ကို သုံးပါ')}</div>
+                <div className="hint">{t('MMK, USD, THB, SGD, EUR, JPY — နိုင်ငံတကာ ကုဒ် (code) ကို သုံးပါ')}</div>
               </div>
               <div className="field">
                 <label>{t('အိမ်ခြံမြေ အမျိုးအစားများ')}</label>

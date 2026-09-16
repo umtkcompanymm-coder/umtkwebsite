@@ -25,10 +25,13 @@ const PropertyForm = lazy(() => import('./pages/admin/PropertyForm.jsx'));
 const PropertyDetail = lazy(() => import('./pages/admin/PropertyDetail.jsx'));
 const MapPage = lazy(() => import('./pages/admin/MapPage.jsx'));
 const AiPage = lazy(() => import('./pages/admin/AiPage.jsx'));
+const AdminSocialImport = lazy(() => import('./pages/admin/AdminSocialImport.jsx'));
+const PropertyFormAdmin = lazy(() => import('./pages/admin/PropertyForm.jsx'));
 const Transactions = lazy(() => import('./pages/admin/Transactions.jsx'));
 const Agents = lazy(() => import('./pages/admin/Agents.jsx'));
 const AgentDetail = lazy(() => import('./pages/admin/AgentDetail.jsx'));
 const AgentsManage = lazy(() => import('./pages/admin/AgentsManage.jsx'));
+const PortalAccounts = lazy(() => import('./pages/admin/PortalAccounts.jsx'));
 const Clients = lazy(() => import('./pages/admin/Clients.jsx'));
 const Reports = lazy(() => import('./pages/admin/Reports.jsx'));
 const SalesStats = lazy(() => import('./pages/admin/SalesStats.jsx'));
@@ -40,8 +43,6 @@ const AboutPageAdmin = lazy(() => import('./pages/admin/AboutPageAdmin.jsx'));
 const BackupPage = lazy(() => import('./pages/admin/BackupPage.jsx'));
 const InquiriesPage = lazy(() => import('./pages/admin/InquiriesPage.jsx'));
 const InquiryDetail = lazy(() => import('./pages/admin/InquiryDetail.jsx'));
-const ReportsPage = lazy(() => import('./pages/admin/ReportsPage.jsx'));
-const WantedPage = lazy(() => import('./pages/admin/WantedPage.jsx'));
 const AccountSettings = lazy(() => import('./pages/admin/AccountSettings.jsx'));
 const HelpPage = lazy(() => import('./pages/admin/HelpPage.jsx'));
 const Knowledge = lazy(() => import('./pages/admin/Knowledge.jsx'));
@@ -50,21 +51,25 @@ const Announcements = lazy(() => import('./pages/admin/Announcements.jsx'));
 const Listing = lazy(() => import('./pages/public/Listing.jsx'));
 const SitePropertyDetail = lazy(() => import('./pages/public/SitePropertyDetail.jsx'));
 const FavoritesPage = lazy(() => import('./pages/public/FavoritesPage.jsx'));
+const AccountPage = lazy(() => import('./pages/public/AccountPage.jsx'));
 const SiteContact = lazy(() => import('./pages/public/SiteContact.jsx'));
 const SiteAbout = lazy(() => import('./pages/public/SiteAbout.jsx'));
 const PlacementPage = lazy(() => import('./pages/public/PlacementPage.jsx'));
 const SiteKnowledge = lazy(() => import('./pages/public/SiteKnowledge.jsx'));
 const LoanCalculator = lazy(() => import('./pages/public/LoanCalculator.jsx'));
+const ComparePage = lazy(() => import('./pages/public/ComparePage.jsx'));
+const AgentProfile = lazy(() => import('./pages/public/AgentProfile.jsx'));
+const AgentsDirectory = lazy(() => import('./pages/public/AgentsDirectory.jsx'));
 // 🏪 Public Marketplace — Agent/Company Portal (ပြင်ပ အကျိုးဆောင်များအတွက်)
-const AgentLogin = lazy(() => import('./pages/portal/AgentLogin.jsx'));
 const PortalLayout = lazy(() => import('./pages/portal/PortalLayout.jsx'));
 const PortalDashboard = lazy(() => import('./pages/portal/PortalDashboard.jsx'));
 const PortalListings = lazy(() => import('./pages/portal/PortalListings.jsx'));
-const PortalListingForm = lazy(() => import('./pages/portal/PortalListingForm.jsx'));
 const PortalInquiries = lazy(() => import('./pages/portal/PortalInquiries.jsx'));
 const PortalSettings = lazy(() => import('./pages/portal/PortalSettings.jsx'));
-const AgentProfile = lazy(() => import('./pages/public/AgentProfile.jsx'));
-const AgentsDirectory = lazy(() => import('./pages/public/AgentsDirectory.jsx'));
+const PortalSocialImport = lazy(() => import('./pages/portal/PortalSocialImport.jsx'));
+// Admin — ပြင်ပ စာရင်း/လိုအပ်ချက် စီမံမှု (public marketplace)
+const PropertyReportsPage = lazy(() => import('./pages/admin/PropertyReportsPage.jsx'));
+const WantedPage = lazy(() => import('./pages/admin/WantedPage.jsx'));
 
 function PageLoader({ variant }) {
   return <PageSkeleton variant={variant} />;
@@ -77,11 +82,11 @@ function RequireAuth({ children }) {
   return children;
 }
 
-// 🏪 Agent Portal — agent role ရှိမှသာ ဝင်နိုင်သည် (staff/admin → /app · မဝင်ရသေးလျှင် /portal/login)
+// 🏪 Agent Portal — agent role ရှိမှသာ ဝင်နိုင်သည် (staff/admin → /app · မဝင်ရသေးလျှင် /login — unified)
 function RequireAgent({ children }) {
   const { user, loading } = useAuth();
   if (loading) return <PageSkeleton variant="generic" />;
-  if (!user) return <Navigate to="/portal/login" replace />;
+  if (!user) return <Navigate to="/login" replace />;
   if (user.role !== 'agent') return <Navigate to="/app" replace />;
   return children;
 }
@@ -123,8 +128,8 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/reset-password" element={<ResetPassword />} />
 
-      {/* 🏪 Agent / Company Portal — Public Marketplace */}
-      <Route path="/portal/login" element={<AgentLogin />} />
+      {/* 🔐 Unified login — /portal/login သည် /login ဆီ ပြန်ညွှန် (form တစ်ခုတည်း) */}
+      <Route path="/portal/login" element={<Navigate to="/login" replace />} />
       <Route
         path="/portal"
         element={
@@ -137,8 +142,9 @@ export default function App() {
       >
         <Route index element={<Page variant="dashboard"><PortalDashboard /></Page>} />
         <Route path="properties" element={<Page variant="table"><PortalListings /></Page>} />
-        <Route path="properties/new" element={<Page variant="form"><PortalListingForm /></Page>} />
-        <Route path="properties/:id/edit" element={<Page variant="form"><PortalListingForm /></Page>} />
+        <Route path="properties/new" element={<Page variant="form"><PropertyFormAdmin /></Page>} />
+        <Route path="properties/:id/edit" element={<Page variant="form"><PropertyFormAdmin /></Page>} />
+        <Route path="import" element={<Page variant="form"><PortalSocialImport /></Page>} />
         <Route path="inquiries" element={<Page variant="table"><PortalInquiries /></Page>} />
         <Route path="settings" element={<Page variant="form"><PortalSettings /></Page>} />
       </Route>
@@ -151,10 +157,12 @@ export default function App() {
         <Route path="properties" element={<Page variant="listing"><Listing /></Page>} />
         <Route path="properties/:id" element={<Page variant="detail"><SitePropertyDetail /></Page>} />
         <Route path="favorites" element={<Page><FavoritesPage /></Page>} />
+        <Route path="account" element={<Page><AccountPage /></Page>} />
         <Route path="contact" element={<Page><SiteContact /></Page>} />
         <Route path="about" element={<Page><SiteAbout /></Page>} />
         <Route path="knowledge" element={<Page><SiteKnowledge /></Page>} />
         <Route path="loan-calculator" element={<Page><LoanCalculator /></Page>} />
+        <Route path="compare" element={<Page><ComparePage /></Page>} />
         <Route path="agents" element={<Page><AgentsDirectory /></Page>} />
         <Route path="agent/:id" element={<Page><AgentProfile /></Page>} />
         <Route path="ad/:placement" element={<Page><PlacementPage /></Page>} />
@@ -174,12 +182,14 @@ export default function App() {
         <Route index element={<RequirePerm perm="dashboard"><Page variant="dashboard"><Dashboard /></Page></RequirePerm>} />
         <Route path="properties" element={<RequirePerm perm="properties.view"><Page variant="table"><Properties /></Page></RequirePerm>} />
         <Route path="properties/new" element={<RequirePerm perm="properties.create"><Page variant="form"><PropertyForm /></Page></RequirePerm>} />
+        <Route path="social-import" element={<RequirePerm perm="properties.create"><Page variant="form"><AdminSocialImport /></Page></RequirePerm>} />
         <Route path="properties/:id" element={<RequirePerm perm="properties.view"><Page variant="detail"><PropertyDetail /></Page></RequirePerm>} />
         <Route path="properties/:id/edit" element={<RequirePerm perm="properties.edit"><Page variant="form"><PropertyForm /></Page></RequirePerm>} />
         <Route path="map" element={<RequirePerm perm="map.view"><Page variant="map"><MapPage /></Page></RequirePerm>} />
         <Route path="transactions" element={<RequirePerm perm="transactions.view"><Page variant="table"><Transactions /></Page></RequirePerm>} />
         <Route path="agents" element={<RequirePerm perm="agents.manage"><Page variant="table"><Agents /></Page></RequirePerm>} />
         <Route path="agents/manage" element={<RequirePerm perm="agents.manage"><Page variant="table"><AgentsManage /></Page></RequirePerm>} />
+        <Route path="portal-accounts" element={<RequirePerm perm="agents.manage"><Page variant="table"><PortalAccounts /></Page></RequirePerm>} />
         <Route path="agents/:id" element={<RequirePerm perm="agents.manage"><Page variant="detail"><AgentDetail /></Page></RequirePerm>} />
         <Route path="clients" element={<RequirePerm perm="clients.view"><Page variant="table"><Clients /></Page></RequirePerm>} />
         <Route path="reports" element={<RequirePerm perm="reports.view"><Page variant="dashboard"><Reports /></Page></RequirePerm>} />
@@ -190,8 +200,6 @@ export default function App() {
         <Route path="admin" element={<RequirePerm perm={['users.manage', 'groups.manage', 'locations.manage', 'settings.manage', 'announcements.manage', 'inquiries.manage']}><Page variant="form"><AdminPanel /></Page></RequirePerm>} />
         <Route path="inquiries" element={<RequirePerm perm="inquiries.manage"><Page variant="table"><InquiriesPage /></Page></RequirePerm>} />
         <Route path="inquiries/:id" element={<RequirePerm perm="inquiries.manage"><Page variant="detail"><InquiryDetail /></Page></RequirePerm>} />
-        <Route path="property-reports" element={<RequirePerm perm="properties.edit"><Page variant="table"><ReportsPage /></Page></RequirePerm>} />
-        <Route path="wanted" element={<RequirePerm perm="wanted.manage"><Page variant="table"><WantedPage /></Page></RequirePerm>} />
         <Route path="settings" element={<RequirePerm perm="settings.manage"><Page variant="form"><SettingsPage /></Page></RequirePerm>} />
         <Route path="about-page" element={<RequirePerm perm="settings.manage"><Page variant="form"><AboutPageAdmin /></Page></RequirePerm>} />
         <Route path="backup" element={<RequirePerm perm="backup.manage"><Page><BackupPage /></Page></RequirePerm>} />
@@ -200,6 +208,8 @@ export default function App() {
         <Route path="knowledge" element={<RequirePerm perm="knowledge.manage"><Page variant="table"><Knowledge /></Page></RequirePerm>} />
         <Route path="chatbot" element={<RequirePerm perm="chatbot.manage"><Page variant="table"><ChatbotFaqs /></Page></RequirePerm>} />
         <Route path="announcements" element={<RequirePerm perm="announcements.manage"><Page variant="table"><Announcements /></Page></RequirePerm>} />
+        <Route path="property-reports" element={<RequirePerm perm="properties.edit"><Page variant="table"><PropertyReportsPage /></Page></RequirePerm>} />
+        <Route path="wanted" element={<RequirePerm perm="wanted.manage"><Page variant="table"><WantedPage /></Page></RequirePerm>} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

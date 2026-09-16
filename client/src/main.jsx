@@ -7,6 +7,7 @@ import { SettingsProvider } from './context/SettingsContext.jsx';
 import { LangProvider } from './context/LangContext.jsx';
 import PasswordConfirm from './components/PasswordConfirm.jsx';
 import { ConfirmProvider } from './components/ConfirmDialog.jsx';
+import { FavoritesProvider } from './hooks/useFavorites.js';
 // base + site — homepage အားလုံး (ကမ္ဘာလုံး) · admin.css ကို AdminLayout (lazy) မှ,
 // map.css ကို SiteMap/MapDrawer (lazy routes) မှ သီးခြား load — homepage တွင်
 // admin/map CSS (90KB+) မဆွဲတော့ဘဲ payload သေးစေရန်
@@ -81,10 +82,12 @@ if ('serviceWorker' in navigator) {
         <SettingsProvider>
           <LangProvider>
             <AuthProvider>
-              <ConfirmProvider>
-                <App />
-                <PasswordConfirm />
-              </ConfirmProvider>
+              <FavoritesProvider>
+                <ConfirmProvider>
+                  <App />
+                  <PasswordConfirm />
+                </ConfirmProvider>
+              </FavoritesProvider>
             </AuthProvider>
           </LangProvider>
         </SettingsProvider>

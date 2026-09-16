@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import { useNavigate, useParams, Link, useLocation } from 'react-router-dom';
 import { api, toYmd } from '../../api.js';
 import { useToast } from '../../components/Toast.jsx';
 import MapDrawer, { makeGmapLink } from '../../components/MapDrawer.jsx';
@@ -8,7 +8,8 @@ import { PageSkeleton } from '../../components/Skeleton.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
-import { OPTION_DEFAULTS, UNIT_LABELS, TYPE_LABELS, mergeDropdowns, fmtNum } from '../../components/Labels.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { OPTION_DEFAULTS, UNIT_LABELS, TYPE_LABELS, STATUS_LABELS, mergeDropdowns, fmtNum, kyatToLakh, lakhToKyat } from '../../components/Labels.jsx';
 import SocialEditor, { PROPERTY_SOCIAL_ROWS } from '../../components/SocialEditor.jsx';
 import SocialContentModal from '../../components/SocialContentModal.jsx';
 import MediaUploader from '../../components/MediaUploader.jsx';
@@ -16,6 +17,7 @@ import CoverPosModal from '../../components/CoverPosModal.jsx';
 import UploadProgress from '../../components/UploadProgress.jsx';
 import { IconUpload } from '../../components/Icons.jsx';
 import { myanmarOnly } from '../../lib/myanmarText.js';
+import MoneyInput from '../../components/MoneyInput.jsx';
 
 const EMPTY = {
   title: '', type: 'land', status: 'available', purpose: 'sale',
@@ -23,7 +25,7 @@ const EMPTY = {
   price_unit: 'lakh', rent_unit: 'lakh',
   entry_date: '',
   area_value: '', area_unit: 'acres',
-  description: '', address: '', township: '', region: '',
+  description: '', address: '', township: '', region: 'ရန်ကုန်',
   building_name: '', ward_village: '', street: '', lot_no: '', parcel_no: '',
   land_type: '', doc_type: '', owner_status: '',
   // Online ကြော်ငြာမှတ်တမ်း — အိမ်ခြံမြေတစ်ခုတွင် ကြော်ငြာ အများအပြား (website/ရက်/ဈေး မတူ) ထည့်နိုင်သည်
@@ -32,7 +34,8 @@ const EMPTY = {
   latitude: '', longitude: '', google_map_url: '',
   fb_url: '', tiktok_url: '', youtube_url: '', instagram_url: '', linkedin_url: '', x_url: '',
   bedrooms: '', bathrooms: '', floors: '', facing: '',
-  owner_name: '', owner_phone: '', agent_name: '', agent_phone: '', tags: [], features: [],
+  project_status: '', payment_plan: '',   // 🆕 New Projects — pre-sale/တည်ဆောက်နေမှု + installment plan
+  owner_name: '', owner_phone: '', agent_name: '', agent_phone: '', agent_phone2: '', tags: [], features: [],
 };
 
 const OWNER_STATUSES = [['alive', 'အသက်ရှင်'], ['deceased', 'သေဆုံး']];
@@ -41,13 +44,25 @@ const ownerStatusLabel = (t, k) => k === 'alive' ? t('အသက်ရှင်')
 // 1 စတုရန်းပေ ဈေး auto တွက်ရန် — ယူနစ်အားလုံးကို စတုရန်းပေအဖြစ် ပြောင်း
 const AREA_TO_SQFT = { sqft: 1, acres: 43560, sqm: 10.7639, perches: 272.25 };
 
-export default function PropertyForm() {
+export default function PropertyForm({ initial = null, importMode = false, importConf = null }) {
   const { id } = useParams();
   const isEdit = !!id;
   const navigate = useNavigate();
   const { t } = useLang();
   const { toast } = useToast();
-  const { settings } = useSettings() || {};
+  const { user } = useAuth();
+  // ⭐ Portal mode — Agent အကောင့် (role='agent') ကို Admin form တစ်ခုတည်း သုံးစေရန် —
+  // API endpoints များ /api/agent/* ဆီ ပြောင်းပြီး admin-only UI (အကျိုးဆောင်စာရင်း · ဆင်တူစစ် · AI) များကို ဖျောက်သည်
+  const isPortal = user?.role === 'agent';
+  const EP = {
+    create: isPortal ? '/api/agent/properties' : '/api/properties',
+    one: (pid) => (isPortal ? `/api/agent/properties/${pid}` : `/api/properties/${pid}`),
+    mediaUpload: (pid) => (isPortal ? `/api/agent/properties/${pid}/media` : `/api/media/property/${pid}`),
+    mediaDel: (mid) => (isPortal ? `/api/agent/media/${mid}` : `/api/media/property-media/${mid}`),
+    mediaCover: (mid) => (isPortal ? `/api/agent/media/${mid}/cover` : `/api/media/property-media/${mid}/cover`),
+  };
+  const goAfterSave = (pid) => navigate(isPortal ? '/portal/properties' : `/app/properties/${pid}`);
+  const { settings, refresh: refreshSettings } = useSettings() || {};
   // dropdown စာရင်းများ — Admin မှ ပြင်ဆင်ထားလျှင် ၎င်းကို၊ မရလျှင် မူရင်းစာရင်း သုံးမည်
   // အမျိုးအစား အတွက် "key:label" ပုံစံ ထည့်နိုင် (ဥပမာ villa:ဗီလာ)
   const dd = settings ? mergeDropdowns(settings.dropdown_options) : null;
@@ -56,16 +71,55 @@ export default function PropertyForm() {
     const i = t.indexOf(':');
     return i > 0 ? { key: t.slice(0, i).trim(), label: t.slice(i + 1).trim() || t } : { key: t, label: TYPE_LABELS[t] || t };
   });
-  const [form, setForm] = useState(EMPTY);
+  const [form, setForm] = useState(initial ? { ...EMPTY, ...initial } : EMPTY);
+  // 📥 Social Post Import — parser ကနေ ကူးလာတဲ့ fields ဖြင့် အလိုအလျောက် ဖြည့်သည် (prop မပါလျှင် route state ကြည့်)
+  const location = useLocation();
+  useEffect(() => {
+    if (initial) return;
+    const si = location.state?.socialImport;
+    if (si && !isEdit) {
+      setForm((f) => ({ ...f, ...si }));
+      window.history.replaceState({}, ''); // state စားပြီး — refresh ပြန်ဖြည့်မနေစေရန်
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [polygon, setPolygon] = useState(null);
   const [marker, setMarker] = useState(null);
   const [tab, setTab] = useState('info');
+  // importMode — Social Post Import မှ ခေါ်သည် — data ပါ section တွေ အလိုအလျောက် ဖွင့်ပြ · ကျန်တွေ "➕ ဖွင့်မည်" collapsed
+  // (Form နှစ်ခု မဖြစ်စေရန် — PropertyForm တစ်ခုတည်းကိုပဲ mode prop ဖြင့် ထိန်းသည် — standalone form မထိခိုက်)
+  const [secOpen, setSecOpen] = useState({});
+  const hasVal = (v) => v !== undefined && v !== null && String(v).trim() !== '';
+  const secAuto = (k) => {
+    if (k === 'media') return (mediaList || []).length > 0;
+    if (k === 'land') return Boolean(form.building_name || form.street || form.lot_no || form.parcel_no || form.land_type || form.doc_type || form.owner_status || form.address) || !String(form.ward_village || '').trim();
+    if (k === 'desc') return Boolean(form.description || (form.tags || []).length);
+    if (k === 'map') return Boolean(form.latitude || form.longitude || (polygon && polygon.length));
+    if (k === 'extra') return Boolean(form.bedrooms || form.bathrooms || form.floors || form.facing || form.agent_name || form.agent_phone || form.agent_phone2 || (form.ads || []).length);
+    return false;
+  };
+  const secIsOpen = (k) => secOpen[k] ?? secAuto(k);
+  const secToggle = (k) => setSecOpen((m) => ({ ...m, [k]: !secIsOpen(k) }));
+  const secWrap = (k, icon, title, children) => {
+    if (!importMode) return children;
+    const open = secIsOpen(k);
+    return (
+      <div style={{ border: '1px solid var(--border)', borderRadius: 10, marginBottom: 14, overflow: 'hidden' }}>
+        <button type="button" onClick={() => secToggle(k)} className="row-between"
+          style={{ width: '100%', gap: 8, padding: '11px 14px', background: open ? 'transparent' : 'var(--card-2, rgba(127,127,127,0.10))', border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: 13.5 }}>
+          <span>{open ? '▾' : '▸'} {icon} {title}</span>
+          <span className="text-xs muted">{open ? 'ပိတ် ↑' : '➕ ဖွင့်မည် (optional)'}</span>
+        </button>
+        {open && <div style={{ padding: '2px 14px 12px' }}>{children}</div>}
+      </div>
+    );
+  };
   // tab ပြောင်းတိုင်း အပေါ်ဆုံးသို့ — tab အသစ်၏ content သည် ပိုတိုပါက browser က scroll ကို
   // အောက်ဆုံးသို့ clamp လုပ်တတ်သည် (ရှည်သော tab အောက်ရောက်နေချိန်မှာ ပြောင်းလျှင် အောက်ဆုံးကို မြင်နေရသည်)
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(isEdit);
-  const [showSocial, setShowSocial] = useState(false); // 📱 FB/TikTok/Video Script ထုတ်ပေးရန်
+  const [showSocial, setShowSocial] = useState(false); // 📱 Script Studio — FB/TikTok/Video Script ထုတ်ပေးရန်
   const [genDesc, setGenDesc] = useState(false); // ✨ ဖော်ပြချက် auto-generate လုပ်နေချိန်
   // ✨ ဖော်ပြချက် auto-generate — လက်ရှိ form အကွက်များကို အသုံးပြု၍ မြန်မာလို ကြော်ငြာစာသား ထုတ်ပေးသည်
   // (Gemini key မရှိလျှင်လည်း template ဖြင့် အလုပ်လုပ်သည်)
@@ -118,6 +172,17 @@ export default function PropertyForm() {
     delete n[field];
     return n;
   });
+  // ➕ Enter နှိပ်၍ အသစ် တိုက်ရိုက် သိမ်းသည် — form value + new_<field> marker နှစ်ခုလုံး ချက်ချင်း ထားပေး
+  // (add-box နှစ်ဆင့် မလိုတော့ — save ပြီးရင် server က dropdown_options/locations ထဲ ထည့်ပေးမည်)
+  const addNewOpt = (field, q) => {
+    const name = String(q || '').trim();
+    if (!name) return;
+    const val = LOCATION_OPTS.includes(field) ? myanmarOnly(name) : name;
+    if (!val) { toast(t('မြန်မာစာဖြင့်သာ ထည့်ပါ — English စာလုံး မသုံးပါနှင့်'), 'warning'); return; }
+    setAddingOpt(null);
+    set(field, val);
+    setNewOpts((m) => ({ ...m, [field]: val }));
+  };
   // save ချိန်တွင် — field တိုင်း၏ add-new အမည် (ရိုက်ပြီးသား) အကုန်ကို form + new_<field> marker အဖြစ် ပို့မည်
   const pendingNewOpts = () => Object.fromEntries(
     Object.entries(newOpts)
@@ -139,23 +204,26 @@ export default function PropertyForm() {
     ? [...OPTIONS.currencies, form.currency] : OPTIONS.currencies;
   // Update သိမ်းခါနီး — "Last Update ကို အခုပြင်ဆင်ချိန်မှ သတ်မှတ်မလား?" မေးရန်
   const [askReset, setAskReset] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   // ဆင်တူစာရင်း စစ်ခြင်း — Online ကြော်ငြာများ ထပ်နေမှု ကာကွယ်ရန်
   const [similars, setSimilars] = useState([]);
   const [similarBusy, setSimilarBusy] = useState(false);
   const [checkedOnce, setCheckedOnce] = useState(false);
 
   // ရှိပြီးသား မြို့နယ် / တိုင်း / ရပ်ကွက် စာရင်း — စာရိုက်မှားမှု မဖြစ်အောင် ရွေးလို့ရအောင်
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await api.get('/api/properties/locations');
-        setLocs({ regions: res.regions || [], townships: res.townships || [], wards: res.wards || [], townshipsByRegion: res.townshipsByRegion || {}, wardsByTownship: res.wardsByTownship || {} });
-      } catch { /* datalist က optional ဖြစ်လို့ မရရင် ရိုးရိုးရိုက်လို့ရတယ် */ }
-    })();
-  }, []);
+  // loadLocs — save ပြီးတိုင်း ပြန်ခေါ်ရန်လည်း ထားသည် (အသစ်ထည့်ထားသော မြို့နယ်/ရပ်ကွက် ချက်ချင်း ပေါ်ရန်)
+  const loadLocs = async () => {
+    try {
+      const res = await api.get('/api/properties/locations');
+      setLocs({ regions: res.regions || [], townships: res.townships || [], wards: res.wards || [], townshipsByRegion: res.townshipsByRegion || {}, wardsByTownship: res.wardsByTownship || {} });
+    } catch { /* datalist က optional ဖြစ်လို့ မရရင် ရိုးရိုးရိုက်လို့ရတယ် */ }
+  };
+  useEffect(() => { loadLocs(); }, []);
 
   // အကျိုးဆောင်စာရင်း — Administration → အကျိုးဆောင်များမှ စီမံထားသော စာရင်း (ရွေးရန်)
+  // (Portal mode — ကိုယ့်အကောင့်ကိုယ်တိုင် အကျိုးဆောင်ဖြစ်ပြီးသား — admin agent စာရင်း မလို)
   useEffect(() => {
+    if (isPortal) return;
     (async () => {
       try {
         const res = await api.get('/api/agents');
@@ -168,7 +236,7 @@ export default function PropertyForm() {
     if (!isEdit) return;
     (async () => {
       try {
-        const res = await api.get(`/api/properties/${id}`);
+        const res = await api.get(EP.one(id));
         const p = res.property;
         const unit = p.currency === 'MMK' ? 'lakh' : 'kyat';
         // Online ကြော်ငြာမှတ်တမ်း — လက်ရှိ active ကြော်ငြာများ အကုန် ဖောင်တွင် ဖြည့်ပေး
@@ -197,7 +265,7 @@ export default function PropertyForm() {
           linkedin_url: p.linkedin_url || '', x_url: p.x_url || '',
           bedrooms: p.bedrooms ?? '', bathrooms: p.bathrooms ?? '', floors: p.floors ?? '', facing: p.facing || '',
           owner_name: p.owner_name || '', owner_phone: p.owner_phone || '',
-          agent_name: p.agent_name || '', agent_phone: p.agent_phone || '',
+          agent_name: p.agent_name || '', agent_phone: p.agent_phone || '', agent_phone2: p.agent_phone2 || '',
           tags: p.tags || [], features: p.features && typeof p.features === 'object' && !Array.isArray(p.features) ? p.features : {},
         });
         setPolygon(p.polygon || null);
@@ -214,14 +282,14 @@ export default function PropertyForm() {
   // ---- မီဒီယာ — edit: ဖျက်ခြင်း / မူလပုံ သတ်မှတ်ခြင်း · အသစ်: ရွေးထားသော ဖိုင်များ စောင့်ခြင်း ----
   const delMedia = async (m) => {
     try {
-      await api.del(`/api/media/property-media/${m.id}`);
+      await api.del(EP.mediaDel(m.id));
       setMediaList((l) => l.filter((x) => x.id !== m.id));
       toast(t('မီဒီယာ ဖျက်ပြီးပါပြီ'));
     } catch (e) { toast(e.message, 'error'); }
   };
   const setCover = async (m) => {
     try {
-      await api.patch(`/api/media/property-media/${m.id}/cover`);
+      await api.patch(EP.mediaCover(m.id));
       setMediaList((l) => l.map((x) => ({ ...x, is_cover: x.id === m.id })));
       toast(t('မူလပုံ သတ်မှတ်ပြီးပါပြီ'));
     } catch (e) { toast(e.message, 'error'); }
@@ -250,7 +318,7 @@ export default function PropertyForm() {
       if (!isEdit && !pid) {
         // draft အိမ်ခြံမြေ — ခေါင်းစဉ်တည်းဖြင့် ချက်ချင်း ဖန်တီးသည် (မီဒီယာများ ချက်ချင်း တင်ရန် နေရာ ရှိရန်)
         // ဖောင်အပြည့်အစုံမှာ Create/သိမ်းမည် နှိပ်သည့်အခါ PUT ဖြင့် ပြန်ဖြည့်သည်
-        const res = await api.post('/api/properties', { title: form.title.trim() });
+        const res = await api.post(EP.create, { title: form.title.trim() });
         pid = res.property.id;
         setCreatedId(pid);
       }
@@ -259,7 +327,7 @@ export default function PropertyForm() {
       arr.forEach((f) => fd.append('files', f));
       const totalBytes = arr.reduce((s, f) => s + (f.size || 0), 0);
       setUpProgress({ pct: 0, loaded: 0, total: totalBytes, files: arr.length });
-      const res = await api.uploadProgress(`/api/media/property/${pid}`, fd, ({ loaded, total }) => {
+      const res = await api.uploadProgress(EP.mediaUpload(pid), fd, ({ loaded, total }) => {
         const cur = total ? Math.min(totalBytes, (loaded / total) * totalBytes) : 0;
         setUpProgress({ pct: totalBytes ? Math.round((cur / totalBytes) * 100) : 0, loaded: cur, total: totalBytes, files: arr.length });
       });
@@ -281,7 +349,14 @@ export default function PropertyForm() {
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   // cascade — အကြံပြုစာရင်း (တိုင်းရွေးလျှင် ထိုတိုင်း၏ မြို့နယ်များသာ · မြို့နယ်ရွေးလျှင် ထိုမြို့နယ်၏ ရပ်ကွက်များသာ — ရိုက်ထည့်လို့လည်း ရသေးသည်)
   const townshipOpts = form.region ? (locs.townshipsByRegion[form.region] || []) : locs.townships;
-  const wardOpts = form.township ? (locs.wardsByTownship[form.township] || []) : locs.wards;
+  // ရပ်ကွက် — မြို့နယ်ရွေးထားလျှင် ထိုမြို့နယ်၏ ရပ်ကွက်များသာ · မြို့နယ် မရွေးရသေးလျှင် (တိုင်းသာ ရွေးထားလျှင်)
+  // ထိုတိုင်းအတွင်းမှ ရပ်ကွက်များသာ ပြသည် (တိုင်းရွေးကတည်းက သက်ဆိုင်ရာ ရပ်ကွက်များ မြင်ရန်)
+  const wardsInRegion = form.region
+    ? Object.entries(locs.wardsByTownship || {})
+        .filter(([ts]) => (locs.townshipsByRegion?.[form.region] || []).includes(ts))
+        .flatMap(([, ws]) => ws)
+    : locs.wards;
+  const wardOpts = form.township ? (locs.wardsByTownship[form.township] || []) : wardsInRegion;
   // စာရင်းထဲ မပါသော်လည်း အိမ်ခြံမြေတွင် သုံးထားသော မြို့နယ်/တိုင်း (import/အသစ်ထည့်ထား) ကိုပါ ရွေး/ပြနိုင်ရန်
   const allRegions = form.region && !locs.regions.includes(form.region)
     ? [...locs.regions, form.region] : locs.regions;
@@ -345,6 +420,21 @@ export default function PropertyForm() {
 
   // ဧရိယာ/ယူနစ် ပြောင်းလိုက်ရင် 1sqft ဈေးကို auto ပြန်တွက်ပေး
   const setArea = (k, v) => setForm((f) => autoPerSqft({ ...f, [k]: v }));
+
+  // 1 စတုရန်းပေ ဈေး — DB တွင် ကျပ်ဖြင့်သာ သိမ်းပြီး input/hint တွင် "သိန်း" ဖြင့် ရိုက်/ပြသည်
+  // (MMK မဟုတ်သော ငွေကြေးများတွင်တော့ မူရင်းငွေကြေးဖြင့်သာ)
+  const perSqftDisplay = (kyat) => (form.currency === 'MMK' ? kyatToLakh(kyat) : (kyat === null || kyat === undefined ? '' : String(kyat)));
+  const setPerSqft = (v) => setForm((f) => ({ ...f, price_per_sqft: f.currency === 'MMK' ? lakhToKyat(v) : v }));
+  const perSqftHint = (kyat) => {
+    const empty = kyat === '' || kyat === null || kyat === undefined || isNaN(Number(kyat));
+    if (form.currency !== 'MMK') {
+      return empty
+        ? `တန်ဖိုးကို ${form.currency} ဖြင့် တိုက်ရိုက် ရိုက်ပါ`
+        : `= ${form.currency} ${Number(kyat).toLocaleString()} (တစ်စတုရန်းပေ)`;
+    }
+    if (empty) return t('ဈေးနှုန်းနှင့် ဧရိယာ ထည့်ပြီးပါက အလိုအလျောက် တွက်ပေးမည် (ဈေး ÷ စတုရန်းပေ) — ကိုယ်တိုင်လည်း ပြန်ပြင်နိုင်သည်');
+    return `= ${Number(kyat).toLocaleString()} ကျပ် (တစ်စတုရန်းပေ) · သိန်းဖြင့် ရိုက်ပါ (1 သိန်း = 100,000 ကျပ်)`;
+  };
 
   const displayPrice = (kyat, unit) => {
     if (kyat === '' || kyat === null || kyat === undefined) return '';
@@ -414,28 +504,36 @@ export default function PropertyForm() {
 
   const save = async (e) => {
     e.preventDefault();
+    if (importMode) setSecOpen((m) => ({ ...m, land: true, desc: true })); // အဆင်မပြေသေးလျှင် — section တွေ ဖွင့်ပြ
     if (!form.title.trim()) { toast(t('ခေါင်းစဉ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return; }
+    if (!form.region && !newOpts.region) { toast(t('တိုင်း/ပြည်နယ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return; }
+    if (!form.township && !newOpts.township) { toast(t('မြို့နယ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return; }
+    // ရပ်ကွက်/ကျေးရွာ — မထည့်မနေရ မဟုတ် (တချို့ စာရင်းမှာ ရပ်ကွက် မရှိ/မသိရလို့) — ကျော်လိုက်သည်
     if (addingAgent && !newAgent.name.trim()) { toast(t('အကျိုးဆောင်သစ် အမည် ထည့်ပါ'), 'warning'); setTab('extras'); return; }
     if (addingOpt && !String(newOpts[addingOpt] || '').trim()) { toast(t('အသစ်ထည့်မည့် အမည် ထည့်ပါ'), 'warning'); setTab('info'); return; }
     setBusy(true);
     try {
       const body = buildBody();
+      // save ပြီးတိုင်း settings + locations ပြန်ဆွဲ — အသစ်ထည့်ထားသော အမျိုးအစား/မြို့နယ်/မြေအမျိုးအစား စာရင်းများ
+      // နောက်တစ်ခါ dropdown ဖွင့်လျှင် ချက်ချင်း ပေါ်လာစေရန် (cache 30s ကို ကျော်သည်)
+      refreshSettings();
+      loadLocs();
       if (isEdit) {
-        await api.put(`/api/properties/${id}`, body);
+        await api.put(EP.one(id), body);
         toast(t('အိမ်ခြံမြေ ပြင်ဆင်ပြီးပါပြီ'));
       } else if (createdId) {
         // ဖိုင်ရွေးစဉ် draft ဖန်တီးပြီးသား ဖြစ်၍ ယခု ပြင်ဆင်သိမ်းသည် (မီဒီယာများကို ရွေးချက်ချင်း တင်ပြီးဖြစ်သည်)
-        await api.put(`/api/properties/${createdId}`, body);
+        await api.put(EP.one(createdId), body);
         toast(t('အိမ်ခြံမြေ အသစ် ထည့်ပြီးပါပြီ'));
-        navigate(`/app/properties/${createdId}`);
+        goAfterSave(createdId);
         return;
       } else {
-        const res = await api.post('/api/properties', body);
+        const res = await api.post(EP.create, body);
         toast(t('အိမ်ခြံမြေ အသစ် ထည့်ပြီးပါပြီ'));
-        navigate(`/app/properties/${res.property.id}`);
+        goAfterSave(res.property.id);
         return;
       }
-      navigate(`/app/properties/${id}`);
+      goAfterSave(id);
     } catch (err) {
       toast(err.message, 'error');
     } finally {
@@ -445,13 +543,19 @@ export default function PropertyForm() {
 
   // Update သိမ်းမည့်အခါ — မသိမ်းခင် "Last Update ကို အခုပြင်ဆင်ချိန်မှ သတ်မှတ်မလား?" မေး
   // ဟုတ် → reset_last_update=true (updated_at = now) · မလို → entry_date မှ ဆက်တွက်နေမည်
+  const validateBeforeSave = () => {
+    if (importMode) setSecOpen((m) => ({ ...m, land: true, desc: true }));
+    if (!form.title.trim()) { toast(t('ခေါင်းစဉ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return false; }
+    if (addingAgent && !newAgent.name.trim()) { toast(t('အကျိုးဆောင်သစ် အမည် ထည့်ပါ'), 'warning'); setTab('extras'); return false; }
+    if (addingOpt && !String(newOpts[addingOpt] || '').trim()) { toast(t('အသစ်ထည့်မည့် အမည် ထည့်ပါ'), 'warning'); setTab('info'); return false; }
+    return true;
+  };
   const handleSaveClick = (e) => {
     e.preventDefault();
-    if (!form.title.trim()) { toast(t('ခေါင်းစဉ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return; }
-    if (addingAgent && !newAgent.name.trim()) { toast(t('အကျိုးဆောင်သစ် အမည် ထည့်ပါ'), 'warning'); setTab('extras'); return; }
-    if (addingOpt && !String(newOpts[addingOpt] || '').trim()) { toast(t('အသစ်ထည့်မည့် အမည် ထည့်ပါ'), 'warning'); setTab('info'); return; }
-    if (isEdit) setAskReset(true);
-    else save(e);
+    if (!validateBeforeSave()) return;
+    // Enter/ဖန်တီးမည် နှိပ်လျှင် — Confirm modal ပြပြီးမှသာ သိမ်း
+    if (!isEdit) { setShowConfirm(true); return; }
+    setAskReset(true);
   };
   const doSaveWithReset = async (reset) => {
     setAskReset(false);
@@ -472,9 +576,12 @@ export default function PropertyForm() {
         latitude: marker ? marker[0] : form.latitude || null,
         longitude: marker ? marker[1] : form.longitude || null,
       };
-      await api.put(`/api/properties/${id}`, body);
+      await api.put(EP.one(id), body);
+      // save ပြီးတိုင်း settings + locations ပြန်ဆွဲ — အသစ်ထည့်ထားသော dropdown စာရင်းများ ချက်ချင်း ပေါ်ရန်
+      refreshSettings();
+      loadLocs();
       toast(reset ? t('ပြင်ဆင်ပြီးပါပြီ — Last Update ကို ယခုပြင်ဆင်ချိန်မှ သတ်မှတ်လိုက်ပါပြီ') : t('ပြင်ဆင်ပြီးပါပြီ — Last Update က Data သွင်းသည့်နေ့မှ ဆက်တွက်နေပါမည်'));
-      navigate(`/app/properties/${id}`);
+      goAfterSave(id);
     } catch (err) {
       toast(err.message, 'error');
     } finally {
@@ -492,7 +599,7 @@ export default function PropertyForm() {
           <div className="muted text-sm">{t('မြေပုံပေါ်တွင် ခြံကွက်/မြေကွက် ဆွဲ၍ ဧရိယာတွက်ချက်နိုင်သည်')}</div>
         </div>
         <div className="row">
-          <Link to="/app/properties" className="btn btn-outline">{t('ပြန်သွားရန်')}</Link>
+          <Link to={isPortal ? '/portal/properties' : '/app/properties'} className="btn btn-outline">{t('ပြန်သွားရန်')}</Link>
           <button className="btn btn-primary" onClick={handleSaveClick} disabled={busy}>
             {busy ? t('သိမ်းနေသည်…') : isEdit ? t('သိမ်းမည်') : t('ဖန်တီးမည်')}
           </button>
@@ -500,15 +607,19 @@ export default function PropertyForm() {
       </div>
 
       <div className="card">
+        {!importMode && (
         <div className="tabs" style={{ padding: '0 20px' }}>
           <button type="button" className={`tab ${tab === 'info' ? 'active' : ''}`} onClick={() => setTab('info')}>{t('၁. အချက်အလက်များ')}</button>
           <button type="button" className={`tab ${tab === 'map' ? 'active' : ''}`} onClick={() => setTab('map')}>{t('၂. မြေပုံ & နေရာ')}</button>
           <button type="button" className={`tab ${tab === 'extras' ? 'active' : ''}`} onClick={() => setTab('extras')}>{t('၃. အသေးစိတ်')}</button>
         </div>
+        )}
 
-        <form onSubmit={handleSaveClick} style={{ padding: 22 }}>
-          {tab === 'info' && (
+        <form onSubmit={(e) => e.preventDefault()} style={{ padding: 22 }}>
+          {(tab === 'info' || importMode) && (
             <div>
+              {secWrap('media', '📷', t('ဓာတ်ပုံ/ဗီဒီယို/စာရွက်စာတမ်း'), (
+              <>
               <div className="card-title" style={{ marginBottom: 8 }}>📷 {t('ဓာတ်ပုံ/ဗီဒီယို/စာရွက်စာတမ်း')} <span className="text-xs muted">({t('ပုံတင်ပါက စာရင်း/ကတ်များတွင် ပုံပြမည်')})</span></div>
               {isEdit ? (
                 <div className="mb-4">
@@ -595,6 +706,7 @@ export default function PropertyForm() {
                   )}
                 </div>
               )}
+              </>))}
               <div className="grid grid-2 grid-stack">
                 <div className="field">
                   <label>{t('ခေါင်းစဉ်')} *</label>
@@ -607,7 +719,7 @@ export default function PropertyForm() {
                     value={newOpts.type || form.type}
                     onChange={(v) => { setAddingOpt(null); clearNewOpt('type'); set('type', v); }}
                     addLabel={t('➕ အမျိုးအစားသစ် ထည့်မည်…')}
-                    onAdd={() => { setAddingOpt('type'); set('type', ''); }}
+                    onAdd={(q) => addNewOpt('type', q)}
                   />
                   {addingOpt === 'type' && (
                     <div className="field" style={{ padding: '10px 12px', border: '1px dashed var(--border)', borderRadius: 8 }}>
@@ -630,9 +742,24 @@ export default function PropertyForm() {
 {isEdit && (
                   <div className="field">
                     <label>{t('အခြေအနေ')}</label>
-                    <SearchableSelect options={[{ value: 'available', label: t('ရောင်းရန်/ငှားရန်') }, { value: 'sold', label: t('ရောင်းပြီး') }, { value: 'rented', label: t('ငှားပြီး') }, { value: 'withdrawn', label: t('ရုပ်သိမ်း') }]} value={form.status} onChange={(v) => set('status', v)} placeholder={t('အခြေအနေ')} />
+                    <SearchableSelect
+                      options={[
+                        { value: 'available_sale', label: t('ရောင်းရန်') },
+                        { value: 'sold', label: t('ရောင်းပြီး') },
+                        { value: 'available_rent', label: t('ငှားရန်') },
+                        { value: 'rented', label: t('ငှားပြီး') },
+                        { value: 'withdrawn', label: t('ရုပ်သိမ်း') },
+                      ]}
+                      value={form.status === 'available' ? (form.purpose === 'rent' ? 'available_rent' : 'available_sale') : form.status}
+                      onChange={(v) => {
+                        if (v === 'available_sale') { set('status', 'available'); set('purpose', 'sale'); }
+                        else if (v === 'available_rent') { set('status', 'available'); set('purpose', 'rent'); }
+                        else set('status', v);
+                      }}
+                      placeholder={t('အခြေအနေ')} />
                   </div>
                 )}
+                {!importMode && (
                 <div className="field">
                   <label>{t('ငွေကြေး')}</label>
                   <SearchableSelect
@@ -640,7 +767,7 @@ export default function PropertyForm() {
                     value={newOpts.currency || form.currency}
                     onChange={(v) => { setAddingOpt(null); clearNewOpt('currency'); setCurrency(v); }}
                     addLabel={t('➕ ငွေကြေးသစ် ထည့်မည်…')}
-                    onAdd={() => { setAddingOpt('currency'); setCurrency(''); }}
+                    onAdd={(q) => addNewOpt('currency', q)}
                   />
                   {addingOpt === 'currency' && (
                     <div className="field" style={{ padding: '10px 12px', border: '1px dashed var(--border)', borderRadius: 8 }}>
@@ -649,11 +776,12 @@ export default function PropertyForm() {
                     </div>
                   )}
                 </div>
+                )}
                 <div className="field">
                   <label>{t('ဈေးနှုန်း')} ({form.currency})</label>
                   <div className="row" style={{ gap: 8 }}>
-                    <input className="input" type="number" value={displayPrice(form.price, form.price_unit)}
-                      onChange={(e) => setPrice('price', e.target.value, 'price_unit')} placeholder={form.currency === 'MMK' ? t('ဥပမာ 1500') : t('ဥပမာ 50000')} />
+                    <MoneyInput value={displayPrice(form.price, form.price_unit)}
+                      onChange={(d) => setPrice('price', d, 'price_unit')} placeholder={form.currency === 'MMK' ? t('ဥပမာ 1500') : t('ဥပမာ 50000')} />
                     {form.currency === 'MMK' ? (
                       <SearchableSelect style={{ width: 130 }} options={[{ value: 'lakh', label: t('သိန်း') }, { value: 'kyat', label: t('ကျပ်') }]} value={form.price_unit} onChange={(v) => set('price_unit', v)} placeholder={t('ယူနစ်')} />
                     ) : (
@@ -662,11 +790,12 @@ export default function PropertyForm() {
                   </div>
                   <div className="hint">{priceHint(form.price, form.currency)}</div>
                 </div>
+                {(!importMode || hasVal(displayPrice(form.rent_price, form.rent_unit))) && (
                 <div className="field">
                   <label>{t('ငှားဈေး/လ')} ({form.currency})</label>
                   <div className="row" style={{ gap: 8 }}>
-                    <input className="input" type="number" value={displayPrice(form.rent_price, form.rent_unit)}
-                      onChange={(e) => setPrice('rent_price', e.target.value, 'rent_unit')} placeholder={form.currency === 'MMK' ? t('ဥပမာ 15') : t('ဥပမာ 1000')} />
+                    <MoneyInput value={displayPrice(form.rent_price, form.rent_unit)}
+                      onChange={(d) => setPrice('rent_price', d, 'rent_unit')} placeholder={form.currency === 'MMK' ? t('ဥပမာ 15') : t('ဥပမာ 1000')} />
                     {form.currency === 'MMK' ? (
                       <SearchableSelect style={{ width: 130 }} options={[{ value: 'lakh', label: t('သိန်း') }, { value: 'kyat', label: t('ကျပ်') }]} value={form.rent_unit} onChange={(v) => set('rent_unit', v)} placeholder={t('ယူနစ်')} />
                     ) : (
@@ -675,60 +804,47 @@ export default function PropertyForm() {
                   </div>
                   <div className="hint">{priceHint(form.rent_price, form.currency)}</div>
                 </div>
+                )}
                 <div className="field">
                   <label>{t('ဧရိယာ — ဧက (ကိုယ်တိုင်ထည့်လိုပါက)')}</label>
                   <div className="row" style={{ gap: 8 }}>
-                    <input className="input" type="number" value={form.area_value} onChange={(e) => setArea('area_value', e.target.value)} placeholder="0.5" />
+                    <input className="input" type="number" value={form.area_value} onChange={(e) => setArea('area_value', e.target.value)} placeholder={t('ဥပမာ — 0.5')} />
                     <SearchableSelect style={{ width: 160 }} options={OPTIONS.area_units.map((u) => ({ value: u, label: UNIT_LABELS[u] || u }))} value={form.area_unit} onChange={(v) => setArea('area_unit', v)} placeholder={t('ယူနစ်')} />
                   </div>
-                  <div className="hint">{t('ဧက သို့မဟုတ် စတုရန်းပေ နှစ်မျိုးလုံး ထည့်နိုင်သည် — မြေပုံပေါ်တွင် ခြံကွက်ဆွဲပါကလည်း ကိုယ်တိုင်တွက်ပေးမည်')}</div>
+                  <div className="hint">{t('ဥပမာ — 0.5 ဧက = 21,780 စတုရန်းပေ · မြေပုံပေါ်တွင် ခြံကွက်ဆွဲပါကလည်း ကိုယ်တိုင်တွက်ပေးမည်')}</div>
                 </div>
                 <div className="field">
-                  <label>{t('အလျားအနံ (ပေ) — ဥပမာ 40 × 60')}</label>
+                  <label>{t('အလျားအနံ (ပေ)')}</label>
                   <div className="row" style={{ gap: 8 }}>
-                    <input className="input" type="number" value={form.dim_length} onChange={(e) => setDim('dim_length', e.target.value)} placeholder="40" />
+                    <input className="input" type="number" value={form.dim_length} onChange={(e) => setDim('dim_length', e.target.value)} placeholder={t('အလျား — ဥပမာ 40')} />
                     <span className="muted">×</span>
-                    <input className="input" type="number" value={form.dim_width} onChange={(e) => setDim('dim_width', e.target.value)} placeholder="60" />
+                    <input className="input" type="number" value={form.dim_width} onChange={(e) => setDim('dim_width', e.target.value)} placeholder={t('အနံ — ဥပမာ 60')} />
                   </div>
-                  <div className="hint">{t('အလျား × အနံ နှစ်ခုလုံး ထည့်လျှင် စတုရန်းပေ (40×60 = 2400 sqft) ကို အလိုအလျောက် တွက်ပေးမည်')}</div>
+                  <div className="hint">{t('ဥပမာ — 40 × 60 = 2,400 စတုရန်းပေ (ဧရိယာကို အလိုအလျောက် တွက်ပေးမည်)')}</div>
                 </div>
+                {(!importMode || hasVal(form.frontage_ft)) && (
                 <div className="field">
                   <label>{t('မျက်နှာစာ ပေအကျယ်')}</label>
-                  <input className="input" type="number" value={form.frontage_ft} onChange={(e) => set('frontage_ft', e.target.value)} placeholder={t('ဥပမာ 40')} />
+                  <input className="input" type="number" value={form.frontage_ft} onChange={(e) => set('frontage_ft', e.target.value)} placeholder={t('ဥပမာ — 40')} />
                 </div>
+                )}
+                {(!importMode || hasVal(form.price_per_sqft)) && (
                 <div className="field">
-                  <label>{t('1 စတုရန်းပေ ဈေးနှုန်း')}</label>
-                  <input className="input" type="number" value={form.price_per_sqft} onChange={(e) => set('price_per_sqft', e.target.value)} placeholder={t('ဥပမာ 350000')} />
-                  <div className="hint">{t('ဈေးနှုန်းနှင့် ဧရိယာ ထည့်ပြီးပါက အလိုအလျောက် တွက်ပေးမည် (ဈေး ÷ စတုရန်းပေ) — ကိုယ်တိုင်လည်း ပြန်ပြင်နိုင်သည်')}</div>
+                  <label>{t('1 စတုရန်းပေ ဈေးနှုန်း')} ({form.currency === 'MMK' ? t('သိန်း') : form.currency})</label>
+                  <MoneyInput decimals={form.currency === 'MMK' ? 2 : 0} value={perSqftDisplay(form.price_per_sqft)}
+                    onChange={setPerSqft} placeholder={form.currency === 'MMK' ? t('ဥပမာ — 12.92') : t('ဥပမာ — 350,000')} />
+                  <div className="hint">{perSqftHint(form.price_per_sqft)}</div>
                 </div>
+                )}
                 <div className="field">
-                  <label>{t('မြို့နယ်')}</label>
-                  <SearchableSelect
-                    options={allTownships}
-                    value={newOpts.township || form.township}
-                    onChange={(v) => { setAddingOpt(null); clearNewOpt('township'); set('township', v); }}
-                    emptyLabel={t('— ရွေးပါ —')}
-                    addLabel={t('➕ မြို့နယ်သစ် ထည့်မည်…')}
-                    onAdd={() => { setAddingOpt('township'); set('township', ''); }}
-                  />
-                  {addingOpt === 'township' && (
-                    <div className="field" style={{ padding: '10px 12px', border: '1px dashed var(--border)', borderRadius: 8 }}>
-                      <div className="muted text-xs mb-1">{t('🆕 မြို့နယ်သစ် — အမည် ထည့်လျှင် သိမ်းလိုက်သည်နှင့် စနစ်စာရင်းတွင် ပါသွားမည်')}</div>
-                      <input className="input" value={newOpts.township || ''} onChange={(e) => setNewLocOpt('township', e.target.value)} placeholder={t('ဥပမာ — ဗဟန်း')} autoFocus />
-                      <div className="hint" style={{ marginBottom: 0 }}>{t('မြန်မာစာဖြင့်သာ ထည့်ပါ')}</div>
-                    </div>
-                  )}
-                  <div className="hint">{t('တိုင်း/ပြည်နယ် ရွေးထားပါက ထိုတိုင်း၏ မြို့နယ်များ ပြမည် — အသစ်ဖြစ်လျှင်လည်း ထည့်နိုင်သည်')}</div>
-                </div>
-                <div className="field">
-                  <label>{t('တိုင်း/ပြည်နယ်')}</label>
+                  <label>{t('တိုင်း/ပြည်နယ်')} <span style={{ color: 'var(--danger-readable, #ef4444)' }}>*</span></label>
                   <SearchableSelect
                     options={allRegions}
                     value={newOpts.region || form.region}
                     onChange={(v) => { setAddingOpt(null); clearNewOpt('region'); set('region', v); }}
                     emptyLabel={t('— ရွေးပါ —')}
                     addLabel={t('➕ တိုင်း/ပြည်နယ်သစ် ထည့်မည်…')}
-                    onAdd={() => { setAddingOpt('region'); set('region', ''); }}
+                    onAdd={(q) => addNewOpt('region', q)}
                   />
                   {addingOpt === 'region' && (
                     <div className="field" style={{ padding: '10px 12px', border: '1px dashed var(--border)', borderRadius: 8 }}>
@@ -739,10 +855,31 @@ export default function PropertyForm() {
                   )}
                   <div className="hint">{t('ရှိပြီးသားစာရင်းမှ ရွေးနိုင်သည် — အသစ်ဖြစ်လျှင်လည်း ထည့်နိုင်သည်')}</div>
                 </div>
+                <div className="field">
+                  <label>{t('မြို့နယ်')} <span style={{ color: 'var(--danger-readable, #ef4444)' }}>*</span></label>
+                  <SearchableSelect
+                    options={allTownships}
+                    value={newOpts.township || form.township}
+                    onChange={(v) => { setAddingOpt(null); clearNewOpt('township'); set('township', v); }}
+                    emptyLabel={t('— ရွေးပါ —')}
+                    addLabel={t('➕ မြို့နယ်သစ် ထည့်မည်…')}
+                    onAdd={(q) => addNewOpt('township', q)}
+                  />
+                  {addingOpt === 'township' && (
+                    <div className="field" style={{ padding: '10px 12px', border: '1px dashed var(--border)', borderRadius: 8 }}>
+                      <div className="muted text-xs mb-1">{t('🆕 မြို့နယ်သစ် — အမည် ထည့်လျှင် သိမ်းလိုက်သည်နှင့် စနစ်စာရင်းတွင် ပါသွားမည်')}</div>
+                      <input className="input" value={newOpts.township || ''} onChange={(e) => setNewLocOpt('township', e.target.value)} placeholder={t('ဥပမာ — ဗဟန်း')} autoFocus />
+                      <div className="hint" style={{ marginBottom: 0 }}>{t('မြန်မာစာဖြင့်သာ ထည့်ပါ')}</div>
+                    </div>
+                  )}
+                  <div className="hint">{t('တိုင်း/ပြည်နယ် ရွေးထားပါက ထိုတိုင်း၏ မြို့နယ်များ ပြမည် — အသစ်ဖြစ်လျှင်လည်း ထည့်နိုင်သည်')}</div>
+                </div>
               </div>
 
+              {!isPortal && (<>
               <div className="row" style={{ gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }}>
-                <button type="button" className="btn btn-outline btn-sm" onClick={checkSimilar} disabled={similarBusy}>
+                <button type="button" className="btn btn-sm" onClick={checkSimilar} disabled={similarBusy}
+                  style={{ background: 'linear-gradient(135deg, #6366f1, #8b5cf6)', color: '#fff', border: 'none', boxShadow: '0 2px 8px rgba(99,102,241,0.35)', fontWeight: 600, letterSpacing: 0.3 }}>
                   {similarBusy ? t('စစ်နေသည်…') : t('🔍 ဆင်တူ စာရင်း စစ်ဆေးရန်')}
                 </button>
                 <span className="hint" style={{ margin: 0 }}>{t('မြို့နယ်/ရပ်ကွက်/လမ်း/အိမ်အမှတ် ဖြည့်ပြီး စစ်ပါ — Online ကြော်ငြာများ ထပ်နေမှု ကာကွယ်ရန်')}</span>
@@ -768,22 +905,25 @@ export default function PropertyForm() {
               {checkedOnce && !similarBusy && similars.length === 0 && (
                 <div className="hint" style={{ marginTop: 8 }}>{t('✅ ဆင်တူစာရင်း မတွေ့ပါ — အသစ်ထည့်နိုင်သည်')}</div>
               )}
+              </>)}
 
-              <div className="card-title" style={{ marginTop: 22 }}>{t('🏛️ မြေမှတ်တမ်း (ပိုင်ဆိုင်မှု အသေးစိတ်)')}</div>
+              {secWrap('land', '🏛️', t('မြေမှတ်တမ်း — ပိုင်ဆိုင်မှု အသေးစိတ်'), (
+              <>
+              <div className="card-title" style={{ marginTop: 8 }}>{t('🏛️ မြေမှတ်တမ်း (ပိုင်ဆိုင်မှု အသေးစိတ်)')}</div>
               <div className="grid grid-2 grid-stack">
                 <div className="field">
                   <label>{t('အဆောက်အဦး / အိမ် / ကွင်းအမည်')}</label>
                   <input className="input" value={form.building_name} onChange={(e) => set('building_name', e.target.value)} placeholder={t('ဥပမာ — ရွှေလှိုင်အိမ်ရာ')} />
                 </div>
                 <div className="field">
-                  <label>{t('ရပ်ကွက် / ကျေးရွာ')}</label>
+                  <label>{t('ရပ်ကွက် / ကျေးရွာ')} <span className="text-xs muted">({t('ရွေးချယ်')})</span></label>
                   <SearchableSelect
                     options={allWards}
                     value={newOpts.ward_village || form.ward_village}
                     onChange={(v) => { setAddingOpt(null); clearNewOpt('ward_village'); set('ward_village', v); }}
                     emptyLabel={t('— ရွေးပါ —')}
                     addLabel={t('➕ ရပ်ကွက်/ကျေးရွာသစ် ထည့်မည်…')}
-                    onAdd={() => { setAddingOpt('ward_village'); set('ward_village', ''); }}
+                    onAdd={(q) => addNewOpt('ward_village', q)}
                   />
                   {addingOpt === 'ward_village' && (
                     <div className="field" style={{ padding: '10px 12px', border: '1px dashed var(--border)', borderRadius: 8 }}>
@@ -815,7 +955,7 @@ export default function PropertyForm() {
                     onChange={(v) => { setAddingOpt(null); clearNewOpt('land_type'); set('land_type', v); }}
                     emptyLabel={t('— ရွေးပါ —')}
                     addLabel={t('➕ မြေအမျိုးအစားသစ် ထည့်မည်…')}
-                    onAdd={() => { setAddingOpt('land_type'); set('land_type', ''); }}
+                    onAdd={(q) => addNewOpt('land_type', q)}
                   />
                   {addingOpt === 'land_type' && (
                     <div className="field" style={{ padding: '10px 12px', border: '1px dashed var(--border)', borderRadius: 8 }}>
@@ -832,7 +972,7 @@ export default function PropertyForm() {
                     onChange={(v) => { setAddingOpt(null); clearNewOpt('doc_type'); set('doc_type', v); }}
                     emptyLabel={t('— ရွေးပါ —')}
                     addLabel={t('➕ စာရွက်စာတမ်းအမျိုးအစားသစ် ထည့်မည်…')}
-                    onAdd={() => { setAddingOpt('doc_type'); set('doc_type', ''); }}
+                    onAdd={(q) => addNewOpt('doc_type', q)}
                   />
                   {addingOpt === 'doc_type' && (
                     <div className="field" style={{ padding: '10px 12px', border: '1px dashed var(--border)', borderRadius: 8 }}>
@@ -849,7 +989,7 @@ export default function PropertyForm() {
                     onChange={(v) => { setAddingOpt(null); clearNewOpt('owner_status'); set('owner_status', v); }}
                     emptyLabel={t('— ရွေးပါ —')}
                     addLabel={t('➕ ပိုင်ရှင်အခြေအနေသစ် ထည့်မည်…')}
-                    onAdd={() => { setAddingOpt('owner_status'); set('owner_status', ''); }}
+                    onAdd={(q) => addNewOpt('owner_status', q)}
                   />
                   {addingOpt === 'owner_status' && (
                     <div className="field" style={{ padding: '10px 12px', border: '1px dashed var(--border)', borderRadius: 8 }}>
@@ -863,14 +1003,19 @@ export default function PropertyForm() {
                 <label>{t('လိပ်စာ')}</label>
                 <input className="input" value={form.address} onChange={(e) => set('address', e.target.value)} aria-label={t('လိပ်စာ')} />
               </div>
+              </>))}
+              {secWrap('desc', '📝', t('ဖော်ပြချက်'), (
               <div className="field">
                 <label>{t('ဖော်ပြချက်')}</label>
+                {!isPortal && (
                 <button type="button" className="btn btn-outline btn-sm" style={{ marginLeft: 8, verticalAlign: 'middle' }}
                   onClick={genDescription} disabled={genDesc} title={t('လက်ရှိ အချက်အလက်များမှ မြန်မာလို ကြော်ငြာစာသား အလိုအလျောက် ရေးပေးသည်')}>
                   {genDesc ? '…' : '✨ ဖော်ပြချက် auto-generate'}
                 </button>
+                )}
                 <textarea className="textarea" value={form.description} onChange={(e) => set('description', e.target.value)} placeholder={t('အိမ်ခြံမြေ အကြောင်း အသေးစိတ် ရေးပါ')} />
               </div>
+              ))}
               <div className="field">
                 <label>{t('Tags (Key Search အတွက်)')}</label>
                 <input className="input" value={form.tags.join(', ')}
@@ -881,7 +1026,7 @@ export default function PropertyForm() {
             </div>
           )}
 
-          {tab === 'map' && (
+          {(tab === 'map' || importMode) && secWrap('map', '🗺️', t('မြေပုံ & နေရာ'), (
             <div>
               <div className="card-title">{t('ခြံကွက် / မြေပုံ ဆွဲရန်')}</div>
               <p className="text-sm muted mb-3">
@@ -905,10 +1050,10 @@ export default function PropertyForm() {
                   <input className="input mono" value={form.longitude} onChange={(e) => set('longitude', e.target.value)} placeholder="96.1735" />
                 </div>
               </div>
-            </div>
+            </div>))}
           )}
 
-          {tab === 'extras' && (
+          {(tab === 'extras' || importMode) && secWrap('extra', '⚙️', t('အသေးစိတ် — အိပ်ခန်း/အထပ်/အကျိုးဆောင်/ကြော်ငြာ'), (
             <div>
               <div className="grid grid-3 grid-stack">
                 <div className="field"><label>{t('အိပ်ခန်း')}</label><input className="input" type="number" value={form.bedrooms} onChange={(e) => set('bedrooms', e.target.value)} /></div>
@@ -923,14 +1068,33 @@ export default function PropertyForm() {
                 <div className="field"><label>{t('ပိုင်ရှင်အမည်')}</label><input className="input" value={form.owner_name} onChange={(e) => set('owner_name', e.target.value)} /></div>
                 <div className="field"><label>{t('ပိုင်ရှင်ဖုန်း')}</label><input className="input" value={form.owner_phone} onChange={(e) => set('owner_phone', e.target.value)} /></div>
               </div>
+              {/* 🆕 New Projects — condo/development listings အတွက် project status + installment plan */}
+              <div className="grid grid-2 grid-stack">
+                <div className="field">
+                  <label>{t('Project အခြေအနေ')} <span className="text-xs muted">({t('condo/development များ အတွက်')})</span></label>
+                  <select className="input" value={form.project_status} onChange={(e) => set('project_status', e.target.value)}>
+                    <option value="">{t('— မဟုတ်ပါ —')}</option>
+                    <option value="pre_sale">{t('ကြိုတင်အရောင်း (Pre-sale)')}</option>
+                    <option value="under_construction">{t('တည်ဆောက်နေဆဲ')}</option>
+                    <option value="completed">{t('ပြီးစီးပြီး')}</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>{t('အရစ်ကျ စနစ်')} <span className="text-xs muted">({t('ဥပမာ — 30% ရှေ့ငွေ · 24 လ')})</span></label>
+                  <input className="input" value={form.payment_plan} onChange={(e) => set('payment_plan', e.target.value)} placeholder={t('ဥပမာ — 30% ရှေ့ငွေ · 24 လ')} />
+                </div>
+              </div>
               <div className="card-title" style={{ marginTop: 18 }}>{t('📣 Social Media ကြော်ငြာလင့်များ')} <span className="text-xs muted">({t('ဤအိမ်ခြံမြေ သီးသန့် — Website အသေးစိတ်မှာ ပြမည်')})</span></div>
               <SocialEditor rows={PROPERTY_SOCIAL_ROWS} form={form} set={set} />
-              <div className="card-title" style={{ marginTop: 18 }}>📱 {t('Social Media Content ထုတ်ပေးရန်')} <span className="text-xs muted">({t('Facebook Post + TikTok Caption + Video Script — လက်ရှိ ဖောင်ဒေတာမှ')})</span></div>
-              <button type="button" className="btn btn-accent" onClick={() => setShowSocial(true)}>✨ {t('FB / TikTok ပစ္စည်း ရေးပေးပါ')}</button>
+              <div className="card-title" style={{ marginTop: 18 }}>📱 {t('Script Studio — FB/TikTok + Video Script ထုတ်ပေးရန်')} <span className="text-xs muted">({t('လက်ရှိ ဖောင်ဒေတာမှ Script Studio engine ဖြင့်')})</span></div>
+              <button type="button" className="btn btn-accent" onClick={() => setShowSocial(true)}>✨ {t('FB / TikTok Script ထုတ်ပေးပါ')}</button>
               <SocialContentModal open={showSocial} onClose={() => setShowSocial(false)} form={form} />
               <div className="grid grid-2 grid-stack">
                 <div className="field">
-                  <label>{t('အကျိုးဆောင်')} <span className="text-xs muted">({t('စာရင်းမှ ရွေးပါ သို့မဟုတ် အသစ်ထည့်ပါ')})</span></label>
+                  <label>{t('အကျိုးဆောင်')} <span className="text-xs muted">({isPortal ? t('ကိုယ့်ကုမ္ပဏီ/အကျိုးဆောင် အမည်') : t('စာရင်းမှ ရွေးပါ သို့မဟုတ် အသစ်ထည့်ပါ')})</span></label>
+                  {isPortal ? (
+                  <input className="input" value={form.agent_name} onChange={(e) => set('agent_name', e.target.value)} placeholder={t('ကုမ္ပဏီ/အေဂျင်စီ အမည်')} />
+                  ) : (
                   <SearchableSelect
                     options={agents.map((a) => ({ value: a.name, label: a.phone ? `${a.name} (${a.phone})` : a.name }))}
                     value={form.agent_name}
@@ -944,8 +1108,9 @@ export default function PropertyForm() {
                     addLabel={t('➕ အကျိုးဆောင်သစ် ထည့်မည်…')}
                     onAdd={() => { setAddingAgent(true); set('agent_name', ''); set('agent_phone', ''); }}
                   />
+                  )}
                 </div>
-                {addingAgent && (
+                {!isPortal && addingAgent && (
                   <div className="field" style={{ padding: '10px 12px', border: '1px dashed var(--border)', borderRadius: 8 }}>
                     <div className="muted text-xs mb-1">{t('🆕 အကျိုးဆောင်သစ် — အမည် ထည့်လျှင် သိမ်းလိုက်သည်နှင့် စနစ်စာရင်းတွင် ပါသွားမည်')}</div>
                     <div className="grid grid-2 grid-stack">
@@ -954,7 +1119,12 @@ export default function PropertyForm() {
                     </div>
                   </div>
                 )}
-                <div className="field"><label>{t('အကျိုးဆောင် ဖုန်း')}</label><input className="input" value={form.agent_phone} onChange={(e) => set('agent_phone', e.target.value)} placeholder="09-…" disabled={addingAgent} /></div>
+                <div className="field"><label>{t('အကျိုးဆောင် ဖုန်း')}</label><input className="input" value={form.agent_phone} onChange={(e) => set('agent_phone', e.target.value)} placeholder="09-…" disabled={!isPortal && addingAgent} /></div>
+                {/* 📞 ဒုတိယ ဆက်သွယ်ရန် နံပါတ် — ကြော်ငြာ post များတွင် နံပါတ် ၂ ခု ပါလေ့ရှိသည်
+                    (Social Post Import မှ အလိုအလျောက် ဖြည့်သည် · importMode တွင် တန်ဖိုးရှိမှသာ ပြ) */}
+                {(!importMode || hasVal(form.agent_phone2)) && (
+                  <div className="field"><label>{t('အကျိုးဆောင် ဖုန်း ၂')}</label><input className="input" value={form.agent_phone2} onChange={(e) => set('agent_phone2', e.target.value)} placeholder="09-…" disabled={!isPortal && addingAgent} /></div>
+                )}
               </div>
               <div className="card-title" style={{ marginTop: 18 }}>{t('📡 Online ကြော်ငြာမှတ်တမ်း')} <span className="text-xs muted">({t('ကြော်ငြာတင်သည့်ဆိုက်မှ Data သွင်းရန် — ဈေးနှုန်းသမိုင်း timeline တွင် မှတ်တမ်းဝင်မည် · အိမ်ခြံမြေတစ်ခုတွင် ကြော်ငြာ အများအပြား ထည့်နိုင်သည်')})</span></div>
               {form.ads.length === 0 && <div className="hint">{t('ကြော်ငြာမှတ်တမ်း မရှိသေးပါ — အောက်မှ')} "{t('➕ ကြော်ငြာ ထပ်ထည့်မည်')}" {t('နှိပ်၍ စတင်ပါ')}</div>}
@@ -990,13 +1160,15 @@ export default function PropertyForm() {
                   ))}
                 </div>
               </div>
-            </div>
+            </div>))}
           )}
 
           <div className="row" style={{ marginTop: 20, justifyContent: 'flex-end' }}>
+            {!importMode && (<>
             {tab !== 'info' && <button type="button" className="btn btn-outline" onClick={() => setTab(tab === 'extras' ? 'map' : 'info')}>{t('နောက်သို့')}</button>}
             {tab !== 'extras' && <button type="button" className="btn btn-outline" onClick={() => setTab(tab === 'info' ? 'map' : 'extras')}>{t('ရှေ့သို့')}</button>}
-            <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? t('သိမ်းနေသည်…') : isEdit ? t('သိမ်းမည်') : t('ဖန်တီးမည်')}</button>
+            </>)}
+            <button type="button" className="btn btn-primary" onClick={handleSaveClick} disabled={busy}>{busy ? t('သိမ်းနေသည်…') : isEdit ? t('သိမ်းမည်') : t('ဖန်တီးမည်')}</button>
           </div>
         </form>
       </div>
@@ -1020,6 +1192,50 @@ export default function PropertyForm() {
           </div>
         </Modal>
       )}
+
+      {/* အသစ်ထည့်ရန် Confirm Modal — Card View */}
+      <Modal open={showConfirm} onClose={() => setShowConfirm(false)} title={t('✅ အတည်ပြုပါ')} size="md">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {/* Header Card */}
+          <div style={{ background: 'linear-gradient(135deg, #059669, #10b981)', borderRadius: 12, padding: '16px 18px', color: '#fff' }}>
+            <div style={{ fontSize: 11, opacity: 0.85, marginBottom: 4 }}>{t('အိမ်ခြံမြေ အသစ် ထည့်မည်')}</div>
+            <div style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.35 }}>{form.title || '—'}</div>
+            <div style={{ fontSize: 12, opacity: 0.8, marginTop: 4 }}>{form.code || 'UMTK (auto)'} · {TYPE_LABELS[form.type] || form.type}</div>
+          </div>
+          {/* Data Grid */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 16px' }}>
+            {[
+              [t('ရည်ရွယ်ချက်'), form.purpose === 'sale' ? t('ရောင်းရန်') : form.purpose === 'rent' ? t('ငှားရန်') : t('နှစ်မျိုးလုံး')],
+              [t('အခြေအနေ'), STATUS_LABELS[form.status] || form.status],
+              [t('ဈေးနှုန်း'), form.price ? `${Number(form.price).toLocaleString()} ${form.currency || 'MMK'}` : '—'],
+              [t('ဧရိယာ'), form.area_value ? `${Number(form.area_value).toLocaleString()} ${UNIT_LABELS[form.area_unit] || form.area_unit}` : '—'],
+              [t('မြို့နယ်'), form.township || '—'],
+              [t('တိုင်း/ပြည်နယ်'), form.region || '—'],
+              [t('အလျား×အနံ'), (form.dim_length && form.dim_width) ? `${form.dim_length}×${form.dim_width} ${t('ပေ')}` : '—'],
+              [t('အိပ်ခန်း'), form.bedrooms || '—'],
+            ].map(([k, v]) => (
+              <div key={k} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 0', borderBottom: '1px solid var(--border)' }}>
+                <span className="text-sm muted">{k}</span>
+                <span className="text-sm bold" style={{ textAlign: 'right' }}>{v}</span>
+              </div>
+            ))}
+          </div>
+          {/* Description preview */}
+          {form.description && (
+            <div style={{ background: 'var(--card-2, #f8fafc)', borderRadius: 8, padding: '10px 12px', fontSize: 12, color: 'var(--text-2)', lineHeight: 1.5, maxHeight: 80, overflow: 'hidden' }}>
+              {form.description.slice(0, 200)}{form.description.length > 200 ? '…' : ''}
+            </div>
+          )}
+          <div className="text-sm muted" style={{ textAlign: 'center' }}>{t('ဤအချက်အလက်များဖြင့် သိမ်းမည်လား?')}</div>
+        </div>
+        <div className="row" style={{ justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
+          <button className="btn btn-outline" onClick={() => setShowConfirm(false)}>{t('ပြန်ပြင်မည်')}</button>
+          <button className="btn btn-primary" disabled={busy} onClick={() => { setShowConfirm(false); save({ preventDefault: () => {} }); }}
+            style={{ background: 'linear-gradient(135deg, #059669, #10b981)', border: 'none', boxShadow: '0 2px 8px rgba(5,150,105,0.35)' }}>
+            {busy ? t('သိမ်းနေသည်…') : `✅ ${t('သိမ်းမည်')}`}
+          </button>
+        </div>
+      </Modal>
 
       {/* မူလပုံ ပြသပုံ (focal point) ချိန်ညှိရန် */}
       <CoverPosModal

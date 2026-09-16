@@ -6,14 +6,18 @@ import { fileURLToPath } from 'url';
 import { query, q1 } from '../db.js';
 import { requireAuth, getTokenFromReq, getSecret } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
-import { upload, UPLOAD_DIR, verifyUploadContent } from '../middleware/upload.js';
+import { upload, UPLOAD_DIR, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { logActivity } from '../lib/audit.js';
-import { resetTelegramTokenCache, setTelegramWebhook } from '../lib/telegram.js';
+import { resetTelegramTokenCache, setTelegramWebhook, testTelegramConnection } from '../lib/telegram.js';
+import { resetGeminiCache, testGeminiConnection } from '../lib/gemini.js';
 import { smtpConfig, mailApiConfig, sendMail, SMTP_PRIVATE_KEYS } from '../lib/mail.js';
 import { rescheduleCloudAutoBackup } from './backup.js';
-import { resetMegaCache } from '../lib/cloudBackup.js';
+import { resetMegaCache, cloudConfig, testMega } from '../lib/cloudBackup.js';
+import { sendServerError } from '../lib/httpError.js';
 import { optimizeLogo } from '../lib/images.js';
 import { shortCache, invalidatePublic } from '../lib/publicCache.js';
+// 🔐 M-5 — secrets encryption-at-rest (settings table)
+import { encryptSecret, decryptSecretsInPlace, SECRET_KEYS } from '../lib/secretCrypto.js';
 
 const router = Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -34,7 +38,8 @@ const DEFAULTS = {
   pdf_watermark_opacity: '0.14',  // PDF watermark အား (opacity 0.05–0.40) — ပိုထူလေ ဖျက်ရခက်လေ
   pdf_watermark_font: '56',  // PDF watermark company-name font size (pt)
   pdf_watermark_spacing: '140',  // PDF watermark diagonal ကြား အကွာအဝေး (pt — သေးလေ သိပ်လေ)
-  primary_color: '#16a34a',  // မူလအရောင် — default green (client styles/base.css --brand နှင့် တသမတ်တည်း)
+  photo_watermark_opacity: '1',  // Photo download — ထောင့် logo watermark ထူမှု (opacity 0.1–1.0 — 1 = မူလ အပြည့်)
+  primary_color: '#007a2d',  // မူလအရောင် (ကုမ္ပဏီအစိမ်း — production တွင် သတ်မှတ်ထားသည်) — client CSS base (--brand) နှင့် DEFAULT_THEME တို့နှင့် တသမတ်တည်း
   accent_color: '#ef4444',   // accent (red — logo swoosh)
   marker_color_sale: '#16a34a',  // မြေပုံ marker — ရောင်းရန်
   marker_color_rent: '#2563eb',  // မြေပုံ marker — ငှားရန်
@@ -47,11 +52,15 @@ const DEFAULTS = {
   glass_effect: '0',  // Water Glass Effect (macOS/iOS ပုံစံ) — Login ကတ် / Admin topbar / Website header / Modal / Follow-up panel
   glass_blur: '12',  // Glass blur အား (px)
   dark_mode: '0',  // Dark Mode (အမှောင်ပုံစံ) — Admin ရော Website ရော ချက်ချင်း သက်ရောက်သည်
+  // 💳 Portal Plan / Monetization — စနစ်အဆင့် ငွေကောက်ခံမှုပုံစံ (lib/monetization.js နှင့် တူညီ)
+  monetization_mode: 'free',  // free | trial | paid
+  monetization_free_until: '',  // trial ကာလ ဆုံးမည့်ရက် (YYYY-MM-DD)
+  plan_price_monthly: '',  // လစဉ်ကြေး (ပြသရန် — ငွေကောက်ခံခြင်းကို နောက်ပိုင်း payment gateway ဖြင့် ချိတ်ဆက်မည်)
   code_prefix: 'PR',
   currency: 'MMK',
   money_unit: 'lakh',  // ငွေပမာဏ ပြသယူနစ် — lakh (သိန်း) / million (သန်း) / crore (ကုဋေ)
   // ငွေလဲနှုန်း (MMK per 1 unit) — Website ဈေးစစ်ထုတ်မှု (အကြောင်းကြားချက် max သိန်း) ကို
-  // USD/THB/CNY/SGD/EUR/JPY စာရင်းများနှင့် နှိုင်းယှဉ်ရန် (lib/exchangeRates.js DEFAULT_EXCHANGE_RATES နှင့် ကိုက်ညီ)
+  // USD/THB/CNY/SGD/EUR/JPY စာရင်းများနှင့် နှိုင်းယှဉ်ရန် (lib/exchangeRates.js DEFAULT_EXCHANGE_RATES နှင့် ကိုညီ)
   exchange_rates: '{"USD":2900,"THB":85,"CNY":400,"SGD":2200,"EUR":3200,"JPY":20}',
   phone: '',
   phone2: '',
@@ -75,6 +84,8 @@ const DEFAULTS = {
   default_township: '',
   require_password_on_save: '0',  // ဒေတာပြောင်းလဲမှုတိုင်း password ပြန်အတည်ပြုရန် (ဝန်ထမ်း tracking)
   otp_enabled: '0',  // Login OTP/2FA — password ပြီးနောက် email code
+  register_otp_enabled: '0',  // Agent အကောင့်ဖွင့်ခြင်း → email OTP အတည်ပြုမှု (SMTP ဖွင့်ထားမှသာ အလုပ်လုပ်သည်)
+  otp_sms_enabled: '0',  // OTP via SMS (ဖုန်းနံပါတ်) — groundwork: server .env တွင် SMS_HTTP_URL ချိတ်ပြီးမှ အလုပ်လုပ်သည် (docs/PHONE-OTP-PLAN.md)
   site_url: 'http://localhost:5173',  // reset link စသည် website base URL (production တွင် ပြောင်းရန်)
   smtp_enabled: '0',
   smtp_host: 'smtp.gmail.com',
@@ -84,7 +95,7 @@ const DEFAULTS = {
   smtp_from: '',
   notify_email: '',  // မေးမြန်းချက်အသစ်ရောက်လျှင် ပို့မည့်လိပ်စာ
   notify_telegram_chat: '',  // မေးမြန်းချက်အသစ်ရောက်လျှင် ပို့မည့် Telegram chat ID (ပိုင်ရှင် ဖုန်း)
-  // HTTP Mail API — Render ကဲ့သို့ SMTP ပိတ်ထားသော hosting အတွက် (brevo / sendgrid / resend)
+  // HTTP Mail API — SMTP ပိတ်ထားသော hosting အတွက် (brevo / sendgrid / resend)
   // mail_api ရွေးထားလျှင် ဤ API က SMTP ထက် ဦးစားပေးသုံးသည်
   mail_api: '',
   mail_api_key: '',  // လျှို့ဝှက်
@@ -101,13 +112,17 @@ const DEFAULTS = {
   cloud_status: '',  // JSON — နောက်ဆုံး cloud upload ရလဒ် ({ telegram: {ok,at,error}, mega: {...} })
   cloud_auto_enabled: '0',  // Cloud Auto Backup — cloud ကိုပဲ အလိုအလျောက် (local မသိမ်း)
   cloud_auto_hours: '24',  // Cloud Auto Backup ကြားကာလ (နာရီ) — 1 / 6 / 12 / 24 / 48 / 72 / 168
+  gemini_api_key: '',  // 🤖 Gemini (AI) API key — လျှို့ဝှက် (public GET တွင် မပြ) · env GEMINI_API_KEY ထက် ဦးစားပေး
+  gemini_model: 'gemini-2.5-flash',  // Gemini model — env GEMINI_MODEL မရှိလျှင် ဤတန်ဖိုး သုံး
 };
 
 
 
-// Public settings (no auth needed) — SMTP လျှို့ဝှက်များကို ဝင်ထားသူ (admin) မှသာ ပြသည်
+// Public settings (no auth needed) — လျှို့ဝှက်ချက်များကို role='admin' မှသာ ပြသည်
+// (C-1 fix — ယခင်က ဝင်ထားသော user တိုင်း (customer/agent ပါ) SMTP/cloud/AI secrets ရသည်)
 function optionalAuth(req, res, next) {
-  // session cookie (httpOnly) သို့မဟုတ် Bearer token ဖြင့် ဝင်ထားသူကိုသာ SMTP secret ပြသည်
+  // session cookie (httpOnly) သို့မဟုတ် Bearer token ဖြင့် ဝင်ထားသူကို req.user ထဲ ထည့်သည် —
+  // role စစ်ခြင်းကို GET handler တွင် ပြုလုပ်သည် (admin မှသာ secrets)
   const token = getTokenFromReq(req);
   if (token) {
     try { req.user = jwt.verify(token, getSecret()); } catch {}
@@ -124,6 +139,7 @@ const PUBLIC_SETTINGS = [
   'money_unit', 'currency', 'site_width', 'dropdown_options',
   'marker_color_sale', 'marker_color_rent', 'marker_color_both', // public map (SiteMap) — lib/mapMarkers မှ သုံး
   'photo_watermark', // website ပုံပြချိန် client logo overlay ပြရန် (download မှာ server က ရိုက်သည်)
+  'photo_watermark_opacity', // photo download ထောင့် logo ထူမှု (Admin slider)
   'phone', 'phone2', 'phone3', 'email', 'address', 'open_hours', 'about', 'about_trust',
   'facebook', 'website', 'whatsapp', 'viber', 'telegram', 'tiktok', 'youtube', 'instagram', 'linkedin', 'x',
 ];
@@ -132,6 +148,10 @@ router.get('/', optionalAuth, shortCache(30 * 1000, 'settings'), async (req, res
   const rows = await query('SELECT key, value FROM settings');
   const s = { ...DEFAULTS };
   for (const r of rows.rows) s[r.key] = r.value;
+  // 🔐 M-5 — DB ထဲ စာဝှက်ထားသော secret keys ကို plaintext ပြန် (admin မြင်ရမည့် payload —
+  // non-admin response တွင် အောက်မှာ ဖျက်ပြီးသားဖြစ်သည်)။ legacy plaintext rows များလည်း
+  // ဒီမှ မထိခိုက်ဘဲ ပြန်ရသည် (backward compatible)။
+  decryptSecretsInPlace(s);
   // logo_data/logo_mime (base64 — 47KB+) ကို client သို့ မပို့ — client က မသုံး (logo URL သာ သုံး၊
   // server က disk မရှိလျှင် DB base64 မှ ပြန်ဖတ်သည် readLogoFromDb)
   // admin settings page loading မြန်စေရန် GET payload 49KB → 2KB
@@ -139,16 +159,26 @@ router.get('/', optionalAuth, shortCache(30 * 1000, 'settings'), async (req, res
   delete s.logo_mime;
   // 🔐 zip_password (admin စကားဝှက်) ကို API မှ ဘယ်တော့မှ မပြန် (လုံခြုံရေး — plaintext admin password)
   delete s.zip_password;
-  if (!req.user) {
-    for (const k of SMTP_PRIVATE_KEYS) s[k] = ''; // public — SMTP အကုန်ဖျောက်
-    for (const k of Object.keys(s)) {
-      if (!PUBLIC_SETTINGS.includes(k)) delete s[k]; // public — admin-သာ fields ဖယ် (payload သေးရန်)
+  // 🔐 Credential keys — SMTP_PRIVATE_KEYS ပြင်၍ admin မဟုတ်သူများအတွက် ထပ်မံ ဖျောက်ရန်
+  // (smtp_pass / mail_api_key များကို SMTP_PRIVATE_KEYS တွင် ပြီးသား — ဤဟာများမှာ
+  //  Telegram bot token · MEGA password · Gemini API key · Google Maps key)
+  const CREDENTIAL_KEYS = ['tg_token', 'mega_password', 'gemini_api_key', 'google_maps_api_key'];
+  const isAdmin = req.user?.role === 'admin';
+  if (!isAdmin) {
+    // C-1 fix — non-admin (anonymous + ဝင်ထားသော staff/agent/customer) အတွက်
+    // လျှို့ဝှက်ချက်အားလုံး ဖျောက်သည် (SMTP/cloud/AI credentials မပေါက်ကြားစေရန်)
+    for (const k of SMTP_PRIVATE_KEYS) s[k] = '';
+    for (const k of CREDENTIAL_KEYS) s[k] = '';
+    if (!req.user) {
+      for (const k of Object.keys(s)) {
+        if (!PUBLIC_SETTINGS.includes(k)) delete s[k]; // anonymous — payload သေး
+      }
     }
   }
-  // authenticated — SMTP secrets ပါသော full payload ကို browser cache (heuristic caching အပါအဝင်)
-  // တွင် မသိမ်းစေရန် — secret ပေါက်ခြင်း သို့မဟုတ် anonymous request သို့ ပြန်ကျွေးခြင်း ရှောင်။
-  // (anonymous cached response သည် shortCache မှ Vary: Cookie + public, max-age=30 ရပြီးသား)
-  if (req.user) res.set('Cache-Control', 'private, no-store');
+  // Secrets ပါသော full payload ကို admin မှသာ ရသည် — browser cache (heuristic caching
+  // အပါအဝင်) တွင် မသိမ်းစေရန် no-store။ (non-admin response သည် shortCache မှ
+  // Vary: Cookie + public, max-age=30 ရပြီးသား — secrets မပါသောကြောင့် ဘေးကင်း)
+  if (isAdmin) res.set('Cache-Control', 'private, no-store');
   res.json({ settings: s });
 });
 
@@ -171,13 +201,20 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
   } else {
     body.mail_api_key = String(body.mail_api_key).replace(/\s+/g, '');
   }
-  // Cloud Backup လျှို့ဝှက်များ — tg_token / mega_password ဗလာပို့လျှင် သိမ်းထားပြီးသားကို မပြောင်း (space ဖြုတ်ပြီး သိမ်း)
-  for (const k of ['tg_token', 'mega_password']) {
+  // Cloud Backup လျှို့ဝှက်များ — tg_token / mega_password / gemini_api_key ဗလာပို့လျှင် သိမ်းထားပြီးသားကို မပြောင်း (space ဖြုတ်ပြီး သိမ်း)
+  // '__CLEAR__' = ရည်ရွယ်ချက်ရှိရှိ ရှင်းလင်းခြင်း (Admin ဆက်တင်မှ "ဖျက်မည်" ခလုတ်) — ဗလာ ပို့ခြင်းနှင့်
+  // မတူ — ဗလာက "မထိပါ"၊ sentinel က "ဖျက်ပါ" ဟု ခွဲထားသည် (မဟုတ်လျှင် အကောင့်ပြောင်းသည့်အခါ အဟောင်း ဆက်ကျန်)
+  for (const k of ['tg_token', 'mega_password', 'gemini_api_key', 'google_maps_api_key']) {
+    if (body[k] === CLEAR_SENTINEL) { body[k] = ''; continue; }
     if (body[k] === undefined || body[k] === '' || body[k] === null) {
       delete body[k];
     } else {
       body[k] = String(body[k]).replace(/\s+/g, '');
     }
+  }
+  // smtp_pass / mail_api_key လည်း အလားတူ (ဤနှစ်ခုကို အပေါ်တွင် သီးသန့် စစ်ထားသည် — sentinel ကို ဤနေရာမှ ကိုင်သည်)
+  for (const k of ['smtp_pass', 'mail_api_key']) {
+    if (body[k] === CLEAR_SENTINEL) body[k] = '';
   }
   // code_prefix ပြောင်းလျှင် — ရှိပြီးသား အိမ်ခြံမြေကုဒ်များကိုပါ လိုက်ပြောင်းပေး
   // (auto-format ကုဒ် "PREFIX-0001" ပုံစံများကို ပြောင်းသည် — Excel မှ စိတ်ကြိုက်ရိုက်ထည့်ထားသော ကုဒ်များကို မထိ)
@@ -236,7 +273,23 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
       console.error('[telegram] getMe (bot name auto-fill) error:', e.message);
     }
   }
-  // သိမ်းမြန်ရန် — key တစ်ခုချင်းစီ query ပြေးမည့်အစား တစ်ကြိမ်တည်း batch upsert (Render မှာ DB round-trip နှေးသောကြောင့် 47+ ကြိမ်ပြေးနေခြင်း)
+  // 💳 Monetization — mode တန်ဖိုး မမှန်လျှင် ငြင်းပယ် (မမှန်သော တန်ဖိုးကို သိမ်းမိလျှင်
+  // monetization က silent ပိတ်သွားပြီး အားလုံး free ဖြစ်တတ်သည် — အမှားကို ကြိုတင်ကာကွယ်)
+  if (body.monetization_mode !== undefined) {
+    const m = String(body.monetization_mode);
+    if (!['free', 'trial', 'paid'].includes(m)) {
+      return res.status(400).json({ error: 'monetization_mode သည် free / trial / paid သာ ဖြစ်ရမည်' });
+    }
+    body.monetization_mode = m;
+  }
+  // 🔐 M-5 — secret keys ကို စာဝှက်ပြီးမှ သိမ်းသည် (settings table ထဲ plaintext မကျန်ရန်)။
+  // ရှိပြီးသား ciphertext ကို ထပ်စာဝှက်ခြင်း မရှိ (prefix စစ် — encryptSecret)။
+  for (const k of SECRET_KEYS) {
+    if (body[k] !== undefined && body[k] !== null && body[k] !== '') {
+      body[k] = encryptSecret(String(body[k]));
+    }
+  }
+  // သိမ်းမြန်ရန် — key တစ်ခုချင်းစီ query ပြေးမည့်အစား တစ်ကြိမ်တည်း batch upsert
   const entries = Object.entries(body);
   if (entries.length) {
     const values = [];
@@ -263,6 +316,10 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
   if (Object.keys(body).some((k) => ['mega_email', 'mega_password'].includes(k))) {
     resetMegaCache();
   }
+  // Gemini (AI) key/model ပြောင်းလျှင် — cache ရှင်း၍ server restart မလိုဘဲ ချက်ချင်း သက်ရောက်ရန်
+  if (Object.keys(body).some((k) => k === 'gemini_api_key' || k === 'gemini_model')) {
+    resetGeminiCache();
+  }
   res.json({ ok: true, codesUpdated, telegramWebhook });
 });
 
@@ -270,18 +327,66 @@ function escapeRegExp(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+// သိမ်းထားပြီးသား mail/SMTP ဆက်တင်များ (secret များကို ပြန်ဖွဲ့ပြီး) — စမ်းသပ်မှုများအတွက်
+// fetch config function များသည် args မှသာ ဖတ်သဖြင့် "စမ်းသပ်မည်" နှိပ်တိုင်း secret ပြန်ရိုက်ရန် မလိုစေရ
+// (ဖောင်မှ ပို့လာသော တန်ဖိုး ရှိလျှင် ၎င်းက ဦးစားပေး — မသိမ်းရသေးသော တန်ဖိုးဖြင့်လည်း စမ်းနိုင်)
+// Admin ဆက်တင်မှ secret တစ်ခုကို ရှင်းလင်းရန် sentinel (ဗလာ = မထိပါ)
+const CLEAR_SENTINEL = '__CLEAR__';
+
+async function storedMailSettings() {
+  const { rows } = await query(
+    `SELECT key, value FROM settings WHERE key LIKE 'smtp_%' OR key LIKE 'mail_%' OR key IN ('notify_email', 'company_name')`
+  );
+  const s = {};
+  for (const r of rows) s[r.key] = r.value;
+  decryptSecretsInPlace(s); // smtp_pass / mail_api_key စာဝှက်ထားလျှင် ပြန်ဖြည်
+  return s;
+}
+
+// ဖောင်မှ ပို့လာသော တန်ဖိုး (ဗလာ/undefined မဟုတ်သော) ဖြင့် သိမ်းထားပြီးသား ဆက်တင်ကို ဖုံးသည်
+function mergeStored(stored, body) {
+  const over = Object.fromEntries(
+    Object.entries(body || {}).filter(([, v]) => v !== undefined && v !== null && v !== '')
+  );
+  return { ...stored, ...over };
+}
+
+// Gemini (AI) API key စမ်းသပ်ရန် — သိမ်းမထားဘဲ ဖောင်ထဲက key/model ဖြင့် စမ်းနိုင်သည်
+router.post('/test-gemini', requireAuth, requirePerm('settings.manage'), async (req, res) => {
+  try {
+    const b = req.body || {};
+    const r = await testGeminiConnection(b.gemini_api_key, b.gemini_model);
+    if (!r.ok) return res.status(400).json({ error: r.error });
+    res.json({ ok: true, message: `✅ Gemini ချိတ်ဆက်မှု အောင်မြင်ပါပြီ (${r.model}${r.source === 'form' ? '' : ' — သိမ်းထားပြီးသား key'})`, model: r.model });
+  } catch (e) {
+    res.status(400).json({ error: 'Gemini စမ်းသပ်၍မရပါ: ' + e.message });
+  }
+});
+
+// Telegram စမ်းသပ်ရန် — သိမ်းမထားဘဲ ဖောင်ထဲက token/chat id ဖြင့် စမ်းနိုင်သည်
+// (token မှန်/မမှန် + chat သို့ စာ ရောက်/မရောက် — bot အမည်ပါ ပြန်ပေးသည်)
+router.post('/test-telegram', requireAuth, requirePerm('settings.manage'), async (req, res) => {
+  const b = req.body || {};
+  const r = await testTelegramConnection(b.tg_token, b.tg_chat_id);
+  if (!r.ok) return res.status(400).json({ error: r.error });
+  res.json({ ok: true, message: r.message, bot: r.bot || '', sent: !!r.sent });
+});
+
 // Test email စမ်းပို့ — သိမ်းမထားဘဲ ဖောင်ထဲက တန်ဖိုးများနှင့် စမ်းနိုင်သည်
 // (Mail API ရွေးထားလျှင် API ဖြင့်၊ မရွေးလျှင် SMTP ဖြင့်)
 router.post('/test-email', requireAuth, requirePerm('settings.manage'), async (req, res) => {
   const b = req.body || {};
-  const cfg = mailApiConfig(b) || smtpConfig(b);
+  // သိမ်းထားပြီးသား ဆက်တင်အပေါ် ဖောင်တန်ဖိုးများ ဖုံး၍ စမ်းသည် — secret (SMTP password/
+  // API key) ကို မပြောင်းလိုဘဲ စမ်းလိုလျှင် ပြန်ရိုက်စရာ မလိုတော့ပါ (အရင် — ဗလာဆို စမ်းလို့မရ)
+  const merged = mergeStored(await storedMailSettings(), b);
+  const cfg = mailApiConfig(merged) || smtpConfig(merged);
   const isApi = !!(cfg && cfg.kind === 'api');
   if (!cfg) return res.status(400).json({ error: 'ပို့ပေးနည်း (Mail API သို့မဟုတ် SMTP) + user/API key ပြည့်စုံအောင် ဖြည့်ပါ' });
-  const to = (b.notify_email || '').trim() || (isApi ? cfg.fromEmail : cfg.auth.user);
+  const to = (merged.notify_email || '').trim() || (isApi ? cfg.fromEmail : cfg.auth.user);
   try {
     await sendMail(cfg, {
       to,
-      subject: `✅ ${b.company_name || 'အိမ်ခြံမြေစနစ်'} — အီးမေးလ်စမ်းသပ်မှု အောင်မြင်ပါပြီ`,
+      subject: `✅ ${merged.company_name || 'အိမ်ခြံမြေစနစ်'} — အီးမေးလ်စမ်းသပ်မှု အောင်မြင်ပါပြီ`,
       html: `<div style="font-family:Arial,sans-serif;padding:24px"><h2 style="color:#166534">✅ အီးမေးလ်စနစ် အလုပ်လုပ်ပါပြီ</h2><p>ဤစာကို မြင်ရပါက ${isApi ? 'Mail API' : 'SMTP'} ဆက်တင်များ မှန်ကန်ပါပြီ — Customer မေးမြန်းချက်အသစ်ဝင်တိုင်း ဤနေရာသို့ အလိုအလျောက် email ရောက်မည်ဖြစ်သည်။</p><p style="color:#64748b">ပို့သည့်အချိန်: ${new Date().toLocaleString()}</p></div>`,
     });
     res.json({ ok: true, message: `✅ Test email ပို့ပြီးပါပြီ — ${to} သို့ ဝင်ကြည့်ပါ (${isApi ? 'Mail API' : 'SMTP'})` });
@@ -290,8 +395,23 @@ router.post('/test-email', requireAuth, requirePerm('settings.manage'), async (r
   }
 });
 
-// Logo upload — WebP အဖြစ် ချုံ့၍ သိမ်းသည် (အရွယ်ကြီးလျှင် resize) — Render တွင် upload/save ပိုမြန်စေရန်
-router.post('/logo', requireAuth, requirePerm('settings.manage'), upload.single('file'), verifyUploadContent, async (req, res) => {
+// MEGA (Cloud Backup) စမ်းသပ်ခြင်း — settings.manage ဖြင့် (Backup & Restore page ရဲ့
+// /api/backup/test-cloud သည် backup.manage လိုသဖြင့် ဤ Hub မှ ဆက်တင်ခွင့်ဖြင့်သာ စမ်းနိုင်ရန်)
+router.post('/test-mega', requireAuth, requirePerm('settings.manage'), async (req, res) => {
+  try {
+    const merged = mergeStored(await cloudConfig(), req.body || {});
+    if (!merged.mega_email || !merged.mega_password) {
+      return res.status(400).json({ error: 'MEGA email + password နှစ်ခုလုံး ဖြည့်ပါ' });
+    }
+    await testMega(merged);
+    res.json({ ok: true, message: '✅ MEGA ချိတ်ဆက်မှု အောင်မြင်ပါပြီ' });
+  } catch (e) {
+    res.status(400).json({ error: `MEGA စမ်းသပ်မှု မအောင်ပါ: ${e.message}` });
+  }
+});
+
+// Logo upload — WebP အဖြစ် ချုံ့၍ သိမ်းသည် (အရွယ်ကြီးလျှင် resize)
+router.post('/logo', requireAuth, requirePerm('settings.manage'), upload.single('file'), verifyUploadSize, verifyUploadContent, async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No file' });
   let buffer = null;
   let ext = path.extname(req.file.originalname).toLowerCase() || '.png';
@@ -301,7 +421,7 @@ router.post('/logo', requireAuth, requirePerm('settings.manage'), upload.single(
     if (opt) { buffer = opt.buffer; ext = opt.ext; }
   } catch (e) {
     try { fs.unlinkSync(req.file.path); } catch {}
-    return res.status(500).json({ error: 'Logo save failed: ' + e.message });
+    return sendServerError(res, e, 'logo-save');
   }
   let url = null;
   try {
@@ -311,8 +431,7 @@ router.post('/logo', requireAuth, requirePerm('settings.manage'), upload.single(
     await fs.promises.writeFile(dest, buffer);
     try { fs.unlinkSync(req.file.path); } catch {} // multer temp ဖိုင် ဖျက်
     url = `/uploads/brand/${filename}`;
-    // Render ကဲ့သို့ ephemeral filesystem ပေါ်တွင် restart/deploy တိုင်း uploads folder ရှင်းခံရသော်လည်း
-    // logo မပျက်စေရန် — ပုံဒေတာကို DB ထဲပါ base64 အဖြစ် သိမ်းသည် (ဖိုင်မရှိတော့လျှင် ဤနေရာမှ ပြန်ကျွေးမည်)
+    // logo ပုံဒေတာကို DB ထဲပါ base64 အဖြစ် သိမ်းသည်
     const b64 = buffer.toString('base64');
     const mime = { '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml' }[ext] || 'application/octet-stream';
     const old = (await q1(`SELECT value FROM settings WHERE key='logo'`))?.value; // DB မရေးမီ old တန်ဖိုး
@@ -328,7 +447,7 @@ router.post('/logo', requireAuth, requirePerm('settings.manage'), upload.single(
     // မအောင်လျှင် အသစ်ရေးထားသော ဖိုင်ကို ရှင်း (temp ဖိုင်နှင့် မရောထွေးစေရန်)
     if (url) { try { fs.unlinkSync(path.join(BRAND_DIR, path.basename(url))); } catch {} }
     else { try { fs.unlinkSync(req.file.path); } catch {} }
-    res.status(500).json({ error: 'Logo save failed: ' + e.message });
+    return sendServerError(res, e, 'logo-save');
   }
 });
 

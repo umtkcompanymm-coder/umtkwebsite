@@ -27,14 +27,14 @@ export function AuthProvider({ children }) {
 
   const login = async (username, password) => {
     const res = await api.post('/api/auth/login', { username, password });
-    if (res.otp_required) return { otp_required: true, username: res.username, method: res.method || 'email' };
+    if (res.otp_required) return { otp_required: true, username: res.username, method: res.method || 'email', alt_methods: res.alt_methods || [], dev_code: res.dev_code || '' };
     setUser(res.user);
     return res.user;
   };
 
-  // OTP/2FA — email code အတည်ပြုပြီး session cookie ရယူ
-  const completeOtp = async (username, code) => {
-    const res = await api.post('/api/auth/verify-otp', { username, code });
+  // OTP/2FA — email code အတည်ပြုပြီး session cookie ရယူ (remember=true — ကိရိယာ 30 ရက် မှတ်မည်)
+  const completeOtp = async (username, code, remember = true) => {
+    const res = await api.post('/api/auth/verify-otp', { username, code, remember });
     setUser(res.user);
     return res.user;
   };

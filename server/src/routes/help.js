@@ -4,6 +4,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
 import { buildManualPdf } from '../lib/manual-pdf.js';
+import { sendServerError } from '../lib/httpError.js';
 
 const router = Router();
 
@@ -245,7 +246,7 @@ const CHAPTERS = [
     ],
     tips: [
       'Theme အရောင် · ဖောင့် · Website အကျယ် · ငွေယူနစ် · Glass/Dark ပြောင်းတာတွေက password မလို — ဒေတာ/လုံခြုံရေး ဆက်တင်များ (အီးမေးလ် အပါအဝင်) ကတော့ password ပြန်ထည့်ရသည်။',
-      'Gmail SMTP သည် Render ကဲ့သို့ cloud host အချို့မှ ပိတ်ဆို့ခံရနိုင်သည် — ထိုအခါ "Mail API" နည်းလမ်း (Brevo အခမဲ့အကောင့်) ကို ရွေးပါ — ပို့ပေးနည်း dropdown တွင် ရှိသည်။',
+      'Gmail SMTP သည် cloud host အချို့မှ ပိတ်ဆို့ခံရနိုင်သည် — ထိုအခါ "Mail API" နည်းလမ်း (Brevo အခမဲ့အကောင့်) ကို ရွေးပါ — ပို့ပေးနည်း dropdown တွင် ရှိသည်။',
       'အီးမေးလ် ဆက်တင်များ (smtp_pass / mail_api_key) ကို public မပြပါ — Admin သာ မြင်သည်။',
     ],
     warnings: [
@@ -420,7 +421,7 @@ const CHAPTERS = [
       '🩺 စနစ်ကျန်းမာရေး — ရမှတ် (100) + စစ်ဆေးချက် ၅ ခု (DB · uploads · backup · RAM · data) — "🛡️ ဒေတာ ခိုင်မာမှု (Data Integrity)" အောက်က "🔎 စစ်ဆေးမည်" နှိပ်ပါက ချွတ်ယွင်းချက် ၁၀ မျိုး (မူလပုံ မရှိ · ဖိုင်ပျောက် · ဈေးမမှန် · ကုဒ်ထပ် · ခေါင်းစဉ်မရှိ · ပုံမရှိ · Data သွင်းနေ့မရှိ · Client မချိတ် · orphan မီဒီယာ …) စစ်ပြီး ရမှတ်/ပြဿနာ အရေအတွက် ပြသည် — "🛠 Self-Healing ပြုပြင်မည်" ဖြင့် ဘေးကင်းသော ပြုပြင်မှုများ (မူလပုံ သတ်မှတ် · နှစ်ထပ် ရှင်း · ဖိုင်ပျောက်/ပိုင်ရှင်မရှိ မီဒီယာ ဖယ်) အလိုအလျောက် လုပ်ပေးသည်။',
     ],
     tips: [
-      'Gemini API key (server/.env → GEMINI_API_KEY) ထည့်ထားလျှင် ခန့်မှန်းချက်တွင် AI ရှင်းလင်းချက် ထပ်ပါသည် — key မရှိလည်း ဒေတာမှ တွက်ချက်မှုက အလုပ်လုပ်သည်။',
+      'Gemini API key ထည့်ထားလျှင် ခန့်မှန်းချက်တွင် AI ရှင်းလင်းချက် ထပ်ပါသည် — Admin → ဆက်တင် → 🔑 API Keys (AI) tab (သို့မဟုတ် server/.env → GEMINI_API_KEY) တွင် ထည့်နိုင်သည် — key မရှိလည်း ဒေတာမှ တွက်ချက်မှုက အလုပ်လုပ်သည်။',
       'AI ရှာဖွေ နမူနာများ — "မြေကွက် ရန်ကုန် ငှားရန်" · "အိမ် ၃ ထပ် ဗဟန်း သိန်း ၁၀၀၀ အောက်" — ရှင်းရှင်း ရိုးရိုး ရိုက်လေ ပိုတိကျလေ။',
       'Data Integrity စစ်ဆေးမှုက production ဒေတာကို မဖျက်ပါ — "ပြုပြင်မည်" က ဘေးကင်းသော အချက်များသာ လုပ်သည်။',
     ],
@@ -463,7 +464,7 @@ router.get('/', requireAuth, async (req, res) => {
     const chapters = await mergedChapters();
     res.json({ items: chapters });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'help');
   }
 });
 
@@ -514,7 +515,7 @@ router.get('/manual', requireAuth, async (req, res) => {
     res.send(buf);
   } catch (e) {
     console.error('[help/manual]', e);
-    res.status(500).json({ error: e.message });
+    return sendServerError(res, e, 'help');
   }
 });
 

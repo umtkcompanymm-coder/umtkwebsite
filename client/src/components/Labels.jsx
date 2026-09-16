@@ -7,6 +7,14 @@ export const TYPE_LABELS = {
 export const STATUS_LABELS = {
   available: 'ရောင်းရန်/ငှားရန်', sold: 'ရောင်းပြီး', rented: 'ငှားပြီး', withdrawn: 'ရုပ်သိမ်း',
 };
+// Filter dropdown အတွက် — available ကို ရောင်းရန်/ငှားရန် ခွဲပြထားသည်
+export const STATUS_FILTER_OPTIONS = [
+  { value: 'available_sale', label: 'ရောင်းရန်' },
+  { value: 'available_rent', label: 'ငှားရန်' },
+  { value: 'sold', label: 'ရောင်းပြီး' },
+  { value: 'rented', label: 'ငှားပြီး' },
+  { value: 'withdrawn', label: 'ရုပ်သိမ်း' },
+];
 export const PURPOSE_LABELS = { sale: 'ရောင်းရန်', rent: 'ငှားရန်', both: 'နှစ်မျိုးလုံး' };
 export const UNIT_LABELS = { acres: 'ဧက', sqft: 'စတုရန်းပေ', sqm: 'စတုရန်းမီတာ', perches: 'ပေစတုရန်း' };
 export const CLIENT_TYPE_LABELS = { buyer: 'ဝယ်သူ', seller: 'ရောင်းသူ', renter: 'ငှားသူ', landlord: 'အိမ်ရှင်', both: 'နှစ်မျိုးလုံး' };
@@ -23,7 +31,7 @@ export const LEAD_SOURCE_OPTIONS = [
 export const ROLE_LABELS = { admin: 'အက်ဒမင်', manager: 'မန်နေဂျာ', staff: 'ဝန်ထမ်း', viewer: 'ကြည့်ရှုသူ' };
 export const AREA_UNITS = ['acres', 'sqft', 'sqm', 'perches'];
 export const PROPERTY_TYPES = ['house', 'land', 'condo', 'farm', 'shop', 'office', 'other'];
-export const CURRENCIES = ['MMK', 'USD', 'THB', 'CNY', 'SGD', 'EUR', 'JPY'];
+export const CURRENCIES = ['MMK', 'USD', 'THB', 'SGD', 'EUR', 'JPY'];
 export const FACINGS = ['တောင်', 'မြောက်', 'အရှေ့', 'အနောက်', 'အရှေ့တောင်', 'အနောက်တောင်', 'အရှေ့မြောက်', 'အနောက်မြောက်'];
 
 export const FEATURE_OPTIONS = [
@@ -102,8 +110,14 @@ export function fmtAreaNum(v) {
 
 export function areaText(p) {
   if (!p) return '—';
+  // အနံ × အလျား (dim_width × dim_length) — ဥပမာ 40×60 ပေ
+  const w = p.dim_width, l = p.dim_length;
+  if (w && l) return `${Number(w)}×${Number(l)} ပေ`;
+  if (w) return `${Number(w)} ပေ`;
+  if (l) return `${Number(l)} ပေ`;
+  // dim မရှိရင် ဧရိယာ ပြန်ပြ
+  if (p.area_value) return `${Number(p.area_value).toLocaleString(undefined, { maximumFractionDigits: 3 })} ${UNIT_LABELS[p.area_unit] || p.area_unit}`;
   if (p.area_computed) return `${Number(p.area_computed).toLocaleString(undefined, { maximumFractionDigits: 3 })} ဧက (မြေပုံတွက်ချက်)`;
-  if (p.area_value) return `${Number(p.area_value).toLocaleString()} ${UNIT_LABELS[p.area_unit] || p.area_unit}`;
   if (p.polygon_area_acres) return `${Number(p.polygon_area_acres).toLocaleString(undefined, { maximumFractionDigits: 3 })} ဧက`;
   return '—';
 }
@@ -147,6 +161,35 @@ export function docMeta(name) {
 // Lightbox ထဲတွင် browser ကိုယ်တိုင် preview ပြနိုင်သော ဖိုင်အမျိုးအစားများ
 export const PREVIEWABLE_DOCS = new Set(['pdf', 'svg', 'txt', 'jpg', 'jpeg', 'png', 'gif', 'webp']);
 
+// ---- 1 စတုရန်းပေ ဈေးနှုန်း — မြန်မာ့အလေ့အကျင့်အတိုင်း "သိန်း" ဖြင့်သာ ----
+// (ဈေးနှုန်း အလုံးစုံကဲ့သို့ သန်း/ကုဋေ မလိုအပ် — 1sqft ဈေးက သေးငယ်လို့ သိန်းက ဖတ်ရ အလွယ်ဆုံး)
+// 1 သိန်း = 100,000 ကျပ် · ဥပမာ 1,291,667 ကျပ် → 12.92 သိန်း
+export const KYAT_PER_LAKH = 100000;
+// ကျပ် → သိန်း (ဒဿမ ၂ နေရာအထိ) — input အတွက် ကြိုး string (12.916667 → '12.92')
+export function kyatToLakh(n, maxFrac = 2) {
+  if (n === null || n === undefined || n === '') return '';
+  const num = Number(n);
+  if (!isFinite(num)) return '';
+  return String(Number((num / KYAT_PER_LAKH).toFixed(maxFrac)));
+}
+// သိန်း → ကျပ် (ကိန်းပြည့်) — '12.92' → 1,292,000 (DB တွင် ကျပ်အဖြစ်သာ သိမ်းသည်)
+export function lakhToKyat(v) {
+  const num = Number(v);
+  if (v === '' || v === null || v === undefined || !isFinite(num)) return '';
+  return String(Math.round(num * KYAT_PER_LAKH));
+}
+// ပြသရန် စာသား — MMK → "12.92 သိန်း" · အခြားငွေကြေး → မူရင်းအတိုင်း
+export function perSqftText(n, currency = 'MMK') {
+  if (n === null || n === undefined || n === '') return '—';
+  const num = Number(n);
+  if (isNaN(num)) return '—';
+  if (currency === 'MMK') {
+    const lakh = (num / KYAT_PER_LAKH).toLocaleString('en-US', { maximumFractionDigits: 2 });
+    return `${lakh} သိန်း`;
+  }
+  return fmtNum(num, currency);
+}
+
 // ငွေပမာဏ ယူနစ် (သိန်း/ကုဋေ) ကို Administration → ဆက်တင်မှ ရွေးထားသည့်အတိုင်း — api.js နှင့် တစ်ပြေးညီ
 // (formatMMKAmount သည် module-level moneyUnit ကို ဖတ်သည် — နေရာတိုင်း ချက်ချင်း သက်ရောက်)
 export function fmtNum(n, currency = 'MMK') {
@@ -154,6 +197,6 @@ export function fmtNum(n, currency = 'MMK') {
   const num = Number(n);
   if (isNaN(num)) return '—';
   if (currency === 'MMK') return formatMMKAmount(num);
-  const sym = currency === 'USD' ? '$' : currency === 'THB' ? '฿' : currency === 'CNY' ? 'CN¥' : currency === 'SGD' ? 'S$' : currency === 'EUR' ? '€' : currency === 'JPY' ? '¥' : '';
+  const sym = currency === 'USD' ? '$' : currency === 'THB' ? '฿' : currency === 'SGD' ? 'S$' : currency === 'EUR' ? '€' : currency === 'JPY' ? '¥' : '';
   return `${sym}${num.toLocaleString()}`;
 }

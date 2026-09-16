@@ -1,5 +1,3 @@
-// နေရာနာမည် (တိုင်း/မြို့နယ်/ရပ်ကွက်) များကို မြန်မာစာဖြင့်သာ ထည့်နိုင်ရန် — server-side စစ်ဆေးချက်
-// (client ဘက်ကလည်း myanmarOnly() ဖြင့် ကန့်သတ်ထားသည် — API မှ တိုက်ရိုက်ထည့်သည်ကိုပါ ကာကွယ်ရန်)
-export function hasForeignLetters(v) {
-  return /[A-Za-z]/u.test(String(v ?? ''));
-}
+// မြန်မာစာ text helpers — Single source: shared/myanmarText.js (audit §J duplicate fix)
+// ဤဖိုင်ကို မှီခိုနေသော ရှိပြီးသား imports များ မပျက်စေရန် re-export သာ လုပ်သည်။
+export { hasForeignLetters, myanmarOnly } from '../../../shared/myanmarText.js';

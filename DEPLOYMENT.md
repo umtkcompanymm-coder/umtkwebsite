@@ -274,6 +274,34 @@ EOF
 
 ---
 
+## 🧾 Deploy-time Security Checklist (Audit #6 / #10)
+
+> Audit Report ၏ Production Checklist အသုံးအနှုန်းများ — deploy လုပ်တိုင်း ဤစာရင်းအတိုင်း စစ်ပါ။
+>
+> ⚡ **SSH ဝင်ပြီး copy-paste လုပ်ရလွယ်သော command runbook** — [docs/Deploy-Runbook.md](docs/Deploy-Runbook.md) (#6/#10/#17 + one-shot summary script)
+
+### #6 — Environment config (JWT_SECRET · DB_SSL · SITE_URL/SITE_URLS)
+
+| Item | အခြေအနေ | စစ်/လုပ်ဆောင်ရန် |
+|---|---|---|
+| **JWT_SECRET** | ✅ setup.sh က အလိုအလျောက် generate လုပ်ပေးသည် (`openssl rand -hex 48`) — hand-check မလို | `grep '^JWT_SECRET=' server/.env` — 64-char hex ရှိမရှိ · server fail-fast (weak/missing → boot မ၀င်) |
+| **SITE_URL / SITE_URLS** | ✅ `setup.sh --domain` က အလိုအလျောက် ရေးပေးသည် (`https://<domain>` + `www`) | `grep -E '^SITE_URL' server/.env` — CORS whitelist (M-7) · password-reset links · Telegram webhook တို့က အသုံးပြုသည် |
+| **DB_SSL** | ☑️ z.com တွင် **မလို** — PostgreSQL က server တူ (local) | Cloud DB (Neon/Supabase/Render) သုံးမှ `DB_SSL=true` ထည့်ရမည် — local postgres တွင် `true` ထားလျှင် connection ပျက်မည် |
+| **SETTINGS_ENCRYPTION_KEY** (M-5) | ⚠️ optional — မထားလျှင် settings secrets plaintext သိမ်း (boot warning ထွက်သည်) | ထည့်ရန် အကြံပြု: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` — တစ်ကြိမ် သုံးပြီးလျှင် key မပြောင်းပါနှင့် |
+| **TURNSTILE keys** (M-11) | ⚠️ optional — မချိတ်ရသေးလျှင် register CAPTCHA ပိတ် (production boot warning ထွက်သည်) | Cloudflare Turnstile (free) → `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` (server/.env) + `VITE_TURNSTILE_SITE_KEY` (client/.env) |
+
+`.env` ကို setup.sh က တစ်ကြိမ်သာ ဖန်တီးသည် (`.env.example` မှ) · `update.sh` က `.env` ကို **မထိပါ** — custom values များ update တိုင်း ရှင်သန်သည်။
+
+### #10 — HTTPS-only + HSTS (M-9)
+
+| Item | အခြေအနေ | စစ်/လုပ်ဆောင်ရန် |
+|---|---|---|
+| **HTTP → HTTPS redirect** | ✅ `setup.sh --with-ssl` (certbot `--redirect`) က စီစဉ်ပေးသည် — nginx template မှာ မပါ (certbot က ထည့်သည်) | `curl -sI http://umtkrealestate.com | grep -i location` → `https://...` ပြန်ရမည် |
+| **HSTS header** | ⚠️ helmet က secure request မှသာ `Strict-Transport-Security` ပြန်သည် — nginx နောက်ကွယ်မှာ **`TRUST_PROXY=true` မထားလျှင် header မထွက်** | 1) `server/.env` တွင် `TRUST_PROXY=true` ထည့် (nginx proxy ဖြစ်သောကြောင့် — rate-limit IP မှန်ရန်လည်း လို) · 2) `pm2 restart re-app` · 3) `curl -skI https://umtkrealestate.com | grep -i strict` → `max-age` ပါရမည် |
+| **TLS cert renew** | ✅ certbot auto-renewal timer (`--with-ssl` က ထည့်ပေး) | `systemctl list-timers \| grep certbot` · `sudo certbot renew --dry-run` |
+
+> ℹ️ `TRUST_PROXY` ကို deploy တိုင်း ထည့်ရန် မမေ့ပါနှင့် — HSTS header + rate-limit IP counting နှစ်ခုလုံး ဤ flag ပေါ် မူတည်သည်။
+
 ## 🔧 ထပ်ဖြည့် Environment Variables
 
 DEPLOYMENT.md ထဲမပါသေးသော `.env` options:
@@ -283,7 +311,9 @@ DEPLOYMENT.md ထဲမပါသေးသော `.env` options:
 | `SITE_URLS` | CORS whitelist ထဲ ထပ်ထည့်ရန် (comma-separated) — `www` · `staging` · etc. | *(ထည့်ရန် မလို)* |
 | `REDIS_URL` | Multi-instance deploy တွင် rate limit counter များ Redis တွင် သိမ်းရန် | *(single instance မလို)* |
 | `PDF_WARM` | `0` = server boot ချိန် Chrome warm-up ပိတ် (memory ချွေတရန်) · `1` = ဖွင့် (ပထမဆုံး PDF export မြန်ရန်) | `1` |
-| `TRUST_PROXY` | Nginx/reverse proxy နောက်ကွယ်တွင် `true` — rate limit IP မှန်မှန်ရေတွက်ရန် | `false` |
+| `TRUST_PROXY` | Nginx/reverse proxy နောက်ကွယ်တွင် `true` — rate limit IP မှန်မှန်ရေတွက်ရန် **· HSTS header ထွက်ရန်လည်း လိုသည်** (helmet က secure request မှသာ ပြန်သည်) | `false` |
+| `SETTINGS_ENCRYPTION_KEY` | 🔐 M-5 — settings-table secrets (smtp_pass/tg_token/mega_password/gemini_api_key/zip_password) AES-256-GCM စာဝှက် သိမ်းရန် — hex 64 chars · မထားလျှင် plaintext ဆက်သိမ်း (boot warning) | *(မထားရသေး)* |
+| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | 🔐 M-11 — public register CAPTCHA (Cloudflare Turnstile) — နှစ်ခုလုံး ချိတ်မှ ဖွင့်မည် · client မှာ `VITE_TURNSTILE_SITE_KEY` ပါ လိုသည် | *(မချိတ်ရသေး — ပိတ်)* |
 
 ---
 

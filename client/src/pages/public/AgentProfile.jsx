@@ -4,6 +4,7 @@ import { api, fmtMoney, thumbUrl, timeAgoShort } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import PropCard from '../../components/PropCard.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
+import { EmptyState, ErrorState } from '../../components/EmptyState.jsx';
 
 // 🏪 Public Agent Profile — Public Marketplace ရှိ ပြင်ပ အကျိုးဆောင်/ကုမ္ပဏီ စာမျက်နှာ
 export default function AgentProfile() {
@@ -18,7 +19,13 @@ export default function AgentProfile() {
       .catch((e) => setError(e.message || 'Not found'));
   }, [id]);
 
-  if (error) return <div className="site-container" style={{ padding: '60px 16px', textAlign: 'center' }}><h2>😕</h2><p className="muted">{error}</p><Link to="/" className="btn btn-primary">{t('← ပင်မစာမျက်နှာ')}</Link></div>;
+  if (error) return (
+    <div className="site-container" style={{ padding: '40px 16px' }}>
+      <ErrorState message={error} onRetry={() => window.location.reload()} retryLabel={t('ပြန်ကြိုးစားရန်')}>
+        <Link to="/" className="btn btn-primary">{t('← ပင်မစာမျက်နှာ')}</Link>
+      </ErrorState>
+    </div>
+  );
   if (!data) return <PageSkeleton variant="detail" />;
 
   const a = data.agent;
@@ -57,7 +64,7 @@ export default function AgentProfile() {
 
       <h3 className="mt-4 mb-2">🏠 {t('ဤအကျိုးဆောင်၏ စာရင်းများ')} ({data.listings.length})</h3>
       {data.listings.length === 0 ? (
-        <div className="empty p-4"><p className="muted">{t('စာရင်း မရှိသေးပါ')}</p></div>
+        <EmptyState compact icon="🏠" title={t('စာရင်း မရှိသေးပါ')} hint={t('မကြာမီ ထပ်ထည့်ပါမည်')} />
       ) : (
         <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 16 }}>
           {data.listings.map((p) => <PropCard key={p.id} p={p} />)}

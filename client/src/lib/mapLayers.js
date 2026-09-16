@@ -1,21 +1,31 @@
 import L from 'leaflet';
 
 // မြန်မာနိုင်ငံ နယ်နိမိတ် (south-west, north-east) — မြေပုံကို မြန်မာတစ်နိုင်ငံတည်း အာရုံထားရန်။
-// maxBounds က မြန်မာပြည်ပြင်သို့ pan မရအောင် ချုပ်ပြီး · minZoom (7) က ဒေသတစ်ခုလုံး (ထိုင်း/တရုတ်/ဗီယက်နမ် စသည်)
-// မြင်ရသည့် continental view သို့ ဇုမ်းချုံ့မရအောင် ကာကွယ်သည် — zoom 7 တွင် မြန်မာတစ်နိုင်ငံလုံး မျက်နှာပြင် နီးပါး ပြည့်လို့
-// အိမ်နီးချင်းနိုင်ငံ နယ်စပ်များကို အနားစွန်းတွင်သာ အနည်းငယ် မြင်ရသည် (base tile က ၎င်းတို့ကို အမြဲ ပါထားသော်လည်း)။
+// maxBounds က မြန်မာပြည်ပြင်သို့ pan မရအောင် ချုပ်ပြီး · minZoom (6) က ဒေသတစ်ခုလုံး
+// (ထိုင်း/တရုတ်/ဗီယက်နမ် စသည်) မြင်ရသည့် continental view သို့ အဝေးကြီး ချုံ့မရအောင် ကာကွယ်သည် —
+// zoom 6 တွင် မြန်မာတစ်နိုင်ငံလုံး + အိမ်နီးချင်းနိုင်ငံ နယ်စပ်ဝန်းကျင်ကို အနည်းငယ် မြင်ရသည် (base tile က ၎င်းတို့ကို အမြဲ ပါထားသော်လည်း)။
 export const MYANMAR_BOUNDS = [[9.5, 92.0], [28.5, 101.5]];
-export const MYANMAR_MIN_ZOOM = 7;
+export const MYANMAR_MIN_ZOOM = 6;
 
 // Street မြေပုံ providers — တစ်ခုခု (ဥပမာ OpenStreetMap tile server) မကျလျှင်
 // အလိုအလျောက် နောက် provider သို့ ပြောင်းသည်။
 // Standard OSM (အဖြူမြေ · pale green သစ်တော · အနီ/လိမ္မော် လမ်းမကြီးများ · မြန်မာစာ နေရာအမည်) ကို
-// ဦးစားပေး သုံးသည် — CARTO (OSM ကို အခြေခံသည်) ကို fallback အဖြစ် ထားသည်။
+// ဦးစားပေး သုံးသည်။
+//
+// ⚠️ Zoom limit နှင့် ပတ်သက်၍ အရေးကြီးသည့် အချက် — မြန်မာနိုင်ငံအတွက် **true z20 tiles ရှိသော
+// key-မလို provider မရှိပါ** (2026-09 စမ်းသပ်ချက်): OSM standard က z19 အထိသာ (z20 → 404) ·
+// CARTO voyager က z20 ရှိသော်လည်း အခမဲ့သုံးလျှင် "API key required" ဆိုသော watermark/blank tile ပြန်သည် ·
+// Esri World_Street/Topo/Imagery တို့က z20 မှာ HTTP 200 ပြန်သော်လည်း content က
+// "Map data not yet available" placeholder (မြန်မာနိုင်ငံအတွက် z19 တွင် ပင် placeholder)။
+// ထို့ကြောင့် မြေပုံကို zoom **20** အထိ ခွင့်ပြုထားသော်လည်း tile layer များကို
+// `maxNativeZoom: 19` ထားသည် — z20 ရောက်လျှင် Leaflet က z19 tile ကို ဆွဲပြီး ချဲ့ပြသည်
+// (native zoom ထက် ကျော်သည့်အခါ စံနည်းလမ်း — blank/placeholder မပြဘဲ ပိုကြီးသော မြင်ကွင်း)။
 const STREET_PROVIDERS = [
   {
     name: 'osm',
     url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    options: { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' },
+    // maxZoom 20 = map က z20 အထိ zoom လုပ်နိုင် · maxNativeZoom 19 = z19 tile ကိုသာ ဆွဲပြီး z20 တွင် ချဲ့ပြ
+    options: { maxZoom: 20, maxNativeZoom: 19, attribution: '&copy; OpenStreetMap contributors' },
   },
   {
     name: 'carto-voyager',
@@ -25,14 +35,16 @@ const STREET_PROVIDERS = [
   {
     name: 'osm-de',
     url: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
-    options: { maxZoom: 20, attribution: '&copy; OpenStreetMap contributors' },
+    options: { maxZoom: 20, maxNativeZoom: 19, attribution: '&copy; OpenStreetMap contributors' },
   },
 ];
 
 const SAT_PROVIDERS = [
   {
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    options: { maxZoom: 19, attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics' },
+    // Esri World_Imagery သည် မြန်မာနိုင်ငံအတွက် z19 အထိသာ true tile ရှိသည် (z20 → placeholder) —
+    // map က z20 အထိ zoom လုပ်နိုင်ရန် maxZoom 20 + native tile ကို z19 တွင် ချဲ့ပြရန် maxNativeZoom 19
+    options: { maxZoom: 20, maxNativeZoom: 19, attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics' },
   },
 ];
 
@@ -57,6 +69,9 @@ export function createGuardedMap(container, options = {}) {
     maxBounds: options.maxBounds !== undefined ? options.maxBounds : MYANMAR_BOUNDS,
     maxBoundsViscosity: options.maxBoundsViscosity !== undefined ? options.maxBoundsViscosity : 1.0,
     minZoom: options.minZoom !== undefined ? options.minZoom : MYANMAR_MIN_ZOOM,
+    // map ကိုယ်တိုင် zoom 20 အထိ ခွင့်ပြု (layer များက maxNativeZoom 19 ဖြင့် tile ဆွဲပြီး
+    // z20 တွင် ချဲ့ပြသည်) — option ဖြင့် override လိုလျှင် ရသည်
+    maxZoom: options.maxZoom !== undefined ? options.maxZoom : 20,
   });
   // Ctrl/⌘ + Scroll — modifier key ကိုင်ပြီး scroll လုပ်မှသာ map zoom (cursor နေရာကို ဗဟိုပြု)
   // သာမန် scroll က map ကို မထိ — စာမျက်နှာ scroll သာ (scrollWheelZoom: false နှင့် တွဲထား)
@@ -66,16 +81,32 @@ export function createGuardedMap(container, options = {}) {
     // map အနေအထား မပြည့်စုံချိန် (pane position မရှိသေး — container ဝှက်/အရွယ်မရှိ သို့မဟုတ်
     // map အသစ်ဖန်တီးနေ/ဖျက်နေချိန်) မှာ zoom မလုပ်ဘဲ ရပ်ထားသည် — error မတက်စေရန်
     if (!map._mapPane || !map._mapPane._leaflet_pos || typeof map.getZoom !== 'function') return;
-    const nextZoom = map.getZoom() + (e.deltaY < 0 ? 1 : -1);
+    const zoomFrom = map.getZoom();
+    const zoomTo = Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), zoomFrom + (e.deltaY < 0 ? 1 : -1)));
+    if (zoomTo === zoomFrom) return; // min/max ရောက်နေလျှင် နောက်ထပ် ပြန်ညှိစရာ မလို
     try {
       const pt = L.DomEvent.getMousePosition(e, map.getContainer());
-      const center = map.containerPointToLatLng(pt);
+      // ⚠️ cursor အောက်ရှိ နေရာကို map ၏ ဗဟိုဆီ ရွှေ့လိုက်ရုံ (setView(geoUnderCursor)) နဲ့ မရ —
+      // ထိုသို့ဆိုလျှင် zoom ၏ ဗဟို (pivot) သည် map center တွင် ရှိနေပြီး cursor ထားသော နေရာ
+      // သည် ဗဟိုသို့ ပြေးရောက်ကာ zoom ပြီးတိုင်း မြေပုံ ရွေ့နေသကဲ့သို့ ထင်ရသည် (zoom လိုချင်သော
+      // နေရာကို ညွှန်ပြီး ချဲ့တိုင်း တခြားနေရာ ရောက်သွားရခြင်း)။
+      // မှန်ကန်သော နည်း — cursor အောက်ရှိ နေရာ (geo) ကို cursor နေရာ (pt) တွင် မြဲစေရန် —
+      // zoom အသစ်တွင် geo ကို pt ၌ ပြန်ကျစေမည့် map center ကို တိုက်ရိုက် တွက်သည်:
+      //   containerPointToLatLng(pt) = unproject(project(center, zoom) + pt − size/2, zoom)
+      //   ⇒ center = unproject(project(geo, zoomTo) − (pt − size/2), zoomTo)
+      const geo = map.containerPointToLatLng(pt); // zoom မလုပ်မီ cursor အောက်ရှိ နေရာ
+      const half = map.getSize().divideBy(2);
+      const center = map.unproject(map.project(geo, zoomTo).subtract(pt.subtract(half)), zoomTo);
       // Leaflet က zoom ကို minZoom/maxZoom အတွင်း ကိုယ်တိုင် clamp လုပ်သည်
-      map.setView(center, nextZoom, { animate: false });
+      // animate:true — wheel နှိပ်တိုင်း မြေပုံ ချက်ချင်း ခုန် (အဟောင်း tile များ ရုတ်တရက် ပျောက် →
+      // မှိတ်သလို ထင်ရ) မည့်အစား ယခင်အဆင့် tile ပေါ်မှ ချောမွေ့စွာ ချဲ့သည် (wheel မြန်စွာ
+      // လှည့်လျှင်လည်း Leaflet က ယခင် animation ကို ဖျက်၍ နောက်ဆုံးအနေအထားမှ ဆက်သည် —
+      // queue မပွား) — zoom လိုချင်သော နေရာ ရောက်ရန် ပိုလွယ်သည်
+      map.setView(center, zoomTo, { animate: true });
     } catch (err) {
       // cursor ဗဟိုပြု မရလျှင် — မြေပုံဗဟိုတွင်ပဲ zoom စမ်းသည် (နောက်ဆုံး safeguard)
       try {
-        map.setZoom(nextZoom, { animate: false });
+        map.setZoom(zoomTo, { animate: false });
       } catch (err2) {
         /* map မအဆင်သင့် — ဤ event ကို ကျော်လိုက်သည် */
       }
@@ -138,30 +169,40 @@ export function createBaseLayers(map) {
 
   const makeTile = (i) => L.tileLayer(STREET_PROVIDERS[i].url, STREET_PROVIDERS[i].options);
 
+  const resetErrors = () => { errs = 0; clearTimeout(timer); };
+
   const activate = (i) => {
-    if (currentTile) currentTile.off('tileerror');
+    if (currentTile) { currentTile.off('tileerror'); currentTile.off('tileload'); }
     idx = i;
+    const prev = currentTile;
     currentTile = makeTile(i);
     currentTile.on('tileerror', onTileError);
-    street.clearLayers();
+    currentTile.on('tileload', resetErrors);
+    // ပထမဆုံး layer အသစ်ကို ထည့်ပြီးမှ ဟောင်းကို ဖယ်သည် — provider ပြောင်းချိန်တွင်
+    // မြေပုံပေါ်ရှိ tile များ ခဏ ဗလာ (blink) မဖြစ်စေရန် (အဟောင်း tile များက
+    // အသစ် မကျရောက်မချင်း ဆက်မြင်နေရသည်)
     street.addLayer(currentTile);
+    if (prev) street.removeLayer(prev);
   };
 
-  // ဆက်တိုက် tile ၃ ခု မကျလျှင် (network ခေတ္တရှုတ်ချဖြစ်ခြင်း မဟုတ်ဟု ယူဆ) — နောက် provider သို့ ပြောင်း
+  // tile တစ်ခု အောင်မြင်စွာ ကျရောက်သည်နှင့် error counter ပြန်သုည — zoom ချိန်တွင် tile အသစ်
+  // အများအပြား တစ်ပြိုင်နက် ဒေါင်းရသောကြောင့် network ခေတ္တရှုတ်ချဖြစ်လျှင် error ၁-၂ ခု
+  // ပေါ်တတ်သည် — ထို့ကြောင့် provider ပြောင်းရန် ဆုံးဖြတ်ချက်ကို error များ စုနေပြီး
+  // မည်သည့် tile မျှ မအောင်မြင်သည့် အခြေအနေ (ဆာဗာ လုံးဝ ရပ်သွားခြင်းကဲ့သို့) မှသာ ချသည်
   const onTileError = () => {
     errs += 1;
     clearTimeout(timer);
     timer = setTimeout(() => {
-      if (errs >= 3 && idx < STREET_PROVIDERS.length - 1) {
+      if (errs >= 5 && idx < STREET_PROVIDERS.length - 1) {
         errs = 0;
         activate(idx + 1);
       } else {
         errs = 0; // transient — လက်ရှိ provider ပေါ်တွင် ဆက်နေသည်
       }
-    }, 1200);
+    }, 1500);
   };
 
-  activate(0); // CARTO Voyager — ပုံမှန်အားဖြင့် အလွယ်ဆုံး ရောက်ရှိနိုင်
+  activate(0); // OSM — ဦးစားပေး · မကျလျှင် CARTO Voyager → OSM-DE သို့ အလိုအလျောက် ပြောင်း
   const sat = L.tileLayer(SAT_PROVIDERS[0].url, SAT_PROVIDERS[0].options);
 
   return { osm: street, sat, _streetCount: STREET_PROVIDERS.length };

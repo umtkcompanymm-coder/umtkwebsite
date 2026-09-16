@@ -65,8 +65,6 @@ The server's `compression()` middleware supports brotli but at **quality 4 — n
 | Time to Interactive | 2.76 s | 2.68–3.05 s | ~98 |
 | Cumulative Layout Shift | **0.000** | 0.000–0.000 | **100** |
 | Server response time | 10 ms | — | 100 |
-| Cumulative Layout Shift | **0.000** | 0.000–0.000 | **100** |
-| Server response time | 10 ms | — | 100 |
 
 Pre-fix reference (single run, 15:07 UTC): perf **86**, TBT **239 ms**, LCP **2.8 s**. Progression: TBT median **239 → 192 → 169 → 132 ms** (perf 86 → 92 → 94 → **96**). The last step is the static hero pre-render (below) + brotli.
 

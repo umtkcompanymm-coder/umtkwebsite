@@ -4,7 +4,7 @@ import { useToast } from '../../components/Toast.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import Modal from '../../components/Modal.jsx';
 import { useLang } from '../../context/LangContext.jsx';
-import { KNOWLEDGE_CATEGORIES, KNOWLEDGE_COVERS, KNOWLEDGE_POST_TYPES, postTypeOf, categoryOf, coverFor } from '../../lib/knowledgeCategories.js';
+import { KNOWLEDGE_CATEGORIES, KNOWLEDGE_COVERS, categoryOf, coverFor } from '../../lib/knowledgeCategories.js';
 
 const FILE_ICONS = {
   pdf: '📄', doc: '📝', docx: '📝', xls: '📊', xlsx: '📊',
@@ -36,7 +36,7 @@ const fmtSize = (b) => {
 function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDeleteFile, onSaved }) {
   const { t } = useLang();
   const { toast } = useToast();
-  const [form, setForm] = useState({ title: '', body: '', post_type: 'article', excerpt: '', interviewee: '', active: true, category: '', cover_emoji: '', cover_color: '' });
+  const [form, setForm] = useState({ title: '', body: '', active: true, category: '', cover_emoji: '', cover_color: '' });
   const [files, setFiles] = useState([]); // အသစ် တင်မည့် ဖိုင်များ (pending)
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -45,8 +45,8 @@ function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDele
   useEffect(() => {
     if (open) {
       setForm(editing
-        ? { title: editing.title, body: editing.body || '', post_type: editing.post_type || 'article', excerpt: editing.excerpt || '', interviewee: editing.interviewee || '', active: editing.active, category: editing.category || '', cover_emoji: editing.cover_emoji || '', cover_color: editing.cover_color || '' }
-        : { title: '', body: '', post_type: 'article', excerpt: '', interviewee: '', active: true, category: '', cover_emoji: '', cover_color: '' });
+        ? { title: editing.title, body: editing.body || '', active: editing.active, category: editing.category || '', cover_emoji: editing.cover_emoji || '', cover_color: editing.cover_color || '' }
+        : { title: '', body: '', active: true, category: '', cover_emoji: '', cover_color: '' });
       setFiles([]);
     }
   }, [open, editing]);
@@ -112,14 +112,12 @@ function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDele
     <Modal open={open} onClose={onClose} title={editing ? t('✏️ အသိပညာ ပြင်ဆင်ရန်') : t('📚 အသိပညာ အသစ်')} size="lg"
       footer={<div className="row"><button className="btn btn-ghost" onClick={onClose}>{t('ပိတ်မည်')}</button><button className="btn btn-primary" onClick={submit} disabled={uploading}>{uploading ? t('⏳ တင်နေသည်…') : t('💾 သိမ်းမည်')}</button></div>}>
       <div className="grid grid-2" style={{ marginBottom: 4 }}>
-        <div className="field"><label>{t('ခေါင်းစဉ် *')}</label>
-          <input className="input" value={form.title} onChange={(e) => set('title', e.target.value)}
-            placeholder={form.post_type === 'qa' ? t('ဥပမာ — ဂရံ အရောင်းလွှဲ ဘယ်လိုလုပ်မလဲ?') : form.post_type === 'interview' ? t('ဥပမာ — U Aung နှင့် အင်တာဗျူး') : t('ဥပမာ — မြေပုံ ဖွင့်နည်း')} />
-        </div>
+        <div className="field"><label>{t('ခေါင်းစဉ် *')}</label><input className="input" value={form.title} onChange={(e) => set('title', e.target.value)} placeholder={t('ဥပမာ — မြေပုံ ဖွင့်နည်း')} /></div>
         <div className="row" style={{ gap: 10 }}>
-          <div className="field" style={{ flex: 1 }}><label>{t('အမျိုးအစား')}</label>
-            <select className="input" value={form.post_type} onChange={(e) => set('post_type', e.target.value)}>
-              {KNOWLEDGE_POST_TYPES.map((pt) => <option key={pt.key} value={pt.key}>{pt.icon} {t(pt.label)}</option>)}
+          <div className="field" style={{ flex: 1 }}><label>{t('ကဏ္ဍ')}</label>
+            <select className="input" value={form.category} onChange={(e) => set('category', e.target.value)}>
+              <option value="">{t('မရွေးရသေး')}</option>
+              {KNOWLEDGE_CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.icon} {t(c.label)}</option>)}
             </select>
           </div>
           <div className="field" style={{ flex: 1 }}><label>{t('အခြေအနေ')}</label>
@@ -129,24 +127,7 @@ function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDele
             </select>
           </div>
         </div>
-        <div className="field"><label>{t('ကဏ္ဍ')}</label>
-          <select className="input" value={form.category} onChange={(e) => set('category', e.target.value)}>
-            <option value="">{t('မရွေးရသေး')}</option>
-            {KNOWLEDGE_CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.icon} {t(c.label)}</option>)}
-          </select>
-        </div>
-        {form.post_type === 'interview' && (
-          <div className="field"><label>🎤 {t('ဧည့်သည် အမည်')}</label>
-            <input className="input" value={form.interviewee} onChange={(e) => set('interviewee', e.target.value)} placeholder={t('ဥပမာ — U Aung, ဗဟန်း အိမ်ခြံမြေ အကျိုးဆောင်')} />
-          </div>
-        )}
       </div>
-      {(form.post_type === 'qa' || form.post_type === 'interview') && (
-        <div className="field"><label>{form.post_type === 'qa' ? t('အဖြေ အကျဉ်း (excerpt)') : t('One-line နိဒါန်း')}</label>
-          <input className="input" value={form.excerpt} onChange={(e) => set('excerpt', e.target.value)}
-            placeholder={form.post_type === 'qa' ? t('ဥပမာ — ဂရံ လွှဲပြောင်းရန် One Stop Shop တွင် ၂ ရက် အတွင်း ပြီးသည်') : t('ဥပမာ — ဗဟန်း ဈေးကွက် အတွေ့အကြုံ ၁၅ နှစ် ရှိ ကျွမ်းကျင်သူနှင့် ဆွေးနွေးချက်')} />
-        </div>
-      )}
       <div className="field" style={{ marginTop: 8 }}>
         <label>{t('မျက်နှာဖုံး (Cover)')}</label>
         <div className="kn-cover-row">
@@ -186,9 +167,8 @@ function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDele
         <div className="text-xs muted" style={{ marginTop: 6 }}>{t('မရွေးပါက ခေါင်းစဉ်မှ အလိုအလျောက် ရွေးပေးပါသည်')}</div>
       </div>
       <div className="field">
-        <label>{form.post_type === 'qa' ? t('အဖြေ') : form.post_type === 'interview' ? t('အင်တာဗျူး အကြောင်းအရာ') : t('အသေးစိတ် ဖော်ပြချက်')}</label>
-        <textarea className="textarea" value={form.body} onChange={(e) => set('body', e.target.value)}
-          placeholder={form.post_type === 'qa' ? t('အဖြေ — အသေးစိတ် ရှင်းပြချက်') : t('အသိပညာ စာသား…')} rows={5} />
+        <label>{t('အသေးစိတ် ဖော်ပြချက်')}</label>
+        <textarea className="textarea" value={form.body} onChange={(e) => set('body', e.target.value)} placeholder={t('အသိပညာ စာသား…')} rows={5} />
       </div>
       <div className="field" style={{ marginTop: 8 }}>
         <label>{t('📎 ဖိုင်များ')}</label>
@@ -392,7 +372,6 @@ export default function KnowledgeTab() {
           <thead>
             <tr>
               <th>{t('ခေါင်းစဉ်')}</th>
-              <th>{t('အမျိုးအစား')}</th>
               <th>{t('ကဏ္ဍ')}</th>
               <th>{t('ကြည့်ရှုမှု')}</th>
               <th>{t('Pin')}</th>
@@ -404,7 +383,7 @@ export default function KnowledgeTab() {
           </thead>
           <tbody>
             {items.length === 0 && (
-              <tr><td colSpan="9" style={{ padding: '48px 20px', textAlign: 'center' }}>
+              <tr><td colSpan="8" style={{ padding: '48px 20px', textAlign: 'center' }}>
                 <div style={{ fontSize: 48, marginBottom: 12 }}>📚</div>
                 <div className="bold" style={{ color: 'var(--text-2)', marginBottom: 4 }}>{t('အသိပညာ မရှိသေးပါ')}</div>
                 <div className="text-sm muted">{t('"အသိပညာ အသစ်" ဖြင့် စတင်ပါ')}</div>
@@ -422,12 +401,6 @@ export default function KnowledgeTab() {
                       {a.body && <span className="text-xs muted" style={{ maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.body}</span>}
                     </div>
                   </div>
-                </td>
-                <td>
-                  {(() => {
-                    const pt = postTypeOf(a.post_type);
-                    return <span className="badge" style={{ background: 'color-mix(in srgb, #0f766e 12%, transparent)', color: '#0f766e', border: '1px solid color-mix(in srgb, #0f766e 30%, transparent)' }}>{pt.icon} {t(pt.label)}</span>;
-                  })()}
                 </td>
                 <td>
                   {categoryOf(a.category) ? (

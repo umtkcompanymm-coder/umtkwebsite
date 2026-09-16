@@ -166,7 +166,7 @@ export default function Dashboard() {
         <StatCard to={canProperties ? '/app/properties' : undefined} icon={<IconHome />} label={t('စုစုပေါင်း အိမ်ခြံမြေ')} value={p.total} sub={canReports ? `${p.available} ${t('ရောင်း/ငှားရန်')}` : undefined} />
         {canReports && (
           <>
-            <StatCard to={canProperties ? '/app/properties' : undefined} icon={<IconLayers />} label={t('ရောင်းပြီး / ငှားပြီး')} value={p.sold + p.rented}
+            <StatCard to={canProperties ? '/app/properties' : undefined} icon={<IconLayers />} label={t('ရောင်းပြီး / ငှားပြီး')} value={Number(p.sold || 0) + Number(p.rented || 0)}
               sub={`${t('ရောင်းပြီး')} ${p.sold}၊ ${t('ငှားပြီး')} ${p.rented}`} bg="var(--warning-50)" color="var(--warning)" />
             <StatCard to={canTransactions ? '/app/transactions' : undefined} icon={<IconChart />} label={t('စုစုပေါင်း ရောင်းဝယ်မှု')} value={data.revenue.deals_completed}
               sub={`${t('စုစုပေါင်း')} ${fmtMoney(Number(data.revenue.sale_revenue || 0) + Number(data.revenue.rent_revenue || 0))}`} bg="var(--accent-50)" color="var(--accent)" />
@@ -175,10 +175,10 @@ export default function Dashboard() {
             <StatCard to={canClients ? '/app/clients' : undefined} icon={<IconUsers />} label={t('Client စုစုပေါင်း')} value={data.clients.total} bg="#f3e8ff" color="#7e22ce" />
             {canInquiries && (
               <StatCard to="/app/inquiries" icon={<IconAlert />} label={t('မေးမြန်းချက် အသစ်')} value={newInquiries}
-                sub={newInquiries > 0 ? t('ကြည့်ရန် →') : t('အသစ် မရှိ')} bg="var(--danger-50)" color="var(--danger)" />
+                sub={newInquiries > 0 ? t('ကြည့်ရန် →') : t('အသစ် မရှိ')} bg="var(--danger-50)" color="var(--danger-readable)" />
             )}
             <StatCard to={canClients ? '/app/clients' : undefined} icon={<IconAlert />} label={t('Follow-up ကျန်ရှိ')} value={data.follow_ups.pending}
-              sub={`${t('နောက်ကျနေသည်')} ${data.follow_ups.overdue}`} bg="var(--danger-50)" color="var(--danger)" />
+              sub={`${t('နောက်ကျနေသည်')} ${data.follow_ups.overdue}`} bg="var(--danger-50)" color="var(--danger-readable)" />
           </>
         )}
       </div>

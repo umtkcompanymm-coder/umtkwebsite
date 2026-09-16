@@ -122,7 +122,7 @@ export default function AgentDetail() {
                   <td><span className={`badge badge-${p.purpose || 'sale'}`}>{PURPOSE_LABELS[p.purpose] || t('ရောင်းရန်')}</span></td>
                   <td className="bold" style={{ whiteSpace: 'nowrap' }}>{priceText(p)}</td>
                   <td>{p.township || '—'}</td>
-                  <td><span className={`badge badge-${p.status}`}>{STATUS_LABELS[p.status] || p.status}</span></td>
+                  <td><span className={`badge badge-${p.status}`}>{p.status === 'available' ? (PURPOSE_LABELS[p.purpose] || STATUS_LABELS[p.status]) : (STATUS_LABELS[p.status] || p.status)}</span></td>
                 </tr>
               ))}
             </tbody>

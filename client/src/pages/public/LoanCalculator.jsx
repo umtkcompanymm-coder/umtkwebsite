@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useLang } from '../../context/LangContext.jsx';
+import { useToast } from '../../components/Toast.jsx';
+import { api } from '../../api.js';
 import { CURRENCIES } from '../../components/Labels.jsx';
 import { formatMMKAmount } from '../../api.js';
 
@@ -7,14 +9,18 @@ import { formatMMKAmount } from '../../api.js';
 // အသုံးပြုသူက ဈေး + ငွေသွင်း% + သက်တမ်း + အတိုးနှုန်း ထည့် → လစဉ် ဆပ်ရမည့်ငွေ +
 // စုစုပေါင်း အတိုး + စုစုပေါင်း ဆပ်ရမည့်ငွေ တွက်ပေးသည် (iMyanmarHouse ၏ Home Loan Calculator နှင့် ယှဉ်ပြိုင်ရန်)
 // ငွေကြေးယူနစ် (MMK သိန်း / USD / THB / CNY စသည်) အလိုက် ပြောင်းလဲ ပြနိုင်သည်။
+// Tabs — 💰 Loan · 🧾 Tax (stamp duty 4% · CGT 10%) · 📐 Unit converter (sqft↔sqm↔acre)
 export default function LoanCalculator() {
   const { t } = useLang();
-  // Property Detail မှ link (?price=...&currency=...) — စာရင်း၏ ဈေး/ငွေကြေးဖြင့် ကြိုဖြည့်ပေးသည်
+  const { toast } = useToast();
+  // Property Detail မှ link (?price=...&currency=...&tab=...) — စာရင်း၏ ဈေး/ငွေကြေးဖြင့် ကြိုဖြည့်ပေးသည်
   // (မလာလျှင် default MMK 500,000,000 ကို သုံးသည်)
   const qParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const qPrice = qParams ? Number(qParams.get('price')) : NaN;
   const qCur = qParams ? String(qParams.get('currency') || '').toUpperCase() : '';
+  const qTab = qParams ? String(qParams.get('tab') || 'loan') : 'loan';
   const validCur = CURRENCIES.includes(qCur) ? qCur : '';
+  const [tab, setTab] = useState(['loan', 'tax', 'unit'].includes(qTab) ? qTab : 'loan');
   const [currency, setCurrency] = useState(validCur || 'MMK');
   const [price, setPrice] = useState(Number.isFinite(qPrice) && qPrice > 0 ? qPrice : 500000000); // ပမာဏ (ယူနစ်အလိုက်)
   const [downPct, setDownPct] = useState(30);
@@ -52,66 +58,258 @@ export default function LoanCalculator() {
 
   return (
     <section className="site-section" style={{ maxWidth: 860 }}>
-      <h1>💰 {t('အိမ်ခြံမြေ ချေးငွေ တွက်စက်')}</h1>
-      <div className="sec-sub">{t('သင့်ရဲ့ အိမ်ခြံမြေ အကြွေးအတွက် လစဉ် ဆပ်ရမည့်ငွေကို ခန့်မှန်း တွက်ချက်ပါ')}</div>
+      <h1>💰 {t('အိမ်ခြံမြေ တွက်စက်များ')}</h1>
+      <div className="sec-sub">{t('ချေးငွေ · အခွန် · ယူနစ်ပြောင်း — အိမ်ခြံမြေ ဆုံးဖြတ်ချက်ချရန် ကိရိယာများ')}</div>
 
-      {/* ရင်းနှီးလွယ်ရန် — ဘယ်လိုသုံးလဲ ပြချက် */}
-      <div className="foot-trust" style={{ marginBottom: 20 }}>
-        <span className="ft-item"><span className="ft-ico">🏠</span>{t('ဈေး ထည့်ပါ')}</span>
-        <span className="ft-item"><span className="ft-ico">💵</span>{t('ငွေသွင်းနှုန်း ရွေးပါ')}</span>
-        <span className="ft-item"><span className="ft-ico">📅</span>{t('သက်တမ်း ထည့်ပါ')}</span>
-        <span className="ft-item"><span className="ft-ico">📈</span>{t('ခန့်မှန်း လစဉ်ငွေ ကြည့်ပါ')}</span>
+      {/* Tabs — Loan / Tax / Unit */}
+      <div className="row" style={{ gap: 8, marginBottom: 18, flexWrap: 'wrap' }} role="tablist" aria-label={t('တွက်စက် အမျိုးအစား')}>
+        {[
+          ['loan', '💰 ' + t('ချေးငွေ တွက်စက်')],
+          ['tax', '🧾 ' + t('အခွန် တွက်စက်')],
+          ['unit', '📐 ' + t('ယူနစ် ပြောင်းစက်')],
+        ].map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k}
+            className={`btn ${tab === k ? 'btn-primary' : 'btn-ghost'}`}
+            style={{ borderRadius: 999, padding: '7px 16px' }}
+            onClick={() => setTab(k)}>
+            {label}
+          </button>
+        ))}
       </div>
 
+      {tab === 'loan' && (
+        <>
+          {/* ရင်းနှီးလွယ်ရန် — ဘယ်လိုသုံးလဲ ပြချက် */}
+          <div className="foot-trust" style={{ marginBottom: 20 }}>
+            <span className="ft-item"><span className="ft-ico">🏠</span>{t('ဈေး ထည့်ပါ')}</span>
+            <span className="ft-item"><span className="ft-ico">💵</span>{t('ငွေသွင်းနှုန်း ရွေးပါ')}</span>
+            <span className="ft-item"><span className="ft-ico">📅</span>{t('သက်တမ်း ထည့်ပါ')}</span>
+            <span className="ft-item"><span className="ft-ico">📈</span>{t('ခန့်မှန်း လစဉ်ငွေ ကြည့်ပါ')}</span>
+          </div>
+
+          <div className="card card-pad" style={{ marginBottom: 18 }}>
+            <div className="grid grid-2">
+              <div className="field" style={{ gridColumn: '1 / -1' }}>
+                <label>{t('ငွေကြေးယူနစ်')}</label>
+                <select className="input" value={currency} onChange={(e) => setCurrency2(e.target.value)}>
+                  {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+              <div className="field" style={{ gridColumn: '1 / -1' }}>
+                <label>{t('အိမ်ခြံမြေဈေး')} <span className="muted text-xs">({currency === 'MMK' ? t('ကျပ်') : currency})</span></label>
+                <input className="input" type="number" min="0" value={price || ''} onChange={(e) => setPrice(Number(e.target.value) || 0)} aria-label={t('အိမ်ခြံမြေဈေး')} />
+              </div>
+              <div className="field">
+                <label>{t('ငွေသွင်း (%)')}</label>
+                <input className="input" type="number" min="0" max="100" value={downPct} onChange={(e) => setDownPct(Math.min(100, Math.max(0, Number(e.target.value) || 0)))} />
+                <input type="range" min="0" max="100" step="1" value={downPct} onChange={(e) => setDownPct(Number(e.target.value))} style={{ width: '100%', accentColor: 'var(--brand)' }} aria-label={t('ငွေသွင်း (%)')} />
+              </div>
+              <div className="field">
+                <label>{t('သက်တမ်း (နှစ်)')}</label>
+                <input className="input" type="number" min="1" max="40" value={years} onChange={(e) => setYears(Math.min(40, Math.max(1, Number(e.target.value) || 1)))} />
+              </div>
+              <div className="field">
+                <label>{t('အတိုးနှုန်း (%/နှစ်)')}</label>
+                <input className="input" type="number" min="0" max="40" step="0.5" value={rate} onChange={(e) => setRate(Math.min(40, Math.max(0, Number(e.target.value) || 0)))} />
+              </div>
+            </div>
+          </div>
+
+          {/* ရလဒ် */}
+          <div className="card card-pad" style={{ background: 'color-mix(in srgb, var(--brand) 6%, transparent)', border: '1px solid color-mix(in srgb, var(--brand) 25%, transparent)' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 14 }}>
+              <div>
+                <div className="text-sm text-3">{t('ခန့်မှန်း လစဉ် ဆပ်ရမည့်ငွေ')}</div>
+                <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--brand-600)' }}>
+                  {currency === 'MMK' ? fmt(monthly) + ' ' + t('ကျပ်') : fmt(monthly)}
+                </div>
+                <div className="text-xs muted">{t('ခန့်မှန်းချက်သာ')}</div>
+              </div>
+              <Result label={t('ငွေသွင်း (down payment)')} value={fmt(downAmt)} />
+              <Result label={t('ချေးငွေ ပမာဏ')} value={fmt(loanAmt)} />
+              <Result label={t('စုစုပေါင်း အတိုး')} value={fmt(totalInterest)} />
+              <Result label={t('စုစုပေါင်း ပြန်ဆပ်ရမည့်ငွေ')} value={fmt(totalPaid)} />
+            </div>
+          </div>
+
+          {/* 🆕 CTA — ဤအိမ်ခြံမြေကို မေးမြန်းရန် (inquiry → admin inbox) */}
+          <LoanInquiryCta currency={currency} price={price} monthly={monthly} years={years} rate={rate} downPct={downPct} />
+        </>
+      )}
+
+      {tab === 'tax' && <TaxCalculator t={t} fmt={fmt} />}
+
+      {tab === 'unit' && <UnitConverter t={t} />}
+
+      {tab === 'loan' && (
+        <div className="muted text-sm" style={{ marginTop: 14 }}>
+          ⚠️ {t('ဤသည် ရိုးရှင်းသော ခန့်မှန်းချက်သာ — အတိအကျ အားဖြင့် ဘဏ်/အတိုးနှုန်း၊ ကြား-ကြားငွေ (fees)၊ အာမခံ စသည်တို့ ပါနိုင်ပါသည်။ လက်တွေ့ ချေးယူရန် သင့်ဘဏ်ကို ဆက်သွယ်ပါ။')}
+        </div>
+      )}
+    </section>
+  );
+
+  // ---- 💬 Loan CTA — ရလဒ်အောက် မေးမြန်းချက် form (public inquiries ထဲ ရောက်သည်) ----
+  function LoanInquiryCta({ currency, price, monthly, years, rate, downPct }) {
+    const [open, setOpen] = useState(false);
+    const [name, setName] = useState('');
+    const [phone, setPhone] = useState('');
+    const [msg, setMsg] = useState('');
+    const [busy, setBusy] = useState(false);
+
+    const submit = async (e) => {
+      e.preventDefault();
+      if (!name.trim() || !phone.trim()) { toast(t('အမည်နှင့် ဖုန်းနံပါတ် ထည့်ရပါမည်'), 'warning'); return; }
+      setBusy(true);
+      try {
+        const summary = `💰 ${t('ချေးငွေ တွက်ချက်မှုမှ')}: ${t('ဈေး')} ${fmt(price)} ${currency === 'MMK' ? t('ကျပ်') : currency} · ${t('ငွေသွင်း')} ${downPct}% · ${years}${t('နှစ်')} @ ${rate}% → ${t('လစဉ်')} ${fmt(monthly)}`;
+        await api.post('/api/public/inquiries', {
+          property_id: null,
+          name: name.trim(),
+          phone: phone.trim(),
+          email: '',
+          message: msg.trim() ? `${summary}\n${msg.trim()}` : summary,
+        });
+        toast(t('ပေးပို့ပြီးပါပြီ — မကြာမီ ပြန်လည် ဆက်သွယ်ပါမည်'), 'success');
+        setName(''); setPhone(''); setMsg(''); setOpen(false);
+      } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
+    };
+
+    return (
+      <div className="card card-pad" style={{ marginTop: 16, textAlign: 'center' }}>
+        {!open ? (
+          <>
+            <div className="bold" style={{ marginBottom: 8 }}>💬 {t('ဤ ခန့်မှန်းချက်အတွက် အကြံဉာဏ် လိုအပ်ပါသလား?')}</div>
+            <button type="button" className="btn btn-primary" onClick={() => setOpen(true)}>
+              📞 {t('ကျွန်ုပ်တို့ အကျိုးဆောင်နှင့် ဆက်သွယ်ရန်')}
+            </button>
+          </>
+        ) : (
+          <form onSubmit={submit} style={{ textAlign: 'left', maxWidth: 480, margin: '0 auto' }}>
+            <div className="bold" style={{ marginBottom: 12 }}>📞 {t('ကျွန်ုပ်တို့ အကျိုးဆောင်နှင့် ဆက်သွယ်ရန်')}</div>
+            <div className="field">
+              <label>{t('အမည်')} *</label>
+              <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+            </div>
+            <div className="field">
+              <label>{t('ဖုန်းနံပါတ်')} *</label>
+              <input className="input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" />
+            </div>
+            <div className="field">
+              <label>{t('မေးခွန်း (ရွေးချယ်)')}</label>
+              <textarea className="input" rows={2} value={msg} onChange={(e) => setMsg(e.target.value)} placeholder={t('ဘယ်အိမ်ခြံမြေအတွက် စုံစမ်းခြင်းလဲ…')} />
+            </div>
+            <button className="btn btn-primary" disabled={busy}>{busy ? t('ပေးပို့နေသည်…') : t('ပေးပို့မည်')}</button>
+          </form>
+        )}
+      </div>
+    );
+  }
+}
+
+// ---- 🧾 Tax calculator — မြန်မာ အိမ်ခြံမြေ အရောင်းအဝယ် အခွန်များ ----
+// Stamp duty — transfer 2% + additional 2% = 4% (ဝယ်သူ ပေးရသည် — IRD/DFDL 2024-25)
+// Capital gains tax — 10% (နေထိုင်သူ · ရောင်းသူ ပေးရသည် — actual gain 20% နည်းလမ်း အစား flat 10% estimate)
+function TaxCalculator({ t, fmt }) {
+  const [price, setPrice] = useState(500000000);
+  const [bought, setBought] = useState(300000000);
+  const [who, setWho] = useState('both'); // buyer | seller | both
+
+  const stampDuty = Math.round((Number(price) || 0) * 0.04);
+  const cgt = Math.max(0, Math.round(((Number(price) || 0) - (Number(bought) || 0)) * 0.10));
+  const buyerTotal = stampDuty;
+  const sellerTotal = cgt;
+
+  return (
+    <>
       <div className="card card-pad" style={{ marginBottom: 18 }}>
+        <p className="text-sm muted" style={{ marginTop: 0 }}>
+          {t('မြန်မာ အိမ်ခြံမြေ လွှဲပြောင်းမှု အခွန် ခန့်မှန်းချက် — ဝယ်သူ ပေးရမည့် အရေးမှတ်စာ အခွန် (stamp duty) 4% · ရောင်းသူ ပေးရမည့် အမြတ်ငွေ အခွန် (capital gains) 10%')}
+        </p>
         <div className="grid grid-2">
+          <div className="field">
+            <label>{t('အရောင်း ဈေးနှုန်း (ကျပ်)')}</label>
+            <input className="input" type="number" min="0" value={price || ''} onChange={(e) => setPrice(Number(e.target.value) || 0)} />
+          </div>
+          <div className="field">
+            <label>{t('မူလ ဝယ်ခဲ့သော ဈေး (ကျပ်)')} <span className="muted text-xs">({t('ရောင်းသူ အတွက်')})</span></label>
+            <input className="input" type="number" min="0" value={bought || ''} onChange={(e) => setBought(Number(e.target.value) || 0)} />
+          </div>
           <div className="field" style={{ gridColumn: '1 / -1' }}>
-            <label>{t('ငွေကြေးယူနစ်')}</label>
-            <select className="input" value={currency} onChange={(e) => setCurrency2(e.target.value)}>
-              {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            <label>{t('ဘယ်သူ့ ဘက်ကိုက်စားချင်လဲ')}</label>
+            <select className="input" value={who} onChange={(e) => setWho(e.target.value)}>
+              <option value="buyer">{t('ဝယ်သူ (stamp duty 4%)')}</option>
+              <option value="seller">{t('ရောင်းသူ (capital gains 10%)')}</option>
+              <option value="both">{t('နှစ်ဦးစလုံး')}</option>
             </select>
           </div>
-          <div className="field" style={{ gridColumn: '1 / -1' }}>
-            <label>{t('အိမ်ခြံမြေဈေး')} <span className="muted text-xs">({currency === 'MMK' ? t('ကျပ်') : currency})</span></label>
-            <input className="input" type="number" min="0" value={price || ''} onChange={(e) => setPrice(Number(e.target.value) || 0)} aria-label={t('အိမ်ခြံမြေဈေး')} />
-          </div>
-          <div className="field">
-            <label>{t('ငွေသွင်း (%)')}</label>
-            <input className="input" type="number" min="0" max="100" value={downPct} onChange={(e) => setDownPct(Math.min(100, Math.max(0, Number(e.target.value) || 0)))} />
-            <input type="range" min="0" max="100" step="1" value={downPct} onChange={(e) => setDownPct(Number(e.target.value))} style={{ width: '100%', accentColor: 'var(--brand)' }} aria-label={t('ငွေသွင်း (%)')} />
-          </div>
-          <div className="field">
-            <label>{t('သက်တမ်း (နှစ်)')}</label>
-            <input className="input" type="number" min="1" max="40" value={years} onChange={(e) => setYears(Math.min(40, Math.max(1, Number(e.target.value) || 1)))} />
-          </div>
-          <div className="field">
-            <label>{t('အတိုးနှုန်း (%/နှစ်)')}</label>
-            <input className="input" type="number" min="0" max="40" step="0.5" value={rate} onChange={(e) => setRate(Math.min(40, Math.max(0, Number(e.target.value) || 0)))} />
-          </div>
         </div>
       </div>
-
-      {/* ရလဒ် */}
       <div className="card card-pad" style={{ background: 'color-mix(in srgb, var(--brand) 6%, transparent)', border: '1px solid color-mix(in srgb, var(--brand) 25%, transparent)' }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 14 }}>
-          <div>
-            <div className="text-sm text-3">{t('ခန့်မှန်း လစဉ် ဆပ်ရမည့်ငွေ')}</div>
-            <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--brand-600)' }}>
-              {currency === 'MMK' ? fmt(monthly) + ' ' + t('ကျပ်') : fmt(monthly)}
-            </div>
-            <div className="text-xs muted">{t('ခန့်မှန်းချက်သာ')}</div>
-          </div>
-          <Result label={t('ငွေသွင်း (down payment)')} value={fmt(downAmt)} />
-          <Result label={t('ချေးငွေ ပမာဏ')} value={fmt(loanAmt)} />
-          <Result label={t('စုစုပေါင်း အတိုး')} value={fmt(totalInterest)} />
-          <Result label={t('စုစုပေါင်း ပြန်ဆပ်ရမည့်ငွေ')} value={fmt(totalPaid)} />
+          {(who === 'buyer' || who === 'both') && (
+            <>
+              <Result label={t('အရေးမှတ်စာ အခွန် (4%)')} value={fmt(stampDuty)} />
+              <Result label={t('ဝယ်သူ ပေးရမည့် စုစုပေါင်း')} value={fmt(buyerTotal)} />
+            </>
+          )}
+          {(who === 'seller' || who === 'both') && (
+            <>
+              <Result label={t('အမြတ်ငွေ')} value={fmt(Math.max(0, (Number(price) || 0) - (Number(bought) || 0)))} />
+              <Result label={t('အမြတ်ငွေ အခွန် (10%)')} value={fmt(cgt)} />
+              <Result label={t('ရောင်းသူ ရရှိမည့် စုစုပေါင်း')} value={fmt((Number(price) || 0) - sellerTotal)} />
+            </>
+          )}
+        </div>
+        <div className="text-xs muted" style={{ marginTop: 12 }}>
+          ⚠️ {t('ခန့်မှန်းချက်သာ — တရားဝင် အခွန် အက်အတ်အလိုက် ကွာခြားနိုင်ပါသည်။ အတိအကျအတွက် ကျွန်ုပ်တို့ အကျိုးဆောင်ကို ဆက်သွယ်ပါ။')}
         </div>
       </div>
+    </>
+  );
+}
 
-      <div className="muted text-sm" style={{ marginTop: 14 }}>
-        ⚠️ {t('ဤသည် ရိုးရှင်းသော ခန့်မှန်းချက်သာ — အတိအကျ အားဖြင့် ဘဏ်/အတိုးနှုန်း၊ ကြား-ကြားငွေ (fees)၊ အာမခံ စသည်တို့ ပါနိုင်ပါသည်။ လက်တွေ့ ချေးယူရန် သင့်ဘဏ်ကို ဆက်သွယ်ပါ။')}
+// ---- 📐 Unit converter — sqft ↔ sqm ↔ acre ↔ ပေ×ပေ (မြေ အတိုင်းအတာ ပြောင်းလဲမှု) ----
+function UnitConverter({ t }) {
+  const SQFT = { sqft: 1, sqm: 10.7639, acre: 43560 }; // 1 sqft = ... (multiply factor)
+  const [val, setVal] = useState(1200);
+  const [from, setFrom] = useState('sqft');
+
+  const sqftTotal = (Number(val) || 0) * SQFT[from];
+  const sqmTotal = sqftTotal * 0.092903;
+  const acreTotal = sqftTotal / 43560;
+  const ft = Math.sqrt(sqftTotal);
+
+  return (
+    <>
+      <div className="card card-pad" style={{ marginBottom: 18 }}>
+        <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+          <div className="field" style={{ flex: '1 1 160px' }}>
+            <label>{t('တန်ဖိုး')}</label>
+            <input className="input" type="number" min="0" step="any" value={val || ''} onChange={(e) => setVal(Number(e.target.value) || 0)} />
+          </div>
+          <div className="field" style={{ flex: '1 1 160px' }}>
+            <label>{t('ယူနစ်')}</label>
+            <select className="input" value={from} onChange={(e) => setFrom(e.target.value)}>
+              <option value="sqft">{t('စတုရန်းပေ (sqft)')}</option>
+              <option value="sqm">{t('စတုရန်းမီတာ (sqm)')}</option>
+              <option value="acre">{t('ဧက (acre)')}</option>
+            </select>
+          </div>
+        </div>
       </div>
-    </section>
+      <div className="card card-pad" style={{ background: 'color-mix(in srgb, var(--brand) 6%, transparent)', border: '1px solid color-mix(in srgb, var(--brand) 25%, transparent)' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 14 }}>
+          <Result label={t('စတုရန်းပေ (sqft)')} value={Math.round(sqftTotal).toLocaleString()} />
+          <Result label={t('စတုရန်းမီတာ (sqm)')} value={sqmTotal.toFixed(1)} />
+          <Result label={t('ဧက (acre)')} value={acreTotal.toFixed(4)} />
+          <Result label={t('အနည်းဆုံး အလျား/အနံ (ပေ)')} value={ft > 0 ? `${ft.toFixed(1)} × ${ft.toFixed(1)}` : '—'} />
+        </div>
+        <div className="text-xs muted" style={{ marginTop: 12 }}>
+          💡 {t('1 ဧက = 43,560 စတုရန်းပေ = 4,047 စတုရန်းမီတာ')}
+        </div>
+      </div>
+    </>
   );
 }
 

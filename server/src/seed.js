@@ -26,7 +26,7 @@ const props = [
     title: 'ဗိုလ်တထောင်မြို့နယ် နေအိမ် အရောင်း', type: 'house', purpose: 'sale', status: 'available',
     price: 850000000, township: 'ဗိုလ်တထောင်', region: 'ရန်ကုန်', address: 'ဗိုလ်တထောင်မြို့နယ်၊ ရန်ကုန်မြို့',
     ward_village: 'အမှတ်(၁)ရပ်ကွက်',
-    area_value: 0.25, area_unit: 'acres', bedrooms: 3, bathrooms: 2, floors: 2, facing: 'တောင်',
+    area_value: 0.25, area_unit: 'acres', bedrooms: 3, bathrooms: 2, floors: 2, facing: 'တောင်', doc_type: 'စာချုပ်စာတမ်း',
     owner_name: 'ဦးမောင်မောင်', owner_phone: '09123456789', agent_name: 'ဦးကျော်ကျော်', agent_phone: '09211112222', tags: ['ထောင့်ကွက်', 'ကားပါကင်'],
     description: 'နေအိမ် အရောင်း။ ရေမီးစုံ၊ ကားပါကင် ပါဝင်သည်။',
     center: [16.7719, 96.1655], half: 40,
@@ -35,7 +35,7 @@ const props = [
     title: 'ဗဟန်းမြို့နယ် မြေကွက် အရောင်း', type: 'land', purpose: 'sale', status: 'available',
     price: 350000000, township: 'ဗဟန်း', region: 'ရန်ကုန်', address: 'ဗဟန်းမြို့နယ်',
     ward_village: 'ကန်တော်ကြီး',
-    area_value: 0.5, area_unit: 'acres', owner_name: 'ဒေါ်ခင်သွယ်', owner_phone: '09776543210', agent_name: 'ဒေါ်စန်းစန်း', agent_phone: '09555556666',
+    area_value: 0.5, area_unit: 'acres', doc_type: 'ဂရမ်', owner_name: 'ဒေါ်ခင်သွယ်', owner_phone: '09776543210', agent_name: 'ဒေါ်စန်းစန်း', agent_phone: '09555556666',
     tags: ['မြေကွက်', 'လမ်းမတန်း'], description: 'မြေကွက် အရောင်း။ မြေသက်တမ်း ကျန် ၇၀ နှစ်။',
     center: [16.8367, 96.1432], half: 45,
   },
@@ -43,7 +43,7 @@ const props = [
     title: 'မရမ်းကုန်းမြို့နယ် ကွန်ဒို ငှားရန်', type: 'condo', purpose: 'rent', status: 'available',
     rent_price: 1500000, township: 'မရမ်းကုန်း', region: 'ရန်ကုန်', address: 'မရမ်းကုန်းမြို့နယ်',
     ward_village: 'ဘုရင့်နောင်',
-    area_value: 850, area_unit: 'sqft', bedrooms: 2, bathrooms: 2, floors: 12, facing: 'အနောက်',
+    area_value: 850, area_unit: 'sqft', doc_type: 'စာချုပ်စာတမ်း', bedrooms: 2, bathrooms: 2, floors: 12, facing: 'အနောက်',
     owner_name: 'ဦးဇော်ဝင်း', owner_phone: '09222223333', tags: ['ဓာတ်လှေကား', 'လုံခြုံရေး'],
     description: 'ကွန်ဒို အခန်း ငှားရန်။ ရေချို၊ ဓာတ်မီး၊ ပါကင် ပါဝင်သည်။',
     center: [16.8387, 96.1085], half: 25,
@@ -52,7 +52,7 @@ const props = [
     title: 'သင်္ဃန်းကျွန်းမြို့နယ် ခြံမြေ အရောင်း', type: 'farm', purpose: 'sale', status: 'available',
     price: 1200000000, township: 'သင်္ဃန်းကျွန်း', region: 'ရန်ကုန်', address: 'သင်္ဃန်းကျွန်းမြို့နယ်',
     ward_village: 'အမှတ်(၁၂)ရပ်ကွက်',
-    area_value: 3, area_unit: 'acres', owner_name: 'ဦးစိုးမင်း', owner_phone: '09444555666',
+    area_value: 3, area_unit: 'acres', doc_type: 'ဂရမ်', owner_name: 'ဦးစိုးမင်း', owner_phone: '09444555666',
     tags: ['ခြံမြေ', 'သီးပင်စားပင်'], description: 'ခြံမြေ အရောင်း။ စိုက်ပျိုးရန် သင့်တော်သည်။',
     center: [16.8334, 96.1957], half: 110,
   },
@@ -60,7 +60,7 @@ const props = [
     title: 'လှိုင်မြို့နယ် နေအိမ် အရောင်း', type: 'house', purpose: 'sale', status: 'available',
     price: 650000000, township: 'လှိုင်', region: 'ရန်ကုန်', address: 'လှိုင်မြို့နယ်',
     ward_village: 'အမှတ်(၇)ရပ်ကွက်',
-    area_value: 0.2, area_unit: 'acres', bedrooms: 4, bathrooms: 3, floors: 3, facing: 'အရှေ့',
+    area_value: 0.2, area_unit: 'acres', doc_type: 'ဂရမ်', bedrooms: 4, bathrooms: 3, floors: 3, facing: 'အရှေ့',
     owner_name: 'ဒေါ်နွယ်နွယ်', owner_phone: '09555666777', tags: ['နေအိမ်', 'လမ်းကျယ်'],
     description: 'နေအိမ် အရောင်း။ အဆင့်မြင့် နေရပ်ကွက်။',
     center: [16.8216, 96.1019], half: 35,
@@ -69,7 +69,7 @@ const props = [
     title: 'ဒဂုံမြို့သစ်မြောက်ပိုင်း မြေကွက် ငှားရန်', type: 'land', purpose: 'rent', status: 'available',
     rent_price: 3000000, township: 'ဒဂုံမြို့သစ်မြောက်ပိုင်း', region: 'ရန်ကုန်', address: 'ဒဂုံမြို့သစ်မြောက်ပိုင်း',
     ward_village: 'အမှတ်(၂၄)ရပ်ကွက်',
-    area_value: 1, area_unit: 'acres', owner_name: 'ဦးထွန်းထွန်း', owner_phone: '09666777888',
+    area_value: 1, area_unit: 'acres', doc_type: 'ဂရမ်', owner_name: 'ဦးထွန်းထွန်း', owner_phone: '09666777888',
     tags: ['လုပ်ငန်းမြေ', 'ဂိုဒေါင်'], description: 'မြေကွက် ငှားရန်။ လုပ်ငန်းသုံး သင့်လျော်သည်။',
     center: [16.9299, 96.1854], half: 64,
   },
@@ -77,7 +77,7 @@ const props = [
     title: 'အောင်မြေသာဇံမြို့နယ် နေအိမ် အရောင်း', type: 'house', purpose: 'sale', status: 'available',
     price: 950000000, township: 'အောင်မြေသာဇံ', region: 'မန္တလေး', address: 'အောင်မြေသာဇံမြို့နယ်၊ မန္တလေးမြို့',
     ward_village: 'မဟာမြတ်မုနိ',
-    area_value: 0.3, area_unit: 'acres', bedrooms: 4, bathrooms: 3, floors: 2, facing: 'မြောက်',
+    area_value: 0.3, area_unit: 'acres', doc_type: 'စာချုပ်စာတမ်း', bedrooms: 4, bathrooms: 3, floors: 2, facing: 'မြောက်',
     owner_name: 'ဦးမြင့်ဆွေ', owner_phone: '09777778888', tags: ['နေအိမ်', 'အေးမြ'],
     description: 'နေအိမ် အရောင်း။ မန္တလေးမြို့လယ် နေရာကောင်း။',
     center: [21.9753, 96.0833], half: 40,
@@ -86,7 +86,7 @@ const props = [
     title: 'ချမ်းမြသာစည်မြို့နယ် မြေကွက် အရောင်း', type: 'land', purpose: 'sale', status: 'available',
     price: 480000000, township: 'ချမ်းမြသာစည်', region: 'မန္တလေး', address: 'ချမ်းမြသာစည်မြို့နယ်',
     ward_village: 'အမှတ်(၂)ရပ်ကွက်',
-    area_value: 0.75, area_unit: 'acres', owner_name: 'ဒေါ်စန်းစန်း', owner_phone: '09888999000',
+    area_value: 0.75, area_unit: 'acres', doc_type: 'ဂရမ်', owner_name: 'ဒေါ်စန်းစန်း', owner_phone: '09888999000',
     tags: ['မြေကွက်', 'လမ်းမတန်း'], description: 'မြေကွက် အရောင်း။ ဂရံအပြည့်။',
     center: [21.9441, 96.1261], half: 45,
   },
@@ -94,7 +94,7 @@ const props = [
     title: 'မဟာအောင်မြေမြို့နယ် ကွန်ဒို ငှားရန်', type: 'condo', purpose: 'rent', status: 'available',
     rent_price: 1800000, township: 'မဟာအောင်မြေ', region: 'မန္တလေး', address: 'မဟာအောင်မြေမြို့နယ်',
     ward_village: 'အမှတ်(၈)ရပ်ကွက်',
-    area_value: 900, area_unit: 'sqft', bedrooms: 3, bathrooms: 2, floors: 8, facing: 'အရှေ့',
+    area_value: 900, area_unit: 'sqft', doc_type: 'စာချုပ်စာတမ်း', bedrooms: 3, bathrooms: 2, floors: 8, facing: 'အရှေ့',
     owner_name: 'ဦးသန်းဌေး', owner_phone: '09666111222', tags: ['ဓာတ်လှေကား', 'လုံခြုံရေး'],
     description: 'ကွန်ဒို အခန်း ငှားရန်။ ရေမီးစုံ။',
     center: [21.9753, 96.101], half: 25,
@@ -103,7 +103,7 @@ const props = [
     title: 'အမရပူရမြို့နယ် ခြံမြေ အရောင်း', type: 'farm', purpose: 'sale', status: 'available',
     price: 260000000, township: 'အမရပူရ', region: 'မန္တလေး', address: 'အမရပူရမြို့နယ်၊ မန္တလေးတိုင်း',
     ward_village: 'ကန်ကြီး',
-    area_value: 5, area_unit: 'acres', owner_name: 'ဦးလှမြင့်', owner_phone: '09900112233',
+    area_value: 5, area_unit: 'acres', doc_type: 'ပါမစ်', owner_name: 'ဦးလှမြင့်', owner_phone: '09900112233',
     tags: ['ခြံမြေ', 'စိုက်ပျိုးမြေ'], description: 'ခြံမြေ အရောင်း။ တောင်သူလယ်သမား စိုက်ပျိုးရန် သင့်တော်သည်။',
     center: [21.902, 96.047], half: 120,
   },
@@ -111,7 +111,7 @@ const props = [
     title: 'ပြင်ဦးလွင်မြို့နယ် နေအိမ် အရောင်း', type: 'house', purpose: 'sale', status: 'available',
     price: 520000000, township: 'ပြင်ဦးလွင်', region: 'မန္တလေး', address: 'ပြင်ဦးလွင်မြို့နယ်',
     ward_village: 'ကန်တော်ကြီး',
-    area_value: 0.3, area_unit: 'acres', bedrooms: 3, bathrooms: 2, floors: 2, facing: 'အနောက်',
+    area_value: 0.3, area_unit: 'acres', doc_type: 'အမွေစာချုပ်', bedrooms: 3, bathrooms: 2, floors: 2, facing: 'အနောက်',
     owner_name: 'ဒေါ်အေးအေး', owner_phone: '09922334455', tags: ['နေအိမ်', 'လေအေးရှိန်'],
     description: 'နေအိမ် အရောင်း။ ရာသီဥတု ကောင်းသော မြို့လေး။',
     center: [21.998, 96.467], half: 35,
@@ -120,7 +120,7 @@ const props = [
     title: 'သန်လျင်မြို့နယ် မြေကွက် ငှားရန်', type: 'land', purpose: 'rent', status: 'available',
     rent_price: 2500000, township: 'သန်လျင်', region: 'ရန်ကုန်', address: 'သန်လျင်မြို့နယ်',
     ward_village: 'ဆိပ်ကြီး',
-    area_value: 2, area_unit: 'acres', owner_name: 'ဦးကျော်လင်း', owner_phone: '09933445566',
+    area_value: 2, area_unit: 'acres', doc_type: 'ဂရမ်', owner_name: 'ဦးကျော်လင်း', owner_phone: '09933445566',
     tags: ['လုပ်ငန်းမြေ', 'ဂိုဒေါင်'], description: 'မြေကွက် ငှားရန်။ ဆိပ်ကမ်းအနီး လုပ်ငန်းသုံး သင့်လျော်သည်။',
     center: [16.766, 96.253], half: 50,
   },
@@ -128,7 +128,7 @@ const props = [
     title: 'ပုသိမ်မြို့နယ် မြေကွက် အရောင်း', type: 'land', purpose: 'sale', status: 'available',
     price: 180000000, township: 'ပုသိမ်', region: 'ဧရာဝတီ', address: 'ပုသိမ်မြို့နယ်',
     ward_village: 'ကျွန်းကြီး',
-    area_value: 2.5, area_unit: 'acres', owner_name: 'ဒေါ်မာလာ', owner_phone: '09944556677',
+    area_value: 2.5, area_unit: 'acres', doc_type: 'ဂရမ်', owner_name: 'ဒေါ်မာလာ', owner_phone: '09944556677',
     tags: ['မြေကွက်', 'ရေဝန်းရံ'], description: 'မြေကွက် အရောင်း။ မြစ်ဝကျွန်းပေါ် မြေကောင်း။',
     center: [16.783, 94.733], half: 60,
   },
@@ -165,8 +165,8 @@ async function main() {
       `INSERT INTO properties (code, title, type, purpose, status, price, rent_price, currency,
         area_value, area_unit, township, region, address, ward_village, bedrooms, bathrooms, floors, facing,
         owner_name, owner_phone, agent_name, agent_phone, tags, description, latitude, longitude, polygon,
-        polygon_area_acres, polygon_area_sqft, polygon_area_sqm, area_computed, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32)
+        polygon_area_acres, polygon_area_sqft, polygon_area_sqm, area_computed, doc_type, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33)
        RETURNING id`,
       [null, p.title, p.type, p.purpose, p.status, p.price ?? null, p.rent_price ?? null, 'MMK',
        p.area_value, p.area_unit, p.township, p.region, p.address, p.ward_village || '',
@@ -174,7 +174,7 @@ async function main() {
        p.floors ?? null, p.facing ?? '', p.owner_name, p.owner_phone, p.agent_name ?? '', p.agent_phone ?? '',
        p.tags, p.description || '',
        p.center[0], p.center[1], JSON.stringify(polygon),
-       areas.acres, areas.sqft, areas.sqm, areas.acres, adminId]
+       areas.acres, areas.sqft, areas.sqm, areas.acres, p.doc_type ?? '', adminId]
     );
     const code = formatPropertyCode(await getCodePrefix(), row.id);
     await q1('UPDATE properties SET code=$1 WHERE id=$2', [code, row.id]);
@@ -314,7 +314,7 @@ async function main() {
   // (properties တစ်ခုတည်းသာ ညှိခဲ့ဖူးသည် — ကျန် property_media/transactions/clients စသည်
   //  မညှိရလျှင် အသစ်ထည့်တိုင်း duplicate key error ဖြစ်တတ်သည်)
   const seqTables = ['users', 'properties', 'property_media', 'property_history', 'transactions', 'transaction_media',
-    'clients', 'client_media', 'client_notes', 'follow_ups', 'inquiries', 'wanted_listings', 'ads', 'announcements',
+    'clients', 'client_media', 'client_notes', 'follow_ups', 'inquiries', 'ads', 'announcements',
     'sales_stats', 'agents', 'locations', 'activity_logs', 'knowledge', 'knowledge_files'];
   for (const t of seqTables) {
     try {

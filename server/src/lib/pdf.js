@@ -7,13 +7,14 @@
 // ပြောင်းစရာမလိုဘဲ ဆက်သုံးနိုင်သည်။
 // ============================================================
 import { htmlToPdf, logoDataUri, logoBoxHtml, esc } from './pdf-html.js';
+import { getBranding } from './branding.js';
 
 // moneyUnit: 'lakh' (သိန်း) / 'million' (သန်း) / 'crore' (ကုဋေ) — Admin ရွေးထားသည့်အတိုင်း client နှင့် တစ်ပြေးညီ
 export function fmtMoney(v, currency = 'MMK', moneyUnit = 'lakh') {
   if (v === null || v === undefined || v === '') return '—';
   const num = Number(v);
   if (isNaN(num)) return '—';
-  const sym = currency === 'USD' ? '$ ' : currency === 'THB' ? '฿ ' : currency === 'CNY' ? 'CN¥ ' : currency === 'SGD' ? 'S$ ' : '';
+  const sym = currency === 'USD' ? '$ ' : currency === 'THB' ? '฿ ' : currency === 'SGD' ? 'S$ ' : '';
   const abs = Math.abs(num);
   if (moneyUnit === 'million') {
     if (abs >= 1e6) return `${sym}${(num / 1e6).toLocaleString('en-US', { maximumFractionDigits: 1 })} သန်း`;
@@ -92,4 +93,35 @@ export async function buildPdf({ companyName = '', tagline = '', logoUrl = null,
 
   const footer = `${esc(companyName || '')}  ·  စာမျက်နှာ <span class="pageNumber"></span> / <span class="totalPages"></span>`;
   return htmlToPdf(html, { footer });
+}
+
+// ============================================================
+// Branding → PDF options — route တိုင်းတွင် payload ၈ လိုင်း ထပ်မရေးရ
+// ------------------------------------------------------------
+// routes/ads · agents · clients · properties · reports တို့တွင် buildPdf အတွက်
+// companyName / tagline / logo* / moneyUnit ကို တစ်ခုချင်း ရေးထားသဖြင့်
+// တူညီသော ၈ လိုင်း ၅ နေရာ ထပ်နေခဲ့သည် — ဤ helper နှစ်ခုဖြင့် တစ်နေရာတည်းသာ ထားသည်။
+//
+// getBranding() သည် default များ ('rounded' / '40' / '4' / 'lakh') ကို ဖြည့်ပြီးသား
+// ဖြစ်သဖြင့် buildPdf ၏ default များနှင့် တူညီသည် — payload တန်ဖိုး မပြောင်းပါ။
+// ============================================================
+
+/** branding settings → buildPdf ရဲ့ branding fields (sync — query ထပ်မခေါ်ရ) */
+export function brandingPdfFields(b) {
+  return {
+    companyName: b.companyName,
+    tagline: b.tagline,
+    logoUrl: b.logoUrl,
+    logoBg: b.logoBg,
+    logoShape: b.logoShape,
+    logoSize: b.logoSize,
+    logoPadding: b.logoPadding,
+    moneyUnit: b.moneyUnit,
+  };
+}
+
+/** branding ကို ဆွဲပြီး branded PDF တည်ဆောက်သည် (opts က အနိုင်ရသည်) */
+export async function buildBrandedPdf(opts = {}) {
+  const b = await getBranding();
+  return buildPdf({ ...brandingPdfFields(b), ...opts });
 }

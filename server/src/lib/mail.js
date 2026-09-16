@@ -2,11 +2,13 @@ import nodemailer from 'nodemailer';
 import dns from 'dns/promises';
 import { query } from '../db.js';
 import { isTelegramEnabled, sendMessage } from './telegram.js';
+// 🔐 M-5 — getSmtpConfig() မှ smtp_pass/mail_api_key စာဝှက်ပြန်ဖြည်ရန် (864d305 တွင် call ထည့်ခဲ့သော်လည်း import လွတ်နေ — OTP ပို့တိုင်း ReferenceError)
+import { decryptSecretsInPlace } from './secretCrypto.js';
 
 // Public GET တွင် မပြရမည့် လျှို့ဝှက်ဆက်တင်များ (website သို့ မပေါက်ကြားစေရန်)
 export const SMTP_PRIVATE_KEYS = ['smtp_enabled', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from', 'notify_email', 'mail_api', 'mail_api_key', 'mail_from_email', 'mail_from_name'];
 
-// HTTP Mail API ပို့ပေးနည်းများ — Render ကဲ့သို့ SMTP egress (port 587/465) ပိတ်ထားသော hosting တွင်
+// HTTP Mail API ပို့ပေးနည်းများ — SMTP egress (port 587/465) ပိတ်ထားသော hosting တွင်
 // HTTPS (port 443) ဖြင့် မေးမြန်းချက်အသစ် email ပို့နိုင်ရန် (Brevo / SendGrid / Resend)
 const MAIL_API_NAMES = { brevo: 'Brevo', sendgrid: 'SendGrid', resend: 'Resend' };
 
@@ -58,11 +60,13 @@ export function smtpConfig(s) {
 }
 
 // DB မှ Mail config ဖတ် — Mail API (Brevo/SendGrid/Resend) ရှိလျှင် ၎င်း၊ မရှိလျှင် SMTP သုံးမည်
-// (Render ကဲ့သို့ SMTP ပိတ်ထားသော hosting တွင် Mail API ကို ဦးစားပေးသည်)
+// (SMTP ပိတ်ထားသော hosting တွင် Mail API ကို ဦးစားပေးသည်)
 export async function getSmtpConfig() {
   const rows = await query(`SELECT key, value FROM settings WHERE key LIKE 'smtp_%' OR key LIKE 'mail_%' OR key = 'notify_email'`);
   const s = {};
   for (const r of rows.rows) s[r.key] = r.value;
+  // 🔐 M-5 — smtp_pass / mail_api_key စာဝှက်ထားလျှင် ပြန်ဖြည် (legacy plaintext မထိ)
+  decryptSecretsInPlace(s);
   return mailApiConfig(s) || smtpConfig(s);
 }
 
@@ -142,7 +146,7 @@ async function sendViaApi(cfg, { to, subject, html, text = '', attachments = [] 
   }
 }
 
-// အချိန်ကန့်သတ်များ — Render/hosting ဆာဗာမှ SMTP ပိတ်ထားချိန်တွင် ၂ မိနစ်အထိ hang မဖြစ်ဘဲ
+// အချိန်ကန့်သတ်များ — hosting ဆာဗာမှ SMTP ပိတ်ထားချိန်တွင် ၂ မိနစ်အထိ hang မဖြစ်ဘဲ
 // မြန်မြန် fail ပြီး error ရှင်းရှင်းလင်းလင်း ပြရန်
 const SMTP_TIMEOUTS = {
   connectionTimeout: 15000,
@@ -174,14 +178,21 @@ export async function sendMail(cfg, { to, subject, html, text = '', attachments 
     text: text || 'Please view this email in HTML format',
     ...(attachments && attachments.length ? { attachments } : {}),
   };
-  // Mail API mode (Brevo/SendGrid/Resend) — Render ကဲ့သို့ SMTP ပိတ်ထားသော hosting အတွက် HTTPS ဖြင့် ပို့သည်
+  // Dev/test transport — SMTP မရှိသော local/dev environment အတွက် email အစား console သို့ ရေးသည်
+  // ( MAIL_DEV_CONSOLE=1 — OTP code / link များ server log တွင် မြင်ရသည် )
+  if (process.env.MAIL_DEV_CONSOLE === '1') {
+    const plain = String(msg.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    console.log(`[mail:dev] → ${to} · ${subject}\n[mail:dev] ${plain.slice(0, 400)}`);
+    return { dev: true, messageId: 'dev-console' };
+  }
+  // Mail API mode (Brevo/SendGrid/Resend) — SMTP ပိတ်ထားသော hosting အတွက် HTTPS ဖြင့် ပို့သည်
   if (cfg.kind === 'api') return sendViaApi(cfg, msg);
   // SMTP mode
   const opts = { from: cfg.from, ...msg };
   try {
     return await trySend(cfg, opts);
   } catch (firstErr) {
-    // cloud (Render ကဲ့သို့) မှ IPv6 egress မရလျှင် connection hang/ကျတတ်သည် —
+    // cloud server မှ IPv6 egress မရလျှင် connection hang/ကျတတ်သည် —
     // host ၏ IPv4 လိပ်စာဖြင့် တစ်ကြိမ် ပြန်ကြိုးစားသည်
     try {
       const addrs = await dns.resolve4(cfg.host);
@@ -201,7 +212,7 @@ export async function sendInquiryEmail(inquiry, property) {
   const cfg = await getSmtpConfig();
   const to = (s.notify_email || '').trim() || cfg?.auth.user;
   if (!cfg) {
-    // ဖွင့်ထားပေမဲ့ မပြည့်စုံလျှင် — silent မဖြစ်စေဘဲ log ထားသည် (Render မှာ ရှာရလွယ်)
+    // ဖွင့်ထားပေမဲ့ မပြည့်စုံလျှင် — silent မဖြစ်စေဘဲ log ထားသည်
     if (String(s.smtp_enabled || '') === '1' || String(s.smtp_enabled || '') === 'true') {
       console.warn('[mail] SMTP ဖွင့်ထားသော်လည်း smtp_user / smtp_pass မပြည့်စုံ — email မပို့ပါ (ဆက်တင်တွင် စစ်ပါ)');
     }

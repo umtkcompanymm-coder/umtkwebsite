@@ -5,9 +5,8 @@ import { query, q1 } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
-import { upload, UPLOAD_DIR, imageToDbPayload, verifyUploadContent } from '../middleware/upload.js';
-import { buildPdf } from '../lib/pdf.js';
-import { getBranding } from '../lib/branding.js';
+import { upload, UPLOAD_DIR, imageToDbPayload, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
+import { buildBrandedPdf } from '../lib/pdf.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
 
 // အကျိုးဆောင်များ (Agent) စာရင်းအုပ်ချုပ်မှု — Administration မှ စီမံသော စာရင်း
@@ -20,10 +19,10 @@ router.use(requireAuth);
 router.get('/', async (req, res) => {
   const rows = await query(
     `SELECT a.*,
-       (SELECT COUNT(*) FROM properties p WHERE p.agent_name = a.name AND p.is_active = true) AS property_count,
-       (SELECT COUNT(*) FROM transactions t WHERE t.agent_name = a.name) AS transaction_count,
-       (SELECT COUNT(*) FROM ads ad WHERE ad.agent_name = a.name) AS ad_count,
-       (SELECT COUNT(*) FROM clients c WHERE c.agent_name = a.name) AS client_count
+       (SELECT COUNT(*)::int FROM properties p WHERE p.agent_name = a.name AND p.is_active = true) AS property_count,
+       (SELECT COUNT(*)::int FROM transactions t WHERE t.agent_name = a.name) AS transaction_count,
+       (SELECT COUNT(*)::int FROM ads ad WHERE ad.agent_name = a.name) AS ad_count,
+       (SELECT COUNT(*)::int FROM clients c WHERE c.agent_name = a.name) AS client_count
      FROM agents a
      ORDER BY a.active DESC, a.name NULLS LAST`
   );
@@ -132,7 +131,7 @@ router.delete('/:id', requirePerm('agents.manage'), async (req, res) => {
 });
 
 // POST /api/agents/:id/avatar — အကျိုးဆောင် ပရိုဖိုင်ပုံ တင်ခြင်း (disk + DB base64)
-router.post('/:id/avatar', requirePerm('agents.manage'), upload.single('file'), verifyUploadContent, async (req, res) => {
+router.post('/:id/avatar', requirePerm('agents.manage'), upload.single('file'), verifyUploadSize, verifyUploadContent, async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const agent = await q1('SELECT * FROM agents WHERE id = $1', [id]);
   if (!agent) return res.status(404).json({ error: 'Agent not found' });
@@ -172,23 +171,15 @@ router.delete('/:id/avatar', requirePerm('agents.manage'), async (req, res) => {
 async function buildAgentsPdf(user) {
   const rows = await query(
     `SELECT a.*,
-       (SELECT COUNT(*) FROM properties p WHERE p.agent_name = a.name AND p.is_active = true) AS property_count,
-       (SELECT COUNT(*) FROM transactions t WHERE t.agent_name = a.name) AS transaction_count,
-       (SELECT COUNT(*) FROM ads ad WHERE ad.agent_name = a.name) AS ad_count,
-       (SELECT COUNT(*) FROM clients c WHERE c.agent_name = a.name) AS client_count
+       (SELECT COUNT(*)::int FROM properties p WHERE p.agent_name = a.name AND p.is_active = true) AS property_count,
+       (SELECT COUNT(*)::int FROM transactions t WHERE t.agent_name = a.name) AS transaction_count,
+       (SELECT COUNT(*)::int FROM ads ad WHERE ad.agent_name = a.name) AS ad_count,
+       (SELECT COUNT(*)::int FROM clients c WHERE c.agent_name = a.name) AS client_count
      FROM agents a
      ORDER BY a.active DESC, a.name NULLS LAST`
   );
-  const b = await getBranding();
-  const buf = await buildPdf({
-    companyName: b.companyName,
-    tagline: b.tagline,
-    logoUrl: b.logoUrl,
-    logoBg: b.logoBg,
-    logoShape: b.logoShape,
-    logoSize: b.logoSize,
-    logoPadding: b.logoPadding,
-    moneyUnit: b.moneyUnit,
+  // branding (ကုမ္ပဏီ/logo/ငွေယူနစ်) ကို buildBrandedPdf က တစ်ခါတည်း ဆွဲပေးသည်
+  const buf = await buildBrandedPdf({
     title: 'အကျိုးဆောင်များ (Agents)',
     subtitle: `စုစုပေါင်း ${rows.rows.length} ဦး`,
     user: user.full_name || user.username,
