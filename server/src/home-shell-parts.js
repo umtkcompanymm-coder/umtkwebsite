@@ -102,11 +102,11 @@ const themeTopbarBtn = (dark) => {
 // React SSR ကဲ့သို့ <!-- --> comment separator များကို ထည့်ထားသည် (mobile favorites စသည်)
 const nav = (s, dark) => `<nav class="site-nav"><div class="site-nav-inner">` +
   `<a class="site-logo" href="/"><img src="${escHtml(s.logo || '/icons/umtk-logo.png')}" alt="" aria-hidden="true"/><span>${escHtml(s.name)}</span></a>` +
-  `<div class="site-links"><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/about">အကြောင်း</a><a class="" href="/contact">ဆက်သွယ်ရန်</a>${NAV_FAV}<a class="admin-link" title="ဝင်ရန် (သို့) အကောင့်ဖွင့်ရန်" href="/login">${USER_SVG} <!-- -->ဝင်ရန်</a></div>` +
+  `<div class="site-links"><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/about">အကြောင်း</a><a class="" href="/contact">ဆက်သွယ်ရန်</a><a class="" href="/compare">နှိုင်းယှဉ်ရန်</a>${NAV_FAV}<a class="admin-link" title="ဝင်ရန် (သို့) အကောင့်ဖွင့်ရန်" href="/login">${USER_SVG} <!-- -->ဝင်ရန်</a></div>` +
   themeTopbarBtn(dark) +
   `<button type="button" class="site-menu-btn " aria-label="မီနူး" aria-expanded="false">${MENU_SVG}</button>` +
   `</div>` +
-  `<div class="site-mobile-menu "><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/about">အကြောင်း</a><a class="" href="/contact">ဆက်သွယ်ရန်</a>${MOBILE_FAV}<a class="admin-link" title="ဝင်ရန် (သို့) အကောင့်ဖွင့်ရန်" href="/login">${USER_SVG} <!-- -->ဝင်ရန်</a><div class="mobile-lang">${MOBILE_LANG_LABEL}<div class="mobile-lang-toggle" role="group" aria-label="ဘာသာစကား"><button type="button" class="on" aria-pressed="true">မြန်မာ</button><button type="button" class="" aria-pressed="false">English</button></div></div></div>` +
+  `<div class="site-mobile-menu "><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/about">အကြောင်း</a><a class="" href="/contact">ဆက်သွယ်ရန်</a><a class="" href="/compare">နှိုင်းယှဉ်ရန်</a><a class="" href="/loan-calculator">ချေးငွေ/အရစ်ကျ တွက်စက်</a>${MOBILE_FAV}<a class="admin-link" title="ဝင်ရန် (သို့) အကောင့်ဖွင့်ရန်" href="/login">${USER_SVG} <!-- -->ဝင်ရန်</a><div class="mobile-lang">${MOBILE_LANG_LABEL}<div class="mobile-lang-toggle" role="group" aria-label="ဘာသာစကား"><button type="button" class="on" aria-pressed="true">မြန်မာ</button><button type="button" class="" aria-pressed="false">English</button></div></div></div>` +
   `</nav>`;
 
 // Footer — SiteLayout.jsx အတိုင်း: trust strip + site-foot-inner ၄ ကော်လံ + copy
@@ -163,7 +163,7 @@ const footer = (s, year) => {
     '</div>' +
     '<div>' +
     '<h2>လင့်များ</h2>' +
-    '<a href="/">ပင်မ</a><a href="/properties">အိမ်ခြံမြေများ</a><a href="/knowledge">အသိပညာ</a><a href="/about">အကြောင်း</a><a href="/contact">ဆက်သွယ်ရန်</a>' + PORTAL_LINK + ADMIN_LINK +
+    '<a href="/">ပင်မ</a><a href="/properties">အိမ်ခြံမြေများ</a><a href="/knowledge">အသိပညာ</a><a href="/about">အကြောင်း</a><a href="/contact">ဆက်သွယ်ရန်</a><a href="/compare">နှိုင်းယှဉ်ရန်</a><a href="/loan-calculator">ချေးငွေ/အရစ်ကျ တွက်စက်</a>' + PORTAL_LINK + ADMIN_LINK +
     `<div class="foot-social-block"><h2>ဆိုရှယ်မီဒီယာ</h2>${social}</div>` +
     '</div>' +
     '<div>' +

@@ -36,9 +36,16 @@ export default function FavoritesPage() {
             <div className="sec-sub">{ids.length} {t('ခု')}</div>
           </div>
           {ids.length > 0 && (
+          <div className="row" style={{ gap: 8 }}>
+            {ids.length >= 2 && (
+              <Link to={`/compare?ids=${ids.slice(0, 3).join(',')}`} className="btn btn-outline btn-sm">
+                ⚖️ {t('နှိုင်းယှဉ်ရန်')}
+              </Link>
+            )}
             <button type="button" className="btn btn-outline btn-sm" onClick={clear}>
               🗑 {t('အားလုံး ရှင်းမည်')}
             </button>
+          </div>
           )}
         </div>
 
