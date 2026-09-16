@@ -303,6 +303,22 @@ CREATE TABLE IF NOT EXISTS customer_notifications (
 );
 CREATE INDEX IF NOT EXISTS idx_customer_notifications_user ON customer_notifications (user_id, created_at DESC);
 
+-- 📣 Customer broadcasts — Admin မှ ဝယ်သူ/ငှားသူ များထံ ကြေညာချက် ပို့ခြင်း (announcement)
+-- ပို့သည့် အချက်အလက် (audience · လူဦးရေ) ကို ဤနေရာတွင် မှတ်၍ — လက်ခံသူ တစ်ဦးချင်း၏
+-- ခေါင်းလောင်းထဲ customer_notifications (type = 'announcement', payload.broadcast_id) သို့ ဖြန့်သည်
+CREATE TABLE IF NOT EXISTS customer_broadcasts (
+  id SERIAL PRIMARY KEY,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  link TEXT NOT NULL DEFAULT '',                  -- '' = လင့် မရှိ · '/' ဖြင့် စတင် = အတွင်းလမ်းကြောင်း · http(s) = ပြင်ပ
+  audience TEXT NOT NULL DEFAULT 'all',           -- all | saved_search | ids
+  audience_label TEXT NOT NULL DEFAULT '',        -- လူဖတ်ရန် ရှင်းလင်းချက် (ဥပမာ 'ရွေးထားသူ ၅ ဦး')
+  recipients_count INTEGER NOT NULL DEFAULT 0,    -- ပို့ခဲ့သည့် အရေအတွက် (snapshot)
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_customer_broadcasts_created ON customer_broadcasts (created_at DESC);
+
 -- Clients (CRM)
 CREATE TABLE IF NOT EXISTS clients (
   id SERIAL PRIMARY KEY,

@@ -729,7 +729,28 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 /* ============================================================
    Pagination
    ============================================================ */
-.pagination { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 14px; flex-wrap: wrap; }
+/* Pager bar — ဇယား card ၏ **ထိပ်ပိုင်း** (`.table-scroll` အထက်) တွင် ထားသည်။
+   အကြောင်းရင်း: `.table-scroll` သည် ကိုယ်ပိုင် scroll (max-height 68vh) ရှိသဖြင့် —
+   ဇယားအောက်တွင် ထားသော pager သည် မျက်နှာပြင် အောက်သို့ ကျော်နေပြီး
+   "နောက်စာမျက်နှာ ရှိသည်ကို မမြင်ရ" ဖြစ်သည် (အပြင်ဘက် scroll ကို ထပ်ဆွဲမှ မြင်ရသည်)။
+   ထိပ်တွင် ထားသဖြင့် — စာရင်း ရှည်လည်း မည်သည့် စာမျက်နှာသို့ သွားနိုင်သည်ကို
+   အမြဲ (scroll မလိုဘဲ) မြင်ရသည် — စုစုပေါင်း ဘယ်လောက်နှင့် ဘယ်အပိုင်းအထိ ပြသနေသည်ကိုပါ
+   "A–B / N" ဖြင့် တွဲပြသည် (စာရင်း ပြီးသွားပြီလား ဆိုသည်ကို ခန့်မှန်းရန် မလိုတော့ပါ) */
+.pagination {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+/* ဇယား card (`.table-wrap`) ထဲတွင် — bar သည် card ၏ ထိပ်ပိုင်း (header) ဖြစ်သဖင့်
+   အထက်မှ မဟုတ်ဘဲ အောက်မှ ခွဲသည် (ဇယားနှင့် ခွဲရန်) ＋ နောက်ခံကို အနည်းငယ် ခွဲပြသည် */
+.table-wrap > .pagination {
+  background: color-mix(in srgb, var(--surface-2) 65%, transparent);
+  border-top: 0;
+  border-bottom: 1px solid var(--border);
+}
+.pagination-info { font-size: calc(12.5px * var(--font-scale)); font-weight: 600; color: var(--text-2); white-space: nowrap; }
+.pagination-btns { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .page-btn {
   min-width: 34px; height: 34px;
   display: inline-flex; align-items: center; justify-content: center;
@@ -1616,7 +1637,9 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
   background: var(--surface);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.followup-item:hover { border-color: var(--accent); box-shadow: var(--shadow-sm); }
+/* hover ကို အစိမ်းရောင် (brand) ဖြင့် — --accent သည် အနီဖြစ်၍ hover လုပ်လျှင်
+   "အနီ = သတိပေးချက်/နောက်ကျ" နှင့် ရောသွားပြီး နောက်ဆုံး item က ရွေးထားသလို ထင်ရသည် */
+.followup-item:hover { border-color: var(--brand); box-shadow: var(--shadow-sm); }
 /* NotificationsBell — မေးမြန်းချက် တစ်ခုချင်းစီကို နှိပ်၍ detail စာမျက်နှာသို့ သွားနိုင်ရန် link item */
 .followup-item.noti-item-link { cursor: pointer; position: relative; }
 .followup-item.noti-item-link .noti-item-go {
@@ -1630,26 +1653,49 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 }
 .followup-item.noti-item-link:hover .noti-item-go { opacity: 1; transform: translateY(0); }
 .dark-mode .followup-item.noti-item-link .noti-item-go { color: var(--text-2); }
+/* foot တွင် လင့် ၂ ခု (Client CRM · မေးမြန်းချက်များ) — တစ်တန်းတည်း ကပ်မနေစေရန်
+   ဘယ်/ညာ ခွဲထားသည် (spacer က ကြားတွင် ရှိပြီးသား) */
 .followup-panel-foot {
+  display: flex; align-items: center; gap: 8px;
   padding: 9px 14px;
   border-top: 1px solid var(--border);
-  text-align: center;
   font-size: calc(12.5px * var(--font-scale));
   background: var(--surface-2);
 }
 .followup-panel-foot a { font-weight: 600; }
 
-/* Unified notifications bell panel — section headers inside one panel */
-.noti-panel .followup-panel-body { gap: 14px; }
+/* Unified notifications bell panel — section headers inside one panel.
+   Follow-up နှင့် Website မေးမြန်းချက် section ၂ ခုသည် မူလက ခေါင်းစီး ပုံစံတူ + 1px dashed လိုင်းသာ
+   ခြားထားသဖြင့် — စာရင်း ရှည်၍ scroll လုပ်ချိန် (သို့) item အမြင့် မတူချိန် အပေါ်အောက်
+   ရောယှက်နေသလို ထင်ရသည်။ ယခု section တစ်ခုချင်းစီကို အရောင်တင် ခေါင်းစီး band +
+   အစိုင်အခဲ divider ဖြင့် ရှင်းလင်းစွာ ခွဲထားသည်။ */
+.noti-panel .followup-panel-body { gap: 12px; padding: 12px; }
 .noti-sec { display: flex; flex-direction: column; gap: 8px; }
+.noti-sec + .noti-sec { border-top: 1px solid var(--border); padding-top: 12px; }
 .noti-sec-head {
+  /* scroll လုပ်စဉ် ဘယ် section ထဲ ရောက်နေသည်ကို အမြဲမြင်ရစေရန် ခေါင်းစီးကို ကပ်ထားသည်
+     (body ၏ padding သည် 12px ဖြစ်၍ top ကို -12px ထားမှ အနားကပ် ကပ်သည်) */
+  position: sticky; top: -12px; z-index: 2;
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 2px 2px 4px;
-  border-bottom: 1px dashed var(--border);
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
   font-size: calc(12.5px * var(--font-scale));
 }
+/* ခေါင်းစဉ်နှင့် မကိုက်လျှင် ရက်စွဲ/အချိန် badge သည် ကိုယ်ပိုင်တန်း ခွဲကျသည် —
+   သို့သော် ဘယ်ဘက်တွင် လွင့်မနေစေရန် margin-left auto ဖြင့် ညာဘက်သို့ ကပ်ထားသည်
+   (space-between တစ်ခုတည်းဖြင့် တန်းခွဲကျလျှင် ဘယ်ဘက် ရောက်သွား၍ ရောယှက်နေသလို ထင်ရသည်) */
+.noti-panel .followup-item .row-between > :last-child { margin-left: auto; flex-shrink: 0; }
 .noti-sec-head svg { width: 15px; height: 15px; color: var(--brand-700); }
 .noti-sec-head .noti-more { font-weight: 600; font-size: 12px; white-space: nowrap; }
+/* အမျိုးအစား filter tab (NotiTabs component) — tab ကိုယ်တိုင်၏ ပုံစံသည် base.css တွင် တစ်နေရာတည်း
+   (website ခေါင်းလောင်း CustomerBell နှင့် မျှဝေ)။ ဤနေရာတွင်မူ ဤ panel အတွက် **နေရာချထားမှု** သာ —
+   ခေါင်းစီးနှင့် body အကြား bar အဖြစ် (body အပြင်တွင်ရှိသဖြင့် scroll လုပ်လည်း မလွင့်) */
+.noti-panel .noti-tabs {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
 
 /* Inquiries — compact status pills (dropdown ကြီးအစား) */
 .status-pills { display: inline-flex; gap: 3px; flex-wrap: nowrap; }

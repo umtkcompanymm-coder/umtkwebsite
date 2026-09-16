@@ -553,6 +553,9 @@ export default function Properties() {
       </div>
 
       <div className="table-wrap">
+        {/* Pager — ဇယား card ၏ ထိပ်တွင် (အောက်တွင်ထားလျှင် ဇယား၏ ကိုယ်ပိုင် scroll အပြင်
+            ဆွဲမှ မြင်ရသည် — "နောက်စာမျက်နှာ ရှိသည်ကို မမြင်ရ" ဖြစ်နိုင်သည်) */}
+        <Pagination page={page} perPage={15} total={data.total} onPage={setPage} />
         <div className="table-scroll">
           <table className="data-table prop-table">
             <ResizeCols n={13} colWidths={colWidths} />
@@ -656,8 +659,6 @@ export default function Properties() {
             </div>
           ))}
         </div>
-
-        <Pagination page={page} perPage={15} total={data.total} onPage={setPage} />
       </div>
 
       {/* Compare modal */}

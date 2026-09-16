@@ -132,6 +132,7 @@ export default function HistoryPage() {
             <SearchableSelect options={[{ value: 'property', label: t('အိမ်ခြံမြေ') }, { value: 'transaction', label: t('ရောင်း/ငှား') }, { value: 'client', label: 'Client' }, { value: 'user', label: 'User' }, { value: 'backup', label: 'Backup' }]} value={filters.entity} onChange={(v) => { setFilters({ ...filters, entity: v }); setSecurityOnly(false); setPage(1); }} emptyLabel={t('Entity အားလုံး')} placeholder="Entity" />
           </div>
           <div className="table-wrap">
+            <Pagination page={page} perPage={25} total={activity.total} onPage={setPage} />
             <div className="table-scroll">
               <table className="data-table">
                 <ResizeCols n={5} colWidths={activityR.colWidths} />
@@ -160,13 +161,13 @@ export default function HistoryPage() {
               </table>
             </div>
             {!loading && !activity.items.length && <div className="empty">{t('မှတ်တမ်း မရှိသေးပါ')}</div>}
-            <Pagination page={page} perPage={25} total={activity.total} onPage={setPage} />
           </div>
         </>
       )}
 
       {tab === 'changes' && (
         <div className="table-wrap">
+          <Pagination page={page} perPage={25} total={changes.total} onPage={setPage} />
           <div className="table-scroll">
             <table className="data-table">
               <ResizeCols n={6} colWidths={changesR.colWidths} />
@@ -193,7 +194,6 @@ export default function HistoryPage() {
             </table>
           </div>
           {!changes.items.length && <div className="empty">{t('ပြောင်းလဲမှု မရှိသေးပါ')}</div>}
-          <Pagination page={page} perPage={25} total={changes.total} onPage={setPage} />
         </div>
       )}
     </div>

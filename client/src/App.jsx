@@ -48,12 +48,15 @@ const HelpPage = lazy(() => import('./pages/admin/HelpPage.jsx'));
 const Knowledge = lazy(() => import('./pages/admin/Knowledge.jsx'));
 const ChatbotFaqs = lazy(() => import('./pages/admin/ChatbotFaqs.jsx'));
 const Announcements = lazy(() => import('./pages/admin/Announcements.jsx'));
+// 📣 ဝယ်သူ/ငှားသူ များထံ ကြေညာချက် ပို့ခြင်း (website ခေါင်းလောင်းထဲ ရောက်သည်)
+const CustomerBroadcasts = lazy(() => import('./pages/admin/CustomerBroadcasts.jsx'));
 const Listing = lazy(() => import('./pages/public/Listing.jsx'));
 const SitePropertyDetail = lazy(() => import('./pages/public/SitePropertyDetail.jsx'));
 const FavoritesPage = lazy(() => import('./pages/public/FavoritesPage.jsx'));
 const AccountPage = lazy(() => import('./pages/public/AccountPage.jsx'));
-const SiteContact = lazy(() => import('./pages/public/SiteContact.jsx'));
+
 const SiteAbout = lazy(() => import('./pages/public/SiteAbout.jsx'));
+const SiteWanted = lazy(() => import('./pages/public/SiteWanted.jsx'));
 const PlacementPage = lazy(() => import('./pages/public/PlacementPage.jsx'));
 const SiteKnowledge = lazy(() => import('./pages/public/SiteKnowledge.jsx'));
 const LoanCalculator = lazy(() => import('./pages/public/LoanCalculator.jsx'));
@@ -104,8 +107,41 @@ function RequirePerm({ perm, children }) {
 // နေရာတွင်ထားတတ်သည် — ရှည်သော စာမျက်နှာမှ တိုသော စာမျက်နှာသို့ သွားလျှင် အောက်ဆုံးသို့ clamp ဖြစ်၍
 // စာမျက်နှာ၏ အလယ်/အောက်ခြေကို မြင်နေရသည် — pathname ပြောင်းတိုင်း အပေါ်ဆုံးသို့ ပြန်ပို့သည်
 function ScrollToTop() {
-  const { pathname } = useLocation();
-  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  const { pathname, hash } = useLocation();
+  useEffect(() => {
+    // hash ရှိလျှင် ထို section သို့ တိုက်ရိုက် (ဥပမာ /contact → /about#contact) — hash မရှိလျှင် အပေါ်သို့
+    if (hash) {
+      const id = hash.slice(1);
+      let raf = 0;
+      let tries = 0;
+      const timers = [];
+      // ⚠️ lazy page (Suspense) ဖြစ်လျှင် ဤ effect ပထမအကြိမ်တွင် section မရှိသေးပါ —
+      // ချက်ချင်း scrollTo(0,0) လုပ်လိုက်လျှင် hash လင့် (/contact) သည် အပေါ်သို့သာ ရောက်ပြီး
+      // ဆက်သွယ်ရန် အပိုင်းကို မမြင်ရပါ — ပေါ်လာသည်အထိ frame အလိုက် ပြန်ရှာသည် (~1.5s အထိ)
+      const seek = () => {
+        const el = document.getElementById(id);
+        if (!el) {
+          if (tries++ < 90) raf = requestAnimationFrame(seek); else window.scrollTo(0, 0);
+          return;
+        }
+        el.scrollIntoView({ block: 'start' });
+        const landing = window.scrollY;
+        // ပုံ/font load ပြီးလျှင် အပေါ်အပိုင်း ရှည်လာ၍ section က အောက်သို့ ရွေ့တတ်သည် —
+        // ထို့ကြောင့် ခဏနေမှ ပြန်ချိန်သည်။ သုံးစွဲသူ ကိုယ်တိုင် scroll လုပ်ထားလျှင် မထိပါ (scrollY ကွာလျှင် ရပ်)
+        for (const ms of [350, 900]) {
+          timers.push(setTimeout(() => {
+            if (Math.abs(window.scrollY - landing) > 4) return;
+            const again = document.getElementById(id);
+            if (again && Math.abs(again.getBoundingClientRect().top) > 8) again.scrollIntoView({ block: 'start' });
+          }, ms));
+        }
+      };
+      seek();
+      return () => { cancelAnimationFrame(raf); for (const t of timers) clearTimeout(t); };
+    }
+    window.scrollTo(0, 0);
+    return undefined;
+  }, [pathname, hash]);
   return null;
 }
 
@@ -158,8 +194,11 @@ export default function App() {
         <Route path="properties/:id" element={<Page variant="detail"><SitePropertyDetail /></Page>} />
         <Route path="favorites" element={<Page><FavoritesPage /></Page>} />
         <Route path="account" element={<Page><AccountPage /></Page>} />
-        <Route path="contact" element={<Page><SiteContact /></Page>} />
+        {/* ဆက်သွယ်ရန် — /about (“ဆက်သွယ်ရန်” အပိုင်း) ထဲ ပေါင်းထားသည် (header tab ၁ ခု လျှော့ရန်)။
+            လင့်ဟောင်း (Facebook post · email signature စသည်) မကျိုးရန် /contact → /about#contact */}
+        <Route path="contact" element={<Navigate to="/about#contact" replace />} />
         <Route path="about" element={<Page><SiteAbout /></Page>} />
+        <Route path="wanted" element={<Page><SiteWanted /></Page>} />
         <Route path="knowledge" element={<Page><SiteKnowledge /></Page>} />
         <Route path="loan-calculator" element={<Page><LoanCalculator /></Page>} />
         <Route path="compare" element={<Page><ComparePage /></Page>} />
@@ -208,6 +247,7 @@ export default function App() {
         <Route path="knowledge" element={<RequirePerm perm="knowledge.manage"><Page variant="table"><Knowledge /></Page></RequirePerm>} />
         <Route path="chatbot" element={<RequirePerm perm="chatbot.manage"><Page variant="table"><ChatbotFaqs /></Page></RequirePerm>} />
         <Route path="announcements" element={<RequirePerm perm="announcements.manage"><Page variant="table"><Announcements /></Page></RequirePerm>} />
+        <Route path="broadcasts" element={<RequirePerm perm="announcements.manage"><Page variant="form"><CustomerBroadcasts /></Page></RequirePerm>} />
         <Route path="property-reports" element={<RequirePerm perm="properties.edit"><Page variant="table"><PropertyReportsPage /></Page></RequirePerm>} />
         <Route path="wanted" element={<RequirePerm perm="wanted.manage"><Page variant="table"><WantedPage /></Page></RequirePerm>} />
       </Route>

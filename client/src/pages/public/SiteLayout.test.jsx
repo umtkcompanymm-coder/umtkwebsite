@@ -7,6 +7,8 @@
 //     the button (this fails on the old contains()-only code).
 //  2. Integration tests — a real click on the icon opens the menu, toggles it, and
 //     outside clicks still close it.
+import fs from 'node:fs';
+import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -104,6 +106,69 @@ describe('SiteLayout — public sign-in links', () => {
     const admin = links.filter((l) => l.getAttribute('href') === '/login' && l.textContent.includes('Admin'));
     expect(admin.length).toBe(1);
     expect(admin[0].closest('.site-foot')).toBeTruthy();
+  });
+});
+
+// ============================================================
+//  No hidden public page — ဖောက်သည် သုံးနိုင်သည့် စာမျက်နှာ တိုင်း header (desktop
+//  သို့မဟုတ် footer) မှ လင့်ရှိရမည်။ လင့်မရှိသော route သည် “ဖျောက်ထားသော feature” ဖြစ်သည် —
+//  ဖောက်သည်က ရှာလို့ မတွေ့နိုင် (/agents စာမျက်နှာ တစ်ချိန် ဤအခြေအနေ ဖြစ်ခဲ့သည်)။
+//  ⚠️ route များကို App.jsx မှ တိုက်ရိုက် ဆွဲသည် — route အသစ် ထည့်ချိန် nav/footer လင့်
+//  မေ့လျှင် ဤ test FAIL မည် (drift ကို အလိုအလျောက် ဖမ်းသည်)။
+// ============================================================
+function publicRoutes() {
+  // App.jsx ကို disk မှ တိုက်ရိုက်ဖတ်သည် — cwd (client/) · repo-root မှ run ချိန် ၂ မျိုးလုံး ခံနိုင်ရန်
+  const candidates = ['src/App.jsx', 'client/src/App.jsx'].map((p) => path.resolve(process.cwd(), p));
+  const file = candidates.find((p) => fs.existsSync(p));
+  if (!file) throw new Error(`App.jsx မတွေ့ပါ — ရှာခဲ့သည့်လမ်းကြောင်း: ${candidates.join(' · ')}`);
+  const src = fs.readFileSync(file, 'utf8');
+  const block = src.slice(src.indexOf('Public customer-view website'), src.indexOf('{/* Admin app */}'));
+  return [...block.matchAll(/<Route\s+[^>]*?path="([^"]+)"/g)].map((m) => m[1]);
+}
+
+describe('SiteLayout — no hidden public page', () => {
+  // စာရင်း/detail စာမျက်နှာများ — nav တွင် ထည့်ရန် မဟုတ် (မိခင် route မှ ရောက်သည်)
+  const DEEP = ['properties/:id', 'agent/:id', 'ad/:placement'];
+  // ဝင်ထားမှ ရသည့် page · guest render တွင် လင့် မရှိခြင်း မှန်သည် (header “ဝင်ရန်” မှ ရောက်သည်)
+  const AUTH_ONLY = ['account'];
+
+  it('links every public page from the header or the footer', () => {
+    renderSite();
+    const hrefs = new Set(
+      [...document.querySelectorAll('.site-links a, .site-mobile-menu a, .site-foot a')]
+        .map((a) => a.getAttribute('href'))
+    );
+    // App.jsx တွင် path="/" သည် public layout route ကိုယ်တိုင် (index=Home) — "//" မဖြစ်စေရန် normalize
+    const hrefOf = (p) => (p.startsWith('/') ? p : `/${p}`);
+    const missing = publicRoutes().filter(
+      (p) => !DEEP.includes(p) && !AUTH_ONLY.includes(p) && !hrefs.has(hrefOf(p))
+    );
+    expect(
+      missing,
+      `header/footer မှ လင့်မထားသော (ဖျောက်ထားသော) public page — ${missing.join(', ')} ·\n` +
+      `App.jsx တွင် route ရှိလျှင် SiteLayout ၏ nav/footer တွင် လင့် ထည့်ပါ`
+    ).toEqual([]);
+  });
+
+  it('shows the merged tab set — ပေါင်းထားသော စာမျက်နှာများ header tab မဖြစ်ရ', () => {
+    renderSite();
+    const header = [...document.querySelectorAll('.site-links a')].map((a) => a.getAttribute('href'));
+    // ကိုယ်ပိုင် tab ရှိသည့် စာမျက်နှာများ (၅ ခု + ❤️ + ဝင်ရန်) — ဤစာရင်း တိုးလာလျှင်
+    // “ပေါင်းလို့ရလျှင် ပေါင်းပါ” မူအရ ပြန်စိစစ်ရန် (tab များလာခြင်းကို ဖမ်းသည်)
+    expect(header.filter((h) => h !== '/favorites' && h !== '/login')).toEqual([
+      '/', '/properties', '/wanted', '/knowledge', '/about',
+    ]);
+    // ပေါင်းထားသည့် စာမျက်နှာများက header/mobile tab မဖြစ်ရ — footer + စာမျက်နှာအတွင်း လင့်ဖြင့်သာ
+    expect(header).not.toContain('/contact'); // → /about#contact (“အကြောင်း” အတွင်း)
+    expect(header).not.toContain('/compare'); // → ❤️ သိမ်းထားသော စာရင်း အတွင်း ⚖️ ခလုတ်
+    const mobile = [...document.querySelectorAll('.site-mobile-menu a')].map((a) => a.getAttribute('href'));
+    expect(mobile).not.toContain('/contact');
+    expect(mobile).not.toContain('/compare');
+    expect(mobile).toContain('/wanted');
+    // ဖောက်သည် လင့်ဖြင့် လိုက်နိုင်ခြင်း မပြတ်ရ — footer က လင့် တိုက်ရိုက် ဆက်ထားသည်
+    const foot = [...document.querySelectorAll('.site-foot a')].map((a) => a.getAttribute('href'));
+    expect(foot).toContain('/contact');
+    expect(foot).toContain('/compare');
   });
 });
 

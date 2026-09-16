@@ -633,6 +633,35 @@ pre { max-width: 100%; overflow-x: auto; }
 .row-security td { background: color-mix(in srgb, var(--danger-50) 45%, transparent); }
 .badge-viewer { background: #f3e8ff; color: #7e22ce; }
 
+/* ---------- အသိပေးချက် filter tab (shared) ----------
+   Admin ခေါင်းလောင်း (NotificationsBell) နှင့် website ခေါင်းလောင်း (CustomerBell) နှစ်ခုလုံးသည်
+   NotiTabs component တစ်ခုတည်းကို ပြန်သုံးသဖြင့် — ဤ CSS သည်လည်း ဤနေရာတစ်ခုတည်းတွင်သာ ရှိသည်
+   (admin.css သည် lazy — public bundle တွင် မပါ · site.css မှာလည်း မထပ်ရ။ base.css ကို
+   bundle နှစ်ခုလုံး load လုပ်သဖြင့် ဤနေရာသည် နှစ်ခုလုံးအတွက် မှန်သည်)။
+   ဤနေရာတွင် ရေးရုံဖြင့် — ခေါင်းလောင်း နှစ်ခုလုံး၏ tab သည် အလိုအလျောက် တူညီသည် */
+.noti-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.noti-tab {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface, #fff);
+  color: var(--text-2);
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.noti-tab:hover { border-color: var(--brand); color: var(--text); }
+.noti-tab.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+.noti-tab .noti-tab-n {
+  min-width: 17px; padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  font-size: 11.5px; font-weight: 700; line-height: 16px; text-align: center;
+}
+
 /* ---------- Cards / layout helpers ---------- */
 .card {
   background: var(--surface);

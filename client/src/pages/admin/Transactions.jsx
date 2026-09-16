@@ -115,6 +115,8 @@ export default function Transactions() {
       </div>
 
       <div className="table-wrap">
+        {/* Pager — ဇယား card ၏ ထိပ် (အောက်တွင်ထားလျှင် မျက်နှာပြင် အောက်သို့ ကျော်နေနိုင်) */}
+        <Pagination page={page} perPage={15} total={data.total} onPage={setPage} />
         <div className="table-scroll">
           <table className="data-table">
             <ResizeCols n={10} colWidths={colWidths} />
@@ -166,7 +168,6 @@ export default function Transactions() {
           </table>
         </div>
         {!data.items.length && <div className="empty">{t('မှတ်တမ်း မရှိသေးပါ')}</div>}
-        <Pagination page={page} perPage={15} total={data.total} onPage={setPage} />
       </div>
 
       <TxFormModal open={showForm} onClose={() => setShowForm(false)} editing={editing}

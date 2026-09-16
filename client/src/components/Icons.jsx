@@ -72,3 +72,5 @@ export const IconArrowLeft = () => <I><path d="M19 12H5M12 19l-7-7 7-7" /></I>;
 export const IconFlag = () => <I><path d="M4 22V4a1 1 0 011-1h12.3a1 1 0 01.9 1.4L17 8l1.2 3.6a1 1 0 01-.9 1.4H5" /></I>;
 // 🔍+ — Wanted (လိုအပ်ချက် ရှာဖွေ) စာရင်း
 export const IconWanted = () => <I><circle cx="11" cy="11" r="8" /><path d="M21 21l-4.3-4.3" /><path d="M11 8v6M8 11h6" /></I>;
+// 📣 ပို့မည် — ဝယ်သူ/ငှားသူ များထံ ကြေညာချက် ပို့ခြင်း (CustomerBroadcasts)
+export const IconSend = (p) => <I {...p}><path d="M22 2L11 13" /><path d="M22 2l-7 20-4-9-9-4z" /></I>;

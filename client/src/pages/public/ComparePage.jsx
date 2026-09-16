@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { useFavorites } from '../../hooks/useFavorites.js';
@@ -12,25 +12,49 @@ import { priceText } from '../../components/Labels.jsx';
 // URL — /compare?ids=1,2,3 → ids param မရှိလျှင် favorites အားလုံးကနေ ရွေးချယ်စေသည်
 const MAX_COMPARE = 3;
 
+// ids param ('1,2,3') → နံပါတ်စာရင်း · 'abc'/'0'/'' များကို စွန့်ပစ်ပြီး အများဆုံး ၃ ခုသာ
+function parseIds(param) {
+  return String(param || '')
+    .split(',')
+    .map((s) => parseInt(s, 10))
+    .filter((n) => Number.isInteger(n) && n > 0)
+    .slice(0, MAX_COMPARE);
+}
+
 export default function ComparePage() {
   const { t } = useLang();
   const { ids: favIds } = useFavorites();
   const [items, setItems] = useState(null);
   const [error, setError] = useState('');
 
-  const idsParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('ids') || '' : '';
-  const ids = idsParam.split(',').map((s) => parseInt(s, 10)).filter((n) => Number.isInteger(n) && n > 0).slice(0, MAX_COMPARE);
+  // ⚠️ `window.location.search` ကို render အချိန်တွင် တိုက်ရိုက်ဖတ်လျှင် SPA navigation
+  // (Link click) ဖြင့် query ပြောင်းသော်လည်း ဤ component ပြန် render မဖြစ်ပါ —
+  // “✕ ဖယ်ရှား” နှိပ်လျှင် URL က /compare?ids=… သို့ ပြောင်းသွားသော်လည်း ဇယားက ဟောင်းအတိုင်း
+  // ကျန်နေခဲ့သည်။ useLocation ဖြင့် router state ကို subscribe လုပ်လို့ ပြောင်းတိုင်း render အသစ် ရသည်
+  const { search } = useLocation();
+  const idsParam = useMemo(() => new URLSearchParams(search).get('ids') || '', [search]);
+  const ids = useMemo(() => parseIds(idsParam), [idsParam]);
+
+  // favorite ids များ (string ဖြစ်နိုင်သည်) → numeric param အဖြစ် ပြောင်းပြီး effect dep အတွက် key လုပ်သည်
+  const favKey = favIds.map(String).filter((s) => /^\d+$/.test(s)).slice(0, 12).join(',');
 
   useEffect(() => {
-    if (!ids.length) { setItems([]); return; }
     let cancelled = false;
     setError('');
-    api.get(`/api/public/properties?ids=${ids.join(',')}&limit=${MAX_COMPARE}`)
+    // ids ပါလျှင် ထို စာရင်းများကို နှိုင်းယှဉ်သည်။
+    // ids မပါလျှင် (မူလ /compare · နောက်ဆုံး column ဖယ်ပြီး) — FAVORITES ထဲမှ ရွေးနိုင်ရန် ထို စာရင်းများကို ဆွဲသည်။
+    // ⚠️ ယခင် ကုဒ်က items=[] လုပ်ခဲ့လို့ FavPicker အပိုင်း ဘယ်တော့မှ မပေါ်ဘဲ
+    // ဖောက်သည်က “သိမ်းထားသော စာရင်း မရှိသေးပါ” ဟု မှားယွင်း မြင်ခဲ့သည် (❤️ ထဲ ရှိပါလျက်)
+    const query = ids.length
+      ? `ids=${ids.join(',')}&limit=${MAX_COMPARE}`
+      : (favKey ? `ids=${favKey}&limit=12` : '');
+    if (!query) { setItems([]); return () => { cancelled = true; }; }
+    api.get(`/api/public/properties?${query}`)
       .then((r) => { if (!cancelled) setItems(r.items || []); })
       .catch((e) => { if (!cancelled) setError(e.message || 'Error'); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idsParam]);
+  }, [idsParam, favKey]);
 
   if (error) return (
     <div className="site-container" style={{ padding: '40px 16px' }}>
@@ -121,7 +145,9 @@ export default function ComparePage() {
 }
 
 function RemoveBtn({ id, currentIds, t }) {
-  const rest = currentIds.filter((x) => x !== id);
+  // URL မှ id များသည် နံပါတ်၊ API မှလာသည်လည် နံပါတ်/စာလုံး ဖြစ်နိုင်သည် — တစ်ခုခု ကွာလျှင်
+  // filter က မဖမ်းမိဘဲ rest === currentIds ဖြစ်လို့ လင့်က URL တူညီသွားကာ “ဖယ်ရှား” ဘာမှ မလုပ်သလို ဖြစ်တတ်သည်
+  const rest = currentIds.filter((x) => String(x) !== String(id));
   return (
     <Link to={`/compare${rest.length ? `?ids=${rest.join(',')}` : ''}`} className="btn btn-ghost text-xs" style={{ marginTop: 6, display: 'inline-block', padding: '3px 10px' }}>
       ✕ {t('ဖယ်ရှား')}

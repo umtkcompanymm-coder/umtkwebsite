@@ -313,7 +313,8 @@ export default function Home() {
         <p className="sec-sub" style={{ maxWidth: 560, margin: '0 auto 20px' }}>
           {t('ကျွန်ုပ်တို့ထံ ဆက်သွယ်ပါ — သင့်အိမ်ခြံမြေကို ကျွန်ုပ်တို့၏ ကွန်ရက်ဖြင့် ကြော်ငြာပေးပါမည်။')}
         </p>
-        <button className="btn btn-primary btn-lg" onClick={() => navigate('/contact')}>{t('ဆက်သွယ်ရန်')}</button>
+        {/* ဆက်သွယ်ရန် — /about ၏ “ဆက်သွယ်ရန်” အပိုင်းသို့ တိုက်ရိုက် (hash ကို ScrollToTop က ကိုင်တွယ်သည်) */}
+        <button className="btn btn-primary btn-lg" onClick={() => navigate('/about#contact')}>{t('ဆက်သွယ်ရန်')}</button>
       </section>
     </div>
   );

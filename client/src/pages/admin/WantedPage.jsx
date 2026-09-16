@@ -85,6 +85,8 @@ export default function WantedPage() {
       </div>
 
       <div className="table-wrap">
+        {/* Pager — ဇယား card ၏ ထိပ် (အောက်တွင်ထားလျှင် မျက်နှာပြင် အောက်သို့ ကျော်နေနိုင်) */}
+        <Pagination page={page} perPage={20} total={data.total} onPage={setPage} />
         <div className="table-scroll">
           <table className="data-table">
             <thead><tr>
@@ -126,7 +128,6 @@ export default function WantedPage() {
           </table>
         </div>
         {!data.items.length && <div className="empty"><IconWanted /><h3>{t('ဝယ်လိုသူ စာရင်း မရှိသေးပါ')}</h3><p className="text-sm muted">{t('Website မှ Customer များ \"ဝယ်လိုသည့် စာရင်း တင်ရန်\" ဖောင်ဖြင့် တင်သည့်အခါ ဤတွင် ပေါ်လာမည်')}</p></div>}
-        <Pagination page={page} perPage={20} total={data.total} onPage={setPage} />
       </div>
 
       {/* Detail modal — ဆက်သွယ်ရန် အချက်အလက် + ကိုက်ညီသော စာရင်း ချိတ်ရန် */}
