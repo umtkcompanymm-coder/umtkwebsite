@@ -15,6 +15,7 @@ import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/Tabl
 import { getPurposeColors, SEMANTIC_TYPES, SEMANTIC_STATUS, hashColor } from '../../lib/chartColors.js';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Cell } from 'recharts';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 export default function Dashboard() {
   const { t } = useLang();
@@ -343,6 +344,7 @@ export default function Dashboard() {
                 )}
               </tbody>
             </table>
+            <TableMoreHint />
           </div>
         </div>
 

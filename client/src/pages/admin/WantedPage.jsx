@@ -8,6 +8,7 @@ import Modal from '../../components/Modal.jsx';
 import { TYPE_LABELS } from '../../components/Labels.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { IconWanted, IconTrash, IconEye } from '../../components/Icons.jsx';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 const STATUS_OPTS = [
   { v: 'new', l: 'အသစ်' }, { v: 'contacted', l: 'ဆက်သွယ်ပြီး' }, { v: 'matched', l: 'စာရင်းနှင့်တွဲပြီး' }, { v: 'closed', l: 'ပိတ်ပြီး' },
@@ -126,6 +127,7 @@ export default function WantedPage() {
               ))}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
         {!data.items.length && <div className="empty"><IconWanted /><h3>{t('ဝယ်လိုသူ စာရင်း မရှိသေးပါ')}</h3><p className="text-sm muted">{t('Website မှ Customer များ \"ဝယ်လိုသည့် စာရင်း တင်ရန်\" ဖောင်ဖြင့် တင်သည့်အခါ ဤတွင် ပေါ်လာမည်')}</p></div>}
       </div>

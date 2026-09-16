@@ -16,6 +16,7 @@ import {
 import ImgFallback from '../../components/ImgFallback.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 // ---------- Merge (ထပ်နေသော စာရင်းများ ပေါင်းစည်းခြင်း) — ကွက်တစ်ကွက်ချင်းစီ ဘယ်စာရင်းမှ ယူမည် ရွေးနိုင်သည် ----------
 const MERGE_ROWS = [
@@ -629,6 +630,7 @@ export default function Properties() {
               ))}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
 
         {/* Mobile cards */}
@@ -715,6 +717,7 @@ export default function Properties() {
                 <tr><td>{t('ဖော်ပြချက်')}</td>{compareData.map((p) => <td key={p.id} className="text-sm">{p.description || '—'}</td>)}</tr>
               </tbody>
             </table>
+            <TableMoreHint />
           </div>
         )}
       </Modal>
@@ -778,6 +781,7 @@ export default function Properties() {
                   ))}
                 </tbody>
               </table>
+              <TableMoreHint />
             </div>
           </div>
         )}
@@ -862,6 +866,7 @@ export default function Properties() {
                     ))}
                   </tbody>
                 </table>
+                <TableMoreHint />
               </div>
             )}
 

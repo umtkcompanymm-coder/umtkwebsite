@@ -15,6 +15,7 @@ import SearchableSelect from '../../components/SearchableSelect.jsx';
 import MoneyInput from '../../components/MoneyInput.jsx';
 import Lightbox from '../../components/Lightbox.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 const fileUrl = (m) => m?.url || (m?.kind && m?.filename ? `/uploads/${m.kind}/${m.filename}` : '');
 // ကီးဘုတ် (Enter/Space) ဖြင့်လည်း gallery item ကို ဖွင့်နိုင်ရန် — အတွင်းက ခလုတ်/link များကိုမူ မသက်ရောက်စေရ
@@ -166,6 +167,7 @@ export default function Transactions() {
               ))}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
         {!data.items.length && <div className="empty">{t('မှတ်တမ်း မရှိသေးပါ')}</div>}
       </div>

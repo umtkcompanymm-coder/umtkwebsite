@@ -7,6 +7,7 @@ import AgentTabs from '../../components/AgentTabs.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
 import { IconPlus, IconEdit, IconTrash, IconUser } from '../../components/Icons.jsx';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 // အကျိုးဆောင် စီမံရန် စာမျက်နှာ — Administration → AgentsTab မှ ခွဲထုတ်ထားသည်
 // (ထည့်/ပြင်/ဖျက်/ဖွင့်ပိတ် + တစ်ဦးချင်းစီ၏ အိမ်ခြံမြေ/ရောင်းငှား/Client အရေအတွက်)
@@ -203,6 +204,7 @@ export default function AgentsManage() {
                 ))}
               </tbody>
             </table>
+            <TableMoreHint />
           </div>
         </div>
         <div className="hint mt-3">💡 {t('အခြေအနေ ကို နှိပ်၍ ဖွင့်/ပိတ်နိုင်သည် — ပိတ်ထားသော အကျိုးဆောင်ကို အိမ်ခြံမြေစာရင်းထည့်ရာတွင် ရွေးလို့မရတော့ပါ')}</div>

@@ -1114,7 +1114,8 @@ pre { max-width: 100%; overflow-x: auto; }
 .dark-mode .site-menu-btn:hover { background: var(--surface-2); color: var(--text); }
 .dark-mode .site-links .lang-toggle:hover { background: var(--brand-50); color: var(--text); }
 .dark-mode .data-table tbody tr:hover { background: rgba(255, 255, 255, 0.04); }
-.dark-mode .table-scroll { scrollbar-color: var(--border-2) var(--surface-2); }
+/* `.dark-mode .table-scroll` (scrollbar အရောင်) ကို admin.css သို့ ရွှေ့ထားသည် —
+   ဇယား scroll နှင့် ဆိုင်သော စည်းမျဉ်း အားလုံး တစ်နေရာတည်း (မှားလွဲမှု မဖြစ်စေရန်) */
 .dark-mode .help-nav-item:hover { background: var(--brand-50); color: var(--text); }
 
 /* ---- Website (customer view) — brand အရောင်စာလုံး များ dark မှာ အစိမ်းမသုံးဘဲ ပေါ့သော (light) အရောင် ---- */

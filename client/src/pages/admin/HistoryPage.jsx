@@ -6,6 +6,7 @@ import { useToast } from '../../components/Toast.jsx';
 import { IconSearch } from '../../components/Icons.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 // field name → human-readable label (Myanmar)
 const FIELD_LABELS = {
@@ -159,6 +160,7 @@ export default function HistoryPage() {
                   ))}
                 </tbody>
               </table>
+              <TableMoreHint />
             </div>
             {!loading && !activity.items.length && <div className="empty">{t('မှတ်တမ်း မရှိသေးပါ')}</div>}
           </div>
@@ -192,6 +194,7 @@ export default function HistoryPage() {
                 ))}
               </tbody>
             </table>
+            <TableMoreHint />
           </div>
           {!changes.items.length && <div className="empty">{t('ပြောင်းလဲမှု မရှိသေးပါ')}</div>}
         </div>

@@ -193,6 +193,8 @@ const EN = {
   'အိမ်ခြံမြေစာရင်း': 'Property Listings',
   'ရရှိနိုင်သော အိမ်ခြံမြေ': 'Available properties',
   'ခု': '',
+  // ဇယားကိုယ်ပိုင် scroll — "အောက်တွင် နောက်ထပ် N ခု" (TableMoreHint)
+  'အောက်တွင် နောက်ထပ်': 'More rows below:',
   'ရှာရန်… (မြို့နယ်/ရပ်ကွက် အပါအဝင်)': 'Search… (incl. township & ward)',
   'ရောင်း/ငှားအားလုံး': 'Sale / Rent all',
   'အသစ်ဆုံး': 'Newest',
@@ -1492,6 +1494,13 @@ const EN = {
   'ပို့ပြီးပါပြီ': 'Sent',
   'ရွေးထားသူ': 'Selected',
   'ဝယ်သူ/ငှားသူ အကောင့် မရှိသေးသဖြင့် ပို့စရာ မရှိပါ': 'There is no customer account to send to yet',
+  // 🧪 ကျွန်ုပ်ထံ စမ်းပို့ခြင်း (dev/စမ်းသပ်မှု — ဖောက်သည်ထံ မရောက်)
+  'ကျွန်ုပ်ထံ စမ်းပို့မည်': 'Send a test to me',
+  'စမ်းပို့နေသည်…': 'Sending test…',
+  '🧪 ခလုတ်ဖြင့် ကိုယ့်ထံ စမ်းပို့၍ စစ်ကြည့်နိုင်သည်': '🧪 Use the test button to send one to yourself first',
+  'စမ်းသပ် ပို့ပြီးပါပြီ — သင့်အကောင့်ထံသာ (ဖောက်သည် မရောက်ပါ)': 'Test sent — your account only (no customer received it)',
+  'စမ်းသပ် အသိပေးချက် — သင့်အကောင့်ထံသာ (ဖောက်သည် မရောက်ပါ)': 'Test notification — your account only (no customer received it)',
+  'မဖတ်ရသေး': 'Unread',
   'စာမျက်နှာများ': 'Pages',
   'ရှာဖွေရန်…': 'Search…',
   'ရှာမတွေ့ပါ': 'No results found',

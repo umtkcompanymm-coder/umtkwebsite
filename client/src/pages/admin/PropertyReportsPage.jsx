@@ -4,6 +4,7 @@ import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import { IconTrash } from '../../components/Icons.jsx';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 // 🚩 Listing reports (scam/spam ကာကွယ်ရေး)
 // Website 🚩 Report ခလုတ်မှ ဝင်လာသော သတင်းပို့ချက်များ —
@@ -92,6 +93,7 @@ export default function PropertyReportsPage() {
               ))}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
         {!data.items.length && (
           <div className="empty">

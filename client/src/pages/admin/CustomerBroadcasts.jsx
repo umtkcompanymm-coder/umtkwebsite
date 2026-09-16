@@ -6,6 +6,7 @@ import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import Modal from '../../components/Modal.jsx';
 import Pagination from '../../components/Pagination.jsx';
 import { IconBell, IconSend } from '../../components/Icons.jsx';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 // ============================================================
 //  📣 ဝယ်သူ/ငှားသူ များထံ ကြေညာချက် ပို့ခြင်း (Customer broadcasts)
@@ -20,7 +21,30 @@ import { IconBell, IconSend } from '../../components/Icons.jsx';
 //
 //  API — GET /api/announcements/recipients · /audience-count · /sent · POST /api/announcements/send
 //  (ခွင့်ပြုချက်: announcements.manage — server မှ requirePerm ဖြင့် ကာထားသည်)
+//
+//  🧪 စမ်းသပ်ပို့ခြင်း — POST /api/announcements/test က **မိမိ အကောင့်ထံသာ** ထည့်ပေးသည်။
+//  ဖောက်သည် အကောင့် မရှိသေးသည့် DB တွင် ပို့လမ်းကြောင်း တစ်ခုလုံး (သိမ်း → ပြန်ဖတ် → ပြသပုံ) ကို
+//  ဤနည်းဖြင့် စစ်နိုင်သည်။ ဖောက်သည်ထံ လုံးဝ မရောက်ပါ (မှတ်တမ်းဇယားလည် မထိ)။
 // ============================================================
+
+// အသိပေးချက် ခေါင်းလောင်းထဲ မြင်ရမည့် ပုံစံ — ရေးနေစဉ် preview နှင့် စမ်းသပ်ပို့ပြီးနောက်
+// (server မှ တကယ် သိမ်းထားသည်ကို ပြန်ဖတ်ပြသည့်) နှစ်နေရာလုံးတွင် **ဤတစ်ခုတည်း** ပြန်သုံးသည် —
+// ပုံစံ နှစ်မျိုး ကွဲထွက်ခြင်း မရှိစေရ
+function NoticePreview({ title, body, link, phTitle, phBody, linkLabel, newLabel }) {
+  return (
+    <div style={{ border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px', background: 'var(--bg)' }}>
+      <div className="row-between" style={{ gap: 8 }}>
+        <div className="col" style={{ gap: 1, minWidth: 0 }}>
+          <div className="bold text-sm">📢 {title || phTitle}</div>
+          <div className="text-xs muted" style={{ whiteSpace: 'pre-wrap' }}>{body || phBody}</div>
+        </div>
+        <span className="badge" style={{ background: 'var(--danger)', color: '#fff' }}>{newLabel}</span>
+      </div>
+      {link ? <div className="text-xs" style={{ color: 'var(--brand-readable)', marginTop: 4 }}>{linkLabel} →</div> : null}
+    </div>
+  );
+}
+
 const AUDIENCE_OPTS = [
   { key: 'all', label: 'ဝယ်သူ/ငှားသူ အားလုံး', hint: 'ဖွင့်ထားသော အကောင့် အားလုံးထံ ပို့သည်' },
   { key: 'saved_search', label: 'ရှာဖွေမှု သိမ်းထားသူများ', hint: 'အကြောင်းကြားချက် လိုချင်သည့် (saved search ရှိသည့်) သူများသာ' },
@@ -52,6 +76,14 @@ export default function CustomerBroadcasts() {
   const [history, setHistory] = useState([]);
   const [view, setView] = useState(null);
 
+  // 🧪 စမ်းသပ် — မိမိ အကောင့်ထံသာ (server မှ သိမ်းထားသည့် notification ကို ပြန်ပြသည်)
+  const [test, setTest] = useState(null);
+  const [testing, setTesting] = useState(false);
+  const loadTest = useCallback(async () => {
+    try { const r = await api.get('/api/announcements/test'); setTest(r.notification || null); }
+    catch { /* မရသေးလျှင်/အမှားဖြစ်လျှင် — ဗလာ ပြပါ */ }
+  }, []);
+  useEffect(() => { loadTest(); }, [loadTest]);
   const loadHistory = useCallback(async () => {
     try { const r = await api.get('/api/announcements/sent'); setHistory(r.items || []); }
     catch (e) { toast(e.message, 'error'); }
@@ -113,6 +145,20 @@ export default function CustomerBroadcasts() {
       setTitle(''); setBody(''); setLink(''); setPicked([]);
       loadHistory();
     } catch (e) { toast(e.message, 'error'); } finally { setSending(false); }
+  };
+
+  // စမ်းသပ်ပို့သည် — ခေါင်းစဉ် လိုသည် (လက်ခံသူ/count မလို — ဖောက်သည် ၀ ဖြစ်လည် စမ်းနိုင်ရမည်)
+  const sendTest = async () => {
+    setTesting(true);
+    try {
+      const r = await api.post('/api/announcements/test', { title, body, link });
+      setTest(r.notification || null);
+      toast(t('စမ်းသပ် ပို့ပြီးပါပြီ — သင့်အကောင့်ထံသာ (ဖောက်သည် မရောက်ပါ)'));
+    } catch (e) { toast(e.message, 'error'); } finally { setTesting(false); }
+  };
+  const clearTest = async () => {
+    try { await api.del('/api/announcements/test'); setTest(null); }
+    catch (e) { toast(e.message, 'error'); }
   };
 
   return (
@@ -191,27 +237,52 @@ export default function CustomerBroadcasts() {
         {/* 👀 ဖောက်သည် မြင်ရမည့် ပုံစံ — ပို့မီ တူတူ ကြည့်နိုင်ရန် */}
         <div className="field">
           <label>{t('ဖောက်သည် ခေါင်းလောင်းထဲ မြင်ရမည့် ပုံစံ')}</label>
-          <div style={{ border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px', background: 'var(--bg)' }}>
-            <div className="row-between" style={{ gap: 8 }}>
-              <div className="col" style={{ gap: 1, minWidth: 0 }}>
-                <div className="bold text-sm">📢 {title.trim() || t('ခေါင်းစဉ်')}</div>
-                <div className="text-xs muted" style={{ whiteSpace: 'pre-wrap' }}>{body.trim() || t('စာသား')}</div>
-              </div>
-              <span className="badge" style={{ background: 'var(--danger)', color: '#fff' }}>{t('အသစ်')}</span>
-            </div>
-            {link.trim() && <div className="text-xs" style={{ color: 'var(--brand-readable)', marginTop: 4 }}>{t('ကြည့်ရန်')} →</div>}
-          </div>
+          <NoticePreview
+            title={title.trim()} body={body.trim()} link={link.trim()}
+            phTitle={t('ခေါင်းစဉ်')} phBody={t('စာသား')}
+            linkLabel={t('ကြည့်ရန်')} newLabel={t('အသစ်')}
+          />
         </div>
 
         <div className="row" style={{ gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <button type="button" className="btn btn-primary" disabled={!canSend} onClick={submit}>
             <IconSend /> {sending ? t('ပို့နေသည်…') : `${t('ပို့မည်')}${count ? ` (${count})` : ''}`}
           </button>
+          {/* 🧪 စမ်းသပ် — မိမိထံသာ ပို့သည် (ဖောက်သည် အကောင့် မရှိသေးလျှင်လည် လမ်းကြောင်း စစ်နိုင်ရန်) */}
+          <button type="button" className="btn" disabled={!title.trim() || testing} onClick={sendTest}>
+            🧪 {testing ? t('စမ်းပို့နေသည်…') : t('ကျွန်ုပ်ထံ စမ်းပို့မည်')}
+          </button>
           {/* ပို့မရသည့် အကြောင်းရင်းကို ရှင်းရှင်းလင်းလင်း ပြသည် (ခလုတ် မှိန်နေရုံဖြင့် မထားခဲ့) */}
           {!title.trim() && <span className="text-xs muted">{t('ခေါင်းစဉ် ထည့်ရပါမည်')}</span>}
           {title.trim() && count === 0 && audience === 'ids' && <span className="text-xs muted">{t('လက်ခံသူ အနည်းဆုံး တစ်ဦး ရွေးပါ')}</span>}
           {title.trim() && count === 0 && audience !== 'ids' && <span className="text-xs muted">{t('ဝယ်သူ/ငှားသူ အကောင့် မရှိသေးသဖြင့် ပို့စရာ မရှိပါ')}</span>}
+          {count === 0 && <span className="text-xs muted">{t('🧪 ခလုတ်ဖြင့် ကိုယ့်ထံ စမ်းပို့၍ စစ်ကြည့်နိုင်သည်')}</span>}
         </div>
+
+        {/* 🧪 စမ်းသပ်ပို့ထားသည့် အသိပေးချက် — server မှ ပြန်ဖတ်ပြသည် (ခေါင်းလောင်းထဲ ဤအတိုင်း)
+            ဖောက်သည်ထံ လုံးဝ မရောက်ပါ ဟု သိသာစွာ ရေးထားသည် — အစစ်နှင့် မရောထွေးရ */}
+        {test && (
+          <div className="field" style={{ border: '1px dashed var(--brand)', borderRadius: 10, padding: 12, marginTop: 4 }}>
+            <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <div className="col" style={{ gap: 1 }}>
+                <span className="text-xs bold" style={{ color: 'var(--brand-readable)' }}>
+                  🧪 {t('စမ်းသပ် အသိပေးချက် — သင့်အကောင့်ထံသာ (ဖောက်သည် မရောက်ပါ)')}
+                </span>
+                <span className="text-xs muted">
+                  {fmtDateTime(test.created_at)} · {test.read_at ? t('ဖတ်ပြီး') : t('မဖတ်ရသေး')}
+                </span>
+              </div>
+              <button type="button" className="btn-link text-xs" onClick={clearTest}>{t('ရှင်းမည်')}</button>
+            </div>
+            <div style={{ marginTop: 8 }}>
+              <NoticePreview
+                title={(test.payload || {}).title} body={(test.payload || {}).body} link={(test.payload || {}).link}
+                phTitle={t('ခေါင်းစဉ်')} phBody={t('စာသား')}
+                linkLabel={t('ကြည့်ရန်')} newLabel={t('အသစ်')}
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 📜 ပို့ခဲ့သည့် မှတ်တမ်း */}
@@ -246,6 +317,7 @@ export default function CustomerBroadcasts() {
               {!history.length && <tr><td colSpan={7} className="text-sm muted" style={{ padding: 14 }}>{t('ပို့ခဲ့သည့် အသိပေးချက် မရှိသေးပါ')}</td></tr>}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
       </div>
 

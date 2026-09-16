@@ -20,6 +20,7 @@ import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/Tabl
 import { useLang } from '../../context/LangContext.jsx';
 import { myanmarOnly } from '../../lib/myanmarText.js';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 // Full admin settings payload ဖြစ်မဖြစ် — server က admin (token ပါ) အား SMTP/notify_email ကဲ့သို့
 // admin-သာ fields အကုန်ပါသော full payload ကိုသာ ပေးသည် (public cache / brand cache တွင် မပါ)
@@ -231,6 +232,7 @@ function UsersTab() {
               ))}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
       </div>
 
@@ -2447,6 +2449,7 @@ function TestimonialsTab() {
               )}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
       </div>
     </>

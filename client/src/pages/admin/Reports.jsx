@@ -10,6 +10,7 @@ import { PageSkeleton, SkChart } from '../../components/Skeleton.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 const PRESETS = [
   { label: 'ဒီလ', from: startOfMonth(), to: '' },
@@ -594,6 +595,7 @@ export default function Reports() {
                     ))}
                   </tbody>
                 </table>
+                <TableMoreHint />
               </div>
             </div>
           </div>
@@ -685,6 +687,7 @@ export default function Reports() {
                   ))}
                 </tbody>
               </table>
+              <TableMoreHint />
             </div>
           )}
         </div>
@@ -727,6 +730,7 @@ export default function Reports() {
                 ))}
               </tbody>
             </table>
+            <TableMoreHint />
           </div>
         </div>
       ))}
@@ -767,6 +771,7 @@ export default function Reports() {
                 ))}
               </tbody>
             </table>
+            <TableMoreHint />
           </div>
         </div>
       ))}
@@ -805,6 +810,7 @@ export default function Reports() {
                 ))}
               </tbody>
             </table>
+            <TableMoreHint />
           </div>
         </div>
       ))}
@@ -864,6 +870,7 @@ export default function Reports() {
                 ))}
               </tbody>
             </table>
+            <TableMoreHint />
           </div>
           </div>
         </>
@@ -931,6 +938,7 @@ export default function Reports() {
                     ))}
                   </tbody>
                 </table>
+                <TableMoreHint />
               </div>
             </div>
 
@@ -961,6 +969,7 @@ export default function Reports() {
                     ))}
                   </tbody>
                 </table>
+                <TableMoreHint />
               </div>
             </div>
           </>

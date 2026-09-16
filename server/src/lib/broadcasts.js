@@ -125,6 +125,62 @@ export async function sendBroadcast({ title, body, link, audience, ids, userId, 
   return { broadcast: row.rows[0], recipients };
 }
 
+// 🧪 စမ်းသပ်ပို့ခြင်း — **မိမိထံသာ** (audience မလို၊ ဖောက်သည် အကောင့် မရှိသေးလျှင်လည် စမ်းနိုင်)
+//
+// ဘာကြောင့် လိုအပ်သနည်း — ကြေညာချက်သည် ဝယ်သူ/ငှားသူ အကောင့် ရှိမှသာ ပို့နိုင်သဖြင့်
+// customer အကောင့် မရှိသေးသည့် DB (ဥပမာ dev) တွင် ပို့လမ်းကြောင်း တစ်ခုလုံးကို
+// လက်တွေ့ စမ်း၍ မရနိုင် — ဤ function က မိမိ အကောင့်ထံ နမူနာ တစ်ခု ထည့်ပေးသည်။
+//
+// မှတ်ချက် — broadcast မှတ်တမ်း (customer_broadcasts) မဖန်တီးပါ (ဖောက်သည်ထံ မရောက်သဖြင့်
+// လူဦးရေ/ဖတ်ပြီး စာရင်း မထိခိုက်စေရ)၊ audit log လည် မရေးပါ (လုံခြုံရေးနှင့် မသက်ဆိုင်)။
+// payload.test = true ဖြင့် အမှတ်အသား ထားသဖြင့် နောက် စမ်းတိုင်း အဟောင်းကို အစားထိုးသည် —
+// စမ်းသပ်မှုများ စုပုံမနေရ။
+export async function sendTestToUser({ title, body, link, userId }) {
+  const content = normalizeBroadcast({ title, body, link });
+  if (content.error) return { error: content.error };
+  const uid = parseInt(userId, 10);
+  if (!Number.isInteger(uid) || uid <= 0) return { error: 'bad_user' };
+
+  // ယခင် စမ်းသပ် အသိပေးချက်များကို ရှင်းသည် (တစ်ကြောင်းသာ ကျန်ရ — ထပ်ထပ်စမ်းလျှင် စုပုံမနေရ)
+  await query(
+    `DELETE FROM customer_notifications
+     WHERE user_id = $1 AND type = 'announcement' AND payload->>'test' = 'true'`,
+    [uid]
+  );
+  const row = await query(
+    `INSERT INTO customer_notifications (user_id, type, payload, created_at)
+     VALUES ($1, 'announcement', $2::jsonb, now())
+     RETURNING id, type, payload, read_at, created_at`,
+    [uid, JSON.stringify({ test: true, title: content.title, body: content.body, link: content.link })]
+  );
+  return { notification: row.rows[0] };
+}
+
+// လက်ရှိ စမ်းသပ် အသိပေးချက် (မရှိလျှင် null) — စာမျက်နှာ ပြန်ဖွင့်ချိန်တွင်လည် ပြရန်
+export async function getTestForUser(userId) {
+  const uid = parseInt(userId, 10);
+  if (!Number.isInteger(uid) || uid <= 0) return { notification: null };
+  const row = await query(
+    `SELECT id, type, payload, read_at, created_at FROM customer_notifications
+     WHERE user_id = $1 AND type = 'announcement' AND payload->>'test' = 'true'
+     ORDER BY id DESC LIMIT 1`,
+    [uid]
+  );
+  return { notification: row.rows[0] || null };
+}
+
+// စမ်းသပ် အသိပေးချက် ရှင်းလင်း (မိမိပိုင် သာ)
+export async function clearTestForUser(userId) {
+  const uid = parseInt(userId, 10);
+  if (!Number.isInteger(uid) || uid <= 0) return { cleared: 0 };
+  const r = await query(
+    `DELETE FROM customer_notifications
+     WHERE user_id = $1 AND type = 'announcement' AND payload->>'test' = 'true'`,
+    [uid]
+  );
+  return { cleared: r.rowCount || 0 };
+}
+
 // ပို့ခဲ့သည့် မှတ်တမ်း — လက်ခံသူ အားလုံး ဖတ်ပြီး/မဖတ်ရသေး အရေအတွက်နှင့် တွဲပြသည်
 export async function listBroadcasts({ limit = 50 } = {}) {
   const r = await query(

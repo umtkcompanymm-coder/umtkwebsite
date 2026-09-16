@@ -9,6 +9,7 @@ import { STATUS_COLORS } from './Clients.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { IconPhone, IconHome, IconChart, IconGlobe, IconUsers } from '../../components/Icons.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 // ⭐ အကျိုးဆောင် အဆင့်သတ်မှတ်ချက် — About မှာ ပြထားသော ချီးကျူးစာများကို ဤအကျိုးဆောင်နှင့် ချိတ်ထားသည်
 function AgentRating({ agentId }) {
@@ -127,6 +128,7 @@ export default function AgentDetail() {
               ))}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
         {!properties.length && <div className="empty">{t('အိမ်ခြံမြေစာရင်း မရှိသေးပါ')}</div>}
       </div>
@@ -163,6 +165,7 @@ export default function AgentDetail() {
               ))}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
         {!transactions.length && <div className="empty">{t('ရောင်း/ငှား မှတ်တမ်း မရှိသေးပါ — ရောင်း/ငှား မှတ်တမ်း ထဲတွင် အကျိုးဆောင် ရွေး၍ မှတ်တမ်းတင်နိုင်သည်')}</div>}
       </div>
@@ -196,6 +199,7 @@ export default function AgentDetail() {
               ))}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
         {!clients?.length && <div className="empty">{t('Client မရှိသေးပါ — Client CRM ထဲတွင် အကျိုးဆောင် ရွေး၍ ချိတ်နိုင်သည်')}</div>}
       </div>
@@ -230,6 +234,7 @@ export default function AgentDetail() {
               ))}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
         {!ads.length && <div className="empty">{t('ကြော်ငြာမှတ်တမ်း မရှိသေးပါ')}</div>}
       </div>

@@ -8,7 +8,7 @@ import { upload, UPLOAD_DIR, verifyUploadContent, verifyUploadSize } from '../mi
 import { logActivity, diffFields } from '../lib/audit.js';
 import { invalidatePublic } from '../lib/publicCache.js';
 // 📣 ဝယ်သူ/ငှားသူ များထံ ကြေညာချက် ပို့ခြင်း (ခေါင်းလောင်း notification) — routes အောက်ပိုင်းတွင်
-import { countAudience, listBroadcasts, searchRecipients, sendBroadcast } from '../lib/broadcasts.js';
+import { clearTestForUser, countAudience, getTestForUser, listBroadcasts, searchRecipients, sendBroadcast, sendTestToUser } from '../lib/broadcasts.js';
 
 const router = Router();
 router.use(requireAuth, requirePerm('announcements.manage'));
@@ -104,6 +104,29 @@ router.post('/send', async (req, res) => {
     title: out.broadcast.title, audience: out.broadcast.audience, recipients: out.recipients,
   });
   res.status(201).json(out);
+});
+
+// 🧪 စမ်းသပ်ပို့ခြင်း — **မိမိထံသာ** (ဝယ်သူ/ငှားသူ အကောင့် မရှိသေးသည့် DB တွင်လည် စမ်းနိုင်)
+// ဖောက်သည်ထံ လုံးဝ မရောက်သဖြင့် broadcast မှတ်တမ်း/audit log မထိပါ။
+// စမ်းသပ်မှုကို မျက်မြင်စစ်နိုင်ရန် — ပြန်သည့် notification ကို စာမျက်နှာတွင် ပြသည် (GET /test)
+router.post('/test', async (req, res) => {
+  const b = req.body || {};
+  const out = await sendTestToUser({
+    title: b.title, body: b.body, link: b.link, userId: req.user.id,
+  });
+  if (out.error === 'title_required') return res.status(400).json({ error: 'ခေါင်းစဉ် ထည့်ရပါမည်' });
+  if (out.error) return res.status(400).json({ error: out.error });
+  res.status(201).json(out);
+});
+
+// လက်ရှိ စမ်းသပ် အသိပေးချက် — စာမျက်နှာ ပြန်ဖွင့်ချိန် ပြရန်
+router.get('/test', async (req, res) => {
+  res.json(await getTestForUser(req.user.id));
+});
+
+// စမ်းသပ် အသိပေးချက် ရှင်းလင်း
+router.delete('/test', async (req, res) => {
+  res.json(await clearTestForUser(req.user.id));
 });
 
 router.post('/', async (req, res) => {

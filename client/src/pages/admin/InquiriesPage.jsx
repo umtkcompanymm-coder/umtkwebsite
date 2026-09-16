@@ -8,6 +8,7 @@ import Pagination from '../../components/Pagination.jsx';
 import { IconMail, IconTrash, IconEye } from '../../components/Icons.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 // Website (Customer View) မှ လာသော မေးမြန်းချက်များ — sidebar (စနစ်) အောက် /app/inquiries တွင် ပြသည်
 // AdminPanel (Administration → Website မေးမြန်းချက်များ tab) ကလည်း ဤ component ကိုပင် ပြန်သုံးသည်
@@ -136,6 +137,7 @@ export function InquiriesTab() {
               ))}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
         {!data.items.length && <div className="empty"><IconMail /><h3>{t('မေးမြန်းချက် မရှိသေးပါ')}</h3></div>}
       </div>

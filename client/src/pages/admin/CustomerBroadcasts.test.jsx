@@ -27,6 +27,8 @@ let history = [{
   id: 3, title: 'စာရင်းအသစ်များ', body: 'x', link: '/properties', audience: 'all', audience_label: 'ဝယ်သူ/ငှားသူ အားလုံး',
   recipients_count: 12, delivered: 12, read_count: 5, created_by_name: 'Admin', created_at: '2026-09-16T07:00:00Z',
 }];
+// 🧪 စမ်းသပ် အသိပေးချက် (server တွင် သိမ်းထားသည်ဟု ဆောင်) — မူလအတိုင်း မရှိ
+let existingTest = null;
 const counts = { all: 12, saved_search: 4 };
 
 const get = vi.fn(async (path) => {
@@ -39,6 +41,7 @@ const get = vi.fn(async (path) => {
   }
   if (String(path).startsWith('/api/announcements/recipients')) return { total: customers.length, items: customers };
   if (path === '/api/announcements/sent') return { items: history };
+  if (path === '/api/announcements/test') return { notification: existingTest };
   return {};
 });
 
@@ -66,13 +69,18 @@ function renderPage() {
   );
 }
 
-const sendBtn = () => screen.getByRole('button', { name: /ပို့မည်|ပို့နေသည်/ });
+// ⚠️ `getByRole(..., { name: /ပို့မည်/ })` သည် 🧪 "ကျွန်ုပ်ထံ စမ်းပို့မည်" နှင့်လည် ကိုက်သည် —
+// အဓိက ပို့ချက် (`.btn-primary`) ကိုသာ တိုက်ရိုက် ရှာသည်
+const sendBtn = () => document.querySelector('.btn-primary');
+const testBtn = () => screen.getByRole('button', { name: /ကျွန်ုပ်ထံ စမ်းပို့မည်/ });
 const radio = (re) => screen.getAllByRole('radio').find((r) => re.test(r.closest('label').textContent));
 
 describe('CustomerBroadcasts (admin) — လက်ခံသူ ရွေး၍ ကြေညာချက် ပို့ခြင်း', () => {
   beforeEach(() => {
     get.mockClear();
     api.post.mockClear();
+    api.del.mockClear();
+    existingTest = null;
     counts.all = 12;
     counts.saved_search = 4;
     history = [{
@@ -176,6 +184,48 @@ describe('CustomerBroadcasts (admin) — လက်ခံသူ ရွေး၍ �
     expect(row.textContent).toContain('12');
     expect(row.textContent).toContain('5 / 12');
     expect(row.textContent).toContain('Admin');
+  });
+
+  it('🧪 "ကျွန်ုပ်ထံ စမ်းပို့မည်" — ဖောက်သည် ၀ ဖြစ်လည် ပို့နိုင်ပြီး server မှ ပြန်ရသည့် ကြေညာချက်ကို ပြသည်', async () => {
+    counts.all = 0; // ဖောက်သည် မရှိသေးသကဲ့သို့ (dev DB) — တကယ့် ပို့ချက် မှိန်နေမည်
+    renderPage();
+    await waitFor(() => expect(get.mock.calls.some(([p]) => String(p).includes('audience-count'))).toBe(true));
+
+    expect(testBtn().disabled, 'ခေါင်းစဉ် မပါသေးလျှင် ပိတ်').toBe(true);
+    expect(sendBtn().disabled, 'တကယ့် ပို့ချက် မှိန်နေရမည်').toBe(true);
+
+    fireEvent.change(screen.getByPlaceholderText(/ဥပမာ/), { target: { value: 'စမ်းသပ် ခေါင်းစဉ်' } });
+    await waitFor(() => expect(testBtn().disabled).toBe(false));
+    // ဖောက်သည် ၀ ဖြစ်သည့် အကြောင်းနှင့် — 🧪 ဖြင့် စစ်ကြည့်ရန် အကြံပြုချက် ပေါ်ရမည်
+    await waitFor(() => expect(screen.getByText(/အကောင့် မရှိသေးသဖြင့် ပို့စရာ မရှိပါ/)).toBeTruthy());
+    expect(screen.getByText(/ကိုယ့်ထံ စမ်းပို့၍ စစ်ကြည့်နိုင်သည်/)).toBeTruthy();
+
+    // server မှ တကယ်သိမ်းထားသည့် (normalize လုပ်ပြီး ပြန်လာသည့်) payload — စာမျက်နှာက ၎င်းကို ပြရမည်
+    api.post.mockImplementationOnce(async () => ({
+      notification: { id: 5, type: 'announcement', created_at: '2026-09-16T10:00:00Z', read_at: null,
+        payload: { test: true, title: 'server မှ ပြန်လာသည့် ခေါင်းစဉ်', body: 'server မှ စာသား', link: '/wanted' } },
+    }));
+    fireEvent.click(testBtn());
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/announcements/test', expect.objectContaining({ title: 'စမ်းသပ် ခေါင်းစဉ်' })));
+
+    // ဖောက်သည်ထံ မရောက်ကြောင်း · server မှ ပြန်ရသည့် အကြောင်းအရာ · ဖတ်မထားကြောင်း ပြရမည်
+    await waitFor(() => expect(screen.getByText(/စမ်းသပ် အသိပေးချက် — သင့်အကောင့်ထံသာ/)).toBeTruthy());
+    expect(document.body.textContent).toContain('server မှ ပြန်လာသည့် ခေါင်းစဉ်');
+    expect(document.body.textContent).toContain('မဖတ်ရသေး');
+    // မှတ်တမ်း ဇယားကို မထိရ (ဖောက်သည်ထံ မရောက်သဖြင့် sent မခေါ်ရ)
+    expect(api.post.mock.calls.some(([p]) => p === '/api/announcements/send')).toBe(false);
+  });
+
+  it('🧪 စမ်းသပ် အသိပေးချက်ကို စာမျက်နှာ ပြန်ဖွင့်ချိန်လည် ပြပြီး "ရှင်းမည်" ဖြင့် ဖျက်သည်', async () => {
+    existingTest = { id: 7, type: 'announcement', created_at: '2026-09-16T09:30:00Z', read_at: '2026-09-16T09:40:00Z',
+      payload: { test: true, title: 'အရင် စမ်းထားသည့် ခေါင်းစဉ်', body: 'b', link: '' } };
+    renderPage();
+    await waitFor(() => expect(screen.getByText(/အရင် စမ်းထားသည့် ခေါင်းစဉ်/)).toBeTruthy());
+    expect(document.body.textContent).toContain('ဖတ်ပြီး'); // read_at ရှိသဖြင့်
+
+    fireEvent.click(screen.getByRole('button', { name: 'ရှင်းမည်' }));
+    await waitFor(() => expect(api.del).toHaveBeenCalledWith('/api/announcements/test'));
+    await waitFor(() => expect(screen.queryByText(/အရင် စမ်းထားသည့် ခေါင်းစဉ်/)).toBeNull());
   });
 
   it('ဖောက်သည် မြင်ရမည့် ပုံစံကို ပို့မီ ကြိုတင်ပြသည် (ခေါင်းစဉ်/စာသား/လင့်)', async () => {

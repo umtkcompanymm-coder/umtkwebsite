@@ -10,6 +10,7 @@ import ListEditor from '../../components/ListEditor.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
 import { IconPlus, IconEdit, IconTrash, IconTag } from '../../components/Icons.jsx';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 export default function AnnouncementsPage() {
   const { t } = useLang();
@@ -122,6 +123,7 @@ export default function AnnouncementsPage() {
               {items.map(row)}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
         {!items.length && <div className="empty"><IconTag /><h3>{t('ကြော်ငြာ/သတင်း မရှိသေးပါ')}</h3><p className="text-sm muted">{t('"အသစ်ထည့်ရန်" ဖြင့် စတင်ပါ')}</p></div>}
       </div>

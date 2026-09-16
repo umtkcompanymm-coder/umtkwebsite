@@ -10,6 +10,7 @@ import { SkChart } from '../../components/Skeleton.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 // မြန်မာလ အမည်များ — month 1–12
 const MONTHS = ['', 'ဇန်နဝါရီ', 'ဖေဖော်ဝါရီ', 'မတ်', 'ဧပြီ', 'မေ', 'ဇွန်', 'ဇူလိုင်', 'ဩဂုတ်', 'စက်တင်ဘာ', 'အောက်တိုဘာ', 'နိုဝင်ဘာ', 'ဒီဇင်ဘာ'];
@@ -305,6 +306,7 @@ export default function SalesStats() {
               ))}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
         {!items.length && (
           <div className="empty">
@@ -393,6 +395,7 @@ export default function SalesStats() {
                       ))}
                     </tbody>
                   </table>
+                  <TableMoreHint />
                 </div>
               )}
 

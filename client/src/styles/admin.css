@@ -577,7 +577,51 @@
   box-shadow: var(--shadow-sm);
 }
 /* Sticky header အတွက် — ရှည်သော ဇယားများ ဒေါင်လိုက် scroll လုပ်နိုင်ပြီး ခေါင်းစီးက ထိပ်မှာ ကပ်နေမည် (တိုသော ဇယားများ မထိခိုက်) */
-.table-scroll { overflow-x: auto; overflow-y: auto; max-height: 68vh; overscroll-behavior: contain; }
+/* ဇယား၏ ကိုယ်ပိုင် scroll — (က) ဤနေရာတွင် scroll ရှိကြောင်း မြင်သာစေရန်၊
+   (ခ) scrollbar ပေါ်လာ/ပျောက်လျှင် ကော်လံ အကျယ် မလှုပ်ရန် (scrollbar-gutter)။
+   ⚠️ `overscroll-behavior: contain` — ဇယား ဆုံးလျှင် စာမျက်နှာ ဆက်မရွေ့အောင် ထိန်းထားသည်
+   (မထိန်းလျှင် mobile တွင် ဇယားထိပ်မှ ဆွဲချလို့ pull-to-refresh ဖြစ်နိုင်သည်) */
+.table-scroll {
+  overflow-x: auto; overflow-y: auto; max-height: 68vh; overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: #9aa7b8 var(--surface-2);
+}
+/* Chromium (Firefox/Chromium အသစ်များသည် scrollbar-color ကို ဦးစားပေးသဖြင့် ဤစည်းမျဉ်း
+   များကို လျစ်လျူရှုမည် — အိုသော Chromium အတွက် အရောင် တူအောင် ထားသည်) */
+.table-scroll::-webkit-scrollbar { width: 12px; height: 12px; }
+.table-scroll::-webkit-scrollbar-track { background: var(--surface-2); border-radius: 8px; }
+.table-scroll::-webkit-scrollbar-thumb {
+  background: #9aa7b8; border-radius: 99px;
+  border: 3px solid transparent; background-clip: padding-box;
+}
+.table-scroll::-webkit-scrollbar-thumb:hover { background: #7c8a9e; border: 3px solid transparent; background-clip: padding-box; }
+
+/* "အောက်တွင် နောက်ထပ် N ခု" — ဇယား၏ အောက်စွန်းတွင် sticky ကပ်သည်။
+   `.table-scroll` ၏ နောက်ဆုံး child ဖြစ်မှသာ sticky ဖြစ်သည် (TableMoreHint component)။
+   ခလုတ် မဟုတ်သဖြင့် `pointer-events: none` — အောက်က လိုင်းကို နှိပ်လို့ရသည် */
+.table-more {
+  position: sticky; bottom: 0; z-index: 3;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  pointer-events: none;
+  padding: 4px 10px 5px;
+  font-size: calc(11.5px * var(--font-scale));
+  font-weight: 700; letter-spacing: 0.01em;
+  color: var(--text-2);
+  /* အောက်က လိုင်းများ ဖျော့ဖျော့ ဖျောက်ပေးသည် — "ဒီမှာ မကုန်သေး" ဟု ခံစားရစေရန် */
+  background: linear-gradient(to top, var(--surface) 46%, color-mix(in srgb, var(--surface) 78%, transparent) 76%, transparent);
+  border-top: 1px dashed color-mix(in srgb, var(--border) 75%, transparent);
+}
+.table-more.is-empty { display: none; }
+.table-more-ico { display: inline-block; animation: tableMoreNudge 1.5s ease-in-out infinite; }
+@keyframes tableMoreNudge { 0%, 100% { transform: translateY(-1px); } 50% { transform: translateY(2px); } }
+@media (prefers-reduced-motion: reduce) { .table-more-ico { animation: none; } }
+.dark-mode .table-more {
+  color: var(--text-2);
+  border-top-color: rgba(255, 255, 255, 0.12);
+}
+.dark-mode .table-scroll { scrollbar-color: rgba(255, 255, 255, 0.32) var(--surface-2); }
+.dark-mode .table-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.32); border: 3px solid transparent; background-clip: padding-box; }
 table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: calc(13.5px * var(--font-scale)); }
 .data-table thead th {
   position: sticky; /* sticky header — column resize handle (position:absolute) က th အတွင်း ဆက်အလုပ်လုပ် */
