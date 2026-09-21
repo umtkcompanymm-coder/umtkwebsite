@@ -17,6 +17,9 @@ import ImgFallback from '../../components/ImgFallback.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
 import TableMoreHint from '../../components/TableMoreHint.jsx';
+// ⚖️ Compare — “ကွက် (slot) ၄ ကွက်” မော်ဒယ် (ဒီဇိုင်း — docs/ADMIN-COMPARE-SWAP-UX.md · လမ်း ခ)
+import { MAX_COMPARE } from '../../lib/compareLimit.js';
+import { addSlot, canCompare, hasSlot, orderSlots, removeSlot, swapSlot } from '../../lib/compareSlots.js';
 
 // ---------- Merge (ထပ်နေသော စာရင်းများ ပေါင်းစည်းခြင်း) — ကွက်တစ်ကွက်ချင်းစီ ဘယ်စာရင်းမှ ယူမည် ရွေးနိုင်သည် ----------
 const MERGE_ROWS = [
@@ -202,6 +205,14 @@ function autoDetect(headers, fieldKey) {
 const lakhToKyat = (v) => (v === '' || v === null || v === undefined ? '' : String(Math.round(Number(v) * 100000)));
 const withPriceLakh = (f) => ({ ...f, min_price: lakhToKyat(f.min_price), max_price: lakhToKyat(f.max_price) });
 
+// ⚖️ Compare — ကွက် အလွတ် (တခြား အသုံးပြုသူက ဖျက်လိုက် / id မမှန်)။
+// ဇယား column အရေအတွက် မချိုးရ (R6) ဖြစ်လို့ ထို ကွက်ကို ဤကဲ့သို့ အစားထိုး ပြသည် —
+// row getter များ '—' ရရန် တန်ဖိုးများကို ကြိုတင် သတ်မှတ်ထားသည်
+const missingSlot = (id) => ({
+  id, _missing: true, code: '—', title: '', photos: [], tags: [],
+  transaction_count: '—', bedrooms: '—', bathrooms: '—',
+});
+
 export default function Properties() {
   const { toast } = useToast();
   const confirm = useConfirm();
@@ -247,6 +258,12 @@ export default function Properties() {
   const [selected, setSelected] = useState([]);
   const [showCompare, setShowCompare] = useState(false);
   const [compareData, setCompareData] = useState(null);
+  // လမ်း ခ — pickerSlot: undefined = ပိတ် · null = ကွက် အလွတ်သို့ ထည့် · id = ထို ကွက်ကို အစားထိုး
+  const [pickerSlot, setPickerSlot] = useState(undefined);
+  const [pickerQ, setPickerQ] = useState('');
+  const [pickerItems, setPickerItems] = useState(null); // ရှာဖွေမှု ရလဒ် ('' ဖြစ်လျှင် null → လက်ရှိ စာမျက်နှာ စာရင်း)
+  const [lastSwap, setLastSwap] = useState(null); // { before } — “ပြန်ထားရန်” (R8)
+  const [announce, setAnnounce] = useState(''); // aria-live ကြေညာချက် (a11y)
   const [showMerge, setShowMerge] = useState(false);
   const [mergeData, setMergeData] = useState(null);
   const [mergePrimary, setMergePrimary] = useState(null);
@@ -311,15 +328,99 @@ export default function Properties() {
   const wardOpts = filters.township ? (locs.wardsByTownship[filters.township] || []) : locs.wards;
   const resetFilters = () => { setQInput(''); setFilters({ q: '', type: '', status: '', purpose: '', land_type: '', doc_type: '', region: '', township: '', ward: '', agent: '', min_price: '', max_price: '', min_area: '', max_area: '' }); setPage(1); };
 
+  // စာရင်း row ရွေး/ဖယ် — ကွက် အလွတ် ရှိလျှင် ဖြည့်၊ ပြည့်နေလျှင် တိတ်ဆိတ် no-op မဖြစ်ရ (R5)
   const toggleSelect = (id) => {
-    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : s.length < 4 ? [...s, id] : s));
+    if (hasSlot(selected, id)) { setSelected((s) => removeSlot(s, id).list); return; }
+    const res = addSlot(selected, id);
+    if (res.error === 'full') {
+      toast(`${MAX_COMPARE} ${t('ကွက် ပြည့်နေသည်')} — ${t('“⚖️ နှိုင်းယှဉ်ရန်” ဖွင့်ပြီး ⇄ ဖြင့် အစားထိုးနိုင်သည်')}`, 'warning');
+      return;
+    }
+    setSelected(res.list);
   };
 
-  const openCompare = async () => {
-    if (selected.length < 2) { toast(t('နှိုင်းယှဉ်ရန် အနည်းဆုံး ၂ ခု ရွေးပါ'), 'warning'); return; }
-    const res = await api.get(`/api/properties/compare?ids=${selected.join(',')}`);
-    setCompareData(res.items);
+  const openPicker = (slotId) => { setPickerSlot(slotId); setPickerQ(''); setPickerItems(null); };
+  const closePicker = () => { setPickerSlot(undefined); setPickerQ(''); };
+
+  const closeCompare = () => {
+    setShowCompare(false);
+    setPickerSlot(undefined);
+    setPickerQ('');
+    setLastSwap(null);
+  };
+
+  const openCompare = () => {
+    if (!canCompare(selected)) { toast(t('နှိုင်းယှဉ်ရန် အနည်းဆုံး ၂ ခု ရွေးပါ'), 'warning'); return; }
+    closePicker();
+    setLastSwap(null);
     setShowCompare(true);
+  };
+
+  // Compare modal — ရွေးထားသည့် ကွက် အစဉ် အတိုင်း column များ ဆွဲသည် (R6)။
+  // modal ဖွင့်ထားစဉ် ကွက် လဲလိုက်တိုင်း (= selected ပြောင်းတိုင်း) အလိုအလျောက် ပြန် ဆွဲသည်
+  useEffect(() => {
+    if (!showCompare) return;
+    let cancelled = false;
+    (async () => {
+      if (!selected.length) { setCompareData([]); return; }
+      try {
+        const res = await api.get(`/api/properties/compare?ids=${selected.join(',')}`);
+        if (cancelled) return;
+        const ordered = orderSlots(res.items, selected, missingSlot);
+        setCompareData(ordered);
+        if (ordered.some((p) => p._missing)) toast(t('ရွေးထားသော စာရင်း အချို့ မတွေ့ပါ'), 'warning');
+      } catch (e) { if (!cancelled) toast(e.message, 'error'); }
+    })();
+    return () => { cancelled = true; };
+  }, [showCompare, selected, toast, t]);
+
+  // လမ်း ခ — picker ထဲ ရိုက်ရှာသည့် စာရင်း (300ms debounce · လက်ရှိ filter နှင့် မသက်ဆိုင်)
+  useEffect(() => {
+    if (pickerSlot === undefined) return;
+    const q = pickerQ.trim();
+    if (!q) { setPickerItems(null); return; }
+    let cancelled = false;
+    const tmr = setTimeout(async () => {
+      try {
+        const res = await api.get(`/api/properties?q=${encodeURIComponent(q)}&per_page=8`);
+        if (!cancelled) setPickerItems(res.items || []);
+      } catch { if (!cancelled) setPickerItems([]); }
+    }, 300);
+    return () => { cancelled = true; clearTimeout(tmr); };
+  }, [pickerQ, pickerSlot]);
+
+  // ကွက် တစ်ကွက်သို့ စာရင်း ထည့် (outId = null → ကွက် အလွတ်) / အစားထိုး (outId = ကွက် id)
+  const applySwap = (incoming, outId) => {
+    if (!incoming) return;
+    const res = outId == null ? addSlot(selected, incoming.id) : swapSlot(selected, incoming.id, outId);
+    if (res.error === 'duplicate') { toast(t('ဤစာရင်းသည် ရွေးပြီးသား ဖြစ်သည်'), 'warning'); return; }
+    if (!res.changed) { toast(t('ကွက် အခြေအနေ ပြောင်းသွားသည် — ပြန်ကြိုးစားပါ'), 'warning'); return; }
+    const outCode = outId == null ? '' : (((compareData || []).find((p) => String(p.id) === String(outId)) || {}).code || '—');
+    setLastSwap({ before: selected });
+    setSelected(res.list);
+    setPickerSlot(undefined);
+    setPickerQ('');
+    if (outId == null) {
+      toast(`${t('ကွက်အသစ်တွင် ထည့်ပြီး')} — ${incoming.code || incoming.id}`);
+      setAnnounce(`${incoming.code} — ${t('ကွက်အသစ်တွင် ထည့်ပြီး')}`);
+    } else {
+      toast(`${t('အစားထိုးလိုက်ပြီ')} — ${outCode} → ${incoming.code || incoming.id}`);
+      setAnnounce(`${outCode} ${t('အစားထိုးလိုက်ပြီ')} → ${incoming.code}`);
+    }
+  };
+
+  const removeSlotAt = (id) => {
+    setSelected((s) => removeSlot(s, id).list);
+    setPickerSlot((cur) => (cur != null && String(cur) === String(id) ? undefined : cur));
+  };
+
+  // နောက်ဆုံး လဲမှုကို မူလ ကွက် နေရာ အတိအကျ ပြန်ထားရန် (R8)
+  const undoSwap = () => {
+    if (!lastSwap) return;
+    setSelected(lastSwap.before);
+    setLastSwap(null);
+    toast(t('ပြန်ထားပြီးပါပြီ'));
+    setAnnounce(t('ပြန်ထားပြီးပါပြီ'));
   };
 
   // ---------- Merge (ထပ်နေသော စာရင်းများ ပေါင်းစည်းခြင်း) ----------
@@ -327,7 +428,9 @@ export default function Properties() {
     if (selected.length < 2) { toast(t('ပေါင်းစည်းရန် အနည်းဆုံး ၂ ခု ရွေးပါ'), 'warning'); return; }
     try {
       const res = await api.get(`/api/properties/compare?ids=${selected.join(',')}`);
-      const items = res.items;
+      // ကွက် အစဉ် အတိုင်း စီ — Merge primary default = ကွက် ၁ (R7 · server အစဉ် မမှီခိုရ)၊
+      // မတွေ့တော့သော စာရင်းကို ချန်လှပ်သည် (Merge ထဲ မပါရ)
+      const items = orderSlots(res.items, selected, () => null).filter(Boolean);
       if (!items || items.length < 2) { toast(t('ရွေးထားသော စာရင်းများ မတွေ့ပါ'), 'error'); return; }
       const primaryId = items[0].id;
       const def = {};
@@ -512,7 +615,7 @@ export default function Properties() {
       </div>
 
       {showEmail && (
-        <div className="filter-bar mb-4" style={{ border: '1px dashed var(--brand)', background: 'color-mix(in srgb, var(--brand) 4%, white)' }}>
+        <div className="filter-bar mb-4" style={{ border: '1px dashed var(--brand)', background: 'var(--surface-2)' }}>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <IconMail />
             <input className="input" style={{ maxWidth: 340 }} type="email" placeholder="recipient@example.com" value={emailTo}
@@ -585,6 +688,7 @@ export default function Properties() {
                 <tr key={p.id} className="clickable" onClick={() => window.location.href = `/app/properties/${p.id}`}>
                   <td>
                     <input type="checkbox" className="checkbox" checked={selected.includes(p.id)}
+                      aria-label={`${t('နှိုင်းယှဉ်ရန် ရွေးရန်')} ${p.code}`}
                       onClick={(e) => e.stopPropagation()} onChange={() => toggleSelect(p.id)} />
                   </td>
                   <td>
@@ -686,38 +790,125 @@ export default function Properties() {
         </div>
       </Modal>
 
-      <Modal open={showCompare} onClose={() => setShowCompare(false)} title={t('အိမ်ခြံမြေများ နှိုင်းယှဉ်ခြင်း')} size="xl">
+      {/* Compare modal — ကွက် ၄ ကွက် · ⇄ ဖြင့် အစားထိုးနိုင် (ဒီဇိုင်း — docs/ADMIN-COMPARE-SWAP-UX.md · လမ်း ခ) */}
+      <Modal open={showCompare} onClose={closeCompare} title={t('အိမ်ခြံမြေများ နှိုင်းယှဉ်ခြင်း')} size="xl">
         {compareData && (
-          <div className="table-scroll">
-            <table className="compare-table">
-              <thead>
-                <tr>
-                  <th>{t('အချက်')}</th>
-                  {compareData.map((p) => <th key={p.id}>{p.title}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                <tr><td>{t('ဓာတ်ပုံ')}</td>
-                  {compareData.map((p) => <td key={p.id}><ImgFallback src={thumbUrl(p.photos?.[0])} alt="" fallback="—" fallbackClass="thumb thumb-placeholder" imgStyle={{ objectPosition: p.cover_pos || '50% 50%' }} /></td>)}
-                </tr>
-                <tr><td>{t('ကုဒ်')}</td>{compareData.map((p) => <td key={p.id} className="mono">{p.code}</td>)}</tr>
-                <tr><td>{t('အမျိုးအစား')}</td>{compareData.map((p) => <td key={p.id}>{TYPE_LABELS[p.type] || p.type}</td>)}</tr>
-                <tr><td>{t('အခြေအနေ')}</td>{compareData.map((p) => <td key={p.id}>{STATUS_LABELS[p.status]}</td>)}</tr>
-                <tr><td>{t('ဈေးနှုန်း')}</td>{compareData.map((p) => <td key={p.id} className="bold">{priceText(p)}</td>)}</tr>
-                <tr><td>{t('ငှားဈေး')}</td>{compareData.map((p) => <td key={p.id}>{p.rent_price ? priceText({ ...p, price: null, rent_price: p.rent_price, purpose: 'rent' }) : '—'}</td>)}</tr>
-                <tr><td>{t('ဧရိယာ')}</td>{compareData.map((p) => <td key={p.id}>{areaText(p)}</td>)}</tr>
-                <tr><td>{t('မြေပုံတွက်ဧရိယာ')}</td>{compareData.map((p) => <td key={p.id}>{p.polygon_area_acres ? `${Number(p.polygon_area_acres).toLocaleString(undefined, { maximumFractionDigits: 3 })} ${t('ဧက')}` : '—'}</td>)}</tr>
-                <tr><td>{t('မြို့နယ် / ရပ်ကွက်')}</td>{compareData.map((p) => <td key={p.id}>{[p.township, p.ward_village].filter(Boolean).join(' · ') || '—'}</td>)}</tr>
-                <tr><td>{t('အိပ်ခန်း / ရေချိုးခန်း')}</td>{compareData.map((p) => <td key={p.id}>{p.bedrooms || 0} / {p.bathrooms || 0}</td>)}</tr>
-                <tr><td>{t('အထပ်')}</td>{compareData.map((p) => <td key={p.id}>{p.floors || '—'}</td>)}</tr>
-                <tr><td>{t('မျက်နှာမူ')}</td>{compareData.map((p) => <td key={p.id}>{p.facing || '—'}</td>)}</tr>
-                <tr><td>{t('ပိုင်ရှင်')}</td>{compareData.map((p) => <td key={p.id}>{p.owner_name || '—'}</td>)}</tr>
-                <tr><td>{t('အရောင်းအဝယ်အကြိမ်')}</td>{compareData.map((p) => <td key={p.id}>{p.transaction_count} {t('ကြိမ်')}</td>)}</tr>
-                <tr><td>Tags</td>{compareData.map((p) => <td key={p.id}>{(p.tags || []).join(', ') || '—'}</td>)}</tr>
-                <tr><td>{t('ဖော်ပြချက်')}</td>{compareData.map((p) => <td key={p.id} className="text-sm">{p.description || '—'}</td>)}</tr>
-              </tbody>
-            </table>
-            <TableMoreHint />
+          <div>
+            {/* ကွက် strip — ကွက် အစဉ် = ဇယား column အစဉ် (R6) */}
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+              {Array.from({ length: MAX_COMPARE }).map((_, i) => {
+                const id = selected[i];
+                if (id === undefined) {
+                  return (
+                    <button key={`slot-empty-${i}`} type="button" className="chip" onClick={() => openPicker(null)}
+                      title={t('ကွက် အလွတ်သို့ ထည့်မည့် စာရင်း ရွေးပါ')}>
+                      + {t('ကွက် အမှတ်')} {i + 1}
+                    </button>
+                  );
+                }
+                const rec = compareData.find((p) => String(p.id) === String(id));
+                const active = pickerSlot != null && String(pickerSlot) === String(id);
+                return (
+                  <div key={`slot-${id}`} className="row"
+                    style={{ gap: 6, alignItems: 'center', border: `1px solid ${active ? 'var(--brand)' : 'var(--border)'}`, borderRadius: 999, padding: '3px 6px 3px 10px', background: active ? 'color-mix(in srgb, var(--brand) 8%, transparent)' : 'transparent' }}>
+                    <span className="text-xs muted">{t('ကွက် အမှတ်')} {i + 1}</span>
+                    <span className="text-sm bold mono">{rec?.code || `#${id}`}</span>
+                    {rec?._missing && <span className="text-xs" title={t('မတွေ့ပါ')}>⚠️</span>}
+                    <button type="button" className="icon-btn" title={t('ဤကွက်ကို အစားထိုးရန်')} aria-label={t('ဤကွက်ကို အစားထိုးရန်')}
+                      onClick={() => openPicker(id)}>⇄</button>
+                    <button type="button" className="icon-btn danger" title={t('ဤကွက်မှ ဖယ်ရှားရန်')} aria-label={t('ဤကွက်မှ ဖယ်ရှားရန်')}
+                      onClick={() => removeSlotAt(id)}>✕</button>
+                  </div>
+                );
+              })}
+              {lastSwap && (
+                <button type="button" className="btn btn-ghost text-xs" onClick={undoSwap}>↩ {t('ပြန်ထားရန်')}</button>
+              )}
+            </div>
+
+            {/* picker — ⇄ / + နှိပ်လိုက်သည့် ကွက်အတွက် စာရင်း ရွေးရန် */}
+            {/* ⚠️ background ကို `var(--surface-2)` (theme-aware) ဖြင့် ထားရမည် — `color-mix(…, white)`
+                သည် dark mode တွင် နောက်ခံ ဖြူ ဖြစ်သွားလို့ စာသား (light) ကို မမြင်ရ */}
+            {pickerSlot !== undefined && (
+              <div className="filter-bar" style={{ display: 'block', marginBottom: 12, border: '1px dashed var(--brand)', background: 'var(--surface-2)' }}>
+                <div className="row-between" style={{ marginBottom: 8, gap: 8, flexWrap: 'wrap' }}>
+                  <span className="bold text-sm">
+                    {pickerSlot == null
+                      ? t('ကွက် အလွတ်သို့ ထည့်မည့် စာရင်း ရွေးပါ')
+                      : `${t('ကွက် အမှတ်')} ${selected.findIndex((x) => String(x) === String(pickerSlot)) + 1} — ${t('ဤကွက်သို့ ထည့်မည့် စာရင်း ရွေးပါ')}`}
+                  </span>
+                  <button type="button" className="btn btn-ghost text-xs" onClick={closePicker}>{t('ပိတ်မည်')}</button>
+                </div>
+                <input className="input" style={{ maxWidth: 380 }} value={pickerQ} onChange={(e) => setPickerQ(e.target.value)}
+                  placeholder={t('ကုဒ် / ခေါင်းစဉ် / မြို့နယ် ရှာရန်…')} />
+                {(() => {
+                  const list = (pickerItems || data.items || []).filter((p) => !hasSlot(selected, p.id));
+                  if (!list.length) return <div className="muted text-sm" style={{ marginTop: 10 }}>{t('ရွေးရန် စာရင်း မတွေ့ပါ')}</div>;
+                  return (
+                    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8, marginTop: 10, maxHeight: 200, overflowY: 'auto' }}>
+                      {list.map((p) => (
+                        <button key={p.id} type="button" className="card card-pad"
+                          style={{ display: 'flex', gap: 8, alignItems: 'center', textAlign: 'left', cursor: 'pointer' }}
+                          onClick={() => applySwap(p, pickerSlot == null ? null : pickerSlot)}>
+                          <span style={{ fontSize: 20 }}>🏠</span>
+                          <span style={{ minWidth: 0 }}>
+                            <span className="bold text-sm" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title}</span>
+                            <span className="muted text-xs mono">{p.code} · {p.township || p.region || ''}</span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
+                {!pickerQ.trim() && (
+                  <div className="muted text-xs" style={{ marginTop: 6 }}>{t('လက်ရှိ စာမျက်နှာမှ စာရင်းများ — အခြား ရှာရန် အပေါ်တွင် ရိုက်ပါ')}</div>
+                )}
+              </div>
+            )}
+
+            <div className="table-scroll">
+              <table className="compare-table">
+                <thead>
+                  <tr>
+                    <th>{t('အချက်')}</th>
+                    {compareData.map((p) => (
+                      <th key={p.id}>
+                        <div className="bold">{p._missing ? `⚠️ ${t('မတွေ့ပါ')}` : p.title}</div>
+                        <div className="text-xs mono muted" style={{ marginTop: 2 }}>{p.code}</div>
+                        <div className="row" style={{ gap: 4, marginTop: 6 }}>
+                          <button type="button" className="btn btn-ghost text-xs" onClick={() => openPicker(p.id)}>⇄ {t('အစားထိုးရန်')}</button>
+                          <button type="button" className="btn btn-ghost text-xs" onClick={() => removeSlotAt(p.id)}>✕ {t('ဖယ်ရှား')}</button>
+                        </div>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td>{t('ဓာတ်ပုံ')}</td>
+                    {compareData.map((p) => <td key={p.id}><ImgFallback src={thumbUrl(p.photos?.[0])} alt="" fallback="—" fallbackClass="thumb thumb-placeholder" imgStyle={{ objectPosition: p.cover_pos || '50% 50%' }} /></td>)}
+                  </tr>
+                  <tr><td>{t('ကုဒ်')}</td>{compareData.map((p) => <td key={p.id} className="mono">{p.code}</td>)}</tr>
+                  <tr><td>{t('အမျိုးအစား')}</td>{compareData.map((p) => <td key={p.id}>{TYPE_LABELS[p.type] || p.type}</td>)}</tr>
+                  <tr><td>{t('အခြေအနေ')}</td>{compareData.map((p) => <td key={p.id}>{STATUS_LABELS[p.status]}</td>)}</tr>
+                  <tr><td>{t('ဈေးနှုန်း')}</td>{compareData.map((p) => <td key={p.id} className="bold">{priceText(p)}</td>)}</tr>
+                  <tr><td>{t('ငှားဈေး')}</td>{compareData.map((p) => <td key={p.id}>{p.rent_price ? priceText({ ...p, price: null, rent_price: p.rent_price, purpose: 'rent' }) : '—'}</td>)}</tr>
+                  <tr><td>{t('ဧရိယာ')}</td>{compareData.map((p) => <td key={p.id}>{areaText(p)}</td>)}</tr>
+                  <tr><td>{t('မြေပုံတွက်ဧရိယာ')}</td>{compareData.map((p) => <td key={p.id}>{p.polygon_area_acres ? `${Number(p.polygon_area_acres).toLocaleString(undefined, { maximumFractionDigits: 3 })} ${t('ဧက')}` : '—'}</td>)}</tr>
+                  <tr><td>{t('မြို့နယ် / ရပ်ကွက်')}</td>{compareData.map((p) => <td key={p.id}>{[p.township, p.ward_village].filter(Boolean).join(' · ') || '—'}</td>)}</tr>
+                  <tr><td>{t('အိပ်ခန်း / ရေချိုးခန်း')}</td>{compareData.map((p) => <td key={p.id}>{p.bedrooms || 0} / {p.bathrooms || 0}</td>)}</tr>
+                  <tr><td>{t('အထပ်')}</td>{compareData.map((p) => <td key={p.id}>{p.floors || '—'}</td>)}</tr>
+                  <tr><td>{t('မျက်နှာမူ')}</td>{compareData.map((p) => <td key={p.id}>{p.facing || '—'}</td>)}</tr>
+                  <tr><td>{t('ပိုင်ရှင်')}</td>{compareData.map((p) => <td key={p.id}>{p.owner_name || '—'}</td>)}</tr>
+                  <tr><td>{t('အရောင်းအဝယ်အကြိမ်')}</td>{compareData.map((p) => <td key={p.id}>{p.transaction_count} {t('ကြိမ်')}</td>)}</tr>
+                  <tr><td>Tags</td>{compareData.map((p) => <td key={p.id}>{(p.tags || []).join(', ') || '—'}</td>)}</tr>
+                  <tr><td>{t('ဖော်ပြချက်')}</td>{compareData.map((p) => <td key={p.id} className="text-sm">{p.description || '—'}</td>)}</tr>
+                </tbody>
+              </table>
+              <TableMoreHint />
+            </div>
+
+            {/* a11y — ကွက် အပြောင်းအလဲကို screen reader သို့ ကြေညာ (R8) */}
+            <span aria-live="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>{announce}</span>
           </div>
         )}
       </Modal>

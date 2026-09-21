@@ -1001,6 +1001,11 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 /* ---------- Compare ---------- */
 .compare-table { width: 100%; border-collapse: collapse; font-size: calc(13px * var(--font-scale)); table-layout: fixed; }
 .compare-table th, .compare-table td { border: 1px solid var(--border); padding: 10px 12px; text-align: left; overflow: hidden; text-overflow: ellipsis; line-height: 1.6; }
+/* ခလုတ္တနှစ်ခု ⇄ / ✕ — ကော်လံ ကျဉ်းလာလျှင် th ၏ overflow:hidden က ဖြတ်မနေရန်
+   (`.btn` ၏ nowrap ကို ယာယီ ဖြုတ်ပြီး ဘာသာ ၂ ခုကို အောက်တစ်ကြောင်းစီ ခွဲပြသည်) */
+.compare-table thead th .row { display: grid; grid-template-columns: 1fr; gap: 2px; justify-items: stretch; }
+.compare-table thead th .btn { white-space: normal; width: 100%; padding: 4px 8px; }
+.compare-table thead th .btn:hover { transform: none; }
 .compare-table thead th { background: var(--brand-50); font-weight: 700; }
 .compare-table td:first-child, .compare-table th:first-child { background: var(--surface-2); font-weight: 600; color: var(--text-2); width: 160px; }
 .compare-table img { width: 100%; height: 120px; object-fit: cover; border-radius: 8px; }
