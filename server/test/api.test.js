@@ -4677,3 +4677,145 @@ describe('🔑 API Keys Hub — test-telegram · secret clear · maps key encryp
     await putSettings({ smtp_enabled: '0', smtp_host: '', smtp_port: '', smtp_user: '', smtp_pass: '__CLEAR__', notify_email: '' });
   });
 });
+
+// ============================================================
+//  🌐 Data i18n — English/中文 ဘာသာပြန် ဖြည့်ခြင်းက မြန်မာ မူရင်း ကို မထိကြောင်း
+//  (unit tests — test/i18n.test.js · API round-trip — ဤနေရာတွင်: DB + server fixture က
+//   ဤ file မှာ ရှိပြီးသား ဖြစ်လို့ realestate_test DB တစ်ခုတည်းကို မျှ သုံးနိုင်သည်)
+// ============================================================
+describe('i18n — content ဘာသာပြန် (မြန်မာ မူရင်း မထိ)', () => {
+  const MY = {
+    title: 'i18n စမ်းသပ် — တိုက်ခန်း ရောင်းရန်',
+    description: 'မြန်မာလို ဖော်ပြချက် (မူရင်း)',
+    address: 'အမှတ် ၁၂၃၊ စမ်းသပ်လမ်း',
+    township: 'i18nTestTownship',
+    ward_village: 'i18nTestWard',
+  };
+  let propertyId;
+
+  it('admin က en/zh ဖြည့် → မြန်မာ ကော်လံများ လုံးဝ မပြောင်း (အရေးကြီးဆုံး အာမခံချက်)', async () => {
+    const created = await request(port, '/api/properties', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { ...MY, type: 'condo', purpose: 'sale', status: 'available', price: 250000000, area_value: 1200, area_unit: 'sqft' },
+    });
+    assert.equal(created.status, 201, `create failed: ${JSON.stringify(created.body)}`);
+    propertyId = created.body.property.id;
+
+    const put = await request(port, `/api/properties/${propertyId}`, {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: {
+        i18n: {
+          en: { title: 'For sale — i18n test condo', description: 'English description', address: 'No.123, Test Street' },
+          zh: { title: '出售 —— i18n 测试公寓', description: '中文说明' },
+          fr: { title: 'doit etre ignore' },          // မသိသော ဘာသာ → ကျရမည်
+          my: { title: 'မြန်မာ ကို ဒီကနေ မပြောင်းရ' }, // မူရင်း ဘာသာ → လုံးဝ မထိ
+        },
+        junk_field: 'ignored',
+      },
+    });
+    assert.equal(put.status, 200, JSON.stringify(put.body));
+    // ① မြန်မာ မူရင်း — မပြောင်း
+    assert.equal(put.body.property.title, MY.title, 'မြန်မာ ခေါင်းစဉ် ပြောင်းသွားသည်');
+    assert.equal(put.body.property.description, MY.description);
+    assert.equal(put.body.property.address, MY.address);
+    // ② ဘာသာပြန် သိမ်းပြီး
+    assert.equal(put.body.property.i18n.en.title, 'For sale — i18n test condo');
+    assert.equal(put.body.property.i18n.zh.title, '出售 —— i18n 测试公寓');
+    // ③ မသိသော ဘာသာ (fr) နှင့် မူရင်း ဘာသာ (my) → i18n ထဲ မဝင်
+    assert.equal(put.body.property.i18n.fr, undefined);
+    assert.equal(put.body.property.i18n.my, undefined);
+  });
+
+  it('?lang=my (default) → မြန်မာ မူရင်း · i18n ကော်လံ public response ထဲ မပါ', async () => {
+    const my = await request(port, `/api/public/properties/${propertyId}`);
+    assert.equal(my.status, 200);
+    assert.equal(my.body.property.title, MY.title);
+    assert.equal(my.body.property.i18n, undefined);
+  });
+
+  it('?lang=en → English · ဘာသာပြန် မရှိသော အကွက် → မြန်မာ မူရင်း (ဗလာ မဖြစ်)', async () => {
+    const en = await request(port, `/api/public/properties/${propertyId}?lang=en`);
+    assert.equal(en.body.property.title, 'For sale — i18n test condo');
+    assert.equal(en.body.property.address, 'No.123, Test Street');
+    assert.equal(en.body.property.ward_village, MY.ward_village, 'en မရှိ → မြန်မာ မူရင်း');
+  });
+
+  it('?lang=zh → 中文 (အကွက် တစ်ခုချင်းစီ အလိုက် en → မြန်မာ fallback)', async () => {
+    const zh = await request(port, `/api/public/properties/${propertyId}?lang=zh`);
+    assert.equal(zh.body.property.title, '出售 —— i18n 测试公寓');
+    assert.equal(zh.body.property.description, '中文说明');
+    assert.equal(zh.body.property.address, 'No.123, Test Street', 'zh မရှိ → en fallback');
+    assert.equal(zh.body.property.township, 'i18nTestTownship', 'zh/en မရှိ → မြန်မာ');
+  });
+
+  it('i18n မပါသော PUT → ဘာသာပြန် အဟောင်း ဆက်ရှိ (ဖျက်မပစ်) · မြန်မာ မူရင်း မထိ', async () => {
+    const put = await request(port, `/api/properties/${propertyId}`, {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { price: 260000000 },
+    });
+    assert.equal(put.status, 200, JSON.stringify(put.body));
+    assert.equal(put.body.property.title, MY.title);
+    assert.equal(put.body.property.i18n.en.title, 'For sale — i18n test condo');
+    assert.equal(Number(put.body.property.price), 260000000);
+  });
+
+  it('i18n:{} → ဘာသာပြန် ရှင်းသွား · မြန်မာ မူရင်း ကျန်', async () => {
+    const put = await request(port, `/api/properties/${propertyId}`, {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { i18n: {} },
+    });
+    assert.equal(put.status, 200, JSON.stringify(put.body));
+    assert.deepEqual(put.body.property.i18n, {});
+    assert.equal(put.body.property.title, MY.title);
+    // ပြန်ထည့် — list test အတွက်
+    await request(port, `/api/properties/${propertyId}`, {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { i18n: { en: { title: 'EN again' } } },
+    });
+  });
+
+  it('list endpoint (?lang=en) တွင်ပါ ဘာသာပြန် ရောက်သည်', async () => {
+    const list = await request(port, '/api/public/properties?lang=en&ward=i18nTestWard');
+    const hit = (list.body.items || []).find((p) => p.id === propertyId);
+    assert.ok(hit, 'list တွင် property မတွေ့');
+    assert.equal(hit.title, 'EN again');
+  });
+
+  it('knowledge — ဘာသာပြန် → ?lang=zh တွင် 中文 · မြန်မာ မထိ', async () => {
+    const create = await request(port, '/api/knowledge', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: {
+        title: 'i18n ဆောင်းပါး (မြန်မာ)',
+        body: 'မြန်မာ စာကိုယ်',
+        category: 'guide',
+        i18n: { en: { title: 'i18n article (EN)', body: 'EN body' }, zh: { title: 'i18n 文章（中文）' } },
+      },
+    });
+    assert.equal(create.status, 201, JSON.stringify(create.body));
+    const id = create.body.article.id;
+    assert.equal(create.body.article.title, 'i18n ဆောင်းပါး (မြန်မာ)', 'မြန်မာ မူရင်း မထိရ');
+
+    const zh = await request(port, '/api/public/knowledge?lang=zh');
+    const zhHit = (zh.body.items || []).find((a) => a.id === id);
+    assert.ok(zhHit, 'public knowledge list တွင် article မတွေ့');
+    assert.equal(zhHit.title, 'i18n 文章（中文）');
+    assert.equal(zhHit.body, 'EN body', 'zh မရှိ → en fallback');
+
+    const my = await request(port, '/api/public/knowledge?lang=my');
+    assert.equal((my.body.items || []).find((a) => a.id === id).title, 'i18n ဆောင်းပါး (မြန်မာ)');
+  });
+
+  it('ဘာသာပြန် မထည့်ထားသော content → ?lang=zh တွင်ပါ မြန်မာမူရင်း (ဗလာ မဖြစ်)', async () => {
+    const create = await request(port, '/api/announcements', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { title: 'ဘာသာပြန် မရှိသော ကြေညာချက်', message: 'မြန်မာ စာ', active: true },
+    });
+    assert.equal(create.status, 201, JSON.stringify(create.body));
+    const id = create.body.announcement.id;
+    const zh = await request(port, '/api/public/announcements?lang=zh');
+    const hit = (zh.body.items || []).find((a) => a.id === id);
+    assert.ok(hit);
+    assert.equal(hit.title, 'ဘာသာပြန် မရှိသော ကြေညာချက်');
+    assert.equal(hit.i18n, undefined);
+  });
+});

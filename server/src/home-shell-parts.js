@@ -106,7 +106,7 @@ const nav = (s, dark) => `<nav class="site-nav"><div class="site-nav-inner">` +
   themeTopbarBtn(dark) +
   `<button type="button" class="site-menu-btn " aria-label="မီနူး" aria-expanded="false">${MENU_SVG}</button>` +
   `</div>` +
-  `<div class="site-mobile-menu "><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/wanted">ဝယ်လိုသည့် စာရင်း</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/about">အကြောင်း</a><a class="" href="/loan-calculator">ချေးငွေ/အရစ်ကျ တွက်စက်</a>${MOBILE_FAV}<a class="admin-link" title="ဝင်ရန် (သို့) အကောင့်ဖွင့်ရန်" href="/login">${USER_SVG} <!-- -->ဝင်ရန်</a><div class="mobile-lang">${MOBILE_LANG_LABEL}<div class="mobile-lang-toggle" role="group" aria-label="ဘာသာစကား"><button type="button" class="on" aria-pressed="true">မြန်မာ</button><button type="button" class="" aria-pressed="false">English</button></div></div></div>` +
+  `<div class="site-mobile-menu "><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/wanted">ဝယ်လိုသည့် စာရင်း</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/about">အကြောင်း</a><a class="" href="/loan-calculator">ချေးငွေ/အရစ်ကျ တွက်စက်</a>${MOBILE_FAV}<a class="admin-link" title="ဝင်ရန် (သို့) အကောင့်ဖွင့်ရန်" href="/login">${USER_SVG} <!-- -->ဝင်ရန်</a><div class="mobile-lang">${MOBILE_LANG_LABEL}<div class="mobile-lang-toggle" role="group" aria-label="ဘာသာစကား"><button type="button" class="on" aria-pressed="true">မြန်မာ</button><button type="button" class="" aria-pressed="false">English</button><button type="button" class="" aria-pressed="false">中文</button></div></div></div>` +
   `</nav>`;
 
 // Footer — SiteLayout.jsx အတိုင်း: trust strip + site-foot-inner ၄ ကော်လံ + copy
@@ -168,7 +168,7 @@ const footer = (s, year) => {
     '</div>' +
     '<div>' +
     LANG_H2 +
-    '<div class="lang-switch-row"><span class="lang-label on">မြန်မာ</span><button type="button" role="switch" aria-checked="false" class="lang-switch " aria-label="Switch to English" title="Switch to English"><span class="lang-switch-knob"></span></button><span class="lang-label ">English</span></div>' +
+    '<div class="lang-seg" role="group" aria-label="ဘာသာစကား"><button type="button" class="on" aria-pressed="true">မြန်မာ</button><button type="button" class="" aria-pressed="false">English</button><button type="button" class="" aria-pressed="false">中文</button></div>' +
     '</div>' +
     '<div>' +
     '<h2>ဆက်သွယ်ရန်</h2>' +

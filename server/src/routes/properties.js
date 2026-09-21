@@ -17,6 +17,8 @@ import { insertAd } from './ads.js';
 import { sendServerError } from '../lib/httpError.js';
 import { notifySavedSearchMatches } from '../lib/propertyAlerts.js';
 import { insertPropertyRow, codeAssignSql } from '../lib/propertyInsert.js';
+// 🌐 Data i18n — ဘာသာပြန် (title/description/address…) ကို i18n JSONB ထဲ သိမ်း (မြန်မာ မထိ)
+import { normalizeI18nInput } from '../lib/i18n.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -79,12 +81,20 @@ const PROPERTY_FIELDS = [
   'fb_url', 'tiktok_url', 'youtube_url', 'instagram_url', 'linkedin_url', 'x_url',
   'tags', 'features', 'is_active',
   'project_status', 'payment_plan',   // 🆕 New Projects — pre-sale/တည်ဆောက်နေသော project + installment plan
+  'i18n',                             // 🌐 English/中文 ဘာသာပြန် (JSONB) — မြန်မာ မူရင်း ကော်လံများ မထိ
 ];
 
 export function pickProperty(body) {
   const out = {};
   for (const f of PROPERTY_FIELDS) {
     if (body[f] !== undefined) out[f] = body[f];
+  }
+  // 🌐 i18n — မသိသော ဘာသာ/အကွက် ကျပြီး လုံခြုံသော shape သို့ ပြောင်း။
+  // shape မမှန်လျှင် အကွက်ကို ဖြုတ် — ဘာသာပြန် အဟောင်း ကို မတော်တဆ ဖျက်မပစ်ရ (undefined = မထိ)
+  if (out.i18n !== undefined) {
+    const tr = normalizeI18nInput(out.i18n, 'properties');
+    if (tr.ok) out.i18n = tr.value;
+    else delete out.i18n;
   }
   // normalize types — '' ကို null သို့ ပြောင်း (numeric column တွင် '' ထည့်၍မရ)
   const numOr = (v, dflt) => (v === undefined || v === null || v === '') ? dflt : (parseFloat(v) || dflt);

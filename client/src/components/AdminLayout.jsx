@@ -7,7 +7,7 @@ import { useSettings } from '../context/SettingsContext.jsx';
 import ThemeBar from './ThemeBar.jsx';
 import ForcePasswordChange from './ForcePasswordChange.jsx';
 import { can } from '../lib/permissions.js';
-import { useLang } from '../context/LangContext.jsx';
+import { useLang, LANGS } from '../context/LangContext.jsx';
 import { ToastProvider } from './Toast.jsx';
 import NotificationsBell from './NotificationsBell.jsx';import UserAvatar from './UserAvatar.jsx';
 import {
@@ -94,16 +94,21 @@ function helpKeyForPath(pathname) {
   const p = pathname.replace(/^\/app/, '').replace(/\/$/, '');
   if (p === '' || p === '/dashboard') return 'dashboard';
   if (p.startsWith('/properties')) return 'properties';
+  if (p.startsWith('/social-import')) return 'social-import';
+  if (p.startsWith('/property-reports')) return 'property-reports';
   if (p.startsWith('/map')) return 'map';
   if (p.startsWith('/transactions')) return 'transactions';
   if (p.startsWith('/agents')) return 'agents';
+  if (p.startsWith('/portal-accounts')) return 'portal-accounts';
   if (p.startsWith('/clients')) return 'clients';
+  if (p.startsWith('/wanted')) return 'wanted';
   if (p.startsWith('/reports')) return 'reports';
   if (p.startsWith('/sales-stats')) return 'sales-stats';
   if (p.startsWith('/ai')) return 'ai';
   if (p.startsWith('/ads')) return 'market';
   if (p.startsWith('/announcements')) return 'announcements';
-  if (p.startsWith('/broadcasts')) return 'announcements';
+  if (p.startsWith('/broadcasts')) return 'broadcasts';
+  if (p.startsWith('/about-page')) return 'about-page';
   if (p.startsWith('/knowledge')) return 'knowledge';
   if (p.startsWith('/history')) return 'history';
   if (p.startsWith('/settings')) return 'settings';
@@ -114,6 +119,11 @@ function helpKeyForPath(pathname) {
   if (p.startsWith('/help')) return null; // Help စာမျက်နှာပေါ်တွင် "?" ခလုတ် မလို
   return 'dashboard';
 }
+
+// ဤ module မှ ထုတ်ယူထားသော key များသည် HelpPage ၏ HELP_SECTIONS key များနှင့်
+// ကိုက်ညီကြောင်း guard test (helpCoverage.test.js) မှ စစ်ဆေးသည် — key အသစ် ထည့်လျှင်
+// HELP_SECTIONS တွင်ပါ ထည့်ရန် မမေ့စေရန်
+export { helpKeyForPath };
 
 // ဖုန်း browser ၏ URL bar ပေါ်/ပိတ် ကြောင့် မျက်နှာပြင် မြင်ရသည့် အမြင့် (visible viewport height) ပြောင်းလဲချိန်တိုင်း
 // sidebar drawer ကို real-time လိုက်ပြီး အတိအကျ ပြည့်စေရန် —
@@ -362,8 +372,10 @@ export default function AdminLayout() {
             <div className="page-title">{settings?.company_name || 'Dashboard'}</div>
             <div className="spacer" />
             <div className="lang-toggle" role="group" aria-label={t('ဘာသာစကား')}>
-              <button type="button" className={lang === 'my' ? 'on' : ''} aria-pressed={lang === 'my'} onClick={() => setLang('my')}>မြန်မာ</button>
-              <button type="button" className={lang === 'en' ? 'on' : ''} aria-pressed={lang === 'en'} onClick={() => setLang('en')}>English</button>
+              {LANGS.map((l) => (
+                <button key={l.code} type="button" className={lang === l.code ? 'on' : ''}
+                  aria-pressed={lang === l.code} onClick={() => setLang(l.code)}>{l.label}</button>
+              ))}
             </div>
             <NotificationsBell />
             <ThemeBar topbar />

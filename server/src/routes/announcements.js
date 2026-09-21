@@ -7,6 +7,8 @@ import { requirePerm } from '../lib/permissions.js';
 import { upload, UPLOAD_DIR, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { logActivity, diffFields } from '../lib/audit.js';
 import { invalidatePublic } from '../lib/publicCache.js';
+// 🌐 Data i18n — ကြေညာချက် ခေါင်းစဉ်/စာ ဘာသာပြန် (မြန်မာ မူရင်း မထိ)
+import { normalizeI18nInput, pushI18nUpdate } from '../lib/i18n.js';
 // 📣 ဝယ်သူ/ငှားသူ များထံ ကြေညာချက် ပို့ခြင်း (ခေါင်းလောင်း notification) — routes အောက်ပိုင်းတွင်
 import { clearTestForUser, countAudience, getTestForUser, listBroadcasts, searchRecipients, sendBroadcast, sendTestToUser } from '../lib/broadcasts.js';
 
@@ -47,7 +49,7 @@ async function unlinkFile(url, excludeId = null) {
 
 router.get('/', async (req, res) => {
   const rows = await query(
-    `SELECT id, title, message, link, image, video, placement, sort_order, active, created_at, updated_at
+    `SELECT id, title, message, link, image, video, placement, sort_order, active, created_at, updated_at, i18n
      FROM announcements ORDER BY placement, sort_order, id DESC`);
   res.json({ items: rows.rows });
 });
@@ -132,12 +134,14 @@ router.delete('/test', async (req, res) => {
 router.post('/', async (req, res) => {
   const b = req.body || {};
   if (!b.title || !String(b.title).trim()) return res.status(400).json({ error: 'ခေါင်းစဉ် ထည့်ရပါမည်' });
+  // 🌐 ဘာသာပြန် (ပါလာမှ)
+  const tr = normalizeI18nInput(b.i18n, 'announcements');
   const row = await q1(
-    `INSERT INTO announcements (title, message, link, image, video, placement, sort_order, active, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    `INSERT INTO announcements (title, message, link, image, video, placement, sort_order, active, created_by, i18n)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb) RETURNING *`,
     [String(b.title).trim(), b.message || '', sanitizeLink(b.link), b.image || '', b.video || '',
      sanitizePlacement(b.placement),
-     Math.max(0, parseInt(b.sort_order, 10) || 0), b.active !== false, req.user.id]
+     Math.max(0, parseInt(b.sort_order, 10) || 0), b.active !== false, req.user.id, tr.ok ? tr.value : '{}']
   );
   await logActivity(req.user, 'create_announcement', 'announcement', row.id, { title: row.title });
   invalidatePublic('announcements'); // website banner/news cache ကို ချက်ချင်း သက်တမ်းတိုး
@@ -157,6 +161,8 @@ router.put('/:id', async (req, res) => {
     else if (f === 'link') { params.push(sanitizeLink(b.link)); sets.push(`link = $${params.length}`); }
     else { params.push(String(b[f] ?? '')); sets.push(`${f} = $${params.length}`); }
   }
+  // 🌐 ဘာသာပြန် — b.i18n ပါလာမှသာ ထိ
+  pushI18nUpdate(sets, params, b.i18n, 'announcements');
   if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
   sets.push(`updated_at = now()`);
   params.push(parseInt(req.params.id, 10));

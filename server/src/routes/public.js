@@ -14,6 +14,8 @@ import { sendServerError } from '../lib/httpError.js';
 // 🔐 M-5 — settings ထဲ စာဝှက်ထားသော secrets ဖြည်ရန်
 import { decryptSecretsInPlace } from '../lib/secretCrypto.js';
 import { getMonetizationConfig, isEffectivelyPaid } from '../lib/monetization.js';
+// 🌐 Data i18n — ?lang=en|zh ဖြင့် ဘာသာပြန် ပြန် (မြန်မာ မူရင်း ကော်လံများ မထိ)
+import { langOf, localizeRow, localizeRows, localizeSettings } from '../lib/i18n.js';
 import {
   inquirySchema,
   wantedSchema,
@@ -46,9 +48,17 @@ router.get('/settings', (req, res, next) => {
   }
   next();
 }, shortCache(30 * 1000, 'settings'), async (req, res) => {
-  const rows = await query('SELECT key, value FROM settings');
+  const rows = await query('SELECT key, value, i18n FROM settings');
   const s = {};
-  for (const r of rows.rows) s[r.key] = r.value;
+  const i18nByKey = {};
+  for (const r of rows.rows) {
+    s[r.key] = r.value;
+    if (r.i18n && typeof r.i18n === 'object') i18nByKey[r.key] = r.i18n;
+  }
+  // 🌐 ဘာသာပြန် (settings ဇယားတွင် per-key i18n) — မြန်မာ မူရင်း မထိ
+  const lang = langOf(req);
+  const localized = localizeSettings(s, i18nByKey, lang);
+  Object.assign(s, localized);
   // 🔐 M-5 — စာဝှက်ထားသော secret keys ကို ပြန်ဖြည် (admin/authenticated payload အတွက် —
   // anonymous response တွင် အောက်မှာ secret အကုန် ဖျက်ပြီးသား) · legacy plaintext မထိ
   decryptSecretsInPlace(s);
@@ -71,13 +81,13 @@ router.get('/settings', (req, res, next) => {
 router.get('/testimonials', shortCache(60 * 1000, 'testimonials'), async (req, res) => {
   const agentId = parseInt(req.query.agent_id, 10);
   const rows = await query(
-    `SELECT t.id, t.name, t.role, t.content, t.rating, t.agent_id, t.created_at, a.name AS agent_name
+    `SELECT t.id, t.name, t.role, t.content, t.rating, t.agent_id, t.created_at, a.name AS agent_name, t.i18n
      FROM testimonials t LEFT JOIN agents a ON a.id = t.agent_id
      WHERE t.approved = true${agentId ? ' AND t.agent_id = $1' : ''}
      ORDER BY t.sort_order DESC, t.id DESC`,
     agentId ? [agentId] : []
   );
-  res.json({ items: rows.rows });
+  res.json({ items: localizeRows(rows.rows, langOf(req), 'testimonials') });
 });
 
 router.get('/announcements', shortCache(60 * 1000, 'announcements'), async (req, res) => {
@@ -86,10 +96,10 @@ router.get('/announcements', shortCache(60 * 1000, 'announcements'), async (req,
   let where = 'active = true';
   if (placement) { where += ` AND placement = $${params.length + 1}`; params.push(placement); }
   const rows = await query(
-    `SELECT id, title, message, link, image, video, placement, sort_order, created_at
+    `SELECT id, title, message, link, image, video, placement, sort_order, created_at, i18n
      FROM announcements WHERE ${where}
      ORDER BY placement, sort_order, id DESC`, params);
-  res.json({ items: rows.rows });
+  res.json({ items: localizeRows(rows.rows, langOf(req), 'announcements') });
 });
 
 // ---------------- PUBLIC KNOWLEDGE ARTICLES ----------------
@@ -102,11 +112,14 @@ router.get('/knowledge', shortCache(60 * 1000, 'knowledge'), async (req, res) =>
   let where = 'active = true';
   if (category) { where += ` AND category = $${params.length + 1}`; params.push(category); }
   const rows = await query(
-    `SELECT id, title, body, sort_order, category, pinned, cover_emoji, cover_color, views, created_at
+    `SELECT id, title, body, sort_order, category, pinned, cover_emoji, cover_color, views, created_at, i18n
      FROM knowledge WHERE ${where}
      ORDER BY pinned DESC, created_at DESC, id DESC`, params
   );
-  const items = await Promise.all((rows.rows || []).map(async (a) => {
+  // 🌐 knowledge — ခေါင်းစဉ်/စာကိုယ်/ကဏ္ဍ ဘာသာပြန်
+  const knLang = langOf(req);
+  const localized = localizeRows(rows.rows, knLang, 'knowledge');
+  const items = await Promise.all((localized || []).map(async (a) => {
     const files = await query(
       `SELECT id, kind, filename, original_name, mime, size, caption, created_at
        FROM knowledge_files WHERE knowledge_id = $1 ORDER BY id ASC`,
@@ -177,7 +190,7 @@ router.get('/properties', async (req, res) => {
          p.area_value, p.area_unit, p.area_computed, p.area_computed_unit, p.township, p.region, p.address, p.ward_village,
          p.description, p.bedrooms, p.bathrooms, p.floors, p.facing, p.latitude, p.longitude, p.polygon,
          p.polygon_area_acres, p.polygon_area_sqft,         p.tags, p.views, p.updated_at, p.created_at, p.project_status, p.payment_plan,
-         p.featured_until,
+         p.featured_until, p.i18n,
          COALESCE((SELECT full_name FROM users WHERE id = p.updated_by), (SELECT full_name FROM users WHERE id = p.created_by), '') AS last_editor_name,
          (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
          ${COVER_POS_COL()} AS cover_pos
@@ -233,7 +246,7 @@ router.get('/properties', async (req, res) => {
     }
   }
   res.json({
-    total: count.n, items: rows.rows,
+    total: count.n, items: localizeRows(rows.rows, langOf(req), 'properties'),
     townships: townships.rows.map((r) => r.township), regions: regions.rows.map((r) => r.region),
     wards: allWards, wardByTownship, townshipByRegion,
   });
@@ -463,11 +476,11 @@ router.post('/ai/search', aiSearchLimit, async (req, res) => {
     }
     const qResult = await query(
       `SELECT p.id, p.code, p.title, p.type, p.purpose, p.price, p.rent_price, p.currency,
-         p.township, p.region, p.area_value, p.area_unit, p.bedrooms, p.updated_at,
+         p.township, p.region, p.area_value, p.area_unit, p.bedrooms, p.updated_at, p.i18n,
          (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
          ${COVER_POS_COL()} AS cover_pos
        FROM properties p WHERE ${where.join(' AND ')} ORDER BY p.updated_at DESC LIMIT 12`, params);
-    rows = qResult.rows;
+    rows = localizeRows(qResult.rows, langOf(req), 'properties');
     } // end hasFilter
     // — Website အကြောင်းအရာ (အသိပညာ/ကြော်ငြာ/ဆက်သွယ်ရန်) — property နှင့် တွဲ ပြန်
     // property ရည်ရွယ်ချက် (အမျိုးအစား/မြို့နယ်/ဈေး …) ရှိလျှင် ဆောင်းပါး/ကြေညာချက် မရော
@@ -509,14 +522,15 @@ router.post('/ai/search', aiSearchLimit, async (req, res) => {
 router.get('/chatbot-faqs', shortCache(60 * 1000, 'chatbot-faqs'), async (req, res) => {
   try {
     const rows = await query(
-      `SELECT id, question FROM chatbot_faqs WHERE active = true ORDER BY sort_order ASC, id ASC`);
+      `SELECT id, question, i18n FROM chatbot_faqs WHERE active = true ORDER BY sort_order ASC, id ASC`);
     const chipRow = await q1(`SELECT value FROM settings WHERE key = $1`, ['chatbot_chips']);
     let chips = [];
     try {
       const a = JSON.parse(chipRow?.value || '[]');
       if (Array.isArray(a)) chips = a.map((c) => String(c).trim()).filter(Boolean).slice(0, 12);
     } catch {}
-    res.json({ items: rows.rows, chips });
+    // 🌐 မေးခွန်း chip များ ဘာသာပြန်
+    res.json({ items: localizeRows(rows.rows, langOf(req), 'chatbot_faqs'), chips });
   } catch (e) {
     return sendServerError(res, e, 'public');
   }
@@ -710,7 +724,7 @@ router.get('/agents/:id', async (req, res) => {
   const listings = await query(
     `SELECT p.id, p.code, p.title, p.type, p.status, p.purpose, p.price, p.rent_price, p.currency,
        p.area_value, p.area_unit, p.area_computed, p.area_computed_unit, p.township, p.region, p.ward_village,
-       p.facing, p.bedrooms, p.bathrooms, p.floors, p.tags, p.updated_at, p.featured_until,
+       p.facing, p.bedrooms, p.bathrooms, p.floors, p.tags, p.updated_at, p.featured_until, p.i18n,
        (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
        ${COVER_POS_COL()} AS cover_pos
      FROM properties p
@@ -719,10 +733,16 @@ router.get('/agents/:id', async (req, res) => {
     [id]
   );
   const testimonials = await query(
-    `SELECT id, name, role, content, rating, created_at FROM testimonials WHERE agent_id = $1 ORDER BY created_at DESC LIMIT 10`,
+    `SELECT id, name, role, content, rating, created_at, i18n FROM testimonials WHERE agent_id = $1 ORDER BY created_at DESC LIMIT 10`,
     [id]
   );
-  res.json({ agent, listings: listings.rows, testimonials: testimonials.rows });
+  // 🌐 အိမ်ခြံမြေစာရင်းနှင့် ချီးကျူးစာများ ဘာသာပြန်
+  const agLang = langOf(req);
+  res.json({
+    agent,
+    listings: localizeRows(listings.rows, agLang, 'properties'),
+    testimonials: localizeRows(testimonials.rows, agLang, 'testimonials'),
+  });
 });
 
 // ---------------- WANTED (ဝယ်လိုသူ စာရင်းများ — Buyer များက လိုချင်သော အိမ်ခြံမြေ တင်နိုင်) ----------------
@@ -798,11 +818,14 @@ router.post('/properties/:id/report', reportLimit, async (req, res) => {
 // ============================================================
 router.get('/properties/:id', async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  const row = await q1(
+  const propLang = langOf(req);
+  const rawRow = await q1(
     `SELECT p.*,
        COALESCE((SELECT full_name FROM users WHERE id = p.updated_by), (SELECT full_name FROM users WHERE id = p.created_by), '') AS last_editor_name
      FROM properties p WHERE p.id = $1 AND p.is_active = true`, [id]);
-  if (!row) return res.status(404).json({ error: 'Property not found' });
+  if (!rawRow) return res.status(404).json({ error: 'Property not found' });
+  // 🌐 ?lang=en|zh — ခေါင်းစဉ်/ဖော်ပြချက်/လိပ်စာ/မြို့နယ် ဘာသာပြန်
+  const row = localizeRow(rawRow, propLang, 'properties');
   // 🏪 စာရင်းတင်သူ (portal agent) — ပရိုဖိုင်နှင့် တွဲပေးသည် (verified/အဖွဲ့/ဆက်သွယ်ရန်) —
   // direct contact (paid) ရမှသာ ဖုန်း/email ပြ · မရလျှင် ဗလာ (client က "UMTK မှ တဆင့်" ပြမည်)
   if (row.owner_user_id) {
@@ -827,16 +850,20 @@ router.get('/properties/:id', async (req, res) => {
   const [media, related] = await Promise.all([
     query(`SELECT * FROM property_media WHERE property_id = $1 ORDER BY is_cover DESC, id`, [id]),
     query(
-      `SELECT id, title, code, price, rent_price, township, type, purpose, polygon_area_acres,
+      `SELECT id, title, code, price, rent_price, township, type, purpose, polygon_area_acres, i18n,
          (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
          ${COVER_POS_COL()} AS cover_pos
        FROM properties p WHERE is_active=true AND status='available' AND township = $1 AND id <> $2
-       ORDER BY updated_at DESC LIMIT 4`, [row.township, id]),
+       ORDER BY updated_at DESC LIMIT 4`, [rawRow.township, id]),
   ]);
   // Website ကြည့်ရှုမှု — bot ဖယ် · IP တစ်ခု ၂၄ နာရီအတွင်း ၁ ကြိမ်သာ (unique visitor)
   // fire-and-forget — page load ကို မထိခိုက်စေရန် · response ထဲမှာ DB ထဲက လက်ရှိတန်ဖိုး ပြသည်
   countPropertyView(id, req).catch(() => {});
-  res.json({ property: row, media: withUrlAll(media.rows), related: related.rows });
+  res.json({
+    property: row,
+    media: withUrlAll(media.rows),
+    related: localizeRows(related.rows, propLang, 'properties'),
+  });
 });
 
 // ---------------- PUBLIC SALES STATS (website chart) ----------------

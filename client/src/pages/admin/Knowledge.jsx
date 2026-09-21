@@ -3,6 +3,8 @@ import { api } from '../../api.js';
 import { useToast } from '../../components/Toast.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import Modal from '../../components/Modal.jsx';
+// 🌐 ဘာသာပြန် အကွက် (မြန်မာ မူရင်း / English / 中文 tab)
+import TranslatableInput from '../../components/TranslatableInput.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { KNOWLEDGE_CATEGORIES, KNOWLEDGE_COVERS, categoryOf, coverFor } from '../../lib/knowledgeCategories.js';
 
@@ -37,6 +39,8 @@ function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDele
   const { t } = useLang();
   const { toast } = useToast();
   const [form, setForm] = useState({ title: '', body: '', active: true, category: '', cover_emoji: '', cover_color: '' });
+  // 🌐 English/中文 ဘာသာပြန် (i18n JSONB) — မြန်မာ မူရင်း ကော်လံများ မထိ
+  const [i18n, setI18n] = useState({});
   const [files, setFiles] = useState([]); // အသစ် တင်မည့် ဖိုင်များ (pending)
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -47,6 +51,7 @@ function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDele
       setForm(editing
         ? { title: editing.title, body: editing.body || '', active: editing.active, category: editing.category || '', cover_emoji: editing.cover_emoji || '', cover_color: editing.cover_color || '' }
         : { title: '', body: '', active: true, category: '', cover_emoji: '', cover_color: '' });
+      setI18n(editing?.i18n && typeof editing.i18n === 'object' && !Array.isArray(editing.i18n) ? editing.i18n : {});
       setFiles([]);
     }
   }, [open, editing]);
@@ -75,11 +80,13 @@ function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDele
     setUploading(true);
     try {
       let articleId = editing?.id;
+      // 🌐 ဘာသာပြန် ဖြည့်ထားလျှင် ပါပို့ — ဖြည့်မထားလျှင် မပို့ (အဟောင်း အတိုင်း ကျန်)
+      const payload = Object.keys(i18n).length ? { ...form, i18n } : form;
       if (editing) {
-        const res = await api.put(`/api/knowledge/${editing.id}`, form);
+        const res = await api.put(`/api/knowledge/${editing.id}`, payload);
         articleId = res.article.id;
       } else {
-        const res = await api.post('/api/knowledge', form);
+        const res = await api.post('/api/knowledge', payload);
         articleId = res.article.id;
       }
       // ဖိုင်များ တစ်ခုချင်းစီ — progress ပြပြီး တင်သည်
@@ -112,7 +119,16 @@ function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDele
     <Modal open={open} onClose={onClose} title={editing ? t('✏️ အသိပညာ ပြင်ဆင်ရန်') : t('📚 အသိပညာ အသစ်')} size="lg"
       footer={<div className="row"><button className="btn btn-ghost" onClick={onClose}>{t('ပိတ်မည်')}</button><button className="btn btn-primary" onClick={submit} disabled={uploading}>{uploading ? t('⏳ တင်နေသည်…') : t('💾 သိမ်းမည်')}</button></div>}>
       <div className="grid grid-2" style={{ marginBottom: 4 }}>
-        <div className="field"><label>{t('ခေါင်းစဉ် *')}</label><input className="input" value={form.title} onChange={(e) => set('title', e.target.value)} placeholder={t('ဥပမာ — မြေပုံ ဖွင့်နည်း')} /></div>
+        <TranslatableInput
+          field="title"
+          label={t('ခေါင်းစဉ်')}
+          required
+          value={form.title}
+          onChange={(v) => set('title', v)}
+          i18n={i18n}
+          onI18nChange={setI18n}
+          placeholder={t('ဥပမာ — မြေပုံ ဖွင့်နည်း')}
+        />
         <div className="row" style={{ gap: 10 }}>
           <div className="field" style={{ flex: 1 }}><label>{t('ကဏ္ဍ')}</label>
             <select className="input" value={form.category} onChange={(e) => set('category', e.target.value)}>
@@ -166,10 +182,17 @@ function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDele
         </div>
         <div className="text-xs muted" style={{ marginTop: 6 }}>{t('မရွေးပါက ခေါင်းစဉ်မှ အလိုအလျောက် ရွေးပေးပါသည်')}</div>
       </div>
-      <div className="field">
-        <label>{t('အသေးစိတ် ဖော်ပြချက်')}</label>
-        <textarea className="textarea" value={form.body} onChange={(e) => set('body', e.target.value)} placeholder={t('အသိပညာ စာသား…')} rows={5} />
-      </div>
+      <TranslatableInput
+        field="body"
+        label={t('အသေးစိတ် ဖော်ပြချက်')}
+        value={form.body}
+        onChange={(v) => set('body', v)}
+        i18n={i18n}
+        onI18nChange={setI18n}
+        multiline
+        rows={5}
+        placeholder={t('အသိပညာ စာသား…')}
+      />
       <div className="field" style={{ marginTop: 8 }}>
         <label>{t('📎 ဖိုင်များ')}</label>
 

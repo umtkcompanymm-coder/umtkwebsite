@@ -151,6 +151,19 @@ const isServerError = (status) => status >= 500 && status < 600;
 // လိုအပ်နိုင်သည် — 30s timeout ဖြင့်ဆို မကြာခဏ ဖြတ်ခံရပြီး ဒေါင်းလုဒ် မအောင်မြင်သောကြောင့် သီးခြား ပိုရှည်သော timeout သုံးသည်
 const PDF_TIMEOUT_MS = 120000; // 120s — PDF export / user manual
 
+// 🌐 Data i18n — website (public) တောင်းခံမှုတိုင်းတွင် လက်ရှိ ဘာသာစကား (?lang=) ပါသွားရန်။
+// Server က မြန်မာ မူရင်း ကော်လံများကို မထိဘဲ i18n JSONB ထဲက ဘာသာပြန် ပြသည်။
+// မြန်မာ (default) ဖြစ်လျှင် မထည့် — URL/cache key အတိုင်း ကျန်သည် (backward compatible)။
+const PUBLIC_API_RE = /^\/api\/public\//;   // regex (string literal မဟုတ် — api-sync guard က string သာ ရေတွက်သည်)
+function withLang(path) {
+  if (typeof path !== 'string' || !PUBLIC_API_RE.test(path)) return path;
+  if (/[?&]lang=/.test(path)) return path;
+  let lang = 'my';
+  try { lang = localStorage.getItem('site_lang') || 'my'; } catch { /* private mode */ }
+  if (!lang || lang === 'my') return path;
+  return `${path}${path.includes('?') ? '&' : '?'}lang=${encodeURIComponent(lang)}`;
+}
+
 async function request(path, options = {}) {
   // Offline ဆိုလျှင် အချိန်ကုန်စောင့်နေစရာမလို — ချက်ချင်း ပြန်အမှား
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -182,7 +195,7 @@ async function request(path, options = {}) {
     const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
     try {
       // credentials: 'include' — httpOnly session cookie (re_session) ကို တွဲပို့သည်
-      res = await fetch(path, { ...options, method, headers, credentials: 'include', signal: ctrl ? ctrl.signal : undefined });
+      res = await fetch(withLang(path), { ...options, method, headers, credentials: 'include', signal: ctrl ? ctrl.signal : undefined });
       lastErr = null;
       break;
     } catch (e) {

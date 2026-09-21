@@ -4,6 +4,8 @@ import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity, diffFields } from '../lib/audit.js';
 import { invalidatePublic } from '../lib/publicCache.js';
+// 🌐 Data i18n — FAQ မေးခွန်း/အဖြေ ဘာသာပြန် (မြန်မာ မူရင်း မထိ)
+import { normalizeI18nInput, pushI18nUpdate } from '../lib/i18n.js';
 
 const router = Router();
 router.use(requireAuth, requirePerm('chatbot.manage'));
@@ -12,7 +14,7 @@ const FIELDS = ['question', 'keywords', 'answer', 'sort_order', 'active'];
 
 router.get('/', async (req, res) => {
   const rows = await query(
-    `SELECT id, question, keywords, answer, sort_order, active, created_at, updated_at
+    `SELECT id, question, keywords, answer, sort_order, active, created_at, updated_at, i18n
      FROM chatbot_faqs ORDER BY sort_order ASC, id ASC`
   );
   res.json({ items: rows.rows });
@@ -50,9 +52,11 @@ router.put('/chips', async (req, res) => {
 router.post('/', async (req, res) => {
   const b = req.body || {};
   if (!b.question || !String(b.question).trim()) return res.status(400).json({ error: 'မေးခွန်း ထည့်ရပါမည်' });
+  // 🌐 ဘာသာပြန် (ပါလာမှ)
+  const tr = normalizeI18nInput(b.i18n, 'chatbot_faqs');
   const row = await q1(
-    `INSERT INTO chatbot_faqs (question, keywords, answer, sort_order, active, created_by, updated_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$6) RETURNING *`,
+    `INSERT INTO chatbot_faqs (question, keywords, answer, sort_order, active, created_by, updated_by, i18n)
+     VALUES ($1,$2,$3,$4,$5,$6,$6,$7::jsonb) RETURNING *`,
     [
       String(b.question).trim(),
       String(b.keywords || '').trim(),
@@ -60,6 +64,7 @@ router.post('/', async (req, res) => {
       Math.max(0, parseInt(b.sort_order, 10) || 0),
       b.active !== false,
       req.user.id,
+      tr.ok ? tr.value : '{}',
     ]
   );
   await logActivity(req.user, 'create_chatbot_faq', 'chatbot_faq', row.id, { question: row.question });
@@ -81,6 +86,8 @@ router.put('/:id', async (req, res) => {
     else if (f === 'active') { params.push(b[f] !== false); sets.push(`active = $${params.length}`); }
     else { params.push(String(b[f] ?? '')); sets.push(`${f} = $${params.length}`); }
   }
+  // 🌐 ဘာသာပြန် — b.i18n ပါလာမှသာ ထိ
+  pushI18nUpdate(sets, params, b.i18n, 'chatbot_faqs');
   if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
   sets.push(`updated_at = now()`, `updated_by = $${params.length + 1}`);
   params.push(req.user.id);

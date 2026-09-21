@@ -2,7 +2,7 @@ import { useEffect, useState, useRef } from 'react';
 import { NavLink, Outlet, Link, useLocation } from 'react-router-dom';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { useLang } from '../../context/LangContext.jsx';
+import { useLang, LANGS } from '../../context/LangContext.jsx';
 import SocialLinks from '../../components/SocialLinks.jsx';
 import ThemeBar from '../../components/ThemeBar.jsx';
 import AIChatWidget from '../../components/AIChatWidget.jsx';
@@ -129,12 +129,12 @@ export default function SiteLayout() {
             {/* text node တစ်ခုတည်း — server prerender (home-shell-parts.js) နှင့် hydration ယှဉ်ရန် */}
             <span className="mobile-lang-label"><IconGlobe aria-hidden="true" /> {t('ဘာသာစကား')}</span>
             <div className="mobile-lang-toggle" role="group" aria-label={t('ဘာသာစကား')}>
-              <button type="button" className={lang === 'my' ? 'on' : ''}
-                aria-pressed={lang === 'my'}
-                onClick={() => setLang('my')}>မြန်မာ</button>
-              <button type="button" className={lang === 'en' ? 'on' : ''}
-                aria-pressed={lang === 'en'}
-                onClick={() => setLang('en')}>English</button>
+              {/* ဘာသာစကား ၃ မျိုး — LANGS စာရင်းမှ ဆွဲသည် (server shell mirror: home-shell-parts.js) */}
+              {LANGS.map((l) => (
+                <button key={l.code} type="button" className={lang === l.code ? 'on' : ''}
+                  aria-pressed={lang === l.code}
+                  onClick={() => setLang(l.code)}>{l.label}</button>
+              ))}
             </div>
           </div>
         </div>
@@ -187,17 +187,14 @@ export default function SiteLayout() {
             </div>
           </div>
           <div>
-            <h2><IconGlobe aria-hidden="true" /> {lang === 'my' ? 'Language' : 'ဘာသာစကား'}</h2>
-            <div className="lang-switch-row">
-              <span className={`lang-label ${lang === 'my' ? 'on' : ''}`}>မြန်မာ</span>
-              <button type="button" role="switch" aria-checked={lang === 'en'}
-                className={`lang-switch ${lang === 'en' ? 'on' : ''}`}
-                aria-label={lang === 'my' ? 'Switch to English' : 'မြန်မာဘာသာသို့ ပြောင်းရန်'}
-                title={lang === 'my' ? 'Switch to English' : 'မြန်မာဘာသာသို့ ပြောင်းရန်'}
-                onClick={() => setLang(lang === 'my' ? 'en' : 'my')}>
-                <span className="lang-switch-knob" />
-              </button>
-              <span className={`lang-label ${lang === 'en' ? 'on' : ''}`}>English</span>
+            <h2><IconGlobe aria-hidden="true" /> {lang === 'my' ? 'Language' : t('ဘာသာစကား')}</h2>
+            {/* ဘာသာစကား ၃ မျိုး — switch (၂ လုံး) အစား segmented buttons */}
+            <div className="lang-seg" role="group" aria-label={t('ဘာသာစကား')}>
+              {LANGS.map((l) => (
+                <button key={l.code} type="button" className={lang === l.code ? 'on' : ''}
+                  aria-pressed={lang === l.code}
+                  onClick={() => setLang(l.code)}>{l.label}</button>
+              ))}
             </div>
           </div>
           <div>

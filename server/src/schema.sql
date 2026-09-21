@@ -811,3 +811,17 @@ CREATE INDEX IF NOT EXISTS idx_device_tokens_expiry ON device_tokens(expires_at)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_logo TEXT DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_logo_data TEXT DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_logo_mime TEXT DEFAULT '';
+
+-- ============================================================
+-- 021 — Content i18n (English / 中文 ဘာသာပြန်)
+-- မူရင်း ကော်လံများ (title/description/…) = မြန်မာ မူရင်း (မထိ) · ဘာသာပြန်များ = i18n JSONB
+--   { "en": { "title": "…" }, "zh": { "title": "…" } }
+-- (server/src/lib/i18n.js — sanitize/localize · migration 021_content_i18n)
+-- ============================================================
+ALTER TABLE properties ADD COLUMN IF NOT EXISTS i18n JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE knowledge ADD COLUMN IF NOT EXISTS i18n JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE announcements ADD COLUMN IF NOT EXISTS i18n JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE testimonials ADD COLUMN IF NOT EXISTS i18n JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE chatbot_faqs ADD COLUMN IF NOT EXISTS i18n JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE plans ADD COLUMN IF NOT EXISTS i18n JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS i18n JSONB NOT NULL DEFAULT '{}'::jsonb;

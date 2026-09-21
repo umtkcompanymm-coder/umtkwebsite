@@ -18,6 +18,8 @@ import UploadProgress from '../../components/UploadProgress.jsx';
 import { IconUpload } from '../../components/Icons.jsx';
 import { myanmarOnly } from '../../lib/myanmarText.js';
 import MoneyInput from '../../components/MoneyInput.jsx';
+// 🌐 ဘာသာပြန် အကွက် (မြန်မာ မူရင်း / English / 中文 tab) — မြန်မာ မထိဘဲ en/zh ဖည့်ရန်
+import TranslatableInput from '../../components/TranslatableInput.jsx';
 
 const EMPTY = {
   title: '', type: 'land', status: 'available', purpose: 'sale',
@@ -72,6 +74,8 @@ export default function PropertyForm({ initial = null, importMode = false, impor
     return i > 0 ? { key: t.slice(0, i).trim(), label: t.slice(i + 1).trim() || t } : { key: t, label: TYPE_LABELS[t] || t };
   });
   const [form, setForm] = useState(initial ? { ...EMPTY, ...initial } : EMPTY);
+  // 🌐 ဘာသာပြန် (i18n JSONB) — { en: { title: '…' }, zh: { … } } · မြန်မာ မူရင်း ကော်လံများ မထိ
+  const [i18n, setI18n] = useState({});
   // 📥 Social Post Import — parser ကနေ ကူးလာတဲ့ fields ဖြင့် အလိုအလျောက် ဖြည့်သည် (prop မပါလျှင် route state ကြည့်)
   const location = useLocation();
   useEffect(() => {
@@ -268,6 +272,8 @@ export default function PropertyForm({ initial = null, importMode = false, impor
           agent_name: p.agent_name || '', agent_phone: p.agent_phone || '', agent_phone2: p.agent_phone2 || '',
           tags: p.tags || [], features: p.features && typeof p.features === 'object' && !Array.isArray(p.features) ? p.features : {},
         });
+        // 🌐 ဘာသာပြန် (en/zh) — ဖောင်တွင် tab များဖြင့် ပြသရန်
+        setI18n(p.i18n && typeof p.i18n === 'object' && !Array.isArray(p.i18n) ? p.i18n : {});
         setPolygon(p.polygon || null);
         setMarker(p.latitude && p.longitude ? [Number(p.latitude), Number(p.longitude)] : null);
         setMediaList(res.media || []);
@@ -299,6 +305,8 @@ export default function PropertyForm({ initial = null, importMode = false, impor
     const pend = pendingNewOpts();
     return {
       ...form,
+      // 🌐 English/中文 ဘာသာပြန် (i18n JSONB) — မြန်မာ မူရင်း ကော်လံများ မထိ
+      ...(Object.keys(i18n).length ? { i18n } : {}),
       ...pend,
       ...Object.fromEntries(Object.entries(pend).map(([k, v]) => [`new_${k}`, v])),
       polygon: polygon || null,
@@ -571,6 +579,7 @@ export default function PropertyForm({ initial = null, importMode = false, impor
         ...Object.fromEntries(Object.entries(pend).map(([k, v]) => [`new_${k}`, v])),
         // အကျိုးဆောင်သစ် — server မှ စာရင်းထည့်ပြီး agent_name/agent_phone ဖြည့်ပေးမည်
         ...(addingAgent ? { new_agent_name: newAgent.name.trim(), new_agent_phone: newAgent.phone.trim() } : {}),
+        ...(Object.keys(i18n).length ? { i18n } : {}),
         reset_last_update: reset,
         polygon: polygon || null,
         latitude: marker ? marker[0] : form.latitude || null,
@@ -708,10 +717,16 @@ export default function PropertyForm({ initial = null, importMode = false, impor
               )}
               </>))}
               <div className="grid grid-2 grid-stack">
-                <div className="field">
-                  <label>{t('ခေါင်းစဉ်')} *</label>
-                  <input className="input" value={form.title} onChange={(e) => set('title', e.target.value)} placeholder={t('ဥပမာ — ဗဟန်းမြို့နယ် မြေကွက် အရောင်း')} />
-                </div>
+                <TranslatableInput
+                  field="title"
+                  label={t('ခေါင်းစဉ်')}
+                  required
+                  value={form.title}
+                  onChange={(v) => set('title', v)}
+                  i18n={i18n}
+                  onI18nChange={setI18n}
+                  placeholder={t('ဥပမာ — ဗဟန်းမြို့နယ် မြေကွက် အရောင်း')}
+                />
                 <div className="field">
                   <label>{t('အမျိုးအစား')}</label>
                   <SearchableSelect
@@ -999,23 +1014,40 @@ export default function PropertyForm({ initial = null, importMode = false, impor
                   )}
                 </div>
               </div>
-              <div className="field">
-                <label>{t('လိပ်စာ')}</label>
-                <input className="input" value={form.address} onChange={(e) => set('address', e.target.value)} aria-label={t('လိပ်စာ')} />
-              </div>
+              <TranslatableInput
+                field="address"
+                label={t('လိပ်စာ')}
+                value={form.address}
+                onChange={(v) => set('address', v)}
+                i18n={i18n}
+                onI18nChange={setI18n}
+                inputProps={{ 'aria-label': t('လိပ်စာ') }}
+              />
               </>))}
               {secWrap('desc', '📝', t('ဖော်ပြချက်'), (
-              <div className="field">
-                <label>{t('ဖော်ပြချက်')}</label>
+              <div>
                 {!isPortal && (
-                <button type="button" className="btn btn-outline btn-sm" style={{ marginLeft: 8, verticalAlign: 'middle' }}
-                  onClick={genDescription} disabled={genDesc} title={t('လက်ရှိ အချက်အလက်များမှ မြန်မာလို ကြော်ငြာစာသား အလိုအလျောက် ရေးပေးသည်')}>
-                  {genDesc ? '…' : '✨ ဖော်ပြချက် auto-generate'}
-                </button>
+                <div style={{ marginBottom: 6 }}>
+                  <button type="button" className="btn btn-outline btn-sm"
+                    onClick={genDescription} disabled={genDesc} title={t('လက်ရှိ အချက်အလက်များမှ မြန်မာလို ကြော်ငြာစာသား အလိုအလျောက် ရေးပေးသည်')}>
+                    {genDesc ? '…' : '✨ ဖော်ပြချက် auto-generate'}
+                  </button>
+                </div>
                 )}
-                <textarea className="textarea" value={form.description} onChange={(e) => set('description', e.target.value)} placeholder={t('အိမ်ခြံမြေ အကြောင်း အသေးစိတ် ရေးပါ')} />
+                <TranslatableInput
+                  field="description"
+                  label={t('ဖော်ပြချက်')}
+                  value={form.description}
+                  onChange={(v) => set('description', v)}
+                  i18n={i18n}
+                  onI18nChange={setI18n}
+                  multiline
+                  rows={6}
+                  placeholder={t('အိမ်ခြံမြေ အကြောင်း အသေးစိတ် ရေးပါ')}
+                />
               </div>
               ))}
+
               <div className="field">
                 <label>{t('Tags (Key Search အတွက်)')}</label>
                 <input className="input" value={form.tags.join(', ')}

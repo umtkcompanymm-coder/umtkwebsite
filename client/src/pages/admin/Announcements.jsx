@@ -7,6 +7,8 @@ import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { mergeDropdowns, placementLabel, PLACEMENT_PRESETS } from '../../components/Labels.jsx';
 import ListEditor from '../../components/ListEditor.jsx';
+// 🌐 ဘာသာပြန် အကွက် (မြန်မာ မူရင်း / English / 中文 tab)
+import TranslatableInput from '../../components/TranslatableInput.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
 import { IconPlus, IconEdit, IconTrash, IconTag } from '../../components/Icons.jsx';
@@ -177,10 +179,13 @@ function AnnouncementFormModal({ open, onClose, editing, placements, onSaved }) 
   const fileRef = useRef(null);
   const videoRef = useRef(null);
   const [form, setForm] = useState({ title: '', message: '', link: '', image: '', video: '', placement: 'banner', sort_order: 1, active: true });
+  // 🌐 English/中文 ဘာသာပြန် (i18n JSONB) — မြန်မာ မူရင်း ကော်လံများ မထိ
+  const [i18n, setI18n] = useState({});
   useEffect(() => {
     if (open) setForm(editing
       ? { title: editing.title, message: editing.message || '', link: editing.link || '', image: editing.image || '', video: editing.video || '', placement: editing.placement || 'banner', sort_order: editing.sort_order ?? 1, active: editing.active }
       : { title: '', message: '', link: '', image: '', video: '', placement: 'banner', sort_order: 1, active: true });
+    if (open) setI18n(editing?.i18n && typeof editing.i18n === 'object' && !Array.isArray(editing.i18n) ? editing.i18n : {});
   }, [open, editing]);
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
@@ -208,8 +213,10 @@ function AnnouncementFormModal({ open, onClose, editing, placements, onSaved }) 
   const submit = async () => {
     if (!form.title.trim()) { toast('ခေါင်းစဉ် ထည့်ပါ', 'warning'); return; }
     try {
-      if (editing) await api.put(`/api/announcements/${editing.id}`, form);
-      else await api.post('/api/announcements', form);
+      // 🌐 ဘာသာပြန် ဖြည့်ထားလျှင် ပါပို့ — မဖြည့်လျှင် မပို့ (အဟောင်း အတိုင်း ကျန်)
+      const payload = Object.keys(i18n).length ? { ...form, i18n } : form;
+      if (editing) await api.put(`/api/announcements/${editing.id}`, payload);
+      else await api.post('/api/announcements', payload);
       toast(editing ? t('ပြင်ဆင်ပြီးပါပြီ') : t('ထည့်ပြီးပါပြီ — Website တွင် ချက်ချင်း ပေါ်ပါမည်'));
       onSaved();
     } catch (e) { toast(e.message, 'error'); }
@@ -219,7 +226,16 @@ function AnnouncementFormModal({ open, onClose, editing, placements, onSaved }) 
     <Modal open={open} onClose={onClose} title={editing ? t('ကြော်ငြာ/သတင်း ပြင်ဆင်ရန်') : t('ကြော်ငြာ/သတင်း အသစ်')} size="lg"
       footer={<div className="row"><button className="btn btn-ghost" onClick={onClose}>{t('ပိတ်မည်')}</button><button className="btn btn-primary" onClick={submit}>{t('သိမ်းမည်')}</button></div>}>
       <div className="grid grid-2">
-        <div className="field"><label>{t('ခေါင်းစဉ် *')}</label><input className="input" value={form.title} onChange={(e) => set('title', e.target.value)} placeholder={t("ဥပမာ — အိမ်ခြံမြေအသစ်များ တင်ပြီးပါပြီ")} /></div>
+        <TranslatableInput
+          field="title"
+          label={t('ခေါင်းစဉ်')}
+          required
+          value={form.title}
+          onChange={(v) => set('title', v)}
+          i18n={i18n}
+          onI18nChange={setI18n}
+          placeholder={t("ဥပမာ — အိမ်ခြံမြေအသစ်များ တင်ပြီးပါပြီ")}
+        />
         <div className="field"><label>{t('နေရာ (Placement)')}</label>
           <SearchableSelect options={(placements && placements.length ? placements : [t('banner:ပင်မစာမျက်နှာ Banner (slider)'), t('news:သတင်းကဏ္ဍ (ကတ်ပုံစံ)')]).map((p) => {
             const key = String(p).split(':')[0];
@@ -228,7 +244,17 @@ function AnnouncementFormModal({ open, onClose, editing, placements, onSaved }) 
           })} value={form.placement} onChange={(v) => set('placement', v)} placeholder={t("နေရာ")} />
           <div className="hint">{t('နေရာစာရင်းကို အောက်ရှိ "နေရာစာရင်းများ (Placement)" မှ စိတ်ကြိုက် ထပ်ထည့်နိုင်သည်')}</div>
         </div>
-        <div className="field"><label>{t('အသေးစိတ် ဖော်ပြချက်')}</label><textarea className="textarea" value={form.message} onChange={(e) => set('message', e.target.value)} placeholder={t("Website မှာ ပြမည့် အကြောင်းအရာ…")} /></div>
+        <TranslatableInput
+          field="message"
+          label={t('အသေးစိတ် ဖော်ပြချက်')}
+          value={form.message}
+          onChange={(v) => set('message', v)}
+          i18n={i18n}
+          onI18nChange={setI18n}
+          multiline
+          rows={4}
+          placeholder={t("Website မှာ ပြမည့် အကြောင်းအရာ…")}
+        />
         <div className="field"><label>{t('လင့် (Link)')}<span className="text-xs muted">{t('— နှိပ်ရင် သွားမည့်နေရာ')}</span></label>
           <input className="input" value={form.link} onChange={(e) => set('link', e.target.value)} placeholder={t("ဥပမာ — /properties သို့မဟုတ် https://…")} />
         </div>

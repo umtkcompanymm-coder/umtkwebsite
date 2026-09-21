@@ -4,6 +4,8 @@ import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity, diffFields } from '../lib/audit.js';
 import { invalidatePublic } from '../lib/publicCache.js';
+// 🌐 Data i18n — မြန်မာ မူရင်း မထိဘဲ English/中文 ဘာသာပြန် သိမ်း
+import { normalizeI18nInput, pushI18nUpdate } from '../lib/i18n.js';
 import { upload, UPLOAD_DIR, fixMojibake, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import fs from 'fs';
 import path from 'path';
@@ -14,8 +16,9 @@ router.use(requireAuth, requirePerm('knowledge.manage'));
 const FIELDS = ['title', 'body', 'sort_order', 'active', 'category', 'pinned', 'cover_emoji', 'cover_color'];
 
 router.get('/', async (req, res) => {
+  // i18n ကို ပါ ပြန် — admin UI က ဘာသာပြန် tab များတွင် ပြရန်
   const rows = await query(
-    `SELECT id, title, body, sort_order, active, category, pinned, cover_emoji, cover_color, views, created_at, updated_at
+    `SELECT id, title, body, sort_order, active, category, pinned, cover_emoji, cover_color, views, created_at, updated_at, i18n
      FROM knowledge ORDER BY pinned DESC, created_at DESC, id DESC`
   );
   res.json({ items: rows.rows });
@@ -24,10 +27,12 @@ router.get('/', async (req, res) => {
 router.post('/', async (req, res) => {
   const b = req.body || {};
   if (!b.title || !String(b.title).trim()) return res.status(400).json({ error: 'ခေါင်းစဉ် ထည့်ရပါမည်' });
+  // 🌐 ဘာသာပြန် (ပါလာမှ) — မြန်မာ မူရင်း ကော်လံများနှင့် သီးသန့်
+  const tr = normalizeI18nInput(b.i18n, 'knowledge');
   const row = await q1(
-    `INSERT INTO knowledge (title, body, sort_order, active, category, pinned, cover_emoji, cover_color, created_by, updated_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) RETURNING *`,
-    [String(b.title).trim(), b.body || '', Math.max(0, parseInt(b.sort_order, 10) || 0), b.active !== false, String(b.category || '').trim(), b.pinned === true, String(b.cover_emoji || '').trim().slice(0, 8), String(b.cover_color || '').trim().slice(0, 16), req.user.id]
+    `INSERT INTO knowledge (title, body, sort_order, active, category, pinned, cover_emoji, cover_color, created_by, updated_by, i18n)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10::jsonb) RETURNING *`,
+    [String(b.title).trim(), b.body || '', Math.max(0, parseInt(b.sort_order, 10) || 0), b.active !== false, String(b.category || '').trim(), b.pinned === true, String(b.cover_emoji || '').trim().slice(0, 8), String(b.cover_color || '').trim().slice(0, 16), req.user.id, tr.ok ? tr.value : '{}']
   );
   await logActivity(req.user, 'create_knowledge', 'knowledge', row.id, { title: row.title });
   invalidatePublic('knowledge'); // website Knowledge page cache ကို ချက်ချင်း သက်တမ်းတိုး
@@ -46,6 +51,8 @@ router.put('/:id', async (req, res) => {
     else if (f === 'pinned') { params.push(b[f] === true); sets.push(`pinned = $${params.length}`); }
     else { params.push(String(b[f] ?? '')); sets.push(`${f} = $${params.length}`); }
   }
+  // 🌐 ဘာသာပြန် — b.i18n ပါလာမှသာ ထိ (မပါလျှင် အဟောင်း အတိုင်း ကျန်)
+  pushI18nUpdate(sets, params, b.i18n, 'knowledge');
   if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
   sets.push(`updated_at = now()`, `updated_by = $${params.length + 1}`);
   params.push(req.user.id);

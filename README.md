@@ -2,6 +2,8 @@
 
 အိမ်၊ ခြံ၊ မြေ အကျိုးဆောင် လုပ်ငန်းများအတွက် အပြည့်အစုံ Web App — Admin (Webapp) နှင့် Customer Website နှစ်ခုလုံး ပါဝင်သည်။
 
+> 📘 **စတင် run ရန် · feature ထည့်ရန် · test/deploy လုပ်ရန် — အဆင့်လိုက် လမ်းညွှန်: [`docs/PROJECT-GUIDE.md`](docs/PROJECT-GUIDE.md)**
+
 ---
 
 ## ✨ အဓိက လုပ်ဆောင်ချက်များ
@@ -20,13 +22,13 @@
 | 🌐 **Website (Customer View)** | အိမ်ခြံမြေစာရင်း ရှာဖွေ/စစ်ထုတ် · မြေပုံ · ကြော်ငြာ/သတင်း · ဆက်သွယ်ရန် (WhatsApp/Viber/Telegram/Gmail) · EN/MM ဘာသာပြန် · Dark Mode · PWA (ဖုန်းမှာ App လိုထည့်လို့ရ) |
 | 🤖 **AI လက်ထောက် / Chatbot** | Admin AI page (FAQ / ဈေးခန့်မှန်း) · Website chatbot — မေးလေ့ရှိမေးခွန်း (FAQ) CRUD · EN/MM အဖြေ · enable/disable · enabled FAQ များကို အရင်ဆုံး သုံး၍ ဖြေသည် |
 | ⚙️ **Administration** | Company Logo/အမည် · Theme အရောင် · Font (Pyidaungsu) · Website အကျယ် · Unit စာရင်းများ · မြို့နယ်/ရပ်ကွက်စာရင်း · အကျိုးဆောင်များ · Backup & Restore |
-| 🧪 **Automated Test** | `server/test` — node:test API/security tests (လက်ရှိ 273 tests — Auth / Permission / Properties CRUD / Upload Security / CSRF / Excel / Backup / Cloud / Views / Knowledge / env-override) |
+| 🧪 **Automated Test** | `server/test` — node:test API/security tests (လက်ရှိ 332 tests — Auth / Permission / Properties CRUD / Upload Security / CSRF / Excel / Backup / Cloud / Views / Knowledge / env-override) |
 
 ---
 
 ## 🛠️ Tech Stack
 
-- **Frontend:** React 18 · Vite 5 · React Router 6 · Leaflet (မြေပုံ) · Recharts (ဇယား) · Turf.js (ဧရိယာတွက်)
+- **Frontend:** React 18 · Vite 7 · React Router 7 · Leaflet (မြေပုံ) · Recharts (ဇယား) · Turf.js (ဧရိယာတွက်)
 - **Backend:** Node.js · Express 4 · PostgreSQL (pg) · JWT (jsonwebtoken) · bcryptjs · multer (file upload) · nodemailer (SMTP) · Puppeteer/Chromium (PDF — မြန်မာစာ မှန်ကန်စွာ ပုံဖော်ရန်) · exceljs (Excel import/export) · sharp (image/watermark/favicon) · pdf-lib/pdfkit (PDF) · megajs (MEGA cloud backup) · ioredis (optional — multi-instance rate limit)
 - **Telegram OTP:** Bot token သိမ်းချိန်တွင် Telegram `getMe` ဖြင့် `@username` အလိုအလျောက်ဖြည့်ပြီး bot အသစ်အတွက် webhook မှတ်ပုံတင်သည်။ User တစ်ဦးချင်းစီသည် Telegram ထဲတွင် bot ကိုဖွင့်၍ `/start` နှိပ်ပြီးမှ account link ချိတ်နိုင်သည်။
 - **2FA:** node:crypto TOTP (RFC 6238) — ပြင်ပ package မလို
@@ -41,26 +43,30 @@
 │   ├── src/
 │   │   ├── pages/admin/    # Admin Webapp စာမျက်နှာများ
 │   │   ├── pages/public/   # Customer Website စာမျက်နှာများ
+│   │   ├── pages/portal/   # Agent Portal
 │   │   ├── components/     # ပြန်သုံးနိုင်သော component များ
 │   │   ├── context/        # Auth / Settings / Lang state
-│   │   └── styles/         # CSS (base / admin / site)
+│   │   └── styles/         # CSS (base / admin / site / map)
 │   └── public/             # icons, manifest, sw.js (PWA)
-└── server/                 # Backend (Node + Express)
-    ├── src/
-    │   ├── index.js        # Express app ဝင်ပေါက်
-    │   ├── setup.js        # DB ဖန်တီး + schema + admin seed
-    │   ├── seed.js         # Sample data
-    │   ├── schema.sql      # PostgreSQL schema (canonical — single schema source · drift guard: test/schema-sync.test.js)
-    │   ├── migrations/     # versioned schema migrations (npm run migrate)
-    │   ├── routes/         # API route modules (23 ခု)
-    │   ├── lib/            # totp / mail / rateLimit / permissions / pdf / cloudBackup / publicCache / brotli-static
-    │   └── middleware/
-    ├── test/               # node:test API tests (npm test)
-    ├── tests/              # Playwright browser/a11y checks (npm run test:a11y)
-    ├── scripts/            # lh-median / export-boundaries / gen-test-report စသည်
-    ├── assets/             # PDF fonts (Pyidaungsu) စသည်
-    ├── uploads/            # Media files (photo/video/document) — gitignore
-    └── .env                # Server config — gitignore (secret!)
+├── server/                 # Backend (Node + Express)
+│   ├── src/
+│   │   ├── index.js        # Express app ဝင်ပေါက်
+│   │   ├── setup.js        # DB ဖန်တီး + schema + admin seed
+│   │   ├── seed.js         # Sample data
+│   │   ├── schema.sql      # PostgreSQL schema (canonical — single schema source · drift guard: test/schema-sync.test.js)
+│   │   ├── migrations/     # versioned schema migrations (npm run migrate)
+│   │   ├── routes/         # API route modules (28 ခု)
+│   │   ├── lib/            # totp / mail / rateLimit / permissions / pdf / cloudBackup / publicCache / brotli-static
+│   │   └── middleware/
+│   ├── test/               # node:test API tests (npm test)
+│   ├── tests/              # Playwright browser/a11y checks (npm run test:a11y)
+│   ├── scripts/            # lh-median / export-boundaries / gen-test-report စသည်
+│   ├── assets/             # PDF fonts (Pyidaungsu) စသည်
+│   ├── uploads/            # Media files (photo/video/document) — gitignore
+│   └── .env                # Server config — gitignore (secret!)
+├── shared/                 # server + client နှစ်ဖက်လုံး သုံးသည့် Zod schema · permission catalog
+├── docs/                   # စာတမ်းများ — step by step လမ်းညွှန်: docs/PROJECT-GUIDE.md
+└── deploy/                 # VPS setup · update bundle · nginx config
 ```
 
 ---
@@ -69,14 +75,16 @@
 
 ### အရင်ဆုံး လိုအပ်ချက်များ
 
-- **Node.js** ≥ 18 (Node 20+ အကြံပြု) — server/client `package.json` တွင် `engines` ဖြင့် သတ်မှတ်ထားပြီး npm install ကိုယ်တိုင် စစ်ပေးသည်
+- **Node.js** ≥ 22.22 (Node 24 LTS အကြံပြု — CI နှင့် `.nvmrc` က 24) —
+  အနိမ့်ဆုံး အဆင့်ကို dependency များက ဆုံးဖြတ်သည်: client `jsdom 30` ≥ 22.22 · server `puppeteer 25` ≥ 22.12 · `vite 7` ≥ 20.19/22.12
+  (Node 18/20 ဖြင့် `npm test` run လျှင် vitest worker crash ဖြစ်သည်)။ server/client `package.json` တွင် `engines` ဖြင့် သတ်မှတ်ထားပြီး npm install ကိုယ်တိုင် စစ်ပေးသည် — nvm သုံးလျှင် repo root တွင် `nvm use` ဖြင့် `.nvmrc` အတိုင်း ရွေးပါ
 - **PostgreSQL** ≥ 13 — [postgresql.org](https://www.postgresql.org/download/) မှ ဒေါင်းလုဒ်ဆွဲပြီး install လုပ်ပါ (password မှတ်ထားပါ)
 
 ### အဆင့် ၁ — Repository ကို ရယူပါ
 
 ```bash
-git clone https://github.com/heinzawkomhzk-glitch/umtkrealestate.git
-cd umtkrealestate
+git clone https://github.com/heinzawkoservice/umtknewapp.git
+cd umtknewapp
 ```
 
 ### အဆင့် ၂ — Repo-root + Server setup
@@ -120,9 +128,9 @@ npm run dev        # Website on http://localhost:5173 (API ကို proxy လ�
 
 ```bash
 cd server
-npm test        # API tests (လက်ရှိ 273) — သီးခြား realestate_test DB တွင် run (production မထိ)
+npm test        # API tests (လက်ရှိ 332) — သီးခြား realestate_test DB တွင် run (production မထိ)
 cd ../client
-npm test        # UI/unit tests (85)
+npm test        # UI/unit tests (လက်ရှိ 259)
 ```
 
 | Suite | စမ်းသပ်မှု |
@@ -165,7 +173,7 @@ sudo -u postgres createuser --pwprompt reuser
 sudo -u postgres createdb -O reuser realestate
 
 # 2) App ထည့်
-git clone https://github.com/heinzawkomhzk-glitch/umtkrealestate.git /opt/realestate
+git clone https://github.com/heinzawkoservice/umtknewapp.git /opt/realestate
 cd /opt/realestate/server && cp .env.example .env   # အထက်ပါအတိုင်း ပြင်ပါ
 npm install && npm run setup && npm run seed
 
@@ -279,7 +287,7 @@ Deploy ဘက်တွင် ပြင်သင့်သည်:
 | Login rate limit ပိတ်သွားသည် ("များလွန်းသည်") | Password ၃ ကြိမ်မှားလျှင် ၁ မိနစ်၊ ထပ်မံမှားယွင်းမှုများတွင် ၅ မိနစ် → ၁၅ မိနစ် → ၁ နာရီ → အများဆုံး ၁ ရက်အထိ lock ဖြစ်နိုင်သည် · nginx နောက်ကွယ်ဆို `TRUST_PROXY=true` ထည့်ထားကြောင်း စစ်ပါ |
 | Port 3001/5173 နေရာယူထားသည် | `netstat -ano | grep :3001` ဖြင့် စစ်ပြီး process ကို ပိတ်ပါ၊ သို့မဟုတ် `.env` မှာ `PORT` ပြောင်းပါ |
 | Browser မှာ CORS error | `server/.env` → `SITE_URL` / `SITE_URLS` ထဲ ကိုယ့် origin (https://...) ထည့်ပါ |
-| Node version error (npm install မှာ engines warning) | Node ≥ 18 ထည့်ပါ (server/client package.json တွင် `engines` ဖြင့် သတ်မှတ်ထားသည်) |
+| Node version error (npm install မှာ engines warning) | Node ≥ 22.22 တင်ပါ (Node 24 LTS အကြံပြု — server/client package.json တွင် `engines` ဖြင့် သတ်မှတ်ထားသည် · `nvm use` က `.nvmrc` ကို ဖတ်သည်) |
 
 ---
 
@@ -291,11 +299,12 @@ Deploy ဘက်တွင် ပြင်သင့်သည်:
 2. **DB:** `npm install && npx puppeteer browsers install chrome && npm run setup && npm run seed`
 3. **Server:** `npm start` (http://localhost:3001) · **Client:** `cd ../client && npm install && npm run dev` (http://localhost:5173)
 4. **Login:** `admin` / `admin123` (ပထမဆုံး login ပြီး password ချက်ချင်း ပြောင်းပါ)
-5. **Test:** `cd server && npm test` (273 API/security tests) · `cd client && npm test` (85 UI tests) · `cd server && npm run test:a11y` (public browser accessibility checks) — production data မထိ၊ သီးခြား `realestate_test` DB တွင် run
+5. **Test:** `cd server && npm test` (332 API/security tests) · `cd client && npm test` (259 UI tests) · `cd server && npm run test:a11y` (public browser accessibility checks) — production data မထိ၊ သီးခြား `realestate_test` DB တွင် run
 
 **အရေးကြီးသော သိထားရမည့်အချက်များ:**
 
-- ဘာသာစကား — code/comments များသည် **မြန်မာ + English** ရောထွေးရေးထားသည် (UI strings ကို `t('...')` ဖြင့် client/src/context/LangContext.jsx တွင် ဘာသာပြန်)။
+- ဘာသာစကား — code/comments များသည် **မြန်မာ + English** ရောထွေးရေးထားသည် (UI strings ကို `t('...')` ဖြင့် client/src/context/LangContext.jsx တွင် ဘာသာပြန် ပြီး `lang-en.js` / `lang-zh.js` မှ ဆွဲသည်)။
+- **Data ဘာသာပြန်** — အိမ်ခြံမြေ/အသိပညာ/ကြေညာချက် စသည့် DB content များကို English/中文 ဖြည့်နိုင်သည် (`i18n` JSONB) — **မြန်မာ မူရင်း ကော်လံများကို လုံးဝ မထိ** (Admin ဖောင်တွင် 🇲🇲/🇬🇧/🇨🇳 tab ဖြင့် · အသေးစိတ် `docs/PROJECT-GUIDE.md` အပိုင်း ၅.၁)။
 - ဖိုင်တည်ဆောက်ပုံ — `client/src/pages/admin` (Admin) · `client/src/pages/public` (Website) · `server/src/routes` (API) · `server/src/schema.sql` (DB) · `server/src/lib` (core logic)။
 - **CSS:** `client/src/styles/` — base.css (shared) · admin.css (Admin) · site.css (Website) · map.css (Leaflet) — dark mode ကို `dark-mode` class ဖြင့် ထိန်းသည်။
 - **PDF/မြန်မာစာ:** PDF အကုန်လုံး headless Chromium + Pyidaungsu font ဖြင့် — `server/uploads` ကို မဖျက်ပါနှင့် (media ဖိုင်များ)။

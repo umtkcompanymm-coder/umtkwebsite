@@ -16,6 +16,8 @@ import { resetMegaCache, cloudConfig, testMega } from '../lib/cloudBackup.js';
 import { sendServerError } from '../lib/httpError.js';
 import { optimizeLogo } from '../lib/images.js';
 import { shortCache, invalidatePublic } from '../lib/publicCache.js';
+// 🌐 Data i18n — ကုမ္ပဏီ အချက်အလက် (company_name/about/address…) ဘာသာပြန်
+import { sanitizeI18n, TRANSLATABLE } from '../lib/i18n.js';
 // 🔐 M-5 — secrets encryption-at-rest (settings table)
 import { encryptSecret, decryptSecretsInPlace, SECRET_KEYS } from '../lib/secretCrypto.js';
 
@@ -216,6 +218,10 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
   for (const k of ['smtp_pass', 'mail_api_key']) {
     if (body[k] === CLEAR_SENTINEL) body[k] = '';
   }
+  // 🌐 Data i18n — settings key တစ်ခုစီ၏ ဘာသာပြန် ({ key: { en:{value}, zh:{value} } })။
+  // settings key အနေဖြင့် မသိမ်းမိစေရန် body မှ ဖြုတ်ပြီး သီးသန့် UPDATE လုပ်သည် (မြန်မာ value ကော်လံ မထိ)။
+  const i18nBody = body.i18n && typeof body.i18n === 'object' && !Array.isArray(body.i18n) ? body.i18n : null;
+  delete body.i18n;
   // code_prefix ပြောင်းလျှင် — ရှိပြီးသား အိမ်ခြံမြေကုဒ်များကိုပါ လိုက်ပြောင်းပေး
   // (auto-format ကုဒ် "PREFIX-0001" ပုံစံများကို ပြောင်းသည် — Excel မှ စိတ်ကြိုက်ရိုက်ထည့်ထားသော ကုဒ်များကို မထိ)
   // NOTE: သိမ်းခြင်း (အောက်က for loop) မတိုင်မီ old prefix ကို ဖတ်ရမည်
@@ -304,7 +310,15 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
       params
     );
   }
-  await logActivity(req.user, 'update_settings', 'settings', null, { keys: Object.keys(body), codesUpdated });
+  // 🌐 ဘာသာပြန် — ရှိပြီးသား key များအတွက်သာ (key အသစ် မဖန်တီး — မူရင်း value ကော်လံ မထိ)
+  if (i18nBody) {
+    for (const [key, val] of Object.entries(i18nBody)) {
+      const clean = sanitizeI18n(val, TRANSLATABLE.settings);
+      if (!Object.keys(clean).length) continue;
+      await q1(`UPDATE settings SET i18n = $2::jsonb WHERE key = $1`, [String(key).slice(0, 80), JSON.stringify(clean)]);
+    }
+  }
+  await logActivity(req.user, 'update_settings', 'settings', null, { keys: Object.keys(body), codesUpdated, i18n_keys: i18nBody ? Object.keys(i18nBody) : [] });
   // Public settings cache ကို ချက်ချင်း ဖျက် — website ပေါ်တွင် နာမည်/logo/အရောင် အသစ် ချက်ချင်း သက်ရောက်ရန်
   invalidatePublic('settings');
   // Cloud Auto Backup ဆက်တင်ပြောင်းလျှင် — timer ကို ချက်ချင်း ပြန်စီစဉ်ပေး (restart စောင့်စရာမလို)

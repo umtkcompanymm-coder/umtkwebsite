@@ -4,7 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { SettingsProvider } from './context/SettingsContext.jsx';
-import { LangProvider } from './context/LangContext.jsx';
+import { LangProvider, useLang } from './context/LangContext.jsx';
 import PasswordConfirm from './components/PasswordConfirm.jsx';
 import { ConfirmProvider } from './components/ConfirmDialog.jsx';
 import { FavoritesProvider } from './hooks/useFavorites.js';
@@ -75,6 +75,19 @@ if ('serviceWorker' in navigator) {
     } catch { /* silent */ }
   }
 
+  // 🌐 ဘာသာစကား ပြောင်းလျှင် data (DB မှ လာသည့် ဘာသာပြန်) ကိုပါ အသစ် ပြန်ဆွဲရန် —
+  // route tree ကို key ဖြင့် remount လုပ်သည် (api.js က ?lang= ကို အသစ် ပြောင်းပေးမည်)။
+  // မြန်မာ (default) အပါအဝင် — မူရင်း ဘာသာသို့ ပြန်လည်လျှင်လည်း မြန်မာမူရင်း ပြန်လာသည်။
+  function AppWithLang() {
+    const { lang } = useLang();
+    return (
+      <>
+        <App key={lang} />
+        <PasswordConfirm />
+      </>
+    );
+  }
+
   const rootEl = document.getElementById('root');
   const app = (
     <React.StrictMode>
@@ -84,8 +97,7 @@ if ('serviceWorker' in navigator) {
             <AuthProvider>
               <FavoritesProvider>
                 <ConfirmProvider>
-                  <App />
-                  <PasswordConfirm />
+                  <AppWithLang />
                 </ConfirmProvider>
               </FavoritesProvider>
             </AuthProvider>
