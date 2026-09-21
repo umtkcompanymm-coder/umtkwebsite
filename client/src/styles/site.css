@@ -97,10 +97,13 @@
 }
 .cust-bell-panel.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
 .cust-bell-head {
-  display: flex; justify-content: space-between; align-items: center;
+  display: flex; flex-direction: column; align-items: stretch; gap: 8px;
   padding: 10px 12px; border-bottom: 1px solid var(--border);
   position: sticky; top: 0; background: var(--surface, #fff); z-index: 1;
 }
+.cust-bell-head-row { display: flex; justify-content: space-between; align-items: center; }
+/* အမျိုးအစား filter tab — ပုံစံသည် base.css (`.noti-tabs`/`.noti-tab`) တွင် တစ်နေရာတည်း ရှိသည်၊
+   admin ခေါင်းလောင်းနှင့် မျှဝေ (NotiTabs component)။ ဤနေရာတွင် ထပ်ရေးစရာ မလိုပါ */
 .cust-bell-head svg { width: 16px; height: 16px; color: var(--brand-600); }
 .cust-bell-body { padding: 6px 0; }
 .cust-bell-item {
@@ -156,15 +159,19 @@
   display: none;
 }
 
-/* ---- Mobile nav — ဖုန်းတွင် hamburger menu ---- */
-@media (max-width: 760px) {
+/* ---- Mobile nav — hamburger menu ----
+   ≤1000px — nav item ၉ ခု (ပင်မ · အိမ်ခြံမြေများ · ဝယ်လိုသည့် စာရင်း · အသိပညာ · အကြောင်း ·
+   ဆက်သွယ်ရန် · နှိုင်းယှဉ်ရန် · ❤ · ဝင်ရန်) သည် tablet အကျယ်တွင် တစ်တန်းတည်း မဆံ့တော့ဘဲ
+   ရှည်ထွက်သွားသည် (company name ရှည်လျှင် ပိုဆိုး — 1001px တွင် အလွတ် ~76px သာ ကျန်သည်) —
+   hamburger ကို 760px အစား 1000px မှ စ၍ ပြသည် */
+@media (max-width: 1000px) {
   /* backdrop-filter ရှိနေစဉ် menu (animated child) က Android browser အချို့တွင် paint မဖြစ်ဘဲ
      button များ နောက်ကျ/မပေါ်တာ ဖြစ်တတ်သည် — mobile nav တွင် blur ဖယ်သည် (nav bg က 94% opaque မို့ အမြင်အား မထိခိုက်) */
   .site-nav { backdrop-filter: none; }
   .site-nav-inner { gap: 12px; padding: 10px 14px; }
   .site-logo { flex: 1; min-width: 0; font-size: calc(15px * var(--font-scale)); }
   .site-logo span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  /* ≤760px — အလားတူ cap (compact ပုံစံ မပြောင်း) · logo သေးလျှင် သေးသည့်အတိုင်း လိုက်နာသည် */
+  /* ≤1000px — အလားတူ cap (compact ပုံစံ မပြောင်း) · logo သေးလျှင် သေးသည့်အတိုင်း လိုက်နာသည် */
   .site-logo img { width: min(var(--logo-size, 48px), 42px); height: min(var(--logo-size, 48px), 42px); flex-shrink: 0; }
   /* desktop nav ကို ဝှက် — hamburger ဖြင့် ဖွင့်သည် */
   .site-links { display: none; }
@@ -1314,7 +1321,23 @@
   .kn-count { font-size: 12px; }
 }
 
-.site-filters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 22px; }
+/* Listing filter bar — grid (ကော်လံများ အကျယ်တူ)။
+   flex + mixed basis (120–220px) ဖြင့် ယခင်က row အလိုက် အကျယ်မညီဘဲ နောက်ဆုံး row က
+   item တစ်ခုတည်း ဖြစ်လျှင် `flex-grow: 1` က card တစ်ခုလုံး အပြည့် ဆွဲဆန့်ခဲ့သည်
+   (1001px viewport တွင် max price box တစ်ခုတည်း 925px ဖြစ်ခဲ့)။ */
+.site-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+  align-items: end;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+/* ရှာဖွေရေး box — ကော်လံ ၂ ခု ကျယ် (ယခင် flex: 2 1 220px ၏ အတိုင်း) */
+.site-filters > .input:first-child { grid-column: span 2; }
+/* ဈေး အနည်းဆုံး ↔ အများဆုံး — တွဲတည်း ထား (row မကွဲစေရ) */
+.site-filters .sf-price { grid-column: span 2; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.site-filters .sf-price .input { flex: 1 1 0; min-width: 0; }
+.site-filters .sf-price .sf-price-sep { color: var(--text-3, var(--text-2)); font-weight: 600; }
 
 /* 🔔 + 💾 Listing tools — ချုံ့ထားချိန် slim pill ၂ လုံး တစ်တန်းတည်း (ဗလာ card ကြီး ၂ ခု မဆင်ရန်) ·
    နှိပ်လျှင် ကိုယ့်အောက်မှာ compact panel ချဲ့ · panel ပွင့်နေချိန် တစ်တန်းလုံး ဒေါင်လိုက် စီ */
@@ -1338,12 +1361,11 @@
   background: var(--surface-2, rgba(148,163,184,.06));
 }
 /* Mobile — admin filter bar ကဲ့သို့ dropdown/input အကုန် အကျယ်တူ ညီညာသော ၂ ကော်လံ၊
-   ရှာဖွေရန် box က အပြည့် ၁ တန်း (mixed flex-basis 120-220px ကြောင့် row အလိုက်
-   အကျယ်မညီတာကို ရှောင် — 320/414/480px စသည်တွင် မညီသော rows တွေ့ခဲ့) */
+   ရှာဖွေရန် box နှင့် ဈေးတွဲက အပြည့် ၁ တန်း (320/414/480px တွင် ညီညာစေရန်) */
 @media (max-width: 640px) {
-  .site-filters { gap: 8px; }
-  .site-filters .input, .site-filters .select, .site-filters .searchable-select { flex: 1 1 45% !important; min-width: 0; }
-  .site-filters > .input:first-child { flex: 1 1 100% !important; }
+  .site-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .site-filters > .input:first-child,
+  .site-filters .sf-price { grid-column: 1 / -1; }
 }
 
 .type-pills { display: flex; gap: 8px; flex-wrap: wrap; }

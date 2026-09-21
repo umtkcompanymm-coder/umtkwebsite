@@ -7,6 +7,7 @@ import { useLang } from '../context/LangContext.jsx';
 import { useToast } from './Toast.jsx';
 import { can } from '../lib/permissions.js';
 import { IconBell, IconMail, IconX, IconAlert, IconCheck, IconUser } from './Icons.jsx';
+import NotiTabs from './NotiTabs.jsx';
 
 // Client CRM detail က modal (ClientDetailModal) ဖြင့် ဖွင့်သည် — Follow-up item နှိပ်လျှင်
 // /app/clients သို့ သွားပြီး state { openClientId } ဖြင့် ထို client ၏ modal ကို အလိုအလျောက် ဖွင့်ရန်
@@ -35,6 +36,8 @@ export default function NotificationsBell() {
   const [followups, setFollowups] = useState([]);
   const [inquiries, setInquiries] = useState([]);
   const [open, setOpen] = useState(false);
+  // အသိပေးချက် အမျိုးအစား filter — 'all' | 'followup' | 'inquiry'
+  const [filter, setFilter] = useState('all');
   const knownIds = useRef(new Set());
   const seeded = useRef(false);
 
@@ -53,6 +56,12 @@ export default function NotificationsBell() {
 
   const canFollow = can(perms, 'clients.view');
   const canInq = can(perms, 'inquiries.manage');
+  // 🔀 Follow-up နှင့် မေးမြန်းချက် ကို တစ်မျိုးတည်း ရွေး၍ ကြည့်နိုင်ရန် tab — စာရင်း ရှည်လာချိန်
+  // section ၂ ခု အပေါ်အောက် ရောယှက်နေသလို မထင်ရစေရန် ("အားလုံး" ဖြင့် မူလအတိုင်းလည်း ကြည့်နိုင်)။
+  // ခွင့်ပြုချက် တစ်မျိုးတည်းသာ ရှိလျှင် ရွေးစရာ မရှိ၍ tab strip ကို မပြပါ။
+  const hasTabs = canFollow && canInq;
+  const showFollowSec = canFollow && filter !== 'inquiry';
+  const showInqSec = canInq && filter !== 'followup';
   // ℹ️ သိမ်းထားသော ရှာဖွေမှု (saved search) နှင့် ကိုက်ညီသည့် စာရင်း အသိပေးချက်များကို ဤ admin bell တွင်
   // မပြပါ — ဝယ်သူ/ငှားသူ website (SiteLayout) ရဲ့ CustomerBell တွင် သာ ပြသည် (saved search ကို website
   // မှသာ သိမ်းနိုင်သည်)။ ဤနေရာတွင် ပြပါက admin/staff တွက် "ကိုက်ညီမှု မရှိသေးပါ" ဗလာ section သာ
@@ -118,6 +127,12 @@ export default function NotificationsBell() {
 
   const count = followups.length + inquiries.length;
   const overdueCount = followups.filter((i) => i.due_date && i.due_date < today()).length;
+  // tab များ၏ အမည် + အရေအတွက် (ဘယ်အမျိုးအစားက ဘယ်လောက် ရှိသည်ကို တစ်ချက်ကြည့်ရုံဖြင့် သိနိုင်ရန်)
+  const filterTabs = [
+    { key: 'all', label: t('အားလုံး'), n: count },
+    { key: 'followup', label: 'Follow-up', n: followups.length },
+    { key: 'inquiry', label: t('မေးမြန်းချက်'), n: inquiries.length },
+  ];
 
   // Login ပြီးနောက် session တစ်ခုအတွင်း တစ်ကြိမ်သာ အလိုအလျောက် ပေါ်စေသည် — ပိတ်ပြီးသားဆိုလျှင်
   // reload လုပ်တိုင်း ပြန်မပေါ်တော့ပါ (autoShown ကို sessionStorage ဖြင့် မှတ်ထားသည်)
@@ -169,12 +184,18 @@ export default function NotificationsBell() {
           </div>
         </div>
 
+        {/* အမျိုးအစား filter — panel ထဲက စာရင်းရှည်လာချိန် (သို့) section ၂ ခု ရောယှက်နေသလို
+            ထင်လာချိန် တစ်မျိုးတည်း ရွေးကြည့်နိုင်ရန် (body အပြင်ဘက်တွင် ထား၍ scroll လုပ်လည်း မလွင့်) */}
+        {hasTabs && (
+          <NotiTabs tabs={filterTabs} active={filter} onPick={setFilter} label={t('အသိပေးချက် အမျိုးအစား')} />
+        )}
+
         <div className="followup-panel-body">
           {/* 🔔 Saved-search (ကိုက်ညီသော စာရင်းများ) section ကို ဤနေရာမှ ဖယ်ထားသည် —
               ဝယ်သူ/ငှားသူအတွက် CustomerBell (website) တွင် သာ ပြသည် */}
 
           {/* Follow-up section */}
-          {canFollow && <div className="noti-sec">
+          {showFollowSec && <div className="noti-sec">
             <div className="noti-sec-head">
               <div className="row" style={{ gap: 6 }}>
                 <IconAlert />
@@ -227,7 +248,7 @@ export default function NotificationsBell() {
           </div>}
 
           {/* Website မေးမြန်းချက် section */}
-          {canInq && <div className="noti-sec">
+          {showInqSec && <div className="noti-sec">
             <div className="noti-sec-head">
               <div className="row" style={{ gap: 6 }}>
                 <IconMail />

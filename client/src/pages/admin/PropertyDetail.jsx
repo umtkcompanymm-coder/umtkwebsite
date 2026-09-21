@@ -25,6 +25,7 @@ import {
   IconEdit, IconTrash, IconPlus, IconDoc, IconVideo, IconPhoto, IconLink,
 } from '../../components/Icons.jsx';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 const fileUrl = (m) => m?.url || (m?.kind && m?.filename ? `/uploads/${m.kind}/${m.filename}` : '');
 
@@ -583,6 +584,7 @@ export default function PropertyDetail() {
                   ))}
                 </tbody>
               </table>
+              <TableMoreHint />
             </div>
             {!data.transactions.length && <div className="empty">{t('ရောင်း/ငှားမှု မရှိသေးပါ')}</div>}
           </div>

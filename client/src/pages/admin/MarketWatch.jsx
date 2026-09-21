@@ -13,6 +13,7 @@ import { useSettings } from '../../context/SettingsContext.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
 import { IconPlus, IconTrash, IconSearch, IconDownload, IconDoc, IconAlert, IconMail, IconEdit } from '../../components/Icons.jsx';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine } from 'recharts';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 // ဈေးလမ်းကြောင်း အရောင် — badge (▲=ဈေးတက် / ▼=ဈေးကျ) နှင့် ညီညွတ်ရန်
 // light: ▲=အနီ · ▼=အစိမ်း — dark: ▲=rose · ▼=cyan (dark mode တွင် အစိမ်းစာသား ရှောင် · modern)
@@ -563,6 +564,7 @@ export default function MarketWatch() {
               })}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
         {!loading && rows.length === 0 && <div className="empty">{t('မှတ်တမ်း မရှိသေးပါ — "+ ကြော်ငြာမှတ်တမ်း ထည့်ရန်" မှ စတင်ပါ')}</div>}
       </div>

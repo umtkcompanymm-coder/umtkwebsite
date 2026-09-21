@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="my" style="--font-scale:1">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview — Admin Compare ကွက် အစားထိုးခြင်း (Swap · လမ်း ခ)</title>
+<!-- ⚖️ Admin Compare swap UX ၏ အလုပ်လုပ်ပုံ ကြည့်ရန် dev preview စာမျက်နှာ
+     ဒီဇိုင်း — docs/ADMIN-COMPARE-SWAP-UX.md (လမ်း ခ)
+     ⚠️ ဤစာမျက်နှာသည် CSS/JS ကို client dev server (`cd client && npx vite`) မှ ဆွဲသည် —
+        အကယ်၍ မဆွဲနိုင်လျှင် အောက်တွင် သတိပေးချက် ပေါ်မည် (logic ကို အတွင်းပိုင်း မိတ္တူ ဖြင့် ဆက် ပြသည်)။ -->
+<link rel="stylesheet" href="/src/styles/base.css?direct">
+<link rel="stylesheet" href="/src/styles/admin.css?direct">
+<style>
+  body { background: var(--bg); padding: 18px 18px 60px; }
+  .demo-wrap { max-width: 1180px; margin: 0 auto; }
+  .demo-note { border: 1px solid var(--border); border-left: 4px solid var(--brand); background: var(--surface);
+    border-radius: 10px; padding: 12px 16px; margin-bottom: 16px; }
+  .demo-note h1 { font-size: 17px; margin: 0 0 6px; }
+  .demo-note ol { margin: 6px 0 0; padding-left: 22px; font-size: 13px; line-height: 1.85; }
+  .demo-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .demo-strip-line { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px;
+    border-top: 1px dashed var(--border); padding-top: 10px; font-size: 12px; color: var(--text-2); }
+  .slot-chip { display: flex; gap: 6px; align-items: center; border: 1px solid var(--border); border-radius: 999px; padding: 3px 6px 3px 10px; }
+  .slot-chip.active { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 8%, transparent); }
+  .slot-chip .k { font-size: 11px; color: var(--text-2); }
+  .demo-warn { display: none; margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; font-size: 13px;
+    background: var(--warning-50, #fffbeb); border: 1px solid var(--warning, #f59e0b); color: var(--text-1); }
+  .demo-warn.show { display: block; }
+  .pick-card { display: flex; gap: 8px; align-items: center; text-align: left; cursor: pointer; font-family: inherit; }
+  .compare-table thead th .th-tools { display: flex; gap: 4px; margin-top: 6px; }
+  .aria-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  /* အစစ် Modal component သည် ပိတ်လျှင် DOM မှ ဖယ်သည် — demo တွင် CSS class ဖြင့် တူညီအောင် လုပ်သည်
+     (`hidden` attribute ကို base.css ၏ `display:flex` က ဖျောက်ထားသည်) */
+  .modal-backdrop[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div class="demo-wrap">
+  <div class="demo-note">
+    <h1>⚖️ Admin Compare — ကွက် အစားထိုးခြင်း (Swap · လမ်း ခ)</h1>
+    <div class="muted text-sm">ဤစာမျက်နှာသည် <code>/app/properties</code> ၏ Compare modal အသစ်ကို အတုယူ ပြထားသည် —
+      <b>ကုတ် အစစ်</b> (<code>lib/compareSlots.js</code>) နှင့် <b>စတိုင် အစစ်</b> (base.css · admin.css) ကို သုံးထားသည်။</div>
+    <ol>
+      <li><b>၁။</b> ဇယားထဲမှ စာရင်း <b>၄ ခု</b> အမှတ်ခြစ်ပါ → toolbar က “နှိုင်းယှဉ်ရန် (4)” ပြ</li>
+      <li><b>၂။</b> <b>၅ ခုမြောက်</b> ကို နှိပ်ကြည့်ပါ → “ကွက် ပြည့်နေသည်” hint ပေါ်လာသည် (တိတ်ဆိတ် no-op မဟုတ် · R5)</li>
+      <li><b>၃။</b> “⚖️ နှိုင်းယှဉ်ရန်” နှိပ် → modal ထဲက ကွက် ၂ ၏ <b>⇄</b> နှိပ် → စာရင်း ရွေး → ကွက် ၂ <b>တည်ရာတည်း</b> လဲသွား (ကျန် ၃ ကွက် အစဉ် မပြောင်း · R6)</li>
+      <li><b>၄။</b> <b>↩ ပြန်ထားရန်</b> နှိပ် → မူလ ကွက် နေရာ အတိအကျ ပြန် (R8)</li>
+    </ol>
+  </div>
+
+  <div class="demo-warn" id="warn">
+    ⚠️ <b>dev server မှ မဖွင့်ထားပါ</b> — <code>client/src/styles/*.css</code> နှင့် <code>src/lib/compareSlots.js</code> ကို ဆွဲလို့မရလို့
+    အသွင်အပြင် မပြည့်စုံနိုင်၊ logic ကို အတွင်းပိုင်း မိတ္တူ ဖြင့် ဆက် ပြထားသည်။ မှန်ကန်စွာ ကြည့်ရန်
+    <code>cd client &amp;&amp; npx vite</code> ပြီး ဤစာမျက်နှာကို ဖွင့်ပါ။
+  </div>
+
+  <div class="demo-panel">
+    <div class="row-between mb-4">
+      <div>
+        <h1 style="margin-bottom:2px">အိမ်ခြံမြေစာရင်း</h1>
+        <div class="muted text-sm">စုစုပေါင်း <span id="total">0</span></div>
+      </div>
+      <div class="row" style="flex-wrap:wrap">
+        <button class="btn btn-outline" disabled>📄 PDF ထုတ်ရန်</button>
+        <button class="btn btn-outline" disabled>⬇ Excel ထုတ်ရန်</button>
+        <button class="btn btn-outline" disabled>✉️ Email ပို့ရန်</button>
+        <button class="btn btn-outline" disabled>⬆ တင်သွင်းရန်</button>
+        <button class="btn btn-outline" id="btnCompare" disabled>⚖️ နှိုင်းယှဉ်ရန် (0)</button>
+        <button class="btn btn-outline" id="btnMerge" disabled>🔀 ပေါင်းစည်းရန် (0)</button>
+        <button class="btn btn-primary" disabled>➕ အသစ်ထည့်ရန်</button>
+      </div>
+    </div>
+
+    <div class="table-scroll">
+      <table class="data-table prop-table">
+        <thead>
+          <tr>
+            <th style="width:40px">#</th><th>အိမ်ခြံမြေ</th><th>အမျိုးအစား</th><th>အခြေအနေ</th>
+            <th>မြို့နယ်</th><th>ဧရိယာ</th><th>ဈေးနှုန်း</th><th style="width:90px">လုပ်ဆောင်ချက်</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+
+    <div class="demo-strip-line">
+      <b>ကွက် အခြေအနေ (slot strip):</b>
+      <span id="miniStrip"></span>
+      <button class="btn btn-ghost text-xs" id="btnClear">ရွေးချယ်မှု ရှင်းမည်</button>
+      <span class="muted">🧪 <button class="btn btn-ghost text-xs" id="btnSimulateDelete">ရွေးထားသည့် တစ်ခုကို ဖျက်လိုက်ဟန် ဆောင် (R6 placeholder)</button></span>
+    </div>
+  </div>
+</div>
+
+<!-- Compare modal (အစစ် Properties.jsx ၏ markup အတိုင်း) -->
+<div class="modal-backdrop" id="backdrop" hidden>
+  <div class="modal modal-xl">
+    <div class="modal-head">
+      <h3>အိမ်ခြံမြေများ နှိုင်းယှဉ်ခြင်း</h3>
+      <button class="icon-btn" id="btnClose" aria-label="Close">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px" id="slotStrip"></div>
+      <div id="pickerHost"></div>
+      <div class="table-scroll">
+        <table class="compare-table">
+          <thead><tr id="cmpHead"></tr></thead>
+          <tbody id="cmpBody"></tbody>
+        </table>
+      </div>
+      <span class="aria-live" aria-live="polite" id="announce"></span>
+    </div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script type="module">
+// ── ကုတ် အစစ် — client/src/lib/compareSlots.js (dev server မှ ဆွဲ) ─────────────────
+let S = null;
+const banner = document.getElementById('warn');
+try {
+  S = await import('/src/lib/compareSlots.js');
+} catch {
+  banner.classList.add('show');
+  // dev server မဟုတ်လျှင် သုံးရန် မိတ္တူ (တူညီသော စည်းမျဉ်း — R1–R6)
+  const MAX = 4, same = (a, b) => String(a) === String(b);
+  S = {
+    hasSlot: (l, id) => l.some((x) => same(x, id)),
+    canCompare: (l) => l.length >= 2,
+    addSlot(l, id) { if (S.hasSlot(l, id)) return { list: l, changed: false, error: 'duplicate' };
+      if (l.length >= MAX) return { list: l, changed: false, error: 'full' }; return { list: [...l, id], changed: true, error: '' }; },
+    removeSlot(l, id) { if (!S.hasSlot(l, id)) return { list: l, changed: false, error: 'missing' };
+      return { list: l.filter((x) => !same(x, id)), changed: true, error: '' }; },
+    swapSlot(l, inId, outId) { if (S.hasSlot(l, inId)) return { list: l, changed: false, error: 'duplicate' };
+      const i = l.findIndex((x) => same(x, outId)); if (i < 0) return { list: l, changed: false, error: 'missing' };
+      const n = l.slice(); n[i] = inId; return { list: n, changed: true, error: '' }; },
+    orderSlots(items, ids, mk = (id) => ({ id })) { const m = new Map(items.map((p) => [String(p.id), p]));
+      return ids.map((id) => m.get(String(id)) || mk(id)); },
+  };
+}
+
+// ── Mock စာရင်းများ (စာမျက်နှာ တစ်ခုစာ) ───────────────────────────────────────
+const ALL = [
+  { id: 1, code: 'UMTK-001', title: 'လှိုင် အိမ်ကြီး',            type: 'house', status: 'available', purpose: 'sale', township: 'လှိုင်',        area: '2,000 စတုရန်းပေ', price: 5500, bedrooms: 4, bathrooms: 3, floors: 2, facing: 'တောင်',     owner: 'ဦးအောင်' },
+  { id: 2, code: 'UMTK-014', title: 'သန်လျင် မြေကွက်',           type: 'land',  status: 'available', purpose: 'sale', township: 'သန်လျင်',      area: '60 ဧက',          price: 3200, bedrooms: null, bathrooms: null, floors: null, facing: null,     owner: 'ဒေါ်မြင့်' },
+  { id: 3, code: 'UMTK-022', title: 'မဟာအောင်မြေ ကွန်ဒို',       type: 'condo', status: 'available', purpose: 'rent', township: 'မဟာအောင်မြေ', area: '800 စတုရန်းပေ',  price: 5,    bedrooms: 2, bathrooms: 1, floors: 1, facing: 'အရှေ့',  owner: 'ဦးကြီး' },
+  { id: 4, code: 'UMTK-077', title: 'ဒဂုံမြို့သစ် ထောင့်ကွက်',   type: 'land',  status: 'available', purpose: 'sale', township: 'ဒဂုံမြို့သစ်', area: '40 × 60',       price: 9800, bedrooms: null, bathrooms: null, floors: null, facing: 'အနောက်', owner: 'ဒေါ်စန်း' },
+  { id: 5, code: 'UMTK-031', title: 'ရွှေပုဂံ ဆိုင်ခန်း',         type: 'shop',  status: 'sold',      purpose: 'sale', township: 'လမ်းမတော်',   area: '450 စတုရန်းပေ',  price: 4200, bedrooms: null, bathrooms: 1, floors: 1, facing: 'မြောက်', owner: 'ဦးသန်း' },
+  { id: 6, code: 'UMTK-005', title: 'အင်းလျား တိုက်ခန်း',        type: 'condo', status: 'rented',    purpose: 'rent', township: 'အင်းလျား',    area: '1,100 စတုရန်းပေ', price: 3,    bedrooms: 3, bathrooms: 2, floors: 1, facing: 'တောင်',  owner: 'ဒေါ်ကြည်' },
+];
+const TYPE = { house: 'အိမ်', land: 'မြေကွက်', condo: 'ကွန်ဒို', shop: 'ဆိုင်' };
+const STATUS = { available: 'ရောင်းရန်/ငှားရန်', sold: 'ရောင်းပြီး', rented: 'ငှားပြီး' };
+let live = ALL.slice();          // “ဖျက်လိုက်ဟန် ဆောင်” အတွက်
+const MAX = 4;
+
+// ── state (အစစ် component အတိုင်း) ─────────────────────────────────────────────
+let selected = [];
+let compareData = null;
+let pickerSlot;                  // undefined = ပိတ် · null = ကွက် အလွတ် · id = ထို ကွက်
+let pickerQ = '';
+let lastSwap = null;
+
+const $ = (id) => document.getElementById(id);
+const byId = (id) => compareData?.find((p) => String(p.id) === String(id));
+
+function toast(msg, type = 'success') {
+  const el = document.createElement('div');
+  el.className = `toast toast-${type}`;
+  el.textContent = msg;
+  $('toastWrap').appendChild(el);
+  setTimeout(() => el.remove(), 4200);
+}
+const announce = (m) => { $('announce').textContent = m; };
+
+// ── စာရင်း ဇယား (row ရွေး/ဖယ် · R3 · R5) ────────────────────────────────────────
+function renderRows() {
+  $('total').textContent = live.length;
+  $('rows').innerHTML = live.map((p) => `
+    <tr>
+      <td><input type="checkbox" class="checkbox" aria-label="နှိုင်းယှဉ်ရန် ရွေးရန် ${p.code}"
+            data-pick="${p.id}" ${selected.includes(p.id) ? 'checked' : ''}></td>
+      <td><div class="prop-title-cell"><span class="thumb thumb-placeholder">🏠</span>
+        <div class="col" style="gap:1px"><span class="bold">${p.title}</span>
+        <span class="text-xs mono muted">${p.code}</span></div></div></td>
+      <td><span class="badge">${TYPE[p.type] || p.type}</span></td>
+      <td><span class="badge">${STATUS[p.status] || p.status}</span></td>
+      <td>${p.township}</td>
+      <td class="text-sm">${p.area}</td>
+      <td class="bold">${p.price.toLocaleString()} ${p.purpose === 'rent' ? 'သိန်း/လ' : 'သိန်း'}</td>
+      <td><span class="muted text-sm">👁 ✎ 🗑</span></td>
+    </tr>`).join('');
+  $('rows').querySelectorAll('input[data-pick]').forEach((cb) => {
+    cb.addEventListener('change', () => toggleSelect(Number(cb.dataset.pick)));
+  });
+}
+
+function toggleSelect(id) {
+  if (S.hasSlot(selected, id)) { selected = S.removeSlot(selected, id).list; renderAll(); return; }
+  const res = S.addSlot(selected, id);
+  if (res.error === 'full') {                       // R5 — တိတ်ဆိတ် no-op မဖြစ်ရ
+    toast(`${MAX} ကွက် ပြည့်နေသည် — “⚖️ နှိုင်းယှဉ်ရန်” ဖွင့်ပြီး ⇄ ဖြင့် အစားထိုးနိုင်သည်`, 'warning');
+    renderRows();
+    return;
+  }
+  selected = res.list;
+  renderAll();
+}
+
+// ── toolbar + mini strip ─────────────────────────────────────────────────────
+function renderBar() {
+  const c = $('btnCompare');
+  c.textContent = `⚖️ နှိုင်းယှဉ်ရန် (${selected.length})`;
+  c.disabled = !S.canCompare(selected);              // R2
+  const m = $('btnMerge');
+  m.textContent = `🔀 ပေါင်းစည်းရန် (${selected.length})`;
+  m.disabled = !S.canCompare(selected);
+  $('miniStrip').innerHTML = Array.from({ length: MAX }).map((_, i) => {
+    const id = selected[i];
+    if (id === undefined) return `<span class="slot-chip k">+ ကွက် အမှတ် ${i + 1}</span>`;
+    const p = live.find((x) => x.id === id);
+    return `<span class="slot-chip"><span class="k">ကွက် အမှတ် ${i + 1}</span><b class="mono text-sm">${p ? p.code : '—'}</b></span>`;
+  }).join('');
+}
+
+// ── Compare modal (လမ်း ခ) ────────────────────────────────────────────────────
+function openCompare() {
+  if (!S.canCompare(selected)) { toast('နှိုင်းယှဉ်ရန် အနည်းဆုံး ၂ ခု ရွေးပါ', 'warning'); return; }
+  pickerSlot = undefined; pickerQ = ''; lastSwap = null;
+  refresh();                                          // R6 — ကွက် အစဉ် အတိုင်း စီ
+  $('backdrop').hidden = false;
+}
+function closeCompare() { $('backdrop').hidden = true; pickerSlot = undefined; lastSwap = null; }
+
+// server ကဲ့သို့ id များသာ ပြန်ပေးသည် (အစဉ် အာမမခံ → orderSlots က ရွေးသည့် အစဉ် ပြန်စီ)
+function refresh() {
+  const items = selected.map((id) => live.find((p) => p.id === id)).filter(Boolean);
+  items.reverse();                                    // 🧪 server အစဉ် မမှီခိုကြောင်း သက်သေပြရန်
+  const MISSING = (id) => ({ id, _missing: true, code: '—', title: '', transaction_count: '—', bedrooms: '—', bathrooms: '—' });
+  compareData = S.orderSlots(items, selected, MISSING);
+  if (compareData.some((p) => p._missing)) toast('ရွေးထားသော စာရင်း အချို့ မတွေ့ပါ', 'warning');
+  renderModal();
+}
+
+const ROWS = [
+  ['ကုဒ်', (p) => `<span class="mono">${p.code}</span>`],
+  ['အမျိုးအစား', (p) => TYPE[p.type] || ''],
+  ['အခြေအနေ', (p) => STATUS[p.status] || ''],
+  ['ဈေးနှုန်း', (p) => `<span class="bold">${p.price ? p.price.toLocaleString() + ' သိန်း' : '—'}</span>`],
+  ['ဧရိယာ', (p) => p.area || '—'],
+  ['မြို့နယ်', (p) => p.township || '—'],
+  ['အိပ်ခန်း / ရေချိုးခန်း', (p) => `${p.bedrooms || 0} / ${p.bathrooms || 0}`],
+  ['အထပ်', (p) => p.floors || '—'],
+  ['မျက်နှာမူ', (p) => p.facing || '—'],
+  ['ပိုင်ရှင်', (p) => p.owner || '—'],
+  ['အရောင်းအဝယ်အကြိမ်', (p) => `${p.transaction_count ?? 0} ကြိမ်`],
+];
+
+function renderModal() {
+  if (!compareData) return;
+  // ကွက် strip
+  $('slotStrip').innerHTML = Array.from({ length: MAX }).map((_, i) => {
+    const id = selected[i];
+    if (id === undefined) {
+      return `<button class="chip" data-append="1" title="ကွက် အလွတ်သို့ ထည့်မည့် စာရင်း ရွေးပါ">+ ကွက် အမှတ် ${i + 1}</button>`;
+    }
+    const rec = byId(id);
+    const active = pickerSlot != null && String(pickerSlot) === String(id);
+    return `<div class="slot-chip${active ? ' active' : ''}">
+      <span class="k">ကွက် အမှတ် ${i + 1}</span><b class="mono text-sm">${rec?.code || '#' + id}</b>
+      ${rec?._missing ? '<span title="မတွေ့ပါ">⚠️</span>' : ''}
+      <button class="icon-btn" data-swap="${id}" title="ဤကွက်ကို အစားထိုးရန်" aria-label="ဤကွက်ကို အစားထိုးရန်">⇄</button>
+      <button class="icon-btn danger" data-remove="${id}" title="ဤကွက်မှ ဖယ်ရှားရန်" aria-label="ဤကွက်မှ ဖယ်ရှားရန်">✕</button>
+    </div>`;
+  }).join('') + (lastSwap ? '<button class="btn btn-ghost text-xs" data-undo="1">↩ ပြန်ထားရန်</button>' : '');
+
+  $('slotStrip').querySelectorAll('[data-append]').forEach((b) => b.addEventListener('click', () => openPicker(null)));
+  $('slotStrip').querySelectorAll('[data-swap]').forEach((b) => b.addEventListener('click', () => openPicker(Number(b.dataset.swap))));
+  $('slotStrip').querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', () => removeSlotAt(Number(b.dataset.remove))));
+  const undoBtn = $('slotStrip').querySelector('[data-undo]');
+  if (undoBtn) undoBtn.addEventListener('click', undoSwap);
+
+  // picker
+  $('pickerHost').innerHTML = pickerSlot === undefined ? '' : pickerPanel();
+
+  // ဇယား — ကွက် အစဉ် = column အစဉ် (R6)
+  $('cmpHead').innerHTML = `<th>အချက်</th>` + compareData.map((p) => `<th>
+      <div class="bold">${p._missing ? '⚠️ မတွေ့ပါ' : p.title}</div>
+      <div class="text-xs mono muted" style="margin-top:2px">${p.code}</div>
+      <div class="th-tools">
+        <button class="btn btn-ghost text-xs" data-swap="${p.id}">⇄ အစားထိုးရန်</button>
+        <button class="btn btn-ghost text-xs" data-remove="${p.id}">✕ ဖယ်ရှား</button>
+      </div></th>`).join('');
+  $('cmpBody').innerHTML = ROWS.map(([label, get]) => `<tr><td class="bold text-sm">${label}</td>` +
+    compareData.map((p) => `<td class="text-sm">${p._missing ? '—' : get(p)}</td>`).join('') + `</tr>`).join('');
+  $('cmpHead').querySelectorAll('[data-swap]').forEach((b) => b.addEventListener('click', () => openPicker(Number(b.dataset.swap))));
+  $('cmpHead').querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', () => removeSlotAt(Number(b.dataset.remove))));
+}
+
+function pickerPanel() {
+  const n = pickerSlot == null ? '' : ` ${selected.findIndex((x) => String(x) === String(pickerSlot)) + 1} —`;
+  const list = live.filter((p) => !S.hasSlot(selected, p.id))
+    .filter((p) => !pickerQ.trim() || (p.code + p.title + p.township).toLowerCase().includes(pickerQ.trim().toLowerCase()));
+  return `<div class="filter-bar" style="display:block;margin-bottom:12px;border:1px dashed var(--brand);background:var(--surface-2)">
+      <div class="row-between" style="margin-bottom:8px;gap:8px;flex-wrap:wrap">
+        <span class="bold text-sm">${pickerSlot == null ? 'ကွက် အလွတ်သို့ ထည့်မည့် စာရင်း ရွေးပါ' : `ကွက် အမှတ်${n} ဤကွက်သို့ ထည့်မည့် စာရင်း ရွေးပါ`}</span>
+        <button class="btn btn-ghost text-xs" data-close-picker="1">ပိတ်မည်</button>
+      </div>
+      <input class="input" id="pickerQ" style="max-width:380px" placeholder="ကုဒ် / ခေါင်းစဉ် / မြို့နယ် ရှာရန်…" value="${pickerQ}">
+      ${list.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin-top:10px;max-height:200px;overflow-y:auto">
+        ${list.map((p) => `<button class="card card-pad pick-card" data-take="${p.id}">
+          <span style="font-size:20px">🏠</span>
+          <span style="min-width:0"><span class="bold text-sm" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${p.title}</span>
+          <span class="muted text-xs mono">${p.code} · ${p.township}</span></span></button>`).join('')}</div>`
+        : `<div class="muted text-sm" style="margin-top:10px">ရွေးရန် စာရင်း မတွေ့ပါ</div>`}
+      ${!pickerQ.trim() && pickerSlot != null ? `<div class="muted text-xs" style="margin-top:6px">လက်ရှိ စာမျက်နှာမှ စာရင်းများ — အခြား ရှာရန် အပေါ်တွင် ရိုက်ပါ</div>` : ''}
+    </div>`;
+}
+
+function bindPicker() {
+  const q = document.getElementById('pickerQ');
+  if (q) q.addEventListener('input', () => { pickerQ = q.value; renderModal(); const n = document.getElementById('pickerQ'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); });
+  document.querySelectorAll('[data-close-picker]').forEach((b) => b.addEventListener('click', () => { pickerSlot = undefined; renderModal(); }));
+  document.querySelectorAll('[data-take]').forEach((b) => b.addEventListener('click', () => {
+    const p = live.find((x) => x.id === Number(b.dataset.take));
+    applySwap(p, pickerSlot == null ? null : pickerSlot);
+  }));
+}
+
+function openPicker(slotId) { pickerSlot = slotId; pickerQ = ''; renderModal(); bindPicker(); }
+
+function applySwap(incoming, outId) {
+  if (!incoming) return;
+  const res = outId == null ? S.addSlot(selected, incoming.id) : S.swapSlot(selected, incoming.id, outId);
+  if (res.error === 'duplicate') { toast('ဤစာရင်းသည် ရွေးပြီးသား ဖြစ်သည်', 'warning'); return; }
+  if (!res.changed) { toast('ကွက် အခြေအနေ ပြောင်းသွားသည် — ပြန်ကြိုးစားပါ', 'warning'); return; }
+  const outCode = outId == null ? '' : (byId(outId)?.code || '—');
+  lastSwap = { before: selected.slice() };            // R8
+  selected = res.list;
+  pickerSlot = undefined; pickerQ = '';
+  if (outId == null) { toast(`ကွက်အသစ်တွင် ထည့်ပြီး — ${incoming.code}`); announce(`${incoming.code} — ကွက်အသစ်တွင် ထည့်ပြီး`); }
+  else { toast(`အစားထိုးလိုက်ပြီ — ${outCode} → ${incoming.code}`); announce(`${outCode} အစားထိုးလိုက်ပြီ → ${incoming.code}`); }
+  renderBar(); refresh();
+}
+
+function removeSlotAt(id) {
+  selected = S.removeSlot(selected, id).list;
+  if (pickerSlot != null && String(pickerSlot) === String(id)) pickerSlot = undefined;
+  renderBar();
+  if (compareData) refresh();
+}
+
+function undoSwap() {
+  if (!lastSwap) return;
+  selected = lastSwap.before;
+  lastSwap = null;
+  toast('ပြန်ထားပြီးပါပြီ');
+  announce('ပြန်ထားပြီးပါပြီ');
+  renderBar(); refresh();
+}
+
+function renderAll() { renderRows(); renderBar(); }
+renderAll();
+
+// ── ခလုတ်များ ────────────────────────────────────────────────────────────────
+$('btnCompare').addEventListener('click', openCompare);
+$('btnMerge').addEventListener('click', () => toast('ဤ demo တွင် Merge modal မပါ — Compare swap ကို သာ ပြသည်', 'warning'));
+$('btnClose').addEventListener('click', closeCompare);
+$('backdrop').addEventListener('mousedown', (e) => { if (e.target === e.currentTarget) closeCompare(); });
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('backdrop').hidden) closeCompare(); });
+$('btnClear').addEventListener('click', () => { selected = []; lastSwap = null; pickerSlot = undefined; renderAll(); if (!$('backdrop').hidden) refresh(); });
+$('btnSimulateDelete').addEventListener('click', () => {
+  if (!selected.length) { toast('အရင် စာရင်း တစ်ခု ရွေးပါ', 'warning'); return; }
+  const gone = selected[selected.length - 1];
+  live = live.filter((p) => p.id !== gone);            // တခြား admin က ဖျက်လိုက်သလို
+  if (!$('backdrop').hidden) refresh(); else toast('ဖျက်လိုက်ပြီ — ယခု “နှိုင်းယှဉ်ရန်” နှိပ်ကြည့်ပါ', 'warning');
+  renderAll();
+});
+// picker အတွင်း နှိပ်မှုများ (အစပိုင်း ဖွင့်ထားသည့် state အတွက်)
+document.addEventListener('click', (e) => { if (e.target.closest('#pickerHost')) bindPicker(); });
+</script>
+</body>
+</html>

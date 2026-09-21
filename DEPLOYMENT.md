@@ -16,6 +16,7 @@
 
 ## ⚠️ အရေးကြီးဆုံး — သိထားရမယ့်အချက်
 
+- **Branch တစ်ခုတည်းသာ ရှိသည် — `master`** (2026-09-16 တွင် `main` ကို master ထဲ merge ပြီး ဖျက်လိုက်သည်)။ Commit & Push အမြဲ `master` ပေါ်တွင်သာ လုပ်ပါ — folder တစ်ခုမှာ `.git` မရှိဘဲ `git init` အသစ် လုပ်မိလျှင် `main` ကဲ့သို့ branch အသစ် ထပ်ဖြစ်နိုင်သည် (GitHub ရဲ့ default က master မို့ push က branch အသစ် ဖြစ်သွားမည်)။
 - GitHub repo က **PRIVATE** ဖြစ်သည် → server ပေါ်မှာ `git pull` (GitHub မှ) **မလုပ်နိုင်**။
 - Server ကို deploy လုပ်နည်းမှာ **git bundle** သာ အသုံးပြုသည် (setup ရော update ရော)။
 - **Server root password** ကို repo ထဲ **ဘယ်တော့မှ မထည့်ပါနဲ့** — owner ကိုသာ မေးပါ (z.com account password နဲ့ အတူတူ)။
@@ -30,7 +31,7 @@
 **ဆင့် ၁ — Local (Windows / ဘာသာရပ်မဆို):** project folder ထဲမှာ
 
 ```bash
-git bundle create app-update.bundle main
+git bundle create app-update.bundle master
 scp app-update.bundle root@118.27.151.191:/root/
 ```
 
@@ -65,7 +66,7 @@ Script: `deploy/deploy-zcom.py` — အလုပ်လုပ်ပုံ:
 
 - server (`/opt/realestate`) ရဲ့ **git history ကို bundle ယူ**ပြီး temp တွင် clone — ဒီနည်းဖြင့် local မှာ history မရှိလည်း server နှင့် `--ff-only` merge ကိုက်ညီသည်
 - ဒီ folder မှ ဖိုင်များကို စီသည် (tracked ပြောင်းလဲမှု + အသစ် — gitignore များ မပါ) — **ဖျက်ခြင်း မလုပ်** (လုံခြုံ)
-- commit → `app-update.bundle` (main) → upload → `bash /root/update.sh` → deployed commit == local ဖြစ်ကြောင်း + `/api/health` verify
+- commit → `app-update.bundle` (master) → upload → `bash /root/update.sh` → deployed commit == local ဖြစ်ကြောင်း + `/api/health` verify
 - Password ကို repo ထဲ မသိမ်း — run တစ်ကြိမ်ချင်းစီသာ prompt / `RE_ROOT_PASSWORD` env var
 
 ကိုယ်တိုင် run လိုလျှင်:
@@ -186,7 +187,7 @@ cd ../client && npm install && npm run build
 cd ../server && pm2 restart re-app
 
 # 4) အမှန်တကယ် rollback လိုလျှင် — bundle အဟောင်းဖြင့်
-git checkout main               # main ပြန်
+git checkout master             # master ပြန်
 git reset --hard <old-commit>   # commit အဟောင်းသို့ ပြန်
 cd server && npm install
 cd ../client && npm install && npm run build

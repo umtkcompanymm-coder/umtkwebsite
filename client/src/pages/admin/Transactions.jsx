@@ -15,6 +15,7 @@ import SearchableSelect from '../../components/SearchableSelect.jsx';
 import MoneyInput from '../../components/MoneyInput.jsx';
 import Lightbox from '../../components/Lightbox.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 const fileUrl = (m) => m?.url || (m?.kind && m?.filename ? `/uploads/${m.kind}/${m.filename}` : '');
 // ကီးဘုတ် (Enter/Space) ဖြင့်လည်း gallery item ကို ဖွင့်နိုင်ရန် — အတွင်းက ခလုတ်/link များကိုမူ မသက်ရောက်စေရ
@@ -115,6 +116,8 @@ export default function Transactions() {
       </div>
 
       <div className="table-wrap">
+        {/* Pager — ဇယား card ၏ ထိပ် (အောက်တွင်ထားလျှင် မျက်နှာပြင် အောက်သို့ ကျော်နေနိုင်) */}
+        <Pagination page={page} perPage={15} total={data.total} onPage={setPage} />
         <div className="table-scroll">
           <table className="data-table">
             <ResizeCols n={10} colWidths={colWidths} />
@@ -164,9 +167,9 @@ export default function Transactions() {
               ))}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
         {!data.items.length && <div className="empty">{t('မှတ်တမ်း မရှိသေးပါ')}</div>}
-        <Pagination page={page} perPage={15} total={data.total} onPage={setPage} />
       </div>
 
       <TxFormModal open={showForm} onClose={() => setShowForm(false)} editing={editing}

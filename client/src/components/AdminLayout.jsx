@@ -13,7 +13,7 @@ import NotificationsBell from './NotificationsBell.jsx';import UserAvatar from '
 import {
   IconDashboard, IconHome, IconMap, IconChart, IconUsers, IconHistory, IconShield,
   IconBackup, IconMenu, IconLogout, IconSettings, IconDoc, IconHelp, IconGlobe, IconMail, IconAgent, IconTag, IconTrend, IconPie, IconTrendUp, IconBulb,
-  IconWanted, IconFlag, IconDownload, IconChevronDown, IconBuilding, IconSparkle, IconUser,
+  IconWanted, IconFlag, IconDownload, IconChevronDown, IconBuilding, IconSparkle, IconUser, IconSend,
 } from './Icons.jsx';
 import { api } from '../api.js';
 
@@ -67,6 +67,7 @@ const NAV = [
     id: 'com', icon: <IconMail />, label: 'ဆက်သွယ်ရေး',
     items: [
       { to: '/app/inquiries', icon: <IconMail />, label: 'Website မေးမြန်းချက်များ', perm: 'inquiries.manage', badge: 'inquiries' },
+      { to: '/app/broadcasts', icon: <IconSend />, label: 'ဝယ်သူ အသိပေးချက်များ', perm: 'announcements.manage' },
       { to: '/app/ads', icon: <IconTag />, label: 'ကြော်ငြာ မှတ်တမ်း', perm: 'properties.view' },
       { to: '/app/chatbot', icon: <IconBulb />, label: 'Chatbot FAQ', perm: 'chatbot.manage' },
     ],
@@ -102,6 +103,7 @@ function helpKeyForPath(pathname) {
   if (p.startsWith('/ai')) return 'ai';
   if (p.startsWith('/ads')) return 'market';
   if (p.startsWith('/announcements')) return 'announcements';
+  if (p.startsWith('/broadcasts')) return 'announcements';
   if (p.startsWith('/knowledge')) return 'knowledge';
   if (p.startsWith('/history')) return 'history';
   if (p.startsWith('/settings')) return 'settings';

@@ -76,10 +76,13 @@ export default function SiteLayout() {
           <div className="site-links">
             <NavLink to="/" end className={({ isActive }) => (isActive ? 'active' : '')}>{t('ပင်မ')}</NavLink>
             <NavLink to="/properties" className={({ isActive }) => (isActive ? 'active' : '')}>{t('အိမ်ခြံမြေများ')}</NavLink>
+            <NavLink to="/wanted" className={({ isActive }) => (isActive ? 'active' : '')}>{t('ဝယ်လိုသည့် စာရင်း')}</NavLink>
             <NavLink to="/knowledge" className={({ isActive }) => (isActive ? 'active' : '')}>{t('အသိပညာ')}</NavLink>
             <NavLink to="/about" className={({ isActive }) => (isActive ? 'active' : '')}>{t('အကြောင်း')}</NavLink>
-            <NavLink to="/contact" className={({ isActive }) => (isActive ? 'active' : '')}>{t('ဆက်သွယ်ရန်')}</NavLink>
-            <NavLink to="/compare" className={({ isActive }) => (isActive ? 'active' : '')}>{t('နှိုင်းယှဉ်ရန်')}</NavLink>
+            {/* ပေါင်းထားသော စာမျက်နှာများ — tab လျှော့ရန် (ဖောက်သည်က လင့်လမ်းကြောင်း ဆက်ရှိသည့်အတိုင်း)
+                · ဆက်သွယ်ရန် → “အကြောင်း” စာမျက်နှာအတွင်း (အချက်အလက် + မက်ဆေ့ချ် ဖောင်) — လင့်ဟောင်း /contact → /about#contact
+                · နှိုင်းယှဉ်ရန် → ❤️ သိမ်းထားသော စာရင်းများ စာမျက်နှာ၏ ⚖️ ခလုတ် (နှိုင်းယှဉ်ရန် စာရင်းက favorites မှ ဆွဲတာဖြစ်၍)
+                နှစ်မျိုးလုံး footer ၏ လင့်များ ကော်လံတွင် တိုက်ရိုက် လင့် ဆက်ရှိသည် (ဖျောက်မထားပါ) */}
             <NavLink to="/favorites" className={({ isActive }) => `nav-fav${isActive ? ' active' : ''}`} title={t('သိမ်းထားသော စာရင်းများ')}>
               <IconHeart aria-hidden="true" />{favIds.length > 0 ? <span className="fav-count">{favIds.length}</span> : null}
             </NavLink>
@@ -106,10 +109,11 @@ export default function SiteLayout() {
         <div ref={menuRef} className={`site-mobile-menu ${menuOpen ? 'open' : ''}`}>
           <NavLink to="/" end className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('ပင်မ')}</NavLink>
           <NavLink to="/properties" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('အိမ်ခြံမြေများ')}</NavLink>
+          <NavLink to="/wanted" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('ဝယ်လိုသည့် စာရင်း')}</NavLink>
           <NavLink to="/knowledge" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('အသိပညာ')}</NavLink>
           <NavLink to="/about" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('အကြောင်း')}</NavLink>
-          <NavLink to="/contact" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('ဆက်သွယ်ရန်')}</NavLink>
-          <NavLink to="/compare" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('နှိုင်းယှဉ်ရန်')}</NavLink>
+          {/* ဆက်သွယ်ရန် / နှိုင်းယှဉ်ရန် — desktop header နှင့် တူညီစေရန် ဤနေရာတွင်လည်း tab မထားတော့ပါ
+              (footer တွင် လင့် ၂ ခုလုံး ရှိသည် · ဆက်သွယ်ရေးက “အကြောင်း” ထဲ · နှိုင်းယှဉ်သည် ❤️ စာရင်းထဲ) */}
           <NavLink to="/loan-calculator" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}>{t('ချေးငွေ/အရစ်ကျ တွက်စက်')}</NavLink>
           <NavLink to="/favorites" className={({ isActive }) => (isActive ? 'active' : '')} onClick={() => setMenuOpen(false)}><IconHeart aria-hidden="true" /> {t('သိမ်းထားသော စာရင်းများ')}{favIds.length > 0 ? ` (${favIds.length})` : ''}</NavLink>
           {user && user.role === 'customer' ? (
@@ -166,6 +170,9 @@ export default function SiteLayout() {
             <h2>{t('လင့်များ')}</h2>
             <Link to="/">{t('ပင်မ')}</Link>
             <Link to="/properties">{t('အိမ်ခြံမြေများ')}</Link>
+            {/* ဖျောက်ထားခဲ့သည့် page မဟုတ်တော့ရန် — /agents (အကျိုးဆောင် စာရင်း) ကို လင့်ထည့်သည် */}
+            <Link to="/agents">{t('အကျိုးဆောင်များ')}</Link>
+            <Link to="/wanted">{t('ဝယ်လိုသည့် စာရင်း')}</Link>
             <Link to="/knowledge">{t('အသိပညာ')}</Link>
             <Link to="/about">{t('အကြောင်း')}</Link>
             <Link to="/contact">{t('ဆက်သွယ်ရန်')}</Link>

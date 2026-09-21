@@ -10,6 +10,7 @@ import { IconPlus, IconEdit, IconTrash } from '../../components/Icons.jsx';
 import { ROLE_LABELS } from '../../components/Labels.jsx';
 import Modal from '../../components/Modal.jsx';
 import { PlanModal, ResetModal } from './AdminPanel.jsx';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 // 🏢 Company/Agent Portal အကောင့်များ — Admin/Staff (WebOwner) နှင့် သီးခြား
 // (portal မှ ကိုယ်တိုင်စာရင်းဖွင့်သော ပြင်ပအကျိုးဆောင်/ကုမ္ပဏီ/အေဂျင်စီ အကောင့်များ —
@@ -229,6 +230,7 @@ export default function PortalAccounts() {
               )}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
       </div>
       <div className="hint mt-3">💡 {t('Plan သတ်မှတ်ရန် 💳 ခလုတ်ကို သုံးပါ — Free အကောင့်မှာ ဖောက်သည်က Company မှတဆင့်သာ ဆက်သွယ်နိုင်ပြီး ⭐ Paid မှ စတင်၍ တိုက်ရိုက် ဆက်သွယ်နိုင်သည်')}</div>
@@ -419,6 +421,7 @@ function PlansManager({ open, onClose, onChanged }) {
               )}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
       </div>
       <PlanFormModal open={showForm} onClose={() => setShowForm(false)} editing={editing} onSaved={() => { setShowForm(false); load(); onChanged(); }} />

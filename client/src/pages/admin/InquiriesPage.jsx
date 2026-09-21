@@ -8,6 +8,7 @@ import Pagination from '../../components/Pagination.jsx';
 import { IconMail, IconTrash, IconEye } from '../../components/Icons.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 // Website (Customer View) မှ လာသော မေးမြန်းချက်များ — sidebar (စနစ်) အောက် /app/inquiries တွင် ပြသည်
 // AdminPanel (Administration → Website မေးမြန်းချက်များ tab) ကလည်း ဤ component ကိုပင် ပြန်သုံးသည်
@@ -93,6 +94,8 @@ export function InquiriesTab() {
         🚦 {t('Free agent စာရင်းမှ မေးမြန်းချက် → 🏢 Company မှတဆင့် စီမံသည် (ဤစာရင်းမှ ဖြေကြားပါ) · ⭐ Paid agent စာရင်းမှ → 🏪 Agent inbox ထံ တိုက်ရိုက် ရောက်သည်')}
       </div>
       <div className="table-wrap">
+        {/* Pager — ဇယား card ၏ ထိပ် (အောက်တွင်ထားလျှင် မျက်နှာပြင် အောက်သို့ ကျော်နေနိုင်) */}
+        <Pagination page={page} perPage={20} total={data.total} onPage={setPage} />
         <div className="table-scroll">
           <table className="data-table">
             <ResizeCols n={8} colWidths={colWidths} />
@@ -134,9 +137,9 @@ export function InquiriesTab() {
               ))}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
         {!data.items.length && <div className="empty"><IconMail /><h3>{t('မေးမြန်းချက် မရှိသေးပါ')}</h3></div>}
-        <Pagination page={page} perPage={20} total={data.total} onPage={setPage} />
       </div>
     </>
   );

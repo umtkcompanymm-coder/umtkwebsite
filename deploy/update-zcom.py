@@ -6,7 +6,7 @@
 #   [1/7] guard/commit local changes
 #   [2/7] client regression tests (vitest — incl. modal-dropdown z-index)
 #   [3/7] local commit hash
-#   [4/7] git bundle (main)
+#   [4/7] git bundle (လက်ရှိ checkout ထားသော branch — master)
 #   [5/7] upload bundle via SFTP
 #   [6/7] run update.sh on the server
 #   [7/7] verify deployed commit == local + health check
@@ -135,8 +135,12 @@ def main():
     print(f"       local  = {local_commit}")
 
     # ---------- [4/7] bundle ----------
-    print("\n[4/7] Building git bundle (main)...")
-    git(["bundle", "create", bundle, "main"])
+    # branch ကို hard-code မလုပ်ပါ — လက်ရှိ checkout ထားသည့် branch (master) ကို bundle ဆောက်သည်။
+    # (hard-code လုပ်ထားလျှင် တခြား branch ပေါ်မှ deploy လုပ်မိလျှင် အလွန်ဟောင်းသော
+    #  commit များ တိတ်တဆိတ် ရောက်သွားနိုင်သည် — server က HEAD == bundle commit ကိုသာ စစ်သည်)
+    branch = git(["rev-parse", "--abbrev-ref", "HEAD"])
+    print(f"\n[4/7] Building git bundle ({branch})...")
+    git(["bundle", "create", bundle, branch])
     size = os.path.getsize(bundle)
     print(f"       {bundle} ({size / 1024 / 1024:.1f} MB)")
 

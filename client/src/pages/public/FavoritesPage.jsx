@@ -7,6 +7,7 @@ import { useFavorites } from '../../hooks/useFavorites.js';
 import { EmptyState } from '../../components/EmptyState.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { SkGrid } from '../../components/Skeleton.jsx';
+import { MAX_COMPARE } from '../../lib/compareLimit.js';
 
 export default function FavoritesPage() {
   const { t } = useLang();
@@ -38,7 +39,7 @@ export default function FavoritesPage() {
           {ids.length > 0 && (
           <div className="row" style={{ gap: 8 }}>
             {ids.length >= 2 && (
-              <Link to={`/compare?ids=${ids.slice(0, 3).join(',')}`} className="btn btn-outline btn-sm">
+              <Link to={`/compare?ids=${ids.slice(0, MAX_COMPARE).join(',')}`} className="btn btn-outline btn-sm">
                 ⚖️ {t('နှိုင်းယှဉ်ရန်')}
               </Link>
             )}

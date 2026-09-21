@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import SocialLinks from '../../components/SocialLinks.jsx';
-import { Link } from 'react-router-dom';
+import InquiryForm from '../../components/InquiryForm.jsx';
 import { api } from '../../api.js';
 import { testimonialSchema, parseOr400 } from '../../../../shared/schemas.js';
 
@@ -137,15 +137,18 @@ export default function SiteAbout() {
         </div>
       </div>
 
-      {/* Contact CTA */}
-      <div className="about-block">
+      {/* ဆက်သွယ်ရန် — ယခင် သီးသန့် /contact စာမျက်နှာကို ဤနေရာတွင် ပေါင်းထားသည်။
+          ဖောက်သည် တစ်လမ်းတည်း (“ကုမ္ပဏီဘယ်သူလဲ” → “ဆက်သွယ်ချင်”) ဖြစ်သဖြင့် tab နှစ်ခု မလိုတော့ပါ။
+          ⚠️ လင့်ဟောင်း /contact သည် ဤနေရာသို့ ပြန်ညွှန်းသည် (App.jsx) — ဖျောက်ထားသည့် feature မဖြစ်ရ */}
+      <div className="about-block" id="contact">
         <h2>{t('ဆက်သွယ်ရန်')}</h2>
         <SocialLinks s={s} withPhoneEmail withAddress />
         {!s.phone && !s.email && !s.address && !s.whatsapp && !s.viber && !s.telegram && !s.facebook && (
           <span className="muted">{t('ဆက်သွယ်ရန် အချက်အလက် မရရှိနိုင်သေးပါ — မကြာမီ ထည့်သွင်းပေးပါမည်')}</span>
         )}
-        <div style={{ marginTop: 18 }}>
-          <Link to="/contact" className="btn btn-primary">{t('မက်ဆေ့ချ် ပေးပို့ရန်')}</Link>
+        <div style={{ marginTop: 22, maxWidth: 640 }}>
+          <h3>{t('မက်ဆေ့ချ် ပေးပို့ရန်')}</h3>
+          <InquiryForm />
         </div>
       </div>
     </section>

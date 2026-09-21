@@ -299,15 +299,18 @@ export default function Listing() {
           <SaveSearchBox params={params} />
         </div>
 
+        {/* layout — CSS grid (site.css `.site-filters`): ကော်လံများ အကျယ်တူ · ရှာဖွေရေး box
+            ကော်လံ ၂ ခု · ဈေး အနည်းဆုံး/အများဆုံး တွဲတည်း (flex-basis မတူလို့ row အလိုက်
+            အကျယ်မညီ + နောက်ဆုံး box တစ်ခုတည်း အပြည့်ဆွဲဆန့်တာကို ရှောင်) */}
         <div className="site-filters">
-          <input className="input" style={{ flex: '2 1 220px' }} placeholder={t('ရှာရန်… (မြို့နယ်/ရပ်ကွက် အပါအဝင်)')} aria-label={t('ရှာရန်')} value={qInput}
+          <input className="input" placeholder={t('ရှာရန်… (မြို့နယ်/ရပ်ကွက် အပါအဝင်)')} aria-label={t('ရှာရန်')} value={qInput}
             onChange={(e) => setQInput(e.target.value)} />
-          <SearchableSelect style={{ flex: '1 1 140px' }} options={[{ value: 'house', label: t('အိမ်') }, { value: 'land', label: t('မြေကွက်') }, { value: 'condo', label: t('ကွန်ဒို') }, { value: 'farm', label: t('ခြံ/လယ်မြေ') }, { value: 'shop', label: t('ဆိုင်') }, { value: 'office', label: t('ရုံး') }]} value={type} onChange={(v) => setParam('type', v)} emptyLabel={t('အမျိုးအစားအားလုံး')} placeholder={t('အမျိုးအစား')} />
-          <SearchableSelect style={{ flex: '1 1 140px' }} options={[{ value: 'sale', label: t('ရောင်းရန်') }, { value: 'rent', label: t('ငှားရန်') }]} value={purpose} onChange={(v) => setParam('purpose', v)} emptyLabel={t('ရောင်း/ငှားအားလုံး')} placeholder={t('ရည်ရွယ်ချက်')} />
-          <SearchableSelect style={{ flex: '1 1 150px' }} options={LAND_TYPE_OPTIONS} value={land_type} onChange={(v) => setParam('land_type', v)} emptyLabel={t('မြေအမျိုးအစားအားလုံး')} placeholder={t('မြေအမျိုးအစား')} />
-          <SearchableSelect style={{ flex: '1 1 150px' }} options={[{ value: 'pre_sale', label: `🏗️ ${t('ကြိုတင်အရောင်း')}` }, { value: 'under_construction', label: `🚧 ${t('တည်ဆောက်နေဆဲ')}` }, { value: 'completed', label: `✅ ${t('ပြီးစီးပြီး')}` }]} value={project_status} onChange={(v) => setParam('project_status', v)} emptyLabel={t('Project အားလုံး')} placeholder={t('Project အခြေအနေ')} />
-          <SearchableSelect style={{ flex: '1 1 150px' }} options={DOC_TYPE_OPTIONS} value={doc_type} onChange={(v) => setParam('doc_type', v)} emptyLabel={t('စာရွက်စာတမ်းအားလုံး (ဂရံ)')} placeholder={t('စာရွက်စာတမ်း')} />
-          <SearchableSelect style={{ flex: '1 1 140px' }} options={regions.map((x) => ({ value: x, label: x }))} value={region} onChange={(r) => {
+          <SearchableSelect options={[{ value: 'house', label: t('အိမ်') }, { value: 'land', label: t('မြေကွက်') }, { value: 'condo', label: t('ကွန်ဒို') }, { value: 'farm', label: t('ခြံ/လယ်မြေ') }, { value: 'shop', label: t('ဆိုင်') }, { value: 'office', label: t('ရုံး') }]} value={type} onChange={(v) => setParam('type', v)} emptyLabel={t('အမျိုးအစားအားလုံး')} placeholder={t('အမျိုးအစား')} />
+          <SearchableSelect options={[{ value: 'sale', label: t('ရောင်းရန်') }, { value: 'rent', label: t('ငှားရန်') }]} value={purpose} onChange={(v) => setParam('purpose', v)} emptyLabel={t('ရောင်း/ငှားအားလုံး')} placeholder={t('ရည်ရွယ်ချက်')} />
+          <SearchableSelect options={LAND_TYPE_OPTIONS} value={land_type} onChange={(v) => setParam('land_type', v)} emptyLabel={t('မြေအမျိုးအစားအားလုံး')} placeholder={t('မြေအမျိုးအစား')} />
+          <SearchableSelect options={[{ value: 'pre_sale', label: `🏗️ ${t('ကြိုတင်အရောင်း')}` }, { value: 'under_construction', label: `🚧 ${t('တည်ဆောက်နေဆဲ')}` }, { value: 'completed', label: `✅ ${t('ပြီးစီးပြီး')}` }]} value={project_status} onChange={(v) => setParam('project_status', v)} emptyLabel={t('Project အားလုံး')} placeholder={t('Project အခြေအနေ')} />
+          <SearchableSelect options={DOC_TYPE_OPTIONS} value={doc_type} onChange={(v) => setParam('doc_type', v)} emptyLabel={t('စာရွက်စာတမ်းအားလုံး (ဂရံ)')} placeholder={t('စာရွက်စာတမ်း')} />
+          <SearchableSelect options={regions.map((x) => ({ value: x, label: x }))} value={region} onChange={(r) => {
             const p = new URLSearchParams(params);
             if (r) p.set('region', r); else p.delete('region');
             // တိုင်းပြောင်းလျှင် ထိုဒေသစာရင်းထဲ မပါတော့သော မြို့နယ်/ရပ်ကွက်ဟောင်းကို ရှင်းသည် (cascade)
@@ -315,7 +318,7 @@ export default function Listing() {
             if (township && !ts.includes(township)) { p.delete('township'); p.delete('ward'); }
             setParams(p);
           }} emptyLabel={t('တိုင်း/ပြည်နယ်အားလုံး')} placeholder={t('တိုင်း/ပြည်နယ်')} />
-          <SearchableSelect style={{ flex: '1 1 140px' }} options={townshipOptions.map((x) => ({ value: x, label: x }))} value={township} onChange={(tv) => {
+          <SearchableSelect options={townshipOptions.map((x) => ({ value: x, label: x }))} value={township} onChange={(tv) => {
             const p = new URLSearchParams(params);
             if (tv) p.set('township', tv); else p.delete('township');
             // မြို့နယ်ပြောင်းလျှင် ထိုမြို့နယ်၏ ရပ်ကွက်စာရင်းထဲ မပါတော့သော ရပ်ကွက်ဟောင်းကို ရှင်းသည်
@@ -323,10 +326,14 @@ export default function Listing() {
             if (ward && !newWards.includes(ward)) p.delete('ward');
             setParams(p);
           }} emptyLabel={t('မြို့နယ်အားလုံး')} placeholder={t('မြို့နယ်')} />
-          <SearchableSelect style={{ flex: '1 1 140px' }} options={wardOptions.map((x) => ({ value: x, label: x }))} value={ward} onChange={(v) => setParam('ward', v)} emptyLabel={t('ရပ်ကွက်အားလုံး')} placeholder={t('ရပ်ကွက်/ကျေးရွာ')} />
-          <SearchableSelect style={{ flex: '1 1 140px' }} options={[{ value: 'newest', label: t('အသစ်ဆုံး') }, { value: 'price_low', label: t('ဈေးနည်းဆုံး') }, { value: 'price_high', label: t('ဈေးအများဆုံး (sort)') }]} value={sort} onChange={(v) => setParam('sort', v)} placeholder={t('စီရန်')} />
-          <input className="input" style={{ flex: '1 1 120px' }} type="number" min="0" placeholder={t('ဈေးအနည်းဆုံး (သိန်း)')} aria-label={t('ဈေးအနည်းဆုံး (သိန်း)')} value={min_price} onChange={(e) => setParam('min_price', e.target.value)} />
-          <input className="input" style={{ flex: '1 1 120px' }} type="number" min="0" placeholder={t('ဈေးအများဆုံး (သိန်း)')} aria-label={t('ဈေးအများဆုံး (သိန်း)')} value={max_price} onChange={(e) => setParam('max_price', e.target.value)} />
+          <SearchableSelect options={wardOptions.map((x) => ({ value: x, label: x }))} value={ward} onChange={(v) => setParam('ward', v)} emptyLabel={t('ရပ်ကွက်အားလုံး')} placeholder={t('ရပ်ကွက်/ကျေးရွာ')} />
+          <SearchableSelect options={[{ value: 'newest', label: t('အသစ်ဆုံး') }, { value: 'price_low', label: t('ဈေးနည်းဆုံး') }, { value: 'price_high', label: t('ဈေးအများဆုံး (sort)') }]} value={sort} onChange={(v) => setParam('sort', v)} placeholder={t('စီရန်')} />
+          {/* ဈေး (သိန်း) — အနည်းဆုံး ↔ အများဆုံး တွဲတည်း (grid cell ၂ ခု ကျယ်) */}
+          <div className="sf-price">
+            <input className="input" type="number" min="0" inputMode="decimal" placeholder={t('ဈေးအနည်းဆုံး (သိန်း)')} aria-label={t('ဈေးအနည်းဆုံး (သိန်း)')} value={min_price} onChange={(e) => setParam('min_price', e.target.value)} />
+            <span className="sf-price-sep" aria-hidden="true">–</span>
+            <input className="input" type="number" min="0" inputMode="decimal" placeholder={t('ဈေးအများဆုံး (သိန်း)')} aria-label={t('ဈေးအများဆုံး (သိန်း)')} value={max_price} onChange={(e) => setParam('max_price', e.target.value)} />
+          </div>
         </div>
 
         {loading ? <SkGrid count={6} /> : items.length ? (

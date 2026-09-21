@@ -3,6 +3,9 @@ name: CI — Client Tests
 # Runs the client (React) test suite on every push / PR so regressions like
 # "SearchableSelect dropdown unclickable inside modals" (ss-menu z-index vs
 # modal-backdrop) are caught before a z.com deploy is ever built.
+# Also runs the server's static guards (wiring · api · logo) — resolving a
+# two-branch mess by hand means picking a side per file, and picking wrong is
+# silent (dead module, dangling import, logo that never reaches the PDF).
 # Also audits server / client dependencies so new npm advisories fail the build.
 # A weekly cron re-runs that audit so advisories published after the last push
 # still turn CI red — a lockfile doesn't need to change for a new advisory to
@@ -54,6 +57,46 @@ jobs:
       - name: Build client (production)
         working-directory: client
         run: npm run build
+
+  # Server ရဲ့ static guard tests — DB မလိုဘဲ run နိုင်သည် (Node built-in test runner)၊
+  # ဒါပေမယ့် `logoForPdf()` က sharp/pdf-lib ကို ဆွဲသဖြင့် server deps ကို install လုပ်ရသည်။
+  # ဖမ်းသည့် အမှားများ — folder/branch နှစ်ခု ကွဲပြီး နောက်မှ merge လုပ်မိချိန် ဖြစ်တတ်သည့်
+  # "တစ်ဘက်က version ကို မှားရွေးလိုက်ခြင်း" မျိုးကို တိုက်ရိုက် ဖမ်းသည်:
+  #   • wiring-sync   → src/** ဖိုင် တိုင်း import ခံရမည် · route တိုင်း app.use() ဖြင့် mount ဖြစ်ရမည် ·
+  #     relative import တိုင်း disk ပေါ် တကယ်ရှိရမည် (dead module / ကျိုးကျသည့် import)
+  #   • api-sync      → client ခေါ်သည့် /api path ↔ server route ကိုက်ညီမှု (404 ဖြစ်တတ်သည့် drift)
+  #   • logo-resolve  → settings logo ↔ PDF ထဲ embed ဖြစ်သည့် ပုံ တူညီမှု (WebP/built-in fallback)
+  # Docs: server/test/{wiring-sync,api-sync,logo-resolve}.test.js · local: cd server && npm run test:guards
+  server-guards:
+    # Scheduled runs only refresh the dependency audit — the code hasn't changed
+    if: github.event_name != 'schedule'
+    name: Server guard tests (node --test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          # server deps (sharp/pdf-lib) prebuilt binaries require Node >= 22
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+
+      - name: Install repo-root deps (zod for shared/schemas.js)
+        run: npm ci
+
+      - name: Install server deps (sharp, pdf-lib, pg)
+        working-directory: server
+        run: npm ci
+
+      - name: Run server guards (wiring-sync · api-sync · logo-resolve)
+        working-directory: server
+        run: npm run test:guards
 
   # npm audit only needs package.json + package-lock.json (no install), so this
   # job stays fast. The runner script fails on ANY new vulnerability, at any

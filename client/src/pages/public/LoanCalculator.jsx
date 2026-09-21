@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { api } from '../../api.js';
@@ -15,10 +16,14 @@ export default function LoanCalculator() {
   const { toast } = useToast();
   // Property Detail မှ link (?price=...&currency=...&tab=...) — စာရင်း၏ ဈေး/ငွေကြေးဖြင့် ကြိုဖြည့်ပေးသည်
   // (မလာလျှင် default MMK 500,000,000 ကို သုံးသည်)
-  const qParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-  const qPrice = qParams ? Number(qParams.get('price')) : NaN;
-  const qCur = qParams ? String(qParams.get('currency') || '').toUpperCase() : '';
-  const qTab = qParams ? String(qParams.get('tab') || 'loan') : 'loan';
+  // ⚠️ `window.location.search` ကို တိုက်ရိုက်ဖတ်လျှင် mount အချိန်မှာသာ ရသည် — SPA navigation
+  // (အခြား စာရင်း တစ်ခု၏ “တွက်စက်” လင့် → /loan-calculator?price=…) ဖြင့် ရောက်လာချိန်
+  // component ပြန် render မဖြစ်လို့ ဈေးဟောင်း ကျန်နေတတ်သည်။ useLocation ဖြင့် subscribe လုပ်သည်။
+  const { search } = useLocation();
+  const qParams = useMemo(() => new URLSearchParams(search), [search]);
+  const qPrice = Number(qParams.get('price'));
+  const qCur = String(qParams.get('currency') || '').toUpperCase();
+  const qTab = String(qParams.get('tab') || 'loan');
   const validCur = CURRENCIES.includes(qCur) ? qCur : '';
   const [tab, setTab] = useState(['loan', 'tax', 'unit'].includes(qTab) ? qTab : 'loan');
   const [currency, setCurrency] = useState(validCur || 'MMK');
@@ -26,6 +31,16 @@ export default function LoanCalculator() {
   const [downPct, setDownPct] = useState(30);
   const [years, setYears] = useState(10);
   const [rate, setRate] = useState(10);
+
+  // URL query ပြောင်းတိုင်း (စာရင်း အသစ်မှ လင့်လာချိန်) — ပါလာသည့် တန်ဖိုးများကို ဖြည့်ပေးသည်။
+  // (သုံးစွဲသူ ကိုယ်တိုင် field ပြင်နေချိန် query မပြောင်းသဖြင့် မထိပါ)
+  useEffect(() => {
+    const nextTab = ['loan', 'tax', 'unit'].includes(qTab) ? qTab : 'loan';
+    setTab(nextTab);
+    if (validCur) setCurrency(validCur);
+    if (Number.isFinite(qPrice) && qPrice > 0) setPrice(qPrice);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
 
   // ယူနစ်ပြောင်းလျှင် ဈေးကို ခြုံငုံ အဆင်ပြေအောင် ပြန်ညှိရန် — MMK ဖြစ်လျှင် ကျပ်၊ အခြားဆိုလျှင် ထိုယူနစ်
   // (နှိုင်းယှဉ်ရန် ခန့်မှန်း ပြောင်းချက် — MMK 1 သိန်း ≈ 2900 USD 등 — ဒါက display convenience သာ)

@@ -8,6 +8,7 @@ import Modal from '../../components/Modal.jsx';
 import { TYPE_LABELS } from '../../components/Labels.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { IconWanted, IconTrash, IconEye } from '../../components/Icons.jsx';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 const STATUS_OPTS = [
   { v: 'new', l: 'အသစ်' }, { v: 'contacted', l: 'ဆက်သွယ်ပြီး' }, { v: 'matched', l: 'စာရင်းနှင့်တွဲပြီး' }, { v: 'closed', l: 'ပိတ်ပြီး' },
@@ -85,6 +86,8 @@ export default function WantedPage() {
       </div>
 
       <div className="table-wrap">
+        {/* Pager — ဇယား card ၏ ထိပ် (အောက်တွင်ထားလျှင် မျက်နှာပြင် အောက်သို့ ကျော်နေနိုင်) */}
+        <Pagination page={page} perPage={20} total={data.total} onPage={setPage} />
         <div className="table-scroll">
           <table className="data-table">
             <thead><tr>
@@ -124,9 +127,9 @@ export default function WantedPage() {
               ))}
             </tbody>
           </table>
+          <TableMoreHint />
         </div>
         {!data.items.length && <div className="empty"><IconWanted /><h3>{t('ဝယ်လိုသူ စာရင်း မရှိသေးပါ')}</h3><p className="text-sm muted">{t('Website မှ Customer များ \"ဝယ်လိုသည့် စာရင်း တင်ရန်\" ဖောင်ဖြင့် တင်သည့်အခါ ဤတွင် ပေါ်လာမည်')}</p></div>}
-        <Pagination page={page} perPage={20} total={data.total} onPage={setPage} />
       </div>
 
       {/* Detail modal — ဆက်သွယ်ရန် အချက်အလက် + ကိုက်ညီသော စာရင်း ချိတ်ရန် */}

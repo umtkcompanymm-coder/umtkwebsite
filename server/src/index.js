@@ -313,6 +313,9 @@ app.get('/sitemap.xml', async (req, res) => {
     const urls = [
       `<url><loc>${base}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>`,
       `<url><loc>${base}/properties</loc><changefreq>daily</changefreq><priority>0.9</priority></url>`,
+      `<url><loc>${base}/wanted</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>`,
+      `<url><loc>${base}/knowledge</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>`,
+      `<url><loc>${base}/about</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>`,
       `<url><loc>${base}/contact</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>`,
       ...rows.map((p) => `<url><loc>${base}/properties/${p.id}</loc><lastmod>${lastmod(p.updated_at)}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`),
     ];

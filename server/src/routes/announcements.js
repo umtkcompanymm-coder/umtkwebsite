@@ -7,6 +7,8 @@ import { requirePerm } from '../lib/permissions.js';
 import { upload, UPLOAD_DIR, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { logActivity, diffFields } from '../lib/audit.js';
 import { invalidatePublic } from '../lib/publicCache.js';
+// 📣 ဝယ်သူ/ငှားသူ များထံ ကြေညာချက် ပို့ခြင်း (ခေါင်းလောင်း notification) — routes အောက်ပိုင်းတွင်
+import { clearTestForUser, countAudience, getTestForUser, listBroadcasts, searchRecipients, sendBroadcast, sendTestToUser } from '../lib/broadcasts.js';
 
 const router = Router();
 router.use(requireAuth, requirePerm('announcements.manage'));
@@ -48,6 +50,83 @@ router.get('/', async (req, res) => {
     `SELECT id, title, message, link, image, video, placement, sort_order, active, created_at, updated_at
      FROM announcements ORDER BY placement, sort_order, id DESC`);
   res.json({ items: rows.rows });
+});
+
+// ============================================================
+//  📣 Customer broadcasts — ဝယ်သူ/ငှားသူ (role='customer') များထံ ကြေညာချက် ပို့ခြင်း
+//  ခေါင်းလောင်း (CustomerBell · website) ထဲ customer_notifications (type='announcement') သို့ ရောက်သည်
+//  — စာမျက်နှာ ကြော်ငြာ/သတင်း (အထက်ပိုင်း banner/news) နှင့် မတူ — ဤဟာ အကောင့်သွင်း ဝယ်သူများထံသာ ပို့သည်
+//  ဤ route များသည် router.use(requirePerm('announcements.manage')) ဖြင့် ကာထားပြီးသား —
+//  ⚠️ `/recipients` `/audience-count` `/sent` ကို `/:id` (PUT/DELETE) များထက် အပေါ်တွင် ထားရမည်
+// ============================================================
+
+// လက်ခံသူ ရွေးရန် — ဝယ်သူ/ငှားသူ စာရင်း (အမည် · ဖုန်း · အီးမေးလ် · username ဖြင့် ရှာ)
+router.get('/recipients', async (req, res) => {
+  const { q = '', page = 1, per_page = 30 } = req.query;
+  const limit = Math.min(Math.max(parseInt(per_page, 10) || 30, 1), 100);
+  const offset = (Math.max(parseInt(page, 10) || 1, 1) - 1) * limit;
+  const out = await searchRecipients({ q, limit, offset });
+  res.json(out);
+});
+
+// ပို့မည့် လူဦးရေ ကြိုတင်ကြည့်ရန် — ?audience=all|saved_search|ids&ids=1,2,3
+router.get('/audience-count', async (req, res) => {
+  const ids = String(req.query.ids || '')
+    .split(',').map((s) => parseInt(s, 10)).filter((n) => Number.isInteger(n) && n > 0);
+  const out = await countAudience({ audience: req.query.audience, ids });
+  if (out.error) return res.status(400).json({ error: out.error });
+  res.json(out);
+});
+
+// ပို့ခဲ့သည့် မှတ်တမ်း — လူဦးရေ · ဖတ်ပြီး အရေအတွက်နှင့်တွဲပြ
+router.get('/sent', async (req, res) => {
+  const items = await listBroadcasts({ limit: req.query.limit });
+  res.json({ items });
+});
+
+// ကြေညာချက် ပို့သည် — { title, body, link, audience, ids, audience_label }
+router.post('/send', async (req, res) => {
+  const b = req.body || {};
+  const out = await sendBroadcast({
+    title: b.title,
+    body: b.body,
+    link: b.link,
+    audience: b.audience,
+    ids: b.ids,
+    audienceLabel: b.audience_label,
+    userId: req.user.id,
+  });
+  if (out.error === 'title_required') return res.status(400).json({ error: 'ခေါင်းစဉ် ထည့်ရပါမည်' });
+  if (out.error === 'ids_required') return res.status(400).json({ error: 'လက်ခံသူ အနည်းဆုံး တစ်ဦး ရွေးပါ' });
+  if (out.error === 'too_many_ids') return res.status(400).json({ error: 'တစ်ကြိမ်လျှင် လက်ခံသူ အများဆုံး ၂၀၀၀ ဦး' });
+  if (out.error) return res.status(400).json({ error: out.error });
+  await logActivity(req.user, 'send_customer_broadcast', 'broadcast', out.broadcast.id, {
+    title: out.broadcast.title, audience: out.broadcast.audience, recipients: out.recipients,
+  });
+  res.status(201).json(out);
+});
+
+// 🧪 စမ်းသပ်ပို့ခြင်း — **မိမိထံသာ** (ဝယ်သူ/ငှားသူ အကောင့် မရှိသေးသည့် DB တွင်လည် စမ်းနိုင်)
+// ဖောက်သည်ထံ လုံးဝ မရောက်သဖြင့် broadcast မှတ်တမ်း/audit log မထိပါ။
+// စမ်းသပ်မှုကို မျက်မြင်စစ်နိုင်ရန် — ပြန်သည့် notification ကို စာမျက်နှာတွင် ပြသည် (GET /test)
+router.post('/test', async (req, res) => {
+  const b = req.body || {};
+  const out = await sendTestToUser({
+    title: b.title, body: b.body, link: b.link, userId: req.user.id,
+  });
+  if (out.error === 'title_required') return res.status(400).json({ error: 'ခေါင်းစဉ် ထည့်ရပါမည်' });
+  if (out.error) return res.status(400).json({ error: out.error });
+  res.status(201).json(out);
+});
+
+// လက်ရှိ စမ်းသပ် အသိပေးချက် — စာမျက်နှာ ပြန်ဖွင့်ချိန် ပြရန်
+router.get('/test', async (req, res) => {
+  res.json(await getTestForUser(req.user.id));
+});
+
+// စမ်းသပ် အသိပေးချက် ရှင်းလင်း
+router.delete('/test', async (req, res) => {
+  res.json(await clearTestForUser(req.user.id));
 });
 
 router.post('/', async (req, res) => {
