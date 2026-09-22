@@ -2217,7 +2217,7 @@ function LocationsTab() {
                 onChange={(v) => { setAdding(null); clearNewName('region'); setForm({ ...form, region: v }); }}
                 emptyLabel={t("— ရွေးပါ —")}
                 addLabel={t("➕ တိုင်း/ပြည်နယ်သစ် ထည့်မည်…")}
-                onAdd={() => { setAdding('region'); setForm({ ...form, region: '' }); }}
+                onAdd={(q) => { setAdding('region'); setForm({ ...form, region: '' }); if (q) setNewName('region', q); }}
               />
               {adding === 'region' && (
                 <div className="field" style={{ padding: '10px 12px', border: '1px dashed var(--border)', borderRadius: 8 }}>
@@ -2235,7 +2235,7 @@ function LocationsTab() {
                 onChange={(v) => { setAdding(null); clearNewName('township'); setForm({ ...form, township: v }); }}
                 emptyLabel={t("— ရွေးပါ —")}
                 addLabel={t("➕ မြို့နယ်သစ် ထည့်မည်…")}
-                onAdd={() => { setAdding('township'); setForm({ ...form, township: '' }); }}
+                onAdd={(q) => { setAdding('township'); setForm({ ...form, township: '' }); if (q) setNewName('township', q); }}
               />
               {adding === 'township' && (
                 <div className="field" style={{ padding: '10px 12px', border: '1px dashed var(--border)', borderRadius: 8 }}>
@@ -2253,7 +2253,7 @@ function LocationsTab() {
                 onChange={(v) => { setAdding(null); clearNewName('ward'); setForm({ ...form, ward: v }); }}
                 emptyLabel={t("— ရွေးပါ —")}
                 addLabel={t("➕ ရပ်ကွက်/ကျေးရွာသစ် ထည့်မည်…")}
-                onAdd={() => { setAdding('ward'); setForm({ ...form, ward: '' }); }}
+                onAdd={(q) => { setAdding('ward'); setForm({ ...form, ward: '' }); if (q) setNewName('ward', q); }}
               />
               {adding === 'ward' && (
                 <div className="field" style={{ padding: '10px 12px', border: '1px dashed var(--border)', borderRadius: 8 }}>

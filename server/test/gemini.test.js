@@ -6,8 +6,12 @@
 // ============================================================
 
 // ⚠️ gemini.js / db.js import မလုပ်မီ — DB မလိုအောင် env key ကို သေချာ သုံးစေရန်
-// (db.js က dotenv.config() ကို ခေါ်သော်လည်း ရှိပြီးသား env ကို override မလုပ်ပါ —
-//  ဤတန်ဖိုးများကို ထားလျှင် DB query က connection-refused → loadOnce catch → env fallback)
+// (db.js → loadServerEnv() က server/.env ကို process env အပေါ် override လုပ်သဖြင့် —
+//  ဒီ flag မထားလျှင် dev machine တွင် .env ၏ DATABASE_URL/gemini key က ဒီ test ရဲ့
+//  bogus values ကို အစားထိုးပြီး အစစ် DB ကို ဖတ်မိသွင်း → assertion ကျသည်။
+//  DOTENV_NO_OVERRIDE=1 က loadEnv.js ၏ ရည်ရွယ်ချက်ထားသည့် test opt-out —
+//  platform env (ဤနေရာတွင် test က သတ်မှတ်သည့် တန်ဖိုးများ) က ဦးစားပေးသည်)
+process.env.DOTENV_NO_OVERRIDE = '1';
 process.env.GEMINI_API_KEY = 'gemini-unit-test-key-abcdef123456';
 process.env.GEMINI_MODEL = 'gemini-2.5-flash';
 process.env.DATABASE_URL = 'postgres://nouser:wrong@127.0.0.1:1/nowhere';

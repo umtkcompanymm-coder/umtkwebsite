@@ -81,3 +81,100 @@ describe('SearchableSelect — Modal အတွင်း dropdown', () => {
     expect(menuZ).toBeLessThan(toastZ);
   });
 });
+
+// ➕ "အသစ်ထည့်မည်" row — မြို့နယ်/ရပ်ကွက်/တိုင်း dropdown များတွင် အသစ် ထည့်လို့မရသည့်
+// ပြဿနာ ပြန်မဖြစ်စေရန် (row ကို နှိပ်လျှင် argument မပါဘဲ onAdd() ခေါ်ရမည် — မိဘက box ဖွင့်သည် ·
+// စာ ရိုက်ထားလျှင် ထိုစာသားဖြင့် onAdd(q) ခေါ်ရမည် · ကီးဘုတ် Enter လည်း အလားတူ)
+function AddHarness({ onChange = vi.fn(), onAdd = vi.fn() }) {
+  return (
+    <SearchableSelect
+      options={['တောင်ဒဂုံ', 'မြောက်ဒဂုံ']}
+      value=""
+      onChange={onChange}
+      placeholder="မြို့နယ်"
+      emptyLabel="— ရွေးပါ —"
+      addLabel="➕ မြို့နယ်သစ် ထည့်မည်…"
+      onAdd={onAdd}
+    />
+  );
+}
+
+const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'မြို့နယ်' }));
+const searchBox = () => document.querySelector('.ss-search');
+const addRow = () => document.querySelector('.ss-add');
+
+describe('SearchableSelect — အသစ်ထည့်ခြင်း (➕ row)', () => {
+  it('စာ မရိုက်ဘဲ ➕ ကို နှိပ်လျှင် onAdd() ကို argument မပါဘဲ ခေါ်သည် (မိဘက ရိုက်ထည့်ရန် box ဖွင့်ရန်)', () => {
+    const onAdd = vi.fn();
+    render(<AddHarness onAdd={onAdd} />);
+    openMenu();
+    fireEvent.click(addRow());
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    expect(onAdd.mock.calls[0][0]).toBeUndefined();
+    expect(document.querySelector('.ss-menu')).toBeNull();
+  });
+
+  it('စာ ရိုက်ထားလျှင် ➕ row တွင် ထိုစာသား ပြပြီး — နှိပ်လျှင် onAdd(စာသား) ခေါ်သည်', () => {
+    const onAdd = vi.fn();
+    render(<AddHarness onAdd={onAdd} />);
+    openMenu();
+    fireEvent.change(searchBox(), { target: { value: 'ဗဟန်း' } });
+    expect(addRow().textContent).toContain('ဗဟန်း');
+    fireEvent.click(addRow());
+    expect(onAdd).toHaveBeenCalledWith('ဗဟန်း');
+    expect(document.querySelector('.ss-menu')).toBeNull();
+  });
+
+  it('ရှာမတွေ့သော အမည်ကို ရိုက်ပြီး Enter နှိပ်လျှင် onAdd(အမည်) ခေါ်သည် (ရိုက်ပြီး Enter ရုံနှင့် သိမ်း)', () => {
+    const onAdd = vi.fn();
+    render(<AddHarness onAdd={onAdd} />);
+    openMenu();
+    fireEvent.change(searchBox(), { target: { value: 'ဗဟန်း' } });
+    fireEvent.keyDown(searchBox(), { key: 'Enter' });
+    expect(onAdd).toHaveBeenCalledWith('ဗဟန်း');
+  });
+
+  it('တူညီသော စာလုံး ပါသော တန်ဖိုးများ ရှိသည့်တိုင် ↓ ဖြင့် ➕ row ရောက်ပြီး Enter နှိပ်လျှင် အသစ် ထည့်နိုင်သည်', () => {
+    const onAdd = vi.fn();
+    render(<AddHarness onAdd={onAdd} />);
+    openMenu();
+    fireEvent.change(searchBox(), { target: { value: 'ဒဂုံ' } });
+    // [— ရွေးပါ —](0) [တောင်ဒဂုံ](1) [မြောက်ဒဂုံ](2) [➕](3) — နှစ်ချက် ဆင်း၍ add row သို့
+    fireEvent.keyDown(searchBox(), { key: 'ArrowDown' });
+    fireEvent.keyDown(searchBox(), { key: 'ArrowDown' });
+    fireEvent.keyDown(searchBox(), { key: 'Enter' });
+    expect(onAdd).toHaveBeenCalledWith('ဒဂုံ');
+  });
+
+  it('ရိုက်ထားသော စာနှင့် တစ်စိတ်တစ်ပိုင်း တူသော စာရင်း ရှိလျှင် Enter — ပထမဆုံး တန်ဖိုးကို ရွေးသည် (တန်ဖိုး ရှင်းမသွားရ)', () => {
+    const onChange = vi.fn();
+    const onAdd = vi.fn();
+    render(<AddHarness onChange={onChange} onAdd={onAdd} />);
+    openMenu();
+    fireEvent.change(searchBox(), { target: { value: 'တောင်' } });
+    fireEvent.keyDown(searchBox(), { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledWith('တောင်ဒဂုံ');
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
+  it('မိဘ (onAdd) က false ပြန်လျှင် — လက်မခံသော အမည်ကို trigger တွင် မ ပြရ (မသိမ်းဘဲ ပေါ်နေမှု ကာကွယ်)', () => {
+    const onAdd = vi.fn(() => false);
+    render(<AddHarness onAdd={onAdd} />);
+    openMenu();
+    fireEvent.change(searchBox(), { target: { value: 'Bahan' } });
+    fireEvent.keyDown(searchBox(), { key: 'Enter' });
+    expect(onAdd).toHaveBeenCalledWith('Bahan');
+    expect(screen.getByRole('button', { name: 'မြို့နယ်' }).textContent).not.toContain('Bahan');
+  });
+
+  it('ရှိပြီးသား တန်ဖိုးနှင့် အတိအကျ တူသော စာ ရိုက်ပြီး ➕ နှိပ်လျှင် — အသစ် မထည့်ဘဲ ထိုတန်ဖိုးကို ရွေးသည်', () => {
+    const onChange = vi.fn();
+    const onAdd = vi.fn();
+    render(<AddHarness onChange={onChange} onAdd={onAdd} />);
+    openMenu();
+    fireEvent.change(searchBox(), { target: { value: 'မြောက်ဒဂုံ' } });
+    fireEvent.click(addRow());
+    expect(onChange).toHaveBeenCalledWith('မြောက်ဒဂုံ');
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+});

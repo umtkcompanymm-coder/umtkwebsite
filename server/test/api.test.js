@@ -418,11 +418,11 @@ describe('Security — upload magic-byte verification', () => {
   });
 
   // 🔐 M-8 — per-kind upload caps
-  it('M-8: UPLOAD_CAPS defaults — photo 15MB · video ≥ MAX_UPLOAD_MB · document 50MB', () => {
+  it('M-8: UPLOAD_CAPS defaults — photo 15MB · video/document = MAX_UPLOAD_MB (200)', () => {
     const MB = 1024 * 1024;
     assert.equal(UPLOAD_CAPS.photo, 15 * MB);
     assert.ok(UPLOAD_CAPS.video >= 200 * MB, 'video fallback = MAX_UPLOAD_MB (200)');
-    assert.equal(UPLOAD_CAPS.document, 50 * MB);
+    assert.ok(UPLOAD_CAPS.document >= 200 * MB, 'document fallback = MAX_UPLOAD_MB (200) — PDF အကြီးများ ဖုံးရန်');
   });
 
   it('M-8: verifyUploadSize — oversized photo → 400 + kind label · undersized → next()', async () => {
@@ -450,12 +450,42 @@ describe('Security — upload magic-byte verification', () => {
     assert.equal(nextCalled, true);
     assert.equal(res2.statusCode, 0);
     // req.file (upload.single) — array မဟုတ် path ကိုပါ စစ်သည်
+    // document cap = global 200MB — 200MB အထက် → 400 (photo case ကို မထိစေရ)
     const single = mkReq([], null);
-    single.file = { size: 50 * MB + 1, mimetype: 'application/pdf', originalname: 'big.pdf', path: '' };
+    single.file = { size: 201 * MB + 1, mimetype: 'application/pdf', originalname: 'big.pdf', path: '' };
     const res3 = mkRes();
     verifyUploadSize(single, res3, () => {});
     assert.equal(res3.statusCode, 400);
     assert.match(String(res3.body.error), /စာရွက်စာတမ်း/);
+  });
+
+  it('📄 document 100–200MB — staff/admin လက်ခံ · agent (Portal) 400', () => {
+    const MB = 1024 * 1024;
+    const mkRes = () => {
+      const res = { statusCode: 0, body: null };
+      res.status = (c) => { res.statusCode = c; return res; };
+      res.json = (j) => { res.body = j; return res; };
+      return res;
+    };
+    const mkPdf = (size) => [{ size, mimetype: 'application/pdf', originalname: 'big.pdf', path: '' }];
+    // 100MB အထက် — staff (req.user.role='admin') → next()
+    const res1 = mkRes();
+    let called = false;
+    verifyUploadSize({ body: { kind: 'document' }, files: mkPdf(150 * MB), file: null, user: { role: 'admin' } }, res1, () => { called = true; });
+    assert.equal(called, true, 'staff/admin may upload 100MB+ documents');
+    assert.equal(res1.statusCode, 0);
+    // 100MB အထက် — agent (Portal) → 400
+    const res2 = mkRes();
+    let called2 = false;
+    verifyUploadSize({ body: { kind: 'document' }, files: mkPdf(150 * MB), file: null, user: { role: 'agent' } }, res2, () => { called2 = true; });
+    assert.equal(res2.statusCode, 400, 'agent must not upload 100MB+ documents');
+    assert.match(String(res2.body.error), /Portal/);
+    assert.equal(called2, false);
+    // req.user မရှိ (avatar route ကဲ့သို့ requireAuth အပြီး) — staff အနေနဲ့ လက်ခံ (backward-safe default)
+    const res3 = mkRes();
+    let called3 = false;
+    verifyUploadSize({ body: { kind: 'document' }, files: mkPdf(150 * MB), file: null }, res3, () => { called3 = true; });
+    assert.equal(called3, true, 'unknown role treated as staff (default allow)');
   });
 
   it('API: HTML disguised as PNG upload → 400', async () => {

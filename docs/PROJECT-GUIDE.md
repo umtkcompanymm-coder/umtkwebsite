@@ -232,6 +232,25 @@ admin/portal ထဲ `t()` အပြင်ဘက် ကျန်နေသည့�
 Help လက်စွဲ content ၂ ဖိုင် (`HelpPage` · `PortalHelpPage`) ကို **ချန်ထားသည်** — ၎င်းသည် admin တည်းဖြတ်၍ PDF ထုတ်သည့် ဒေတာ (UI chrome မဟုတ်) · ထည့်ရန် `--content`။
 အကြွေး ချုံ့ပြီးတိုင်း `npm run i18n:baseline` ဖြင့် baseline ပြန်ထုတ်ပါ — မဟုတ်လျှင် `i18nCoverage.test.js` က CI ကို ကျစေသည်။
 
+### ၅.၂ ရိုက်ရှာ၍ ရွေးသည့် dropdown (`SearchableSelect`) — "အသစ်ထည့်မည်" စည်းမျဉ်း
+
+`components/SearchableSelect.jsx` ကို အိမ်ခြံမြေ ဖောင် (တိုင်း/မြို့နယ်/ရပ်ကွက်/အမျိုးအစား/ငွေကြေး…),
+Admin ၏ နေရာစာရင်း, client/အကျိုးဆောင် select များတွင် သုံးသည်။ menu အောက်ဆုံး row = **"➕ အသစ်ထည့်မည်…"**။
+
+| အခြေအနေ | `SearchableSelect` က ခေါ်သည့်ပုံစံ |
+|---|---|
+| စာ မရိုက်ဘဲ ➕ နှိပ် | `onAdd()` — **argument မပါ** → မိဘက ရိုက်ထည့်ရန် box (သို့) form ဖွင့်ရမည် |
+| စာ ရိုက်ပြီး ➕ နှိပ် (သို့) Enter (ရှာမတွေ့) | `onAdd('ရိုက်ထားသောစာ')` → မိဘက တိုက်ရိုက် သိမ်း/box တွင် ဖြည့်သည် |
+| ရှာတွေ့နေသော်ငြား ↓ ဖြင့် ➕ row ပေါ် ရောက်ပြီး Enter | `onAdd('စာ')` — တူညီသော စာလုံး ပါသော တန်ဖိုးများ ရှိသည့်တိုင် အသစ် ထည့်လို့ရ |
+| ရိုက်ထားသောစာ = ရှိပြီးသား တန်ဖိုး (အတိအကျ) | အသစ် မ ထည့် — ထိုတန်ဖိုးကို ရွေး (`onChange`) |
+| မိဘ handler က `false` ပြန်လျှင် | လက်မခံသည့် အမည် — trigger တွင် **မ ပြရ** (မသိမ်းဘဲ ပေါ်နေမှု ကာကွယ်) |
+
+* မိဘ handler ရေးရာတွင် — `if (!name) return;` ဖြင့် **ပြန်မသွားရ**; ဗလာ ဖြစ်လျှင် ရိုက်ထည့်ကွက် ဖွင့်ရမည် (`PropertyForm.addNewOpt` ကဲ့သို့)။
+  ပြန်သွားလျှင် ➕ ခလုတ်က ဘာမှ မလုပ်တော့ဘဲ **အသစ်ထည့်လို့ မရ** (2026-09-22 တွင် ဤ bug ဖြစ်ခဲ့သည်)။
+* တိုင်း/မြို့နယ်/ရပ်ကွက် စာသားများ — **မြန်မာစာဖြင့်သာ** (`shared/myanmarText.js` → `myanmarOnly`)။ English/中文 mode တွင် အင်္ဂလိပ်စာ ရိုက်လျှင် စာလုံး ဖြုတ်ချပြီး warning toast ပြသည် (တန်ဖိုး မ သိမ်း)။
+* Guard — `components/SearchableSelect.test.jsx` (row/Enter/argument စည်းမျဉ်း) + `pages/admin/__tests__/PropertyForm.test.jsx` (➕ → box ပေါ်ခြင်း · Enter → တန်ဖိုး ဝင်ခြင်း)။
+* JSX text ထဲ မတော်တဆ ကျန်နေသော `)}` — Babel/build က ဖြတ်သွားသော်လည်း (JSX text အဖြစ် ဖတ်သည်) စာမျက်နှာတွင် စာသားအဖြစ် ပေါ်လာသည် · vitest (oxc) က parse error ပြသည် — PropertyForm တွင် ၂ နေရာ ရှိခဲ့ပြီး 2026-09-22 တွင် ဖျက်ပြီး။
+
 ---
 
 ## ၆။ နေ့စဉ် အလုပ်လုပ်ပုံ — Feature တစ်ခု ထည့်သည့် အဆင့်
@@ -343,6 +362,7 @@ pm2 status                                             # restart ဖြစ်ပ
 
 - **CSP** (helmet) · `frame-ancestors 'self'` · `Referrer-Policy` (OSM tile လိုအပ်)
 - **Upload** — magic-byte စစ် · `.svg`/`.html` inline မဖွင့် (`attachment`) · nosniff · per-kind size cap
+- **ဖိုင် အရွယ်အစား မူဝါဒ** — photo 15MB · video 200MB · **စာရွက်စာတမ်း (PDF/DOCX…) 200MB** · ဒါပေမယ့် **100MB အထက် စာရွက် = staff/admin သာ** — Portal (agent) အကောင့် 100MB အတွင်းသာ · 100MB+ ကို admin UI က confirm dialog ဖြင့် အတည်ပြုပြီးမှ တင်သည် (`lib/largeFileConfirm.js` · server — `verifyUploadSize` role စစ်သည်) · env ချိန် — `MAX_PHOTO_MB`/`MAX_VIDEO_MB`/`MAX_DOC_MB`/`MAX_UPLOAD_MB`
 - **Auth** — httpOnly cookie (localStorage မသုံး) · CSRF double-submit · rate limit · session idle timeout · 2FA
 - **Secrets** — settings ထဲ secret များ AES-256-GCM (`SETTINGS_ENCRYPTION_KEY`) · `.env` gitignore · boot တွင် weak secret ဖြင့် မတက်
 - **Audit** — `activity_logs` (ဘယ်သူ ဘာပြင်လဲ) · History page · login fail/brute-force/CSRF reject မှတ်တမ်း

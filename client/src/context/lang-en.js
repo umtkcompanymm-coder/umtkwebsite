@@ -3228,5 +3228,11 @@ const EN = {
   'Backup & Restore': 'Backup & Restore',
   'Customer View': 'Customer View',
   'ဘာသာပြန် (English/中文)': 'Translations (English/中文)',
+  'အကြီးဆုံး': 'largest',
+  'ဆက်လုပ်မည်': 'Continue',
+  '⚠️ ဖိုင် အရွယ်အစား သတိပေးချက်': '⚠️ File size warning',
+  'ခု သည် 100MB ကျော်လွန်နေပါသည်': 'file(s) exceed 100MB',
+  'တင်ရန် အချိန် ကြာနိုင်ပြီး server အပေါ် ဝန်ထည့်သည် — ဆက်လုပ်မည်လား?': 'Uploading may take a while and adds load to the server — continue?',
+  'စာရွက်စာတမ်း အရွယ်အစား 100MB ကျော်လွန်နေပါသည် — Portal အကောင့်ဖြင့် 100MB အတွင်းသာ တင်နိုင်ပါသည်': 'Document exceeds 100MB — Portal accounts can only upload up to 100MB',
 };
 export default EN;

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api.js';
 import { useToast } from '../../components/Toast.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { confirmLargeFiles } from '../../lib/largeFileConfirm.js';
 import Modal from '../../components/Modal.jsx';
 // 🌐 ဘာသာပြန် အကွက် (မြန်မာ မူရင်း / English / 中文 tab)
 import TranslatableInput from '../../components/TranslatableInput.jsx';
@@ -38,6 +40,8 @@ const fmtSize = (b) => {
 function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDeleteFile, onSaved }) {
   const { t } = useLang();
   const { toast } = useToast();
+  const confirm = useConfirm();
+  const { user } = useAuth();
   const [form, setForm] = useState({ title: '', body: '', active: true, category: '', cover_emoji: '', cover_color: '' });
   // 🌐 English/中文 ဘာသာပြန် (i18n JSONB) — မြန်မာ မူရင်း ကော်လံများ မထိ
   const [i18n, setI18n] = useState({});
@@ -58,8 +62,12 @@ function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDele
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
-  const addFiles = (selected) => {
-    const mapped = selected.map((f) => {
+  const addFiles = async (selected) => {
+    const arr = Array.from(selected || []);
+    if (!arr.length) return;
+    // 📄 100MB+ စာရွက် — admin ကို confirm မေး · Portal (agent) က ပယ် (server ကလည်း စစ်သည်)
+    if (!(await confirmLargeFiles(arr, { confirm, toast, role: user?.role }))) return;
+    const mapped = arr.map((f) => {
       const kind = kindOf(f);
       return {
         file: f, kind, caption: '', original_name: f.name, size: f.size,

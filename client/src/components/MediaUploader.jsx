@@ -1,15 +1,20 @@
 import { useRef, useState } from 'react';
 import { api } from '../api.js';
 import { useLang } from '../context/LangContext.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from './Toast.jsx';
+import { useConfirm } from './ConfirmDialog.jsx';
 import UploadProgress from './UploadProgress.jsx';
 import { IconUpload, IconPhoto, IconVideo, IconDoc } from './Icons.jsx';
+import { confirmLargeFiles } from '../lib/largeFileConfirm.js';
 
 const fmtMB = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 export default function MediaUploader({ url, kinds = ['photo', 'video', 'document'], onUploaded }) {
   const { t } = useLang();
   const { toast } = useToast();
+  const { user } = useAuth();
+  const confirm = useConfirm();
   const inputRef = useRef(null);
   const [drag, setDrag] = useState(false);
   const [kind, setKind] = useState('photo');
@@ -18,6 +23,8 @@ export default function MediaUploader({ url, kinds = ['photo', 'video', 'documen
 
   const doUpload = async (files) => {
     if (!files || !files.length) return;
+    // 📄 100MB+ စာရွက် — admin ကို confirm မေး · Portal (agent) က ပယ် (server ကလည်း စစ်သည်)
+    if (!(await confirmLargeFiles(files, { confirm, toast, role: user?.role, kind }))) return;
     const form = new FormData();
     form.append('kind', kind);
     for (const f of files) form.append('files', f);

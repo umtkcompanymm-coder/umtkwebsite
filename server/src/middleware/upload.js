@@ -88,12 +88,19 @@ function capFromEnv(v, fallbackMb) {
   return n * MB;
 }
 
-const FALLBACK_MB = { photo: 15, video: maxMb, document: 50 };
+const FALLBACK_MB = { photo: 15, video: maxMb, document: maxMb };
 export const UPLOAD_CAPS = {
   photo: capFromEnv(process.env.MAX_PHOTO_MB, FALLBACK_MB.photo),
   video: capFromEnv(process.env.MAX_VIDEO_MB, FALLBACK_MB.video),
   document: capFromEnv(process.env.MAX_DOC_MB, FALLBACK_MB.document),
 };
+
+// 📄 PDF/စာရွက်စာတမ်း အကြီးအငယ် မူဝါဒ —
+// · document cap = global MAX_UPLOAD_MB (200MB) — PDF အကြီးများ ဖုံးရန် (အရင် 50MB)
+// · 100MB အထက် — staff/admin (agent မဟုတ်သူ) သာ တင်ခွင့် · agent (Portal) က 100MB အတွင်းသာ
+// · 100MB+ ကို client က confirm dialog ဖြင့် အတည်ပြုပြီးမှ တင်သည်
+const OVERSIZE_DOC_MB = 100;
+export const OVERSIZE_DOC_BYTES = OVERSIZE_DOC_MB * MB;
 
 /**
  * M-8 — post-multer per-kind size cap · verifyUploadContent ရှေ့မှာ ခေါ်ရမည်။
@@ -106,6 +113,7 @@ export function verifyUploadSize(req, res, next) {
   if (!files.length) return next();
   // req.body.kind (client ရွေးထား) က single-kind batch (ဥပမာ logo အားလုံး photo) — အားလုံးကို ကန့်သည်
   const batchKind = KINDS.includes(req.body?.kind) ? req.body.kind : null;
+  const isAgent = req.user?.role === 'agent'; // Portal (agent) အကောင့် — 100MB+ စာရွက် မရ
   for (const f of files) {
     const kind = batchKind || guessKind(f.mimetype, f.originalname);
     const cap = UPLOAD_CAPS[kind] ?? 0;
@@ -113,6 +121,11 @@ export function verifyUploadSize(req, res, next) {
       for (const up of files) { try { if (up.path) fs.unlinkSync(up.path); } catch { /* best-effort */ } }
       const label = { photo: 'ပုံ', video: 'ဗီဒီယို', document: 'စာရွက်စာတမ်း' }[kind] || kind;
       return res.status(400).json({ error: `${label} ဖိုင် အရွယ်အစား ကန့်သတ်ချက် (${Math.floor(cap / MB)}MB) ကျော်လွန်နေပါသည်` });
+    }
+    // 📄 agent (Portal) — 100MB အထက် စာရွက် တင်ခွင့် မရှိ (staff/admin သာ · client က confirm မေးပြီးမှ ပို့သည်)
+    if (kind === 'document' && isAgent && f.size > OVERSIZE_DOC_BYTES) {
+      for (const up of files) { try { if (up.path) fs.unlinkSync(up.path); } catch { /* best-effort */ } }
+      return res.status(400).json({ error: `စာရွက်စာတမ်း အရွယ်အစား ${OVERSIZE_DOC_MB}MB ကျော်လွန်နေပါသည် — Portal အကောင့်ဖြင့် ${OVERSIZE_DOC_MB}MB အတွင်းသာ တင်နိုင်ပါသည်` });
     }
   }
   next();

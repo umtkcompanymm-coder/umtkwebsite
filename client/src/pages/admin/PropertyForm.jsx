@@ -9,6 +9,8 @@ import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useConfirm } from '../../components/ConfirmDialog.jsx';
+import { confirmLargeFiles } from '../../lib/largeFileConfirm.js';
 import { OPTION_DEFAULTS, UNIT_LABELS, TYPE_LABELS, STATUS_LABELS, mergeDropdowns, fmtNum, kyatToLakh, lakhToKyat, labelOptions } from '../../components/Labels.jsx';
 import SocialEditor, { PROPERTY_SOCIAL_ROWS } from '../../components/SocialEditor.jsx';
 import SocialContentModal from '../../components/SocialContentModal.jsx';
@@ -52,6 +54,7 @@ export default function PropertyForm({ initial = null, importMode = false, impor
   const navigate = useNavigate();
   const { t } = useLang();
   const { toast } = useToast();
+  const confirm = useConfirm();
   const { user } = useAuth();
   // ⭐ Portal mode — Agent အကောင့် (role='agent') ကို Admin form တစ်ခုတည်း သုံးစေရန် —
   // API endpoints များ /api/agent/* ဆီ ပြောင်းပြီး admin-only UI (အကျိုးဆောင်စာရင်း · ဆင်တူစစ် · AI) များကို ဖျောက်သည်
@@ -178,14 +181,19 @@ export default function PropertyForm({ initial = null, importMode = false, impor
   });
   // ➕ Enter နှိပ်၍ အသစ် တိုက်ရိုက် သိမ်းသည် — form value + new_<field> marker နှစ်ခုလုံး ချက်ချင်း ထားပေး
   // (add-box နှစ်ဆင့် မလိုတော့ — save ပြီးရင် server က dropdown_options/locations ထဲ ထည့်ပေးမည်)
+  // ➕ dropdown အောက်ဆုံး "အသစ်ထည့်မည်…" ကို စာ မရိုက်ဘဲ ရွေးလျှင် (onAdd() — argument မပါ) —
+  // ရိုက်ထည့်ရန် box ဖွင့်ပေးသည် (save ချိန်တွင် new_<field> အဖြစ် ပါသွားမည်)။
+  // ⚠️ ဤအပိုင်း မရှိလျှင် ➕ ခလုတ်သည် တစ်ခုမှ မလုပ်နိုင်ဘဲ (box မပေါ်) အသစ်ထည့်လို့ မရပါ။
+  // ပြန်တန်ဖိုး — false ဖြစ်လျှင် "အသစ်ထည့်ခြင်း မအောင်မြင်ပါ" (dropdown က trigger တွင် အမည် မ ပြရ)
   const addNewOpt = (field, q) => {
     const name = String(q || '').trim();
-    if (!name) return;
+    if (!name) { setNewLocOpt(field, ''); setAddingOpt(field); return false; }
     const val = LOCATION_OPTS.includes(field) ? myanmarOnly(name) : name;
-    if (!val) { toast(t('မြန်မာစာဖြင့်သာ ထည့်ပါ — English စာလုံး မသုံးပါနှင့်'), 'warning'); return; }
+    if (!val) { toast(t('မြန်မာစာဖြင့်သာ ထည့်ပါ — English စာလုံး မသုံးပါနှင့်'), 'warning'); return false; }
     setAddingOpt(null);
     set(field, val);
     setNewOpts((m) => ({ ...m, [field]: val }));
+    return true;
   };
   // save ချိန်တွင် — field တိုင်း၏ add-new အမည် (ရိုက်ပြီးသား) အကုန်ကို form + new_<field> marker အဖြစ် ပို့မည်
   const pendingNewOpts = () => Object.fromEntries(
@@ -321,6 +329,8 @@ export default function PropertyForm({ initial = null, importMode = false, impor
     const arr = Array.from(files || []);
     if (!arr.length) return;
     if (!form.title.trim()) { toast(t('ခေါင်းစဉ် ဦးစွာ ထည့်ပါ'), 'warning'); setTab('info'); return; }
+    // 📄 100MB+ စာရွက် — admin ကို confirm မေး · Portal (agent) က ပယ် (server ကလည်း စစ်သည်)
+    if (!(await confirmLargeFiles(arr, { confirm, toast, role: user?.role, kind: uploadKind }))) return;
     let pid = createdId;
     try {
       if (!isEdit && !pid) {
@@ -1083,7 +1093,6 @@ export default function PropertyForm({ initial = null, importMode = false, impor
                 </div>
               </div>
             </div>))}
-          )}
 
           {(tab === 'extras' || importMode) && secWrap('extra', '⚙️', t('အသေးစိတ် — အိပ်ခန်း/အထပ်/အကျိုးဆောင်/ကြော်ငြာ'), (
             <div>
@@ -1194,7 +1203,6 @@ export default function PropertyForm({ initial = null, importMode = false, impor
                 </div>
               </div>
             </div>))}
-          )}
 
           <div className="row" style={{ marginTop: 20, justifyContent: 'flex-end' }}>
             {!importMode && (<>

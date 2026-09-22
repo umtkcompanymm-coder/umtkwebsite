@@ -37,11 +37,27 @@ export default function SearchableSelect({
 
   // အသစ်ထည့်မည် — စာရိုက်ပြီး Enter နှိပ်ရုံနှင့် တိုက်ရိုက် သိမ်းသည် (add-box နှစ်ဆင့် မပြတော့ပါ —
   // save ပြီးရင် server စာရင်းထဲ ပါသွားမည် · justAdded က မြင်ရစေရန် ခေတ္တ ပြထားသည်)
+  // ⚠️ onAdd က false ပြန်လျှင် — မိဘက လက်မခံသည့် အမည် (ဥပမာ မြန်မာစာ မဟုတ်သော စာလုံး)
+  // ထိုအခါ justAdded ကို မ သတ်မှတ်ရ — သတ်မှတ်လျှင် မသိမ်းသော အမည် trigger တွင် ပေါ်နေမည်
   const addNew = (name) => {
     if (!onAdd || !name) return;
-    onAdd(name);
-    setJustAdded(name);
+    const accepted = onAdd(name);
+    if (accepted !== false) setJustAdded(name);
     close();
+  };
+
+  // ➕ "အသစ်ထည့်မည်" row ကို နှိပ်/ရွေးလျှင် — menu အောက်ဆုံး row · ကီးဘုတ် Enter (add row ပေါ်)
+  //  · ရိုက်ထားသား စာသား ရှိလျှင် → ထိုစာသားကို အသစ်အဖြစ် တိုက်ရိုက် သိမ်း
+  //    (ရှိပြီးသား တန်ဖိုးနှင့် အတိအကျ တူလျှင် — အသစ် မထည့်တော့ဘဲ ထိုတန်ဖိုးကို ရွေး)
+  //  · စာသား မရိုက်ရသေးလျှင် → onAdd() ကို argument မပါဘဲ ခေါ် — မိဘက ရိုက်ထည့်ရန် box/form
+  //    ဖွင့်ပေးမည် (AdminPanel နေရာစာရင်း · PropertyDetail client form ပုံစံ)
+  // ⚠️ ဤ row မှ addNew() ကို argument မပါဘဲ ခေါ်မိလျှင် အမည် မရလို့ အသစ် လုံးဝ မထည့်နိုင်တော့ပါ
+  const addFromQuery = () => {
+    const qTrimmed = q.trim();
+    if (!qTrimmed) { if (onAdd) onAdd(); close(); return; }
+    const exact = opts.find((o) => String(o.label).trim().toLowerCase() === qTrimmed.toLowerCase());
+    if (exact) { onChange(exact.value); close(); return; }
+    addNew(qTrimmed);
   };
 
   const opts = options.map((o) => (o && typeof o === 'object' ? o : { value: String(o), label: String(o) }));
@@ -63,7 +79,7 @@ export default function SearchableSelect({
     if (!it) return;
     if (it.kind === 'empty') onChange('');
     else if (it.kind === 'opt') onChange(it.o.value);
-    else if (it.kind === 'add') onAdd && onAdd();
+    else if (it.kind === 'add') { addFromQuery(); return; }
     close();
   };
 
@@ -72,7 +88,7 @@ export default function SearchableSelect({
     setQ('');
     // လက်ရှိ ရွေးထားသော တန်ဖိုးဆီ အလင်းပြပေးရန် (Enter နှိပ်လျှင် ထိုတန်ဖိုး ပြန်ရွေးမည်)
     const curIdx = items.findIndex((it) => it.kind === 'opt' && String(it.o.value) === sv);
-    setHi(curIdx >= 0 ? curIdx : 0);
+    setHi(curIdx >= 0 ? curIdx : (emptyLabel ? 1 : 0));
     setOpen(true);
   };
 
@@ -113,13 +129,13 @@ export default function SearchableSelect({
     else if (e.key === 'End') { e.preventDefault(); setHi(items.length - 1); }
     else if (e.key === 'Enter') {
       e.preventDefault();
-      // ရှာမတွေ့ပါက — ရိုက်ထားသော စာကို အသစ်အဖြစ် တစ်ခါတည်း သိမ်း (Enter နှိပ်ရုံနှင့် — add-box နှစ်ဆင့် မပြတော့ပါ)
+      // ရှာမတွေ့ပါက — ရိုက်ထားသော စာကို အသစ်အဖြစ် တစ်ခါတည်း သိမ်း (Enter နှိပ်ရုံနှင့်)
+      // add row ပေါ် အလင်းပြထားလျှင်လည်း (↓ ဖြင့် ရောက်သည်) အသစ်ထည့်ခြင်းကို ဦးစားပေးသည် —
+      // ထို့ကြောင့် တူညီသော စာလုံး ပါသော တန်ဖိုးများ ရှိသည့်တိုင် အသစ် ထည့်လို့ရသည်
       const qTrimmed = q.trim();
-      if (addLabel && qTrimmed && filtered.length === 0) {
-        addNew(qTrimmed);
-      } else {
-        selectAt(hiSafe);
-      }
+      if (addLabel && qTrimmed && filtered.length === 0) addFromQuery();
+      else if (items[hiSafe]?.kind === 'add') addFromQuery();
+      else selectAt(hiSafe);
     }
   };
 
@@ -135,7 +151,7 @@ export default function SearchableSelect({
   const menu = (
     <div className="ss-menu" ref={menuRef} role="listbox" aria-label={t(placeholder)}
       style={{ position: 'fixed', top: pos?.top, left: pos?.left, width: pos?.width }}>
-      <input autoFocus className="input ss-search" value={q} onChange={(e) => { setQ(e.target.value); setHi(0); }}
+      <input autoFocus className="input ss-search" value={q} onChange={(e) => { setQ(e.target.value); setHi(emptyLabel ? 1 : 0); }}
         placeholder={t("ရိုက်၍ ရှာပါ…")} aria-label={t("ရိုက်၍ ရှာပါ…")} onKeyDown={onMenuKey} />
       <div className="ss-list">
         {items.map((it, i) => {
@@ -149,12 +165,12 @@ export default function SearchableSelect({
           if (it.kind === 'add') {
             // ရိုက်ထားသော စာနှင့် တိုက်ဆိုင်ရင် — ထိုစာကို တိုက်ရိုက် သိမ်းရန် ပြသည် (Enter နှိပ်ရုံနှင့်)
             const qTrimmed = q.trim();
-            const directLabel = qTrimmed && !filtered.some((o) => String(o.label).toLowerCase() === qTrimmed.toLowerCase())
+            const directLabel = qTrimmed && !filtered.some((o) => String(o.label).trim().toLowerCase() === qTrimmed.toLowerCase())
               ? `➕ "${qTrimmed}" ${T('ကို အသစ် ထည့်မည်')}`
               : addLabel;
             return (
               <button key="__add__" type="button" className={`ss-opt ss-add ${i === hiSafe ? 'hi' : ''}`}
-                onClick={() => (qTrimmed && !filtered.some((o) => String(o.label).toLowerCase() === qTrimmed.toLowerCase()) ? addNew(qTrimmed) : selectAt(i))}
+                onClick={addFromQuery}
                 onMouseEnter={() => setHi(i)}>{directLabel}</button>
             );
           }
