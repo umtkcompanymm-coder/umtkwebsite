@@ -46,6 +46,7 @@ const InquiryDetail = lazy(() => import('./pages/admin/InquiryDetail.jsx'));
 const AccountSettings = lazy(() => import('./pages/admin/AccountSettings.jsx'));
 const HelpPage = lazy(() => import('./pages/admin/HelpPage.jsx'));
 const Knowledge = lazy(() => import('./pages/admin/Knowledge.jsx'));
+const Translations = lazy(() => import('./pages/admin/Translations.jsx'));
 const ChatbotFaqs = lazy(() => import('./pages/admin/ChatbotFaqs.jsx'));
 const Announcements = lazy(() => import('./pages/admin/Announcements.jsx'));
 // 📣 ဝယ်သူ/ငှားသူ များထံ ကြေညာချက် ပို့ခြင်း (website ခေါင်းလောင်းထဲ ရောက်သည်)
@@ -70,6 +71,7 @@ const PortalListings = lazy(() => import('./pages/portal/PortalListings.jsx'));
 const PortalInquiries = lazy(() => import('./pages/portal/PortalInquiries.jsx'));
 const PortalSettings = lazy(() => import('./pages/portal/PortalSettings.jsx'));
 const PortalSocialImport = lazy(() => import('./pages/portal/PortalSocialImport.jsx'));
+const PortalHelpPage = lazy(() => import('./pages/portal/PortalHelpPage.jsx'));
 // Admin — ပြင်ပ စာရင်း/လိုအပ်ချက် စီမံမှု (public marketplace)
 const PropertyReportsPage = lazy(() => import('./pages/admin/PropertyReportsPage.jsx'));
 const WantedPage = lazy(() => import('./pages/admin/WantedPage.jsx'));
@@ -183,6 +185,7 @@ export default function App() {
         <Route path="import" element={<Page variant="form"><PortalSocialImport /></Page>} />
         <Route path="inquiries" element={<Page variant="table"><PortalInquiries /></Page>} />
         <Route path="settings" element={<Page variant="form"><PortalSettings /></Page>} />
+        <Route path="help" element={<Page><PortalHelpPage /></Page>} />
       </Route>
 
       {/* Public customer-view website */}
@@ -247,6 +250,7 @@ export default function App() {
         <Route path="knowledge" element={<RequirePerm perm="knowledge.manage"><Page variant="table"><Knowledge /></Page></RequirePerm>} />
         <Route path="chatbot" element={<RequirePerm perm="chatbot.manage"><Page variant="table"><ChatbotFaqs /></Page></RequirePerm>} />
         <Route path="announcements" element={<RequirePerm perm="announcements.manage"><Page variant="table"><Announcements /></Page></RequirePerm>} />
+        <Route path="translations" element={<RequirePerm perm={['properties.edit', 'announcements.manage', 'knowledge.manage', 'chatbot.manage', 'testimonials.manage', 'locations.manage', 'settings.manage', 'users.manage']}><Page variant="form"><Translations /></Page></RequirePerm>} />
         <Route path="broadcasts" element={<RequirePerm perm="announcements.manage"><Page variant="form"><CustomerBroadcasts /></Page></RequirePerm>} />
         <Route path="property-reports" element={<RequirePerm perm="properties.edit"><Page variant="table"><PropertyReportsPage /></Page></RequirePerm>} />
         <Route path="wanted" element={<RequirePerm perm="wanted.manage"><Page variant="table"><WantedPage /></Page></RequirePerm>} />

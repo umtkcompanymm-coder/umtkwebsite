@@ -37,7 +37,7 @@ export default function AnnouncementsPage() {
     if (!dd) return;
     try {
       await api.put('/api/settings', { dropdown_options: JSON.stringify(dd) });
-      toast('Placement စာရင်းများ သိမ်းပြီးပါပြီ — ချက်ချင်း သက်ရောက်ပါမည်');
+      toast(t('Placement စာရင်းများ သိမ်းပြီးပါပြီ — ချက်ချင်း သက်ရောက်ပါမည်'));
       refresh();
     } catch (e) { toast(e.message, 'error'); }
   };
@@ -71,7 +71,7 @@ export default function AnnouncementsPage() {
   };
   const del = async (a) => {
     if (!(await confirm({ title: t('ကြော်ငြာ ဖျက်မည်'), message: `"${a.title}" ကို ဖျက်မည်လား?`, danger: true, okText: t('ဖျက်မည်') }))) return;
-    try { await api.del(`/api/announcements/${a.id}`); toast('ဖျက်ပြီးပါပြီ'); load(); }
+    try { await api.del(`/api/announcements/${a.id}`); toast(t('ဖျက်ပြီးပါပြီ')); load(); }
     catch (e) { toast(e.message, 'error'); }
   };
 
@@ -145,8 +145,9 @@ export default function AnnouncementsPage() {
                 <input type="checkbox" checked={on} disabled={p.locked} onChange={() => togglePlacement(p)} />
                 <span className="placement-icon">{p.icon}</span>
                 <span className="placement-body">
-                  <span className="placement-label">{p.label}</span>
-                  <span className="placement-desc">{p.desc}</span>
+                  {/* 🌐 ပြသစာသားသာ ဘာသာပြန် — p.label/p.desc မူရင်းများက သိမ်းသည့် တန်ဖိုး (list ထဲ key:label) ဖြစ်သဖြင့် မထိ */}
+                  <span className="placement-label">{t(p.label)}</span>
+                  <span className="placement-desc">{t(p.desc)}</span>
                 </span>
                 <span className="placement-state">{p.locked ? t('🔒 အမြဲဖွင့်') : on ? t('✓ ဖွင့်ထား') : t('ပိတ်ထား')}</span>
               </label>
@@ -196,7 +197,7 @@ function AnnouncementFormModal({ open, onClose, editing, placements, onSaved }) 
     try {
       const res = await api.upload('/api/announcements/image', fd);
       set('image', res.image);
-      toast('ပုံ တင်ပြီးပါပြီ');
+      toast(t('ပုံ တင်ပြီးပါပြီ'));
     } catch (e) { toast(e.message, 'error'); }
   };
 
@@ -206,7 +207,7 @@ function AnnouncementFormModal({ open, onClose, editing, placements, onSaved }) 
     try {
       const res = await api.upload('/api/announcements/video', fd);
       set('video', res.video);
-      toast('ဗီဒီယို တင်ပြီးပါပြီ');
+      toast(t('ဗီဒီယို တင်ပြီးပါပြီ'));
     } catch (e) { toast(e.message, 'error'); }
   };
 

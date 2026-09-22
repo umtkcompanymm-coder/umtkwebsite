@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Modal from './Modal.jsx';
 import { useToast } from './Toast.jsx';
 import { api } from '../api.js';
+import { labelMap } from './Labels.jsx';
 
 // Script Studio နှင့် တူညီသော type set — တူညီသော engine (/api/ai/script-studio) ကို သုံးသည်
 export const SCRIPT_TYPE_OPTS = [
@@ -28,10 +29,11 @@ const DURATIONS = [
   ['120', '120 စက္ကန့်'],
 ];
 
-const TYPE_LABELS = {
+// ဖတ်ချိန်တွင် T() ဖြင့် ဘာသာပြန်မည် (Labels.jsx ထဲက Proxy နည်းတူ)
+const TYPE_LABELS = labelMap({
   house: 'အိမ်', condo: 'တိုက်ခန်း/ကွန်ဒို', land: 'မြေကွက်', farm: 'ခြံ/လယ်မြေ',
   shop: 'ဆိုင်', office: 'ရုံး', other: 'အိမ်ခြံမြေ',
-};
+});
 
 function CopyBtn({ text, label }) {
   const { toast } = useToast();

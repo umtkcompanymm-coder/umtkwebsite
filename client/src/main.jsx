@@ -92,8 +92,13 @@ if ('serviceWorker' in navigator) {
   const app = (
     <React.StrictMode>
       <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <SettingsProvider>
-          <LangProvider>
+        {/* 🌐 LangProvider သည် SettingsProvider ၏ **အပြင်** ဖြစ်ရမည် — SettingsProvider က
+            လက်ရှိ ဘာသာစကားကို ဖတ်ပြီး (useLang) ဘာသာစကား ပြောင်းတိုင်း /api/settings ကို
+            ?lang= အလိုက် ပြန်ဆွဲသည် (မဟုတ်လျှင် footer မှ ဆက်သွယ်ရန် အချက်အလက်/ဖွင့်ချိန်/
+            နိဒါန်း များသည် အရင် ဘာသာစကားအတိုင်း ကျန်နေမည် — App က key={lang} ဖြင့် remount ဖြစ်သော်လည်း
+            SettingsProvider သည် remount မဖြစ်သောကြောင့်)။ */}
+        <LangProvider>
+          <SettingsProvider>
             <AuthProvider>
               <FavoritesProvider>
                 <ConfirmProvider>
@@ -101,8 +106,8 @@ if ('serviceWorker' in navigator) {
                 </ConfirmProvider>
               </FavoritesProvider>
             </AuthProvider>
-          </LangProvider>
-        </SettingsProvider>
+          </SettingsProvider>
+        </LangProvider>
       </BrowserRouter>
     </React.StrictMode>
   );

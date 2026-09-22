@@ -6,6 +6,7 @@ import { useFavorites } from '../../hooks/useFavorites.js';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
 import { EmptyState, ErrorState } from '../../components/EmptyState.jsx';
 import { priceText } from '../../components/Labels.jsx';
+import { useLocationLabels, nameLabel } from '../../lib/locationNames.js';
 import { MAX_COMPARE } from '../../lib/compareLimit.js';
 
 // ဇယား column အကျယ် (px) — label column က ကျဉ်း၊ item column များ တူညီအကျယ်
@@ -32,6 +33,8 @@ function parseIds(param) {
 
 export default function ComparePage() {
   const { t } = useLang();
+  const locNames = useLocationLabels(); // 🌐 တိုင်း/မြို့နယ် ဘာသာပြန်
+
   const { ids: favIds } = useFavorites();
   const [items, setItems] = useState(null); // နှိုင်းယှဉ်နေသည့် column များ
   const [favItems, setFavItems] = useState(null); // ရွေးရန် စာရင်း (favorites) — columns နှင့် သီးခြား
@@ -101,10 +104,11 @@ export default function ComparePage() {
     { icon: '🛏', label: t('အိပ်ခန်း'), get: (p) => p.bedrooms ?? '—' },
     { icon: '🚿', label: t('ရေချိုးခန်း'), get: (p) => p.bathrooms ?? '—' },
     { icon: '🏢', label: t('အဆောက်အဦ'), get: (p) => p.building_name || '—' },
-    { icon: '📍', label: t('မြို့နယ်'), get: (p) => p.township || '—' },
-    { icon: '🗺', label: t('ဒေသ'), get: (p) => p.region || '—' },
-    { icon: '📄', label: t('စာရွက်စာတမ်း'), get: (p) => p.doc_type || '—' },
-    { icon: '🧭', label: t('မျက်နှာစာ'), get: (p) => p.facing || '—' },
+    // 🌐 နေရာနာမည် — ဒေတာတန်ဖိုး မထိ၊ ပြသချိန်တွင် ဘာသာပြန်
+    { icon: '📍', label: t('မြို့နယ်'), get: (p) => (p.township ? nameLabel(locNames, p.township) : '—') },
+    { icon: '🗺', label: t('ဒေသ'), get: (p) => (p.region ? nameLabel(locNames, p.region) : '—') },
+    { icon: '📄', label: t('စာရွက်စာတမ်း'), get: (p) => (p.doc_type ? t(p.doc_type) : '—') },
+    { icon: '🧭', label: t('မျက်နှာစာ'), get: (p) => (p.facing ? t(p.facing) : '—') },
     { icon: '👁', label: t('ကြည့်ရှုမှု'), get: (p) => p.views ?? 0 },
   ];
 
@@ -186,6 +190,9 @@ function RemoveBtn({ id, currentIds, t }) {
 // ထို့ကြောင့် favorites ၅ ခုထဲမှ စိတ်ကြိုက် ၂-၄ ခု ရွေးလို့ရသည် (သိမ်းထားသည့် အစဉ်ကို မမှီခို)။
 // ရွေးပြီးသား ကတ်ကို ✓ ဖြင့် ပြပြီး ထပ်နှိပ်လို့မရ — ပြန်ဖယ်ရန် ဇယားထဲက ✕ ကို သုံးပါ။
 function FavPicker({ list, selected = [], t }) {
+  // 🌐 နေရာနာမည် — ဤ component သီးသန့် ဖြစ်သဖြင့် hook ကို ဒီနေရာတွင် ကိုယ်တိုင် ခေါ်ရသည်
+  // (ComparePage ထဲက `locNames` ကို ဤ scope တွင် မမြင်ရပါ)
+  const locNames = useLocationLabels();
   const chosen = (id) => selected.some((x) => String(x) === String(id));
   return (
     <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 10, marginTop: 14 }}>
@@ -195,7 +202,7 @@ function FavPicker({ list, selected = [], t }) {
             <span style={{ fontSize: 26 }}>🏠</span>
             <span style={{ minWidth: 0 }}>
               <span className="bold text-sm" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title}</span>
-              <span className="muted text-xs">{p.township || p.region || ''}</span>
+              <span className="muted text-xs">{nameLabel(locNames, p.township || p.region) || ''}</span>
             </span>
           </>
         );

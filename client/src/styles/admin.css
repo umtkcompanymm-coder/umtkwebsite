@@ -1584,6 +1584,11 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 
 .help-content { gap: 16px; min-width: 0; }
 
+/* Help ဖွင့်မှု စာရင်း — ဇယား ၂ ခု ဘေးချင်းကပ် (မိုဘိုင်းတွင် အောက်ချ) */
+.help-stats-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 18px; align-items: start; }
+@media (max-width: 900px) { .help-stats-grid { grid-template-columns: 1fr; } }
+.help-block-title { font-weight: 700; font-size: 13px; margin-bottom: 8px; color: var(--text); }
+
 .help-section { scroll-margin-top: 80px; transition: box-shadow 0.25s ease, border-color 0.25s ease; }
 .help-section.flash { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); animation: help-flash 1.4s ease; }
 @keyframes help-flash {

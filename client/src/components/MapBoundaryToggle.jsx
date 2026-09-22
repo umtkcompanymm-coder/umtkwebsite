@@ -167,7 +167,8 @@ export default function MapBoundaryToggle({ mapRef }) {
         {[2, 4, 6, 7].map((lv) => (
           <div key={lv} className={`ml-item${level === lv ? ' active' : ''}`}>
             <span className="ml-dot" style={{ background: levelColor(lv) }} />
-            <span className="ml-label">{ADMIN_LABELS[lv] || lv}</span>
+            {/* 🌐 admin-level label (နိုင်ငံ/တိုင်း/ခရိုင်/မြို့နယ်) — မြန်မာ default တွင် မူရင်းအတိုင်း */}
+            <span className="ml-label">{t(ADMIN_LABELS[lv]) || lv}</span>
           </div>
         ))}
       </div>

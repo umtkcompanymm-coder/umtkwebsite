@@ -224,7 +224,7 @@ export default function SalesStats() {
       <div className="chart-card mb-4">
         <div className="row-between mb-2" style={{ alignItems: 'flex-end', flexWrap: 'wrap', gap: 8 }}>
           <div>
-            <div className="card-title">📈 ဒေသ ရွေးပြီး မြို့နယ်/ဒေသများကို Line ဇယားနဲ့ ယှဉ်ကြည့်ရန်</div>
+            <div className="card-title">{tr('📈 ဒေသ ရွေးပြီး မြို့နယ်/ဒေသများကို Line ဇယားနဲ့ ယှဉ်ကြည့်ရန်')}</div>
             <div className="muted text-sm">
               {chartRegion === 'ALL'
                 ? 'ဒေသတစ်ခုချင်းစီ၏ လမ်းကြောင်း (ဒေသတစ်ခု = မျဉ်းတစ်ကြောင်း) — ဈေးနှုန်း (တစ်ကွက်ဈေး) · ငွေပမာဏ အလိုက် ယှဉ်ကြည့်ရန် · ရက်အပိုင်းအခြား (မှ/ထိ) ရွေးနိုင်သည်'
@@ -379,9 +379,9 @@ export default function SalesStats() {
             <div>
               <div className="row-between mb-2" style={{ flexWrap: 'wrap', gap: 6 }}>
                 <div className="text-sm muted">
-                  ကော်လံ <b>{importPreview.headers?.length || 0}</b> ခု · ဒေတာစာကြောင်း <b>{importPreview.totalRows}</b> ခု
+                  {tr('ကော်လံ')} <b>{importPreview.headers?.length || 0}</b> ခု · ဒေတာစာကြောင်း <b>{importPreview.totalRows}</b> {tr('ခု')}
                 </div>
-                <div className="text-xs muted">အစိမ်းရောင် ✓ ဆိုသည်မှာ အလိုအလျောက် ကိုက်ညီပြီးသား — လိုအပ်လျှင် ပြန်ရွေးနိုင်သည်</div>
+                <div className="text-xs muted">{tr('အစိမ်းရောင် ✓ ဆိုသည်မှာ အလိုအလျောက် ကိုက်ညီပြီးသား — လိုအပ်လျှင် ပြန်ရွေးနိုင်သည်')}</div>
               </div>
 
               {importPreview.sample?.length > 0 && (
@@ -436,7 +436,7 @@ export default function SalesStats() {
         {importResult && (
           <div className="mt-4">
             <div className={`badge ${importResult.created || importResult.updated ? 'badge-completed' : 'badge-cancelled'}`}>
-              တင်သွင်းပြီး — အသစ် {importResult.created} ခု · ပြင်ဆင် {importResult.updated} ခု
+              တင်သွင်းပြီး — အသစ် {importResult.created} ခု · ပြင်ဆင် {importResult.updated} {tr('ခု')}
             </div>
             {importResult.errors.length > 0 && (
               <div className="mt-2">

@@ -4,7 +4,7 @@
 |---|---|
 | **ရည်ရွယ်ချက်** | အသစ်ရောက်လာသူ (developer / agent) တစ်ဦးသည် ဒီစာတမ်းကို အပေါ်မှ အောက်သို့ ဖတ်ရုံဖြင့် **စက်ထဲ run နိုင်ရန် · feature ထည့်နိုင်ရန် · test/deploy လုပ်နိုင်ရန်** |
 | **အခြေခံအချက်** | repo ကို clone ပြီးသား · Node ≥ 22.22 · PostgreSQL ရှိပြီးသား |
-| **နောက်ဆုံး စစ်ဆေးချိန်** | 2026-09-21 (server tests 332 · client tests 259) |
+| **နောက်ဆုံး စစ်ဆေးချိန်** | 2026-09-22 (server tests 332 · client tests 292) |
 | **အခြား စာတမ်းများ** | အဆင့် ၁၂ တွင် ကြည့်ပါ — ဒီစာတမ်းက လမ်းညွှန်ချုပ်၊ အသေးစိတ်က ထိုစာတမ်းများတွင် |
 
 **လိုက်နာပုံ** — အဆင့် ၀ (နားလည်ရန်) → အဆင့် ၁ (run ရန်) → အဆင့် ၂–၅ (အတွင်းပိုင်း သိရန်) → အဆင့် ၆ (အလုပ်လုပ်ရန်) → ၇–၈ (test/deploy) → ၉–၁၀ (ပြဿနာဖြေ/လုံခြုံရေး)။
@@ -40,7 +40,7 @@
 
 - **Frontend:** React 18.3 · Vite 7.3 · React Router 7.18 · Leaflet 1.9 (မြေပုံ) · Recharts 2.12 · Turf.js 6 (ဧရိယာတွက်) · Zod 3
 - **Backend:** Node ≥ 22.22 (CI/`.nvmrc` = 24) · Express 4.19 · PostgreSQL (pg 8) · JWT · bcryptjs · multer · nodemailer · Puppeteer (မြန်မာစာ PDF) · exceljs · sharp · pdf-lib/pdfkit · megajs · ioredis (optional)
-- **ဘာသာစကား ၃ မျိုး:** default = မြန်မာ · English (`context/lang-en.js` 2,416 key) · 中文 (`context/lang-zh.js`) — နှစ်ခုလုံး lazy · first paint အတွက် `EN_SITE`/`ZH_SITE` (161 key) · **Data (DB) လည်း ဘာသာပြန်နိုင်** — အပိုင်း ၅.၁
+- **ဘာသာစကား ၃ မျိုး:** default = မြန်မာ · English (`context/lang-en.js` 3,140 key) · 中文 (`context/lang-zh.js` 1,174 key) — နှစ်ခုလုံး lazy · first paint အတွက် `EN_SITE`/`ZH_SITE` (161 key) · **Data (DB) လည်း ဘာသာပြန်နိုင်** — အပိုင်း ၅.၁
 
 ---
 
@@ -199,7 +199,7 @@ Switcher ၃ ခု (mobile menu · footer segmented · admin topbar) အား�
 
 * fallback အစီအစဉ်: `lang-zh.js` → `lang-en.js` → မြန်မာမူရင်း (中文 မရှိသေးလျှင် English — မြန်မာ ပြန်မပြ)
 * ဘာသာပြန် ထည့်ရန်: `context/lang-zh.js` တွင် `'မြန်မာစာ': '中文'` တစ်ကြောင်း ထည့်ပါ။ **ZH_SITE** (LangContext.jsx) ထဲ ပါသော key များကို တန်ဖိုး တူညီအောင် နှစ်နေရာလုံး ထားရမည် (`langKeys.test.js` က parity စစ်သည်)။
-* `t()` ထဲ မရောက်သေးသည့် (hard-code) ကျန်စာသား ရှိနိုင်သည် — `grep -rn "t('" client/src` ဖြင့် ရှာနိုင်သည်။
+* `t()` ထဲ မရောက်သေးသည့် (hard-code) ကျန်စာသား — `cd client && npm run i18n:audit` ဖြင့် **ဖိုင်:လိုင်း** အလိုက် ထောက်ပြသည် (admin/portal ကို ဦးတည် · flags: `--file=` · `--top=` · `--json` · `--strict` · `--content`)။
 
 **Data စာသား (အိမ်ခြံမြေ ခေါင်းစဉ်၊ အသိပညာ၊ ကြေညာချက် …) — အရေးကြီးဆုံး မူ:**
 
@@ -208,7 +208,12 @@ Switcher ၃ ခု (mobile menu · footer segmented · admin topbar) အား�
 | သိမ်းရာ | ဇယား၏ **မူရင်း ကော်လံ** (title/description…) | `i18n.en.title` | `i18n.zh.title` |
 | ပြသရာ | မူရင်း ကော်လံ | `?lang=en` | `?lang=zh` |
 
-* ဇယားများ: `properties` · `knowledge` · `announcements` · `testimonials` · `chatbot_faqs` · `plans` · `settings` (migration `021_content_i18n`)
+* ဇယားများ: `properties` · `knowledge` · `announcements` · `testimonials` · `chatbot_faqs` · `plans` · `settings` (migration `021_content_i18n`) · `locations` (migration `023_locations_i18n`)
+* **ဘာသာပြန် လွှမ်းခြုံမှု တိုင်းတာရန် — အလွှာ ၂ ခု သီးသန့်:** ① UI → `cd client && npm run i18n:audit` ② **ဒေတာ (DB)** → `cd server && npm run i18n:data` (read-only · `--json` · `--table=…` · `--missing=N` · `--strict`)။
+  လက်ရှိ ဒေတာ အခြေအနေ — မြန်မာစာ ပါသည့် တန်ဖိုး ၁၂၆ ခုအနက် **EN လွတ် ၇၇ · 中文 လွတ် ၇၇** (properties ၅၂ · knowledge ၁៦ · announcements ၆ · plans ၂ · settings `dropdown_options` ၁)။
+  ⚠️ **EN မရှိသည့် အကွက်** သည် 中文/English နှစ်မျိုးလုံးတွင် **မြန်မာစာ** ပေါ်မည် (`zh → en → မြန်မာ` — ဒေတာ ဖြစ်သဖြင့် `i18n:audit` က မဖမ်းနိုင်)။ ဖြည့်ရန် — Admin ဖောင်၏ 🇲🇲/🇬🇧/🇨🇳 tab သို့မဟုတ် `PUT /api/<resource>/i18n`။
+  ✅ `locations` (45/45) — နေရာနာမည် en/zh ဖြည့်ပြီး (2026-09-22)။ ပြသရာတွင်သာ ပြောင်းသည် — စစ်ထုတ်သည့် တန်ဖိုး (`?township=တောင်ဒဂုံ`) က မြန်မာမူရင်း အတိုင်းပဲ (`lib/locationNames.js` → `nameLabel()` + `/api/public/location-names`)။
+  ⚠️ `settings.dropdown_options` ကို တစ်ခုလုံး ဘာသာပြန် **မလုပ်ရ** — ထို စာရင်းများ၏ တန်ဖိုးသည် ပြသစာသား သာမက **သိမ်းသည့် တန်ဖိုး** လည်း ဖြစ်သည် (`properties.type` …)။ `i18n.value` ဖြည့်လျှင် ဘာသာပြန်စာသား သိမ်းမိပြီး ဒေတာ ကွဲမည် — label/value ခွဲသည့် ဒီဇိုင်း အရင် လိုသည်။
 * English/中文 ဖြည့်လိုက်ခြင်းက မြန်မာစာ ကို **လုံးဝ မထိ** — ထို့ကြောင့် ဘာသာပြန် ဖျက်ပစ်/ပြင်လိုက်လျှင်ပင် မြန်မာ မူရင်း ရှိနေသည်။
 * ဘာသာပြန် မဖြည့်ထားသော အကွက် → fallback: `zh → en → မြန်မာမူရင်း` (ဘာသာလွဲမှု မဖြစ်စေရန် **အကွက် တစ်ခုချင်းစီ** အလိုက်)
 * Client `api.js` က `/api/public/*` တောင်းခံမှုတိုင်းတွင် `?lang=` ကို အလိုအလျောက် ထည့်သည် (မြန်မာ ဖြစ်လျှင် မထည့်)။
@@ -217,7 +222,15 @@ Switcher ၃ ခု (mobile menu · footer segmented · admin topbar) အား�
   💡 component သည် ဘာသာပြန် အကွက် အောက်တွင် **မြန်မာ မူရင်း စာသား** ကို အမြဲ ပြပေးသည် (ဘာသာပြန်သူ အလွယ်တကူ နှိုင်းယှဉ်ရန်)။
 * ⚠️ **`Accept-Language` ကို မသုံးပါ** — website ၏ ဘာသာစကားက localStorage (`site_lang`) က ဆုံးဖြတ်သည်။ browser ရဲ့ Accept-Language ကို လိုက်လျှင် မြန်မာ website ကြည့်နေသူပါ English data ရမည်။
 
-**ဘာသာပြန် မပြည့်သေး စာရင်း (အနာဂတ်):** လက်ရှိ ဤလုပ်ငန်းကို အစပျိုးထားသည် — `lang-zh.js` တွင် ဘာသာပြန် ၃၀၀ ခန့် (website အဓိကစာသား) ပါသည်; admin စာသား ရာနှင့်ချီ 中文 မရှိသေးသဖြင့် English ပြသည်။
+**ဘာသာပြန် အခြေအနေ တိုင်းတာရန်:** `cd client && npm run i18n:audit` — **ဖတ်ရုံသာ** (ဘာကိုမှ မ run ခြင်း မပြောင်း)။ ၄ ပိုင်း ပြသည် —
+① အဘိဓာန် လွှမ်းခြုံမှု (ratchet baseline နှင့် တိုက်စစ်) ② `t()` အပြင်ဘက် ကျန်နေသည့် မြန်မာစာ (wrap လုပ်နိုင် / ဘာသာပြန် အရင် လိုသည် ဟူ၍ ခွဲ) ③ ဖိုင် အလိုက် အများဆုံး နေရာ ④ `t`/`tr` ကို parameter အမည်အဖြစ် သုံးထားသည့် scope (wrap လုပ်မီ စစ်ရန်)။
+
+လက်ရှိ — `t()` key ၂,၅၁၈ ခု (နေရာ ၄,၃၀၅) · **English လွတ် ၀** ✓ · ဖောက်သည် မြင် (strict) လွတ် ၀ ✓ · 中文 လွှမ်းခြုံ ၁,၀၈၀/၂,၅၁၈ (၄၃%)။
+中文 မရှိသေးသည့် key ၁,၄၂၅ ခုကို fallback က English ပြသည် (မြန်မာ ပြန်မပြ) — ဤအကြွေးကို `i18nCoverage.baseline.json` (ratchet) တွင် မှတ်ထားသည်။
+  ✅ Sidebar/NAV (`AdminLayout` NAV ၃၃ label) — en/zh အားလုံး ဖြည့်ပြီး (2026-09-22) — ဘာသာပြောင်းလျှင် sidebar တစ်ခုလုံး ပြောင်းသည်။
+admin/portal ထဲ `t()` အပြင်ဘက် ကျန်နေသည့် မြန်မာစာ — **၃၇၈ နေရာ** (အဘိဓာန် key ရှိပြီး · `t()` ဖြင့် wrap လုပ်ရုံ) + **၂၁၁ နေရာ** (ဘာသာပြန် အရင် ထည့်ရန်)။
+Help လက်စွဲ content ၂ ဖိုင် (`HelpPage` · `PortalHelpPage`) ကို **ချန်ထားသည်** — ၎င်းသည် admin တည်းဖြတ်၍ PDF ထုတ်သည့် ဒေတာ (UI chrome မဟုတ်) · ထည့်ရန် `--content`။
+အကြွေး ချုံ့ပြီးတိုင်း `npm run i18n:baseline` ဖြင့် baseline ပြန်ထုတ်ပါ — မဟုတ်လျှင် `i18nCoverage.test.js` က CI ကို ကျစေသည်။
 
 ---
 
@@ -238,7 +251,7 @@ Switcher ၃ ခု (mobile menu · footer segmented · admin topbar) အား�
 
 ### ၆.၃ ပြီးသည့်အခါ အမြဲ run
 ```bash
-cd client && npm test            # 259
+cd client && npm test            # 292
 cd ../server && npm run test:guards   # ၃ ဖိုင် — အမြန် (DB မလို)
 cd ../server && npm test         # 308 — realestate_test DB (production မထိ)
 cd ../client && npm run build    # build ကျိုးမကျိုး
@@ -259,7 +272,7 @@ git push origin master
 
 | Layer | Command | အတိုးအရှယ် | အကာအကွယ် |
 |---|---|---|---|
-| Client unit/UI | `cd client && npm test` | **259 tests / 39 ဖိုင်** | component + CSS placement + parity + guard |
+| Client unit/UI | `cd client && npm test` | **292 tests / 44 ဖိုင်** | component + CSS placement + parity + guard |
 | Server API/security | `cd server && npm test` | **308 tests / ၅၄ suite** | Auth · Permission · CRUD · Upload magic-byte · CSRF · Excel · Backup · Views · Knowledge · env-override · broadcast |
 | Server guards (အမြန်) | `cd server && npm run test:guards` | 13 tests | `wiring-sync` (dead module/mount) · `api-sync` (404 drift) · `logo-resolve` |
 | Help coverage | `cd client && npx vitest run src/lib/helpCoverage.test.js` | 7 tests | admin လမ်းကြောင်း တိုင်း Help အပိုင်း ရှိရမည် · client `HELP_SECTIONS` ↔ server `CHAPTERS` key တူရမည် |
@@ -346,6 +359,9 @@ pm2 status                                             # restart ဖြစ်ပ
 | Website dev | `cd client && npm run dev` |
 | API test | `cd server && npm test` (`test:guards` = အမြန် ၃ ဖိုင်) |
 | Client test | `cd client && npm test` (တစ်ဖိုင်: `npx vitest run src/lib/langKeys.test.js`) |
+| i18n စစ်ဆေး (UI) | `cd client && npm run i18n:audit` (ဖတ်ရုံ) · `npm run i18n:baseline` (ratchet ချုံ့) |
+| i18n စစ်ဆေး (ဒေတာ) | `cd server && npm run i18n:data` (read-only · DB လိုသည်) |
+| AI ဘာသာပြန် | Admin → Website → **ဘာသာပြန်** → ✨ AI ခလုတ် (Gemini key လိုသည် — Admin → ဆက်တင်) |
 | Build | `cd client && npm run build` |
 | DB setup/seed | `cd server && npm run setup && npm run seed` |
 | Migration | `npm run migrate` · `migrate:status` · `migrate:rollback` · `migrate:stamp` |

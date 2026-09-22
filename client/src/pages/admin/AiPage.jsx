@@ -36,7 +36,7 @@ export default function AiPage() {
         {TABS.map((tb) => (
           <button key={tb.key} type="button" role="tab" aria-selected={tab === tb.key}
             className={`ai-tab${tab === tb.key ? ' on' : ''}`} onClick={() => setTab(tb.key)}>
-            {tb.label}
+            {t(tb.label)}
           </button>
         ))}
       </div>

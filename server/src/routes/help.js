@@ -674,6 +674,57 @@ router.put('/:key', requireAuth, requirePerm('settings.manage'), async (req, res
   res.json({ ok: true });
 });
 
+// ---------------- Help အခန်း ဖွင့်မှု analytics ----------------
+// Help စာမျက်နှာရှိ အခန်းတစ်ခုချင်းစီကို ဘယ် user များ အများဆုံး ဖွင့်ကြောင်း စာရင်းထားသည်
+// (migration 022_help_section_views · schema.sql → help_section_views)
+
+// POST /api/help/track — client မှ အခန်း ဖွင့်မှုတစ်ခုစီ ပို့သည် (login ဝင်ထားသူ အားလုံး)
+// fire-and-forget — client ဘက်မှာ await မလုပ် · မှတ်တမ်း မရေးနိုင်လျှင်လည်း Help အသုံးပြုမှု မပျက်
+router.post('/track', requireAuth, async (req, res) => {
+  try {
+    const key = String(req.body?.section || '').trim();
+    if (!key || key.length > 80) return res.status(400).json({ error: 'section key မမှန်ပါ' });
+    await query(
+      'INSERT INTO help_section_views (section_key, user_id) VALUES ($1, $2)',
+      [key, req.user.id]
+    );
+    res.json({ ok: true });
+  } catch (e) {
+    // analytics မှားယွင်းခြင်းက Help အသုံးပြုမှုကို မထိခိုက်စေရ — တိတ်တဆိတ် ကျော်
+    console.error('[help/track]', e.message);
+    res.json({ ok: false });
+  }
+});
+
+// GET /api/help/stats — အခန်းအလိုက် ဖွင့်မှု + user တစ်ဦးချင်း ဖွင့်မှု (settings.manage)
+router.get('/stats', requireAuth, requirePerm('settings.manage'), async (req, res) => {
+  try {
+    const days = Math.min(Math.max(parseInt(req.query.days, 10) || 30, 1), 365);
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const bySection = (await query(
+      `SELECT section_key, COUNT(*)::int AS views, COUNT(DISTINCT user_id)::int AS users, MAX(viewed_at) AS last_viewed
+       FROM help_section_views
+       WHERE viewed_at >= $1
+       GROUP BY section_key
+       ORDER BY views DESC`,
+      [since]
+    )).rows;
+    const topUsers = (await query(
+      `SELECT v.user_id, u.username, u.full_name, u.role, COUNT(*)::int AS views
+       FROM help_section_views v
+       LEFT JOIN users u ON u.id = v.user_id
+       WHERE v.viewed_at >= $1 AND v.user_id IS NOT NULL
+       GROUP BY v.user_id, u.username, u.full_name, u.role
+       ORDER BY views DESC
+       LIMIT 20`,
+      [since]
+    )).rows;
+    res.json({ days, bySection, topUsers });
+  } catch (e) {
+    return sendServerError(res, e, 'help');
+  }
+});
+
 // ---------------- PDF တည်ဆောက်ခြင်း ----------------
 // GET /api/help/manual — အသုံးပြုသူလက်စွဲ PDF ထုတ်ယူရန် (login ဝင်ထားသူ အားလုံး)
 router.get('/manual', requireAuth, async (req, res) => {

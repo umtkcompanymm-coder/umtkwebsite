@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { T } from '../lib/i18nRuntime.js';
 
 const ToastContext = createContext(null);
 
@@ -43,7 +44,7 @@ export function ToastProvider({ children }) {
           <div
             key={t.id}
             className={`toast toast-${t.type}${t.to ? ' toast-link' : ''}`}
-            title={t.to ? 'နှိပ်၍ သွားရန်' : undefined}
+            title={t.to ? T('နှိပ်၍ သွားရန်') : undefined}
             onClick={() => {
               if (t.to) navigate(t.to);
               remove(t.id);

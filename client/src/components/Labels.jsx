@@ -1,12 +1,37 @@
 import { formatMMKAmount } from '../api.js';
+import { T } from '../lib/i18nRuntime.js';
 
-export const TYPE_LABELS = {
+// 🌐 ဘာသာပြန် label ဇယား — value (မြန်မာစာ) ကို ဖတ်ချိန်တွင် T() ဖြင့် ပြန်သည်
+//
+// ဒီ label ဇယားများကို `TYPE_LABELS[p.type]` ဟု ပရောဂျက် ၂၅ ဖိုင်ခန့်တွင် ရေးထားသည် —
+// တစ်နေရာချင်း t() ပတ်ရန် မလိုဘဲ ဖတ်ချိန်တွင် ဘာသာပြန်ဖြစ်စေရန် Proxy ဖြင့် ခြုံထားသည်။
+//   · key (house/sale/available/…) နှင့် `Object.keys` — လုံးဝ မထိ (ရွေးချယ်မှု တန်ဖိုးများ မပျက်)
+//   · `Object.entries` / `Object.values` — ဖတ်ချိန် တန်ဖိုးများကိုပါ ဘာသာပြန် ရသည်
+//   · မြန်မာ (default) တွင် T() က မူရင်းကိုပင် ပြန်သဖြင့် လုံးဝ မပြောင်း · test များလည်း မထိ
+//   · ⚠️ ဤနေရာတွင် ခြုံသည်မှာ **label ဇယား** များသာ — ရွေးချယ်စရာ array များ
+//     (FACINGS · LAND_TYPE_OPTIONS …) ကို မခြုံပါ: ၎င်းတို့က `<option value={v}>` အနေဖြင့်
+//     တန်ဖိုး အဖြစ်လည်း သုံးသဖြင့် ဘာသာပြန်လျှင် DB ထဲ ဘာသာပြန်စာ ရောက်သွားမည်။
+//     (ထို array များကို ပြသတဲ့ နေရာတွင် `{ value: v, label: T(v) }` ဟု ခွဲရေးသည်)
+//
+// 📤 `labelMap` ကို export လုပ်ထားသည် — စာမျက်နှာ တစ်ခုချင်းတွင် **ကိုယ်ပိုင် label ဇယား**
+//    (တန်ဖိုး မတူသည့် — ဥပမာ Reports ၏ အတိုကောက် label · portal စာမျက်နှာများ) ရှိလျှင်
+//    ထိုနေရာတွင်လည်း `labelMap({…})` ဖြင့် ခြုံနိုင်သည် (ဖတ်ချိန်တွင် T() ဖြင့် ဘာသာပြန်)။
+export function labelMap(map) {
+  return new Proxy(map, {
+    get(target, key) {
+      const v = target[key];
+      return typeof key === 'string' && typeof v === 'string' ? T(v) : v;
+    },
+  });
+}
+
+export const TYPE_LABELS = labelMap({
   house: 'အိမ်', land: 'မြေကွက်', condo: 'ကွန်ဒို', farm: 'ခြံ/လယ်မြေ',
   shop: 'ဆိုင်', office: 'ရုံး', other: 'အခြား',
-};
-export const STATUS_LABELS = {
+});
+export const STATUS_LABELS = labelMap({
   available: 'ရောင်းရန်/ငှားရန်', sold: 'ရောင်းပြီး', rented: 'ငှားပြီး', withdrawn: 'ရုပ်သိမ်း',
-};
+});
 // Filter dropdown အတွက် — available ကို ရောင်းရန်/ငှားရန် ခွဲပြထားသည်
 export const STATUS_FILTER_OPTIONS = [
   { value: 'available_sale', label: 'ရောင်းရန်' },
@@ -15,20 +40,20 @@ export const STATUS_FILTER_OPTIONS = [
   { value: 'rented', label: 'ငှားပြီး' },
   { value: 'withdrawn', label: 'ရုပ်သိမ်း' },
 ];
-export const PURPOSE_LABELS = { sale: 'ရောင်းရန်', rent: 'ငှားရန်', both: 'နှစ်မျိုးလုံး' };
-export const UNIT_LABELS = { acres: 'ဧက', sqft: 'စတုရန်းပေ', sqm: 'စတုရန်းမီတာ', perches: 'ပေစတုရန်း' };
-export const CLIENT_TYPE_LABELS = { buyer: 'ဝယ်သူ', seller: 'ရောင်းသူ', renter: 'ငှားသူ', landlord: 'အိမ်ရှင်', both: 'နှစ်မျိုးလုံး' };
+export const PURPOSE_LABELS = labelMap({ sale: 'ရောင်းရန်', rent: 'ငှားရန်', both: 'နှစ်မျိုးလုံး' });
+export const UNIT_LABELS = labelMap({ acres: 'ဧက', sqft: 'စတုရန်းပေ', sqm: 'စတုရန်းမီတာ', perches: 'ပေစတုရန်း' });
+export const CLIENT_TYPE_LABELS = labelMap({ buyer: 'ဝယ်သူ', seller: 'ရောင်းသူ', renter: 'ငှားသူ', landlord: 'အိမ်ရှင်', both: 'နှစ်မျိုးလုံး' });
 // Client CRM pipeline အဆင့်များ (Kanban / ဇယားများတွင် သုံးရန်)
-export const CLIENT_STATUS_LABELS = {
+export const CLIENT_STATUS_LABELS = labelMap({
   new: '🆕 အသစ်', interested: '💡 စိတ်ဝင်စား', negotiating: '🤝 ညှိနှိုင်းနေ', won: '🏆 အောင်မြင်', lost: '❌ ပျက်ကွက်',
-};
+});
 export const CLIENT_STATUS_ORDER = ['new', 'interested', 'negotiating', 'won', 'lost'];
 // Client လာရင်းအမြစ် (lead source) ရွေးစရာများ
 export const LEAD_SOURCE_OPTIONS = [
   ['website', '🌐 Website'], ['facebook', '📘 Facebook'], ['referral', '🤝 မိတ်ဆက်'],
   ['walk-in', '🚶 ရုံးလာရောက်'], ['phone', '📞 ဖုန်းခေါ်'], ['other', '📌 အခြား'],
 ];
-export const ROLE_LABELS = { admin: 'အက်ဒမင်', manager: 'မန်နေဂျာ', staff: 'ဝန်ထမ်း', viewer: 'ကြည့်ရှုသူ' };
+export const ROLE_LABELS = labelMap({ admin: 'အက်ဒမင်', manager: 'မန်နေဂျာ', staff: 'ဝန်ထမ်း', viewer: 'ကြည့်ရှုသူ' });
 export const AREA_UNITS = ['acres', 'sqft', 'sqm', 'perches'];
 export const PROPERTY_TYPES = ['house', 'land', 'condo', 'farm', 'shop', 'office', 'other'];
 export const CURRENCIES = ['MMK', 'USD', 'THB', 'SGD', 'EUR', 'JPY'];
@@ -43,6 +68,13 @@ export const FEATURE_OPTIONS = [
 export const LAND_TYPE_OPTIONS = ['လယ်မြေ', 'ယာမြေ', 'ဥယျာဉ်မြေ', 'ရပ်ရွာမြေ', 'မြို့မြေ', 'စက်မှုမြေ', 'စီးပွားရေးမြေ', 'အခြား'];
 export const DOC_TYPE_OPTIONS = ['ဂရမ်', 'ပါမစ်', 'စာချုပ်စာတမ်း', 'အမြဲတမ်းမြေစာချုပ်', 'ဌာနခွဲခွင့်ပြုချက်', 'အမွေစာချုပ်', 'ပြောင်းရွှေ့စာချုပ်', 'အခြား'];
 export const OWNER_STATUS_OPTIONS = [['alive', 'အသက်ရှင်'], ['deceased', 'သေဆုံး']];
+
+// ရွေးချယ်စရာ array (မြန်မာ တန်ဖိုးများ) → SearchableSelect အတွက် { value, label } အဖြစ် ပြောင်း
+// value က မြန်မာမူရင်း (DB ထဲ ရောက်သည့် တန်ဖိုး) · label က လက်ရှိ ဘာသာဖြင့် ပြသသည့် စာသား
+// ⚠️ array များကို တိုက်ရိုက် ဘာသာမပြန်ရပါ — value အဖြစ် သုံးနေသဖြင့် သိမ်းသည့် တန်ဖိုး ပြောင်းသွားမည်
+export function labelOptions(list) {
+  return (list || []).map((v) => ({ value: v, label: T(v) }));
+}
 
 export const STATUS_OPTIONS = ['available', 'sold', 'rented', 'withdrawn'];
 export const PURPOSE_OPTIONS = ['sale', 'rent', 'both'];
@@ -81,7 +113,7 @@ export function placementLabel(key, list) {
   const k = String(key || '');
   const entry = (list || []).find((x) => String(x).split(':')[0] === k);
   if (!entry) return k || '—';
-  return String(entry).includes(':') ? String(entry).split(':').slice(1).join(':') : entry;
+  return T(String(entry).includes(':') ? String(entry).split(':').slice(1).join(':') : entry);
 }
 
 // Admin သတ်မှတ်ထားသော စာရင်း (JSON string) ကို default နဲ့ ပေါင်း၍ ပြန် — ဗလာဖြစ်သော အမျိုးအစားတွင် default ကို သုံးသည်
@@ -112,13 +144,13 @@ export function areaText(p) {
   if (!p) return '—';
   // အနံ × အလျား (dim_width × dim_length) — ဥပမာ 40×60 ပေ
   const w = p.dim_width, l = p.dim_length;
-  if (w && l) return `${Number(w)}×${Number(l)} ပေ`;
-  if (w) return `${Number(w)} ပေ`;
-  if (l) return `${Number(l)} ပေ`;
+  if (w && l) return `${Number(w)}×${Number(l)} ${T('ပေ')}`;
+  if (w) return `${Number(w)} ${T('ပေ')}`;
+  if (l) return `${Number(l)} ${T('ပေ')}`;
   // dim မရှိရင် ဧရိယာ ပြန်ပြ
   if (p.area_value) return `${Number(p.area_value).toLocaleString(undefined, { maximumFractionDigits: 3 })} ${UNIT_LABELS[p.area_unit] || p.area_unit}`;
-  if (p.area_computed) return `${Number(p.area_computed).toLocaleString(undefined, { maximumFractionDigits: 3 })} ဧက (မြေပုံတွက်ချက်)`;
-  if (p.polygon_area_acres) return `${Number(p.polygon_area_acres).toLocaleString(undefined, { maximumFractionDigits: 3 })} ဧက`;
+  if (p.area_computed) return `${Number(p.area_computed).toLocaleString(undefined, { maximumFractionDigits: 3 })} ${T('ဧက')} ${T('(မြေပုံတွက်ချက်)')}`;
+  if (p.polygon_area_acres) return `${Number(p.polygon_area_acres).toLocaleString(undefined, { maximumFractionDigits: 3 })} ${T('ဧက')}`;
   return '—';
 }
 
@@ -126,10 +158,10 @@ export function priceText(p) {
   if (!p) return '—';
   const c = p.currency || 'MMK';
   if (p.purpose === 'rent' || (p.purpose === 'both' && !p.price && p.rent_price)) {
-    if (p.rent_price) return `${fmtNum(p.rent_price, c)} /လ`;
+    if (p.rent_price) return `${fmtNum(p.rent_price, c)} ${T('/လ')}`;
   }
   if (p.price) return fmtNum(p.price, c);
-  if (p.rent_price) return `${fmtNum(p.rent_price, c)} /လ`;
+  if (p.rent_price) return `${fmtNum(p.rent_price, c)} ${T('/လ')}`;
   return '—';
 }
 
@@ -185,7 +217,7 @@ export function perSqftText(n, currency = 'MMK') {
   if (isNaN(num)) return '—';
   if (currency === 'MMK') {
     const lakh = (num / KYAT_PER_LAKH).toLocaleString('en-US', { maximumFractionDigits: 2 });
-    return `${lakh} သိန်း`;
+    return `${lakh} ${T('သိန်း')}`;
   }
   return fmtNum(num, currency);
 }

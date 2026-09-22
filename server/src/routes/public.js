@@ -15,7 +15,7 @@ import { sendServerError } from '../lib/httpError.js';
 import { decryptSecretsInPlace } from '../lib/secretCrypto.js';
 import { getMonetizationConfig, isEffectivelyPaid } from '../lib/monetization.js';
 // 🌐 Data i18n — ?lang=en|zh ဖြင့် ဘာသာပြန် ပြန် (မြန်မာ မူရင်း ကော်လံများ မထိ)
-import { langOf, localizeRow, localizeRows, localizeSettings } from '../lib/i18n.js';
+import { langOf, localizeRow, localizeRows, localizeSettings, locationLabels } from '../lib/i18n.js';
 import {
   inquirySchema,
   wantedSchema,
@@ -904,6 +904,18 @@ router.get('/summary', shortCache(60 * 1000, 'summary'), async (req, res) => {
     townships: towns.rows[0]?.n || 0,
     agents: agents.rows[0]?.n || 0,
   });
+});
+
+// ---------------- PUBLIC LOCATION NAME LABELS (တိုင်း/မြို့နယ်/ရပ်ကွက် နာမည် ဘာသာပြန်) ----------------
+// 🌐 နာမည်များသည် ဒေတာ (စစ်ထုတ်သည့် တန်ဖိုး · link) ဖြစ်သဖြင့် တန်ဖိုးကို လုံးဝ မပြောင်း —
+// ပြသရာတွင်သာ ပြောင်းနိုင်ရန် { မြန်မာနာမည်: ဘာသာပြန် } map ကို ပြန်သည်။
+// client က `labels[raw] || raw` ဖြင့် သုံးသဖြင့် ဘာသာပြန် မဖြည့်ထားသေးသည့် နာမည်များက
+// မြန်မာမူရင်းအတိုင်း ပေါ်သည် (ဗလာ မပြပါ)။
+router.get('/location-names', shortCache(300 * 1000, 'location-names'), async (req, res) => {
+  const lang = langOf(req);
+  if (lang === 'my') return res.json({ labels: {} });
+  const rows = await query('SELECT region, township, ward, i18n FROM locations');
+  res.json({ labels: locationLabels(rows.rows, lang) });
 });
 
 // ---------------- PUBLIC REGIONS LIST (website chart dropdown) ----------------

@@ -7,6 +7,7 @@
 // ============================================================
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtMoney } from '../api.js';
+import { T } from '../lib/i18nRuntime.js';
 
 const LINE_COLORS = ['var(--brand-readable, var(--brand-600))', 'var(--accent-readable, var(--accent))', '#d97706', '#7c3aed', '#dc2626', '#0891b2', '#65a30d', '#db2777', '#ea580c', '#4f46e5'];
 const MAX_LINES = 10;
@@ -101,7 +102,7 @@ function RankTip({ period, rows, money, sale, rent }) {
       ))}
       {sale !== undefined && (
         <div style={{ fontSize: 11.5, color: 'var(--text-2)', marginTop: 7, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
-          ရောင်း {sale} · ငှား {rent}
+          {T('ရောင်း')} {sale} · {T('ငှား')} {rent}
         </div>
       )}
     </div>
@@ -141,7 +142,9 @@ export default function SiteLineChart({ data, mode = 'count', labelKey = 'townsh
     let labels = Object.keys(totals).sort((a, b) => totals[b] - totals[a]);
     const others = labels.slice(MAX_LINES);
     labels = labels.slice(0, MAX_LINES);
-    if (others.length) labels.push(`(အခြား ${others.length} ခု)`);
+    // 🌐 data key နှင့် ပြသ label နှစ်မျိုးလုံး တူညီသော စာသား တစ်ခုတည်း သုံးသည် (line ၃ ရှိလျှင်ပင်)
+    const othersLabel = `(${T('အခြား')} ${others.length} ${T('ခု')})`;
+    if (others.length) labels.push(othersLabel);
 
     const rawPeriods = rows.map((d) => d.period).sort();
     const isYear = /^\d{4}$/.test(rawPeriods[0] || '');
@@ -156,7 +159,8 @@ export default function SiteLineChart({ data, mode = 'count', labelKey = 'townsh
     const byPeriod = {};
     rows.forEach((d) => {
       if (!d[labelKey]) return;
-      const bucket = others.includes(d[labelKey]) ? `(အခြား ${others.length} ခု)` : d[labelKey];
+      // 🌐 "(အခြား N ခု)" — data key နှင့် ပြသ label နှစ်မျိုးလုံး တူညီသော စာသား သုံးသည်
+      const bucket = others.includes(d[labelKey]) ? othersLabel : d[labelKey];
       byPeriod[d.period] = byPeriod[d.period] || { sale_count: 0, rent_count: 0 };
       byPeriod[d.period].sale_count += Number(d.sale_count || 0);
       byPeriod[d.period].rent_count += Number(d.rent_count || 0);
@@ -195,8 +199,8 @@ export default function SiteLineChart({ data, mode = 'count', labelKey = 'townsh
 
     const lineDefs = isPurpose
       ? labels.flatMap((t, i) => [
-        { key: keyOf(t, 'sale'), name: `ရောင်း — ${t}`, color: purposeColor(LINE_COLORS[i % LINE_COLORS.length], 'sale'), dash: false },
-        { key: keyOf(t, 'rent'), name: `ငှား — ${t}`, color: purposeColor(LINE_COLORS[i % LINE_COLORS.length], 'rent'), dash: true },
+        { key: keyOf(t, 'sale'), name: `${T('ရောင်း')} — ${t}`, color: purposeColor(LINE_COLORS[i % LINE_COLORS.length], 'sale'), dash: false },
+        { key: keyOf(t, 'rent'), name: `${T('ငှား')} — ${t}`, color: purposeColor(LINE_COLORS[i % LINE_COLORS.length], 'rent'), dash: true },
       ])
       : labels.map((t, i) => ({ key: t, name: displayOf(t), color: readableLine(LINE_COLORS[i % LINE_COLORS.length]), dash: false }));
 
@@ -206,7 +210,7 @@ export default function SiteLineChart({ data, mode = 'count', labelKey = 'townsh
   if (!model) {
     return (
       <div className="muted text-sm" style={{ padding: 40, textAlign: 'center' }}>
-        {emptyText}
+        {T(emptyText)}
       </div>
     );
   }

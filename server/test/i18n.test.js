@@ -18,6 +18,8 @@ import {
   normalizeI18nInput,
   pushI18nUpdate,
   translationState,
+  locationLabels,
+  TRANSLATABLE,
 } from '../src/lib/i18n.js';
 
 // ------------------------------------------------------------
@@ -153,6 +155,39 @@ describe('i18n — localizeRow (မြန်မာ မူရင်း မထိ 
     assert.equal(localizeSettings(map, i18n, 'zh').company_name, '东塔桑');
     assert.equal(localizeSettings(map, i18n, 'my').company_name, 'တောင်သာစံ');
     assert.equal(localizeSettings(map, i18n, 'zh').phone, '09xxxx'); // ဘာသာပြန် မရှိ → မူရင်း
+  });
+});
+
+// ------------------------------------------------------------
+// ၃။ locationNames — နေရာနာမည် (တိုင်း/မြို့နယ်/ရပ်ကွက်) ဘာသာပြန် map (migration 023)
+// ------------------------------------------------------------
+describe('i18n — locationLabels (နေရာနာမည် ဘာသာပြန် · တန်ဖိုး မထိ)', () => {
+  const rows = [
+    { region: 'ရန်ကုန်', township: '', ward: '', i18n: { en: { region: 'Yangon' }, zh: { region: '仰光' } } },
+    { region: 'ရန်ကုန်', township: 'မြောက်ဒဂုံ', ward: '', i18n: { en: { township: 'North Dagon' } } },
+    { region: 'မန္တလေး', township: 'ပြင်ဦးလွင်', ward: '', i18n: {} }, // ဘာသာပြန် မရှိ
+  ];
+
+  it('မြန်မာ (default) — map အလွတ် ပြန် (fetch/အလုပ် မလို · တန်ဖိုးများ မထိ)', () => {
+    assert.deepEqual(locationLabels(rows, 'my'), {});
+    assert.deepEqual(locationLabels(rows, undefined), {});
+  });
+
+  it('en — ဘာသာပြန် ရှိသည့် နာမည်များသာ ပါသည် (မရှိသည့် နာမည် မပါ — client က မူရင်း ပြမည်)', () => {
+    const out = locationLabels(rows, 'en');
+    assert.equal(out['ရန်ကုန်'], 'Yangon');
+    assert.equal(out['မြောက်ဒဂုံ'], 'North Dagon');
+    assert.equal(out['ပြင်ဦးလွင်'], undefined);
+  });
+
+  it('zh — zh မရှိသည့် အကွက်တွင် en သို့ ဆက် (မြန်မာ ပြန်မဖြစ်)', () => {
+    const out = locationLabels(rows, 'zh');
+    assert.equal(out['ရန်ကုန်'], '仰光');
+    assert.equal(out['မြောက်ဒဂုံ'], 'North Dagon'); // zh မရှိ → en
+  });
+
+  it('locations သည် ဘာသာပြန်နိုင်သည့် ဇယားစာရင်းထဲ ပါသည် (region · township · ward)', () => {
+    assert.deepEqual(TRANSLATABLE.locations, ['region', 'township', 'ward']);
   });
 });
 

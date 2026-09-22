@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { api, thumbUrl } from '../api.js';
 import { useLang } from '../context/LangContext.jsx';
 import { priceText } from './Labels.jsx';
+import { useLocationLabels, nameLabel } from '../lib/locationNames.js';
+import { T } from '../lib/i18nRuntime.js';
 import ImgFallback from './ImgFallback.jsx';
 
 const TYPE_L = { house: 'အိမ်', condo: 'တိုက်ခန်း/ကွန်ဒို', land: 'မြေကွက်', farm: 'ခြံ/လယ်မြေ', shop: 'ဆိုင်', office: 'ရုံး' };
@@ -11,22 +13,24 @@ const CONTACT_CHIP = '📞 ဆက်သွယ်ရန်';
 // "ဖုန်း ချန်/ဆက်သွယ်ချင်" ရည်ရွယ်ချက် — ထိုအခါ ဖောက်သည်က နာမည်+ဖုန်း ထည့်ရန် ပုံစံ ပြပြီး Company ထံ ပို့မည်
 const CONTACT_RE = /ဖုန်း|ဆက်သွယ်|phone|contact|ဆက်သွယ်ချင်|ခိုင်း|လိုချင်|စိတ်ဝင်စား/i;
 
+// 🌐 စစ်ထုတ်မှု အနှစ်ချုပ် — T() ဖြင့် လက်ရှိ ဘာသာစကား (hook မဟုတ်သည့် helper အတွက် bridge)
 function filtersText(f) {
   const parts = [];
-  if (f.type) parts.push(TYPE_L[f.type] || f.type);
-  if (f.purpose === 'rent') parts.push('ငှားရန်');
-  else if (f.purpose === 'sale') parts.push('ရောင်းရန်');
+  if (f.type) parts.push(T(TYPE_L[f.type] || f.type));
+  if (f.purpose === 'rent') parts.push(T('ငှားရန်'));
+  else if (f.purpose === 'sale') parts.push(T('ရောင်းရန်'));
   if (f.township) parts.push(f.township);
   if (f.region) parts.push(f.region);
-  if (f.bedrooms) parts.push(`အိပ်ခန်း ${f.bedrooms}`);
-  if (f.max_price) parts.push(`${(f.max_price / 100000).toLocaleString()} သိန်း အောက်`);
-  if (f.min_price) parts.push(`${(f.min_price / 100000).toLocaleString()} သိန်း အထက်`);
+  if (f.bedrooms) parts.push(`${T('အိပ်ခန်း')} ${f.bedrooms}`);
+  if (f.max_price) parts.push(`${(f.max_price / 100000).toLocaleString()} ${T('သိန်း')} ${T('အောက်')}`);
+  if (f.min_price) parts.push(`${(f.min_price / 100000).toLocaleString()} ${T('သိန်း')} ${T('အထက်')}`);
   if (f.tags && f.tags.length) parts.push(...f.tags);
-  return parts.join(' · ') || 'အားလုံး';
+  return parts.join(' · ') || T('အားလုံး');
 }
 
 export default function AIChatWidget() {
   const { t } = useLang();
+  const locNames = useLocationLabels(); // 🌐 တိုင်း/မြို့နယ် ဘာသာပြန်
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -131,7 +135,7 @@ export default function AIChatWidget() {
       // ⑤ ဘာမှ မတွေ့ — suggestions ပါရင် ပေါင်းပြ
       if (!ms.length) {
         if (c.suggestions && c.suggestions.length) {
-          ms.push({ role: 'bot', text: c.answer || '🤖 ဒီမေးခွန်းကို ဖြေဖို့ မသိသေးပါ။', suggestions: c.suggestions });
+          ms.push({ role: 'bot', text: c.answer || t('🤖 ဒီမေးခွန်းကို ဖြေဖို့ မသိသေးပါ။'), suggestions: c.suggestions });
         } else {
           ms.push({ role: 'bot', text: `🤖 ${t('ဒီမေးခွန်းကို ဖြေဖို့ မသိသေးပါ။')}\n\n${t('အောက်ပါ အကြောင်းအရာတွေကို မေးနိုင်ပါတယ်')} —` });
         }
@@ -143,7 +147,7 @@ export default function AIChatWidget() {
       }
       setMsgs((m) => [...m, ...ms]);
     } catch {
-      setMsgs((m) => [...m, { role: 'bot', text: `🤔 ${t('ဒီအချိန်မှာ ဖြေကြားလို့ မရသေးပါ')}\n\n${t('ခဏအကြာမှာ ထပ်ကြိုးစားကြည့်ပါ')}\n\nဥပမာ — "ဆက်သွယ်ရန်" · "မြေကွက် ရန်ကုန်" · "ဈေးနှုန်း"` }]);
+      setMsgs((m) => [...m, { role: 'bot', text: `🤔 ${t('ဒီအချိန်မှာ ဖြေကြားလို့ မရသေးပါ')}\n\n${t('ခဏအကြာမှာ ထပ်ကြိုးစားကြည့်ပါ')}\n\n${t('ဥပမာ — "ဆက်သွယ်ရန်" · "မြေကွက် ရန်ကုန်" · "ဈေးနှုန်း"')}` }]);
     } finally {
       setBusy(false);
     }
@@ -152,7 +156,7 @@ export default function AIChatWidget() {
   const submitContact = async () => {
     if (cfBusy) return;
     if (!cfName.trim() || !cfPhone.trim()) {
-      setMsgs((m) => [...m, { role: 'bot', text: '⚠️ နာမည် နှင့် ဖုန်းနံပါတ် နှစ်ခုလုံး ထည့်ပေးပါ' }]);
+      setMsgs((m) => [...m, { role: 'bot', text: t('⚠️ နာမည် နှင့် ဖုန်းနံပါတ် နှစ်ခုလုံး ထည့်ပေးပါ') }]);
       return;
     }
     setCfBusy(true);
@@ -165,10 +169,10 @@ export default function AIChatWidget() {
         source: 'ai_chat',
       });
       setMsgs((m) => [...m, { role: 'user', text: `👤 ${cfName.trim()} — 📞 ${cfPhone.trim()}` }]);
-      setMsgs((m) => [...m, { role: 'bot', text: `✅ ${cf.title ? `「${cf.title}」အတွက်` : 'သင့်'} အချက်အလက် ရောက်ရှိပါပြီ — ကျွန်ုပ်တို့ အဖွဲ့က မကြာမီ ဆက်သွယ်ပေးပါမည်။ ကျေးဇူးတင်ပါသည်! 🙏` }]);
+      setMsgs((m) => [...m, { role: 'bot', text: `✅ ${cf.title ? `「${cf.title}」 ` : ''}${t('အချက်အလက် ရောက်ရှိပါပြီ — ကျွန်ုပ်တို့ အဖွဲ့က မကြာမီ ဆက်သွယ်ပေးပါမည်။ ကျေးဇူးတင်ပါသည်! 🙏')}` }]);
       setCf(null); setCfName(''); setCfPhone(''); setCfMsg('');
     } catch {
-      setMsgs((m) => [...m, { role: 'bot', text: '⚠️ ပို့၍ မရပါ — ခဏအကြာတွင် ပြန်ကြိုးစားပါ သို့မဟုတ် ဖုန်းဖြင့် တိုက်ရိုက် ဆက်သွယ်ပါ' }]);
+      setMsgs((m) => [...m, { role: 'bot', text: t('⚠️ ပို့၍ မရပါ — ခဏအကြာတွင် ပြန်ကြိုးစားပါ သို့မဟုတ် ဖုန်းဖြင့် တိုက်ရိုက် ဆက်သွယ်ပါ') }]);
     } finally {
       setCfBusy(false);
     }
@@ -261,7 +265,8 @@ export default function AIChatWidget() {
                         <ImgFallback src={thumbUrl(p.photos?.[0] || null)} alt="" className="ai-card-img" fallbackClass="ai-card-img ai-card-img-fb" />
                         <div className="ai-card-body">
                           <div className="ai-card-title">{p.title}</div>
-                          <div className="ai-card-loc">📍 {[p.township, p.region].filter(Boolean).join(', ')}</div>
+                          {/* 🌐 နေရာနာမည် — ဒေတာတန်ဖိုး မထိ၊ ပြသရာတွင် ဘာသာပြန် */}
+                          <div className="ai-card-loc">📍 {[nameLabel(locNames, p.township), nameLabel(locNames, p.region)].filter(Boolean).join(', ')}</div>
                           <div className="ai-card-price">{priceText(p)}</div>
                         </div>
                       </button>
@@ -293,9 +298,10 @@ export default function AIChatWidget() {
               </button>
             </div>
           )}
+          {/* 🌐 chip စာသား — fixed contact chip ကိုသာ ဘာသာပြန် (send() သို့ မူရင်းမြန်မာ စာသား ပို့သည်) */}
           <div className="ai-chat-chips">
             {[CONTACT_CHIP, ...adminChips, ...tagChips.map((tg) => `🏷️ ${tg}`), ...faqChips].map((c, i) => (
-              <button key={`${i}-${c}`} type="button" className="ai-chip" onClick={() => send(c.replace(/^🏷️\s*/, ''))} disabled={busy}>{c}</button>
+              <button key={`${i}-${c}`} type="button" className="ai-chip" onClick={() => send(c.replace(/^🏷️\s*/, ''))} disabled={busy}>{c === CONTACT_CHIP ? t(c) : c}</button>
             ))}
           </div>
           <div className="ai-chat-input-row">

@@ -8,7 +8,7 @@ import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import { SkTableRows } from '../../components/Skeleton.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
-import { TYPE_LABELS, STATUS_LABELS, STATUS_FILTER_OPTIONS, UNIT_LABELS, OPTION_DEFAULTS, mergeDropdowns, areaText, priceText } from '../../components/Labels.jsx';
+import { TYPE_LABELS, STATUS_LABELS, PURPOSE_LABELS, STATUS_FILTER_OPTIONS, UNIT_LABELS, OPTION_DEFAULTS, mergeDropdowns, areaText, priceText, labelOptions } from '../../components/Labels.jsx';
 import {
   IconSearch, IconPlus, IconDownload, IconUpload, IconCompare, IconEdit, IconTrash, IconHome, IconEye, IconDoc, IconMail,
 } from '../../components/Icons.jsx';
@@ -49,7 +49,6 @@ const MERGE_ROWS = [
   { key: 'description', label: 'ဖော်ပြချက်', cols: ['description'] },
   { key: 'entry_date', label: 'Data သွင်းသည့်နေ့', cols: ['entry_date'] },
 ];
-const PURPOSE_LABELS = { sale: 'ရောင်းရန်', rent: 'ငှားရန်', both: 'နှစ်မျိုးလုံး' };
 const mergeRowValue = (r, p) => {
   const dash = '—';
   if (!p) return dash;
@@ -635,10 +634,12 @@ export default function Properties() {
             value={qInput} onChange={(e) => setQInput(e.target.value)} />
         </div>
         <SearchableSelect options={typeOptions.map((o) => ({ value: o.key, label: o.label }))} value={filters.type} onChange={(v) => setF('type', v)} emptyLabel={t('အမျိုးအစားအားလုံး')} placeholder={t('အမျိုးအစား')} />
-        <SearchableSelect options={STATUS_FILTER_OPTIONS} value={filters.status} onChange={(v) => setF('status', v)} emptyLabel={t('အခြေအနေအားလုံး')} placeholder={t('အခြေအနေ')} />
+        {/* 🌐 label သာ ဘာသာပြန် — value (available_sale …) က စစ်ထုတ်သည့် တန်ဖိုး */}
+        <SearchableSelect options={STATUS_FILTER_OPTIONS.map((o) => ({ value: o.value, label: t(o.label) }))} value={filters.status} onChange={(v) => setF('status', v)} emptyLabel={t('အခြေအနေအားလုံး')} placeholder={t('အခြေအနေ')} />
         <SearchableSelect options={Object.entries(PURPOSE_LABELS).map(([k, v]) => ({ value: k, label: v }))} value={filters.purpose} onChange={(v) => setF('purpose', v)} emptyLabel={t('ရည်ရွယ်ချက်အားလုံး')} placeholder={t('ရည်ရွယ်ချက်')} />
-        <SearchableSelect options={OPTIONS.land_types || []} value={filters.land_type} onChange={(v) => setF('land_type', v)} emptyLabel={t('မြေအမျိုးအစားအားလုံး')} placeholder={t('မြေအမျိုးအစား')} />
-        <SearchableSelect options={OPTIONS.doc_types || []} value={filters.doc_type} onChange={(v) => setF('doc_type', v)} emptyLabel={t('စာရွက်စာတမ်းအားလုံး (ဂရံ)')} placeholder={t('စာရွက်စာတမ်း')} />
+        {/* 🌐 labelOptions — value က မြန်မာမူရင်း (DB တန်ဖိုး) · label သာ ဘာသာပြန် */}
+        <SearchableSelect options={labelOptions(OPTIONS.land_types)} value={filters.land_type} onChange={(v) => setF('land_type', v)} emptyLabel={t('မြေအမျိုးအစားအားလုံး')} placeholder={t('မြေအမျိုးအစား')} />
+        <SearchableSelect options={labelOptions(OPTIONS.doc_types)} value={filters.doc_type} onChange={(v) => setF('doc_type', v)} emptyLabel={t('စာရွက်စာတမ်းအားလုံး (ဂရံ)')} placeholder={t('စာရွက်စာတမ်း')} />
         <SearchableSelect options={locs.regions} value={filters.region} onChange={onRegion} emptyLabel={t('တိုင်း/ဒေသအားလုံး')} placeholder={t('တိုင်း/ဒေသ')} />
         <SearchableSelect options={townshipOpts.map((x) => ({ value: x, label: x }))} value={filters.township} onChange={(v) => {
           setF('township', v);
@@ -1020,7 +1021,7 @@ export default function Properties() {
             </p>
             <div className="hint mb-3">
               💡 <b>ဈေးနှုန်း သိန်းဖြင့် ထည့်ရန်:</b> <code>price_lakh</code> ကော်လံကို သုံးပါ — ဥပမာ သိန်း 1500 ဆိုလျှင် <code>price_lakh = 1500</code> (ကျပ် 150,000,000 အဖြစ် အလိုအလျောက် ပြောင်းပေးမည်၊ MMK အတွက်သာ)။
-              <code>price</code> နှင့် <code>price_lakh</code> နှစ်ခုလုံး ဖြည့်ထားလျှင် <code>price_lakh</code> ကို ဦးစားပေးပါမည်။
+              <code>price</code> {t('နှင့်')} <code>price_lakh</code> နှစ်ခုလုံး ဖြည့်ထားလျှင် <code>price_lakh</code> ကို ဦးစားပေးပါမည်။
             </div>
             <div className="row mb-3">
               <button className="btn btn-outline btn-sm" onClick={() => downloadWithAuth('/api/properties/template', 'import_template.xlsx')}>
@@ -1081,7 +1082,7 @@ export default function Properties() {
                 const freeHeaders = (importPreview.headers || []).filter((h) => !used.has(h));
                 return (
                   <div key={f.key} className={`import-map-row${importMapping[f.key] ? ' mapped' : ''}`}>
-                    <span className={`import-map-label${f.required ? ' required' : ''}`}>{f.label}{f.required && ' *'}</span>
+                    <span className={`import-map-label${f.required ? ' required' : ''}`}>{t(f.label)}{f.required && ' *'}</span>
                     <SearchableSelect options={freeHeaders} value={importMapping[f.key] || ''}
                       onChange={(v) => setMappingField(f.key, v)} emptyLabel={t('(မြေပုံဆွဲမထားပါ)')} placeholder={t('ကော်လံ')} />
                     {importMapping[f.key]

@@ -12,6 +12,7 @@ import { useLang } from '../../context/LangContext.jsx';
 import { EmptyState } from '../../components/EmptyState.jsx';
 import { SkChart } from '../../components/Skeleton.jsx';
 import { mergeDropdowns, placementLabel } from '../../components/Labels.jsx';
+import { useLocationLabels, nameLabel } from '../../lib/locationNames.js';
 import { IconMap, IconRuler, IconPhoto, IconUsers } from '../../components/Icons.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 
@@ -20,6 +21,8 @@ export default function Home() {
   const { settings } = useSettings() || {};
   const s = settings || {};
   const { t, lang } = useLang();
+  // 🌐 တိုင်း/မြို့နယ်/ရပ်ကွက် နာမည် ဘာသာပြန် map — ရွေးချယ်သည့် တန်ဖိုးများ မထိ
+  const locNames = useLocationLabels();
   const [items, setItems] = useState([]);
   const [itemsLoading, setItemsLoading] = useState(true); // properties fetch ပြီးသည့်တိုင် grid နေရာယူထားရန် (CLS မဖြစ်စေရန်)
   // ⭐ ထိပ်တန်း စာရင်းများ — hero အောက်ရှိ horizontal-scroll strip (featured သက်ဝင်နေသော စာရင်း)
@@ -170,6 +173,12 @@ export default function Home() {
               <p>
                 {lang === 'en' ? (
                   <>Welcome to {s.company_name || 'UMTK Real Estate'} — your trusted partner for buying, selling &amp; renting homes, compounds and land.</>
+                ) : lang === 'zh' ? (
+                  // 🌐 中文 — settings မှ လာတဲ့ ပူးထားတဲ့ စာပိုဒ်ကို dictionary key အဖြစ် ထားလို့ မရသဖြင့်
+                  // ဘာသာပြန် အပိုင်း + settings တန်ဖိုးများဖြင့် ပြန်ပေါင်းသည်
+                  // (၂ ဘာသာ 'en ? A : B' ခွဲထားလျှင် မြန်မာလို ကျန်နေခဲ့သည် — 中文 အခု သီးသန့် branch)
+                  // text node တစ်ခုတည်း — en branch နှင့် တူညီသော hydration အခြေအနေ
+                  <>{`${s.company_name || 'UMTK Real Estate'} ${t('မှ ကြိုဆိုပါသည်')} ${s.tagline ? t(s.tagline) : t('အိမ်၊ ခြံ၊ မြေ အကျိုးဆောင်')}。${t('ရောင်းရန်/ငှားရန် အိမ်ခြံမြေများကို အချိန်နှင့်တပြေးညီ ကြည့်ရှုနိုင်ပါသည်')}`}</>
                 ) : (
                   // text node တစ်ခုတည်း — server က prerender ထားသော hero <p> နှင့် hydrateRoot ယှဉ်ရန်
                   // (အပိုင်းလိုက် စာသားများက text node များစွာ ဖြစ်လျှင် hydration mismatch → subtree ပြန်ဆောက်ခံရ)
@@ -182,27 +191,30 @@ export default function Home() {
             <input className="input" placeholder={t('မြို့နယ်၊ ခေါင်းစဉ် ရှာရန်…')} aria-label={t('မြို့နယ်၊ ခေါင်းစဉ် ရှာရန်')} value={q} onChange={(e) => setQ(e.target.value)} />
             <SearchableSelect options={[{ value: 'house', label: t('အိမ်') }, { value: 'land', label: t('မြေကွက်') }, { value: 'condo', label: t('ကွန်ဒို') }, { value: 'farm', label: t('ခြံ/လယ်မြေ') }, { value: 'shop', label: t('ဆိုင်') }, { value: 'office', label: t('ရုံး') }]} value={type} onChange={setType} emptyLabel={t('အမျိုးအစားအားလုံး')} placeholder={t('အမျိုးအစား')} />
             <SearchableSelect options={[{ value: 'sale', label: t('ရောင်းရန်') }, { value: 'rent', label: t('ငှားရန်') }]} value={purpose} onChange={setPurpose} emptyLabel={t('ရောင်း/ငှား အားလုံး')} placeholder={t('ရည်ရွယ်ချက်')} />
-            <SearchableSelect options={regions.map((r) => ({ value: r, label: r }))} value={regionQ} onChange={(r) => {
+            {/* 🌐 နေရာနာမည် — value = မြန်မာမူရင်း (ရှာဖွေသည့် တန်ဖိုး) · label သာ ဘာသာပြန် */}
+            <SearchableSelect options={regions.map((r) => ({ value: r, label: nameLabel(locNames, r) }))} value={regionQ} onChange={(r) => {
               setRegionQ(r);
               // တိုင်းပြောင်းလျှင် ထိုဒေသစာရင်းထဲ မပါတော့သော မြို့နယ်/ရပ်ကွက်ဟောင်းကို ရှင်းသည် (cascade)
               const ts = (r && townshipByRegion[r]) || [];
               if (townshipQ && !ts.includes(townshipQ)) { setTownshipQ(''); setWardQ(''); }
             }} emptyLabel={t('တိုင်း/ပြည်နယ်အားလုံး')} placeholder={t('တိုင်း/ပြည်နယ်')} />
-            <SearchableSelect options={townshipOptions.map((x) => ({ value: x, label: x }))} value={townshipQ} onChange={(tv) => {
+            <SearchableSelect options={townshipOptions.map((x) => ({ value: x, label: nameLabel(locNames, x) }))} value={townshipQ} onChange={(tv) => {
               setTownshipQ(tv);
               // မြို့နယ်ပြောင်းလျှင် ထိုမြို့နယ်၏ ရပ်ကွက်စာရင်းထဲ မပါတော့သော ရပ်ကွက်ဟောင်းကို ရှင်းသည်
               if (wardQ && !(wardByTownship[tv] || []).includes(wardQ)) setWardQ('');
             }} emptyLabel={t('မြို့နယ်အားလုံး')} placeholder={t('မြို့နယ်')} />
-            <SearchableSelect options={wardOptions.map((x) => ({ value: x, label: x }))} value={wardQ} onChange={setWardQ} emptyLabel={t('ရပ်ကွက်အားလုံး')} placeholder={t('ရပ်ကွက်/ကျေးရွာ')} />
+            <SearchableSelect options={wardOptions.map((x) => ({ value: x, label: nameLabel(locNames, x) }))} value={wardQ} onChange={setWardQ} emptyLabel={t('ရပ်ကွက်အားလုံး')} placeholder={t('ရပ်ကွက်/ကျေးရွာ')} />
             <button className="btn btn-primary" type="submit">{t('ရှာမည်')}</button>
           </form>
           {townships.length > 0 ? (
             <div className="row mt-3" style={{ gap: 6, flexWrap: 'wrap' }}>
               <span className="text-sm" style={{ opacity: 0.7 }}>{t('လူကြိုက်များသော:')}</span>
-              {townships.slice(0, 6).map((t) => (
-                <button key={t} className="pill" style={{ background: 'rgba(255,255,255,0.15)', borderColor: 'transparent', color: '#fff' }}
-                  onClick={() => navigate(`/properties?township=${encodeURIComponent(t)}`)}>
-                  {t}
+              {/* ⚠️ map variable က `tw` — `t` (translate) ကို ဖုံးမလွှမ်းရန်
+                  (ယခင် `(t)` ဖြစ်နေသဖြင့် ခလုတ်များတွင် t() ခေါ်လို့ မရခဲ့ပါ) */}
+              {townships.slice(0, 6).map((tw) => (
+                <button key={tw} className="pill" style={{ background: 'rgba(255,255,255,0.15)', borderColor: 'transparent', color: '#fff' }}
+                  onClick={() => navigate(`/properties?township=${encodeURIComponent(tw)}`)}>
+                  {nameLabel(locNames, tw)}
                 </button>
               ))}
             </div>
@@ -255,7 +267,12 @@ export default function Home() {
           <div style={{ height: 320 }}>
             {regionLoading ? <SkChart bars={10} h={300} /> : (
               <Suspense fallback={<SkChart bars={10} h={300} />}>
-                <SiteLineChart data={regionTrend} mode={siteMetric} labelKey={regionSel === 'ALL' ? 'region' : 'township'} />
+                {/* 🌐 ဇယား line အမည်များ (မြို့မယ်/ဒေသ) — ဒေတာတန်ဖိုး မထိ၊ ပြသရာတွင် ဘာသာပြန် */}
+                <SiteLineChart
+                  data={regionTrend.map((r) => ({ ...r, region: nameLabel(locNames, r.region), township: nameLabel(locNames, r.township) }))}
+                  mode={siteMetric}
+                  labelKey={regionSel === 'ALL' ? 'region' : 'township'}
+                />
               </Suspense>
             )}
           </div>
@@ -426,6 +443,12 @@ function BannerSlider({ items }) {
   const navigate = useNavigate();
   const { t } = useLang();
   const [idx, setIdx] = useState(0);
+  // 🛟 ပုံ/ဗီဒီယို မရ (404 — uploads/ ဖိုင် ပျောက်လျှင်) ဖြစ်သော ကြော်ငြာများ —
+  // အလွတ် အမှောင် ကတ် မဖြစ်စေရန် brand gradient သို့ ပြောင်းပြသည်။
+  // (server သည် announcements.image_data မှ ပြန်ကျွေး၍ ပုံများ အသက်ရှင်နေသည် —
+  //  မိတ္တူ မရှိသည့် ပုံအတွက်သာ ဤ fallback လိုသည်)
+  const [brokenMedia, setBrokenMedia] = useState(() => new Set());
+  const markBroken = (id) => setBrokenMedia((s) => (s.has(id) ? s : new Set(s).add(id)));
   const go = (i) => setIdx(((i % items.length) + items.length) % items.length);
   useEffect(() => {
     if (items.length < 2) return undefined;
@@ -444,20 +467,28 @@ function BannerSlider({ items }) {
   return (
     <section className="site-banners">
       <div className="banner-stage">
-        {items.map((b, i) => (
-          <div key={b.id} className={`banner-slide ${i === idx ? 'on' : ''}`}>
-            {b.video && <video className="banner-video" src={b.video} autoPlay muted loop playsInline preload="metadata" />}
-            {!b.video && b.image && <div className="banner-bg" style={{ backgroundImage: `url(${b.image})` }} />}
-            {!b.video && !b.image && <div className="banner-grad" />}
-            {(b.video || b.image) && <div className="banner-veil" />}
-            <div className="banner-content">
-              {/* h2 — hero h1 နောက် heading ဆက်ရန် (h1→h3 skip ကို ရှောင် — Lighthouse heading-order) */}
-              <h2>{b.title}</h2>
-              {b.message && <p>{b.message}</p>}
-              {b.link && <button className="btn btn-light" onClick={goLink}>{t('ကြည့်ရန် →')}</button>}
+        {items.map((b, i) => {
+          // 🛟 မီဒီယာ မရသေးသော slide — `banner-grad` (brand အရောင်) သို့ ကျသည်
+          const dead = brokenMedia.has(b.id);
+          const showVideo = !dead && !!b.video;
+          const showImage = !showVideo && !dead && !!b.image;
+          return (
+            <div key={b.id} className={`banner-slide ${i === idx ? 'on' : ''}`}>
+              {/* ⚠️ နောက်ခံပုံကို <img> ဖြင့် ဆွဲသည် — background-image သည် load fail ကို
+                  မသိနိုင်သဖြင့် ဖိုင်ပျောက်ချိန် အလွတ် အမှောင် ကတ် ဖြစ်ခဲ့သည် (onError ဖြင့် ဖမ်းရန်) */}
+              {showVideo && <video className="banner-video" src={b.video} autoPlay muted loop playsInline preload="metadata" onError={() => markBroken(b.id)} />}
+              {showImage && <img className="banner-bg" src={b.image} alt="" onError={() => markBroken(b.id)} />}
+              {!showVideo && !showImage && <div className="banner-grad" />}
+              {(showVideo || showImage) && <div className="banner-veil" />}
+              <div className="banner-content">
+                {/* h2 — hero h1 နောက် heading ဆက်ရန် (h1→h3 skip ကို ရှောင် — Lighthouse heading-order) */}
+                <h2>{b.title}</h2>
+                {b.message && <p>{b.message}</p>}
+                {b.link && <button className="btn btn-light" onClick={goLink}>{t('ကြည့်ရန် →')}</button>}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
         {items.length > 1 && (
           <>
             <button className="banner-arrow prev" aria-label={t('ရှေ့ကတစ်ခု')} onClick={() => go(idx - 1)}>‹</button>

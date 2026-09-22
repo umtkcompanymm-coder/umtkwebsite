@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import { useLang } from '../context/LangContext.jsx';
+import { T } from '../lib/i18nRuntime.js';
 import { IconChevronDown } from './Icons.jsx';
 
 // Searchable Select — ရိုက်ရှာလို့ရသော ရွေးစာရင်း (Keyboard navigation ပါဝင်သည်)
@@ -149,7 +150,7 @@ export default function SearchableSelect({
             // ရိုက်ထားသော စာနှင့် တိုက်ဆိုင်ရင် — ထိုစာကို တိုက်ရိုက် သိမ်းရန် ပြသည် (Enter နှိပ်ရုံနှင့်)
             const qTrimmed = q.trim();
             const directLabel = qTrimmed && !filtered.some((o) => String(o.label).toLowerCase() === qTrimmed.toLowerCase())
-              ? `➕ "${qTrimmed}" ကို အသစ် ထည့်မည်`
+              ? `➕ "${qTrimmed}" ${T('ကို အသစ် ထည့်မည်')}`
               : addLabel;
             return (
               <button key="__add__" type="button" className={`ss-opt ss-add ${i === hiSafe ? 'hi' : ''}`}

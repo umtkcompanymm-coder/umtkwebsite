@@ -163,7 +163,7 @@ export default function MapPage() {
             }} emptyLabel={t('မြို့နယ်အားလုံး')} placeholder={t('မြို့နယ်')} />
             <SearchableSelect style={{ minWidth: 140, flex: '1 1 140px' }} options={wardOptions.map((x) => ({ value: x, label: x }))} value={fWard} onChange={(v) => setParam('ward', v)} emptyLabel={t('ရပ်ကွက်အားလုံး')} placeholder={t('ရပ်ကွက်/ကျေးရွာ')} />
             <div className="muted text-sm" style={{ whiteSpace: 'nowrap', alignSelf: 'center' }}>
-              {activeCount} / {properties.length} ခု
+              {activeCount} / {properties.length} {t('ခု')}
               {hasFilter && <button className="btn btn-ghost btn-sm" onClick={clearFilters} style={{ marginLeft: 8 }}>{t('✕ ရှင်းရန်')}</button>}
             </div>
           </div>

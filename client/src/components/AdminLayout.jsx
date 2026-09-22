@@ -59,6 +59,7 @@ const NAV = [
     id: 'web', icon: <IconGlobe />, label: 'Website',
     items: [
       { to: '/app/announcements', icon: <IconTag />, label: 'ကြော်ငြာများ', perm: 'announcements.manage' },
+      { to: '/app/translations', icon: <IconGlobe />, label: 'ဘာသာပြန် (English/中文)', perm: ['properties.edit', 'announcements.manage', 'knowledge.manage', 'chatbot.manage', 'testimonials.manage', 'locations.manage', 'settings.manage', 'users.manage'] },
       { to: '/app/knowledge', icon: <IconDoc />, label: 'အသိပညာ', perm: 'knowledge.manage' },
       { to: '/app/about-page', icon: <IconGlobe />, label: 'About စာမျက်နှာ', perm: 'settings.manage' },
     ],
@@ -109,6 +110,7 @@ function helpKeyForPath(pathname) {
   if (p.startsWith('/announcements')) return 'announcements';
   if (p.startsWith('/broadcasts')) return 'broadcasts';
   if (p.startsWith('/about-page')) return 'about-page';
+  if (p.startsWith('/translations')) return 'translations';
   if (p.startsWith('/knowledge')) return 'knowledge';
   if (p.startsWith('/history')) return 'history';
   if (p.startsWith('/settings')) return 'settings';
@@ -216,7 +218,7 @@ export default function AdminLayout() {
     if (seg.startsWith('/properties') || seg.startsWith('/social-import') || seg.startsWith('/map') || seg.startsWith('/transactions') || seg.startsWith('/reports') || seg.startsWith('/sales-stats') || seg.startsWith('/property-reports')) return 're';
     if (seg.startsWith('/clients') || seg.startsWith('/wanted')) return 'crm';
     if (seg.startsWith('/agents') || seg.startsWith('/portal-accounts')) return 'agt';
-    if (seg.startsWith('/announcements') || seg.startsWith('/knowledge') || seg.startsWith('/about-page')) return 'web';
+    if (seg.startsWith('/announcements') || seg.startsWith('/knowledge') || seg.startsWith('/about-page') || seg.startsWith('/translations')) return 'web';
     if (seg.startsWith('/inquiries') || seg.startsWith('/ads') || seg.startsWith('/chatbot')) return 'com';
     if (seg.startsWith('/ai')) return 'ai';
     if (seg.startsWith('/settings') || seg.startsWith('/admin') || seg.startsWith('/history') || seg.startsWith('/backup')) return 'sys';

@@ -123,26 +123,26 @@ export default function AccountSettings() {
   };
 
   const saveProfile = async () => {
-    if (!form.full_name.trim()) { toast('အမည်အပြည့်အစုံ ထည့်ပါ', 'warning'); return; }
+    if (!form.full_name.trim()) { toast(t('အမည်အပြည့်အစုံ ထည့်ပါ'), 'warning'); return; }
     setBusy(true);
     try {
       await apiPutProfile(form);
       await refreshUser();
-      toast('ပရိုဖိုင် သိမ်းပြီးပါပြီ');
+      toast(t('ပရိုဖိုင် သိမ်းပြီးပါပြီ'));
     } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
   };
 
   const uploadAvatar = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) { toast('ပုံဖိုင် ရွေးပါ', 'warning'); return; }
+    if (!file.type.startsWith('image/')) { toast(t('ပုံဖိုင် ရွေးပါ'), 'warning'); return; }
     const fd = new FormData();
     fd.append('file', file);
     setPreview(URL.createObjectURL(file));
     try {
       await apiUploadAvatar(fd);
       await refreshUser();
-      toast('ပရိုဖိုင် ပုံ ပြောင်းပြီးပါပြီ');
+      toast(t('ပရိုဖိုင် ပုံ ပြောင်းပြီးပါပြီ'));
     } catch (err) { toast(err.message, 'error'); setPreview(''); }
     finally { e.target.value = ''; }
   };
@@ -156,17 +156,17 @@ export default function AccountSettings() {
       await refreshUser();
       setAvatar('');
       setPreview('');
-      toast('ပရိုဖိုင်ပုံ ဖျက်ပြီးပါပြီ');
+      toast(t('ပရိုဖိုင်ပုံ ဖျက်ပြီးပါပြီ'));
     } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
   };
 
   const changePassword = async () => {
-    if (pw.new_password.length < 8) { toast('စကားဝှက်အသစ် အနည်းဆုံး 8 လုံး', 'warning'); return; }
-    if (pw.new_password !== pw.confirm) { toast('စကားဝှက် နှစ်ခု မတူပါ', 'warning'); return; }
+    if (pw.new_password.length < 8) { toast(t('စကားဝှက်အသစ် အနည်းဆုံး 8 လုံး'), 'warning'); return; }
+    if (pw.new_password !== pw.confirm) { toast(t('စကားဝှက် နှစ်ခု မတူပါ'), 'warning'); return; }
     setPwBusy(true);
     try {
       await apiChangePassword({ current_password: pw.current_password, new_password: pw.new_password });
-      toast('စကားဝှက် ပြောင်းပြီးပါပြီ');
+      toast(t('စကားဝှက် ပြောင်းပြီးပါပြီ'));
       setPw({ current_password: '', new_password: '', confirm: '' });
     } catch (e) { toast(e.message, 'error'); } finally { setPwBusy(false); }
   };
@@ -178,7 +178,7 @@ export default function AccountSettings() {
       const res = await api.post('/api/auth/totp/setup', {});
       setTotp({ secret: res.secret, qr: res.qr, uri: res.uri, backup_codes: res.backup_codes || [] });
       setConfirmCode('');
-      toast('QR code ကို ဖုန်းထဲက App ဖြင့် စကင်ဖတ်ပါ');
+      toast(t('QR code ကို ဖုန်းထဲက App ဖြင့် စကင်ဖတ်ပါ'));
     } catch (e) { toast(e.message, 'error'); } finally { setTotpBusy(false); }
   };
 
@@ -189,7 +189,7 @@ export default function AccountSettings() {
       if (res.user) await refreshUser();
       setTotp(null);
       setConfirmCode('');
-      toast('✅ Authenticator ချိတ်ပြီးပါပြီ — နောက်ဝင်တိုင်း App code ထည့်ရပါမည်');
+      toast(t('✅ Authenticator ချိတ်ပြီးပါပြီ — နောက်ဝင်တိုင်း App code ထည့်ရပါမည်'));
     } catch (e) { toast(e.message, 'error'); } finally { setTotpBusy(false); }
   };
 
@@ -209,7 +209,7 @@ export default function AccountSettings() {
       const res = await api.post('/api/auth/totp/disable', {});
       if (res.user) await refreshUser();
       setTotp(null);
-      toast('Authenticator ဖျက်ပြီးပါပြီ');
+      toast(t('Authenticator ဖျက်ပြီးပါပြီ'));
     } catch (e) { toast(e.message, 'error'); } finally { setTotpBusy(false); }
   };
 
@@ -287,7 +287,7 @@ export default function AccountSettings() {
           {user?.phone && settings?.otp_sms_enabled === '1' && (
             <label className="radio-pill">
               <input type="radio" name="otp_method" checked={user?.otp_method === 'sms'}
-                onChange={() => setMethod('sms')} disabled={totpBusy} /> 📱 SMS (ဖုန်းနံပါတ်)
+                onChange={() => setMethod('sms')} disabled={totpBusy} /> {t('📱 SMS (ဖုန်းနံပါတ်)')}
             </label>
           )}
         </div>
@@ -300,7 +300,7 @@ export default function AccountSettings() {
           <div className="muted text-sm mb-1"><b>📱 Telegram OTP</b></div>
           {user?.telegram_linked ? (
             <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <span className="badge badge-available">✅ Telegram ချိတ်ပြီးပါပြီ</span>
+              <span className="badge badge-available">{t('✅ Telegram ချိတ်ပြီးပါပြီ')}</span>
               <button className="btn btn-outline" onClick={async () => {
                 try { await setMethod('telegram'); toast(t('Telegram OTP နည်းလမ်းဖြင့် ဝင်ရပါမည်')); } catch {}
               }} disabled={totpBusy || user?.otp_method === 'telegram'}>

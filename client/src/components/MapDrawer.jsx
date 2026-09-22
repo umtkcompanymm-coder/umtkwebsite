@@ -1103,12 +1103,13 @@ export default function MapDrawer({
             href={navUrl}
             target="_blank"
             rel="noreferrer"
-            title={lang === 'en' ? 'Navigate with Google Maps' : t('လမ်းကြောင်းပြ (Navigate)')}
+            // 🌐 ၃ ဘာသာလုံး dictionary မှ — 'en ? A : B' ခွဲထားလျှင် 中文 တွင် မြန်မာစာ ကျန်သည်
+            title={t('လမ်းကြောင်းပြ (Navigate)')}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M3 11l19-9-9 19-2-8-8-2z" />
             </svg>
-            <span>{lang === 'en' ? 'Navigate' : 'လမ်းကြောင်းပြ'}</span>
+            <span>{t('လမ်းကြောင်းပြ')}</span>
           </a>
         )}
       </div>

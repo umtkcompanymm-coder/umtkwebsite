@@ -71,7 +71,7 @@ export default function SiteLayout() {
         <div className="site-nav-inner">
           <Link to="/" className="site-logo">
             {s.logo ? <img src={s.logo} alt="" aria-hidden="true" /> : <img src="/icons/umtk-logo.png" alt="" aria-hidden="true" />}
-            <span>{s.company_name || 'အိမ်ခြံမြေစနစ်'}</span>
+            <span>{s.company_name || t('အိမ်ခြံမြေစနစ်')}</span>
           </Link>
           <div className="site-links">
             <NavLink to="/" end className={({ isActive }) => (isActive ? 'active' : '')}>{t('ပင်မ')}</NavLink>
@@ -160,11 +160,15 @@ export default function SiteLayout() {
             <div className="foot-brand">
               {s.logo ? <img src={s.logo} alt="" aria-hidden="true" /> : <img src="/icons/umtk-logo.png" alt="" aria-hidden="true" />}
               <div>
-                <h2>{s.company_name || 'အိမ်ခြံမြေစနစ်'}</h2>
-                {s.tagline ? <div className="foot-tagline">{s.tagline}</div> : null}
+                <h2>{s.company_name || t('အိမ်ခြံမြေစနစ်')}</h2>
+                {/* 🌐 tagline — ဆိုက်ဆက်တင် (settings.i18n) မှ ဘာသာပြန် ရောက်လာပြီးသား ·
+                    dictionary တွင်ပါ ရှိနိုင်သဖြင့် t() ဖြင့် ထပ်စစ်သည် */}
+                {s.tagline ? <div className="foot-tagline">{t(s.tagline)}</div> : null}
               </div>
             </div>
-            <p style={{ fontSize: 13.5, lineHeight: 1.7 }}>{s.about || s.tagline || 'အိမ်၊ ခြံ၊ မြေ အကျိုးဆောင်။ ယုံကြည်စိတ်ချရသော ဝန်ဆောင်မှု။'}</p>
+            {/* 🌐 about/tagline (settings data) + မူရင်း စာသား fallback — t() ဖြင့် ဘာသာပြန်
+                (မြန်မာ default တွင် t() က မူရင်းကိုပင် ပြန်သဖြင့် SSR shell parity မထိ) */}
+            <p style={{ fontSize: 13.5, lineHeight: 1.7 }}>{t(s.about || s.tagline || 'အိမ်၊ ခြံ၊ မြေ အကျိုးဆောင်။ ယုံကြည်စိတ်ချရသော ဝန်ဆောင်မှု။')}</p>
           </div>
           <div>
             <h2>{t('လင့်များ')}</h2>
@@ -178,7 +182,11 @@ export default function SiteLayout() {
             <Link to="/contact">{t('ဆက်သွယ်ရန်')}</Link>
             <Link to="/compare">{t('နှိုင်းယှဉ်ရန်')}</Link>
             <Link to="/loan-calculator">{t('ချေးငွေ/အရစ်ကျ တွက်စက်')}</Link>
-            <Link to="/login"><IconAgent aria-hidden="true" /> ကုမ္ပဏီ/အကျိုးဆောင် Portal</Link>
+            {/* 🌐 text node တစ်ခုတည်း (template literal) — နေရာလွတ်ပါ ထည့်သည်။
+                {t()} ကို သီးသန့် expression အနေဖြင့် ထားလျှင် React က text node ၂ ခု ဖြစ်၍
+                `<!-- -->` separator ထည့်သည် — server shell (PORTAL_LINK) က text node တစ်ခုတည်းမို့
+                hydration mismatch ဖြစ်မည် */}
+            <Link to="/login"><IconAgent aria-hidden="true" />{` ${t('ကုမ္ပဏီ/အကျိုးဆောင် Portal')}`}</Link>
             <Link to="/login" className="foot-admin"><IconSettings aria-hidden="true" /> Admin</Link>
             {/* ဆိုရှယ်မီဒီယာ — Links ကော်လံအောက်တွင် (သီးခြားကော်လံ မဟုတ်) */}
             <div className="foot-social-block">
@@ -205,7 +213,7 @@ export default function SiteLayout() {
             )}
           </div>
         </div>
-        <div className="copy">{`© ${new Date().getFullYear()} ${s.company_name || 'အိမ်ခြံမြေစနစ်'} — All rights reserved`}</div>
+        <div className="copy">{`© ${new Date().getFullYear()} ${s.company_name || t('အိမ်ခြံမြေစနစ်')} — All rights reserved`}</div>
       </footer>
 
       {/* Website AI Chat — floating widget (မြန်မာလို ရိုက်ရုံနဲ့ အိမ်ခြံမြေ ရှာပေး) */}

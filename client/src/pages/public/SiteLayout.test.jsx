@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import SiteLayout, { isInsideRefs } from './SiteLayout.jsx';
 import { LangProvider } from '../../context/LangContext.jsx';
@@ -29,18 +29,25 @@ vi.mock('../../api.js', () => ({
   formatMMKAmount: (n) => String(n),
 }));
 
-function renderSite() {
-  return render(
-    <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <LangProvider>
-        <AuthProvider>
-          <SettingsProvider>
-            <SiteLayout />
-          </SettingsProvider>
-        </AuthProvider>
-      </LangProvider>
-    </MemoryRouter>
-  );
+// async render — SettingsProvider · AIChatWidget (SiteLayout ထဲ) တို့၏ mount-time
+// api.get promise များ ဖြေရှင်းပြီး state update များ act() အတွင်း ရောက်စေရန်
+// (မဟုတ်လျှင် "An update to … inside a test was not wrapped in act(...)" warnings ပေါ်သည်)
+async function renderSite() {
+  let view;
+  await act(async () => {
+    view = render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <LangProvider>
+          <AuthProvider>
+            <SettingsProvider>
+              <SiteLayout />
+            </SettingsProvider>
+          </AuthProvider>
+        </LangProvider>
+      </MemoryRouter>
+    );
+  });
+  return view;
 }
 
 function hamburger() {
@@ -96,8 +103,8 @@ describe('isInsideRefs — detached-target click (the regression)', () => {
 });
 
 describe('SiteLayout — public sign-in links', () => {
-  it('sends the Login entry to the Agent Portal and keeps only a discreet footer Admin link', () => {
-    renderSite();
+  it('sends the Login entry to the Agent Portal and keeps only a discreet footer Admin link', async () => {
+    const view = await renderSite();
     const links = screen.getAllByRole('link');
     // Public site sign-in → unified login (single form for staff/companies/agents)
     expect(links.some((l) => l.getAttribute('href') === '/login' && l.textContent.includes('ဝင်ရန်'))).toBe(true);
@@ -132,8 +139,8 @@ describe('SiteLayout — no hidden public page', () => {
   // ဝင်ထားမှ ရသည့် page · guest render တွင် လင့် မရှိခြင်း မှန်သည် (header “ဝင်ရန်” မှ ရောက်သည်)
   const AUTH_ONLY = ['account'];
 
-  it('links every public page from the header or the footer', () => {
-    renderSite();
+  it('links every public page from the header or the footer', async () => {
+    const view = await renderSite();
     const hrefs = new Set(
       [...document.querySelectorAll('.site-links a, .site-mobile-menu a, .site-foot a')]
         .map((a) => a.getAttribute('href'))
@@ -150,8 +157,8 @@ describe('SiteLayout — no hidden public page', () => {
     ).toEqual([]);
   });
 
-  it('shows the merged tab set — ပေါင်းထားသော စာမျက်နှာများ header tab မဖြစ်ရ', () => {
-    renderSite();
+  it('shows the merged tab set — ပေါင်းထားသော စာမျက်နှာများ header tab မဖြစ်ရ', async () => {
+    const view = await renderSite();
     const header = [...document.querySelectorAll('.site-links a')].map((a) => a.getAttribute('href'));
     // ကိုယ်ပိုင် tab ရှိသည့် စာမျက်နှာများ (၅ ခု + ❤️ + ဝင်ရန်) — ဤစာရင်း တိုးလာလျှင်
     // “ပေါင်းလို့ရလျှင် ပေါင်းပါ” မူအရ ပြန်စိစစ်ရန် (tab များလာခြင်းကို ဖမ်းသည်)
@@ -178,7 +185,7 @@ describe('SiteLayout — mobile hamburger menu', () => {
   });
 
   it('stays open when the hamburger icon itself is tapped (icon swap must not re-close it)', async () => {
-    renderSite();
+    const view = await renderSite();
     const btn = hamburger();
     fireEvent.click(iconTarget(btn));
 
@@ -193,7 +200,7 @@ describe('SiteLayout — mobile hamburger menu', () => {
   });
 
   it('still toggles closed on a second icon tap', async () => {
-    renderSite();
+    const view = await renderSite();
     const btn = hamburger();
     fireEvent.click(iconTarget(btn));
     await waitFor(() => expect(btn.getAttribute('aria-expanded')).toBe('true'));
@@ -204,7 +211,7 @@ describe('SiteLayout — mobile hamburger menu', () => {
   });
 
   it('closes when tapping outside the menu', async () => {
-    renderSite();
+    const view = await renderSite();
     const btn = hamburger();
     fireEvent.click(iconTarget(btn));
     await waitFor(() => expect(btn.getAttribute('aria-expanded')).toBe('true'));

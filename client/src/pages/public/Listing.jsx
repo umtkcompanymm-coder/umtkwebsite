@@ -8,7 +8,8 @@ import { useLang } from '../../context/LangContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { SkGrid } from '../../components/Skeleton.jsx';
-import { LAND_TYPE_OPTIONS, DOC_TYPE_OPTIONS } from '../../components/Labels.jsx';
+import { LAND_TYPE_OPTIONS, DOC_TYPE_OPTIONS, labelOptions } from '../../components/Labels.jsx';
+import { useLocationLabels, nameLabel } from '../../lib/locationNames.js';
 import { alertSchema, parseOr400 } from '../../../../shared/schemas.js';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 
@@ -133,6 +134,8 @@ function AlertBox({ townships, regions, type, purpose, township, region }) {
 
 export default function Listing() {
   const { t } = useLang();
+  // 🌐 နေရာနာမည် ဘာသာပြန် map (တိုင်း/မြို့နယ်/ရပ်ကွက်) — ရွေးသည့် တန်ဖိုးများ မထိ
+  const locNames = useLocationLabels();
   const [params, setParams] = useSearchParams();
   const [items, setItems] = useState([]);
   const [townships, setTownships] = useState([]);
@@ -307,10 +310,12 @@ export default function Listing() {
             onChange={(e) => setQInput(e.target.value)} />
           <SearchableSelect options={[{ value: 'house', label: t('အိမ်') }, { value: 'land', label: t('မြေကွက်') }, { value: 'condo', label: t('ကွန်ဒို') }, { value: 'farm', label: t('ခြံ/လယ်မြေ') }, { value: 'shop', label: t('ဆိုင်') }, { value: 'office', label: t('ရုံး') }]} value={type} onChange={(v) => setParam('type', v)} emptyLabel={t('အမျိုးအစားအားလုံး')} placeholder={t('အမျိုးအစား')} />
           <SearchableSelect options={[{ value: 'sale', label: t('ရောင်းရန်') }, { value: 'rent', label: t('ငှားရန်') }]} value={purpose} onChange={(v) => setParam('purpose', v)} emptyLabel={t('ရောင်း/ငှားအားလုံး')} placeholder={t('ရည်ရွယ်ချက်')} />
-          <SearchableSelect options={LAND_TYPE_OPTIONS} value={land_type} onChange={(v) => setParam('land_type', v)} emptyLabel={t('မြေအမျိုးအစားအားလုံး')} placeholder={t('မြေအမျိုးအစား')} />
+          {/* 🌐 value = မြန်မာမူရင်း (query param) · label သာ ဘာသာပြန် */}
+          <SearchableSelect options={labelOptions(LAND_TYPE_OPTIONS)} value={land_type} onChange={(v) => setParam('land_type', v)} emptyLabel={t('မြေအမျိုးအစားအားလုံး')} placeholder={t('မြေအမျိုးအစား')} />
           <SearchableSelect options={[{ value: 'pre_sale', label: `🏗️ ${t('ကြိုတင်အရောင်း')}` }, { value: 'under_construction', label: `🚧 ${t('တည်ဆောက်နေဆဲ')}` }, { value: 'completed', label: `✅ ${t('ပြီးစီးပြီး')}` }]} value={project_status} onChange={(v) => setParam('project_status', v)} emptyLabel={t('Project အားလုံး')} placeholder={t('Project အခြေအနေ')} />
-          <SearchableSelect options={DOC_TYPE_OPTIONS} value={doc_type} onChange={(v) => setParam('doc_type', v)} emptyLabel={t('စာရွက်စာတမ်းအားလုံး (ဂရံ)')} placeholder={t('စာရွက်စာတမ်း')} />
-          <SearchableSelect options={regions.map((x) => ({ value: x, label: x }))} value={region} onChange={(r) => {
+          <SearchableSelect options={labelOptions(DOC_TYPE_OPTIONS)} value={doc_type} onChange={(v) => setParam('doc_type', v)} emptyLabel={t('စာရွက်စာတမ်းအားလုံး (ဂရံ)')} placeholder={t('စာရွက်စာတမ်း')} />
+          {/* 🌐 နေရာနာမည် — value = မြန်မာမူရင်း (query param) · label သာ ဘာသာပြန် */}
+          <SearchableSelect options={regions.map((x) => ({ value: x, label: nameLabel(locNames, x) }))} value={region} onChange={(r) => {
             const p = new URLSearchParams(params);
             if (r) p.set('region', r); else p.delete('region');
             // တိုင်းပြောင်းလျှင် ထိုဒေသစာရင်းထဲ မပါတော့သော မြို့နယ်/ရပ်ကွက်ဟောင်းကို ရှင်းသည် (cascade)
@@ -318,7 +323,7 @@ export default function Listing() {
             if (township && !ts.includes(township)) { p.delete('township'); p.delete('ward'); }
             setParams(p);
           }} emptyLabel={t('တိုင်း/ပြည်နယ်အားလုံး')} placeholder={t('တိုင်း/ပြည်နယ်')} />
-          <SearchableSelect options={townshipOptions.map((x) => ({ value: x, label: x }))} value={township} onChange={(tv) => {
+          <SearchableSelect options={townshipOptions.map((x) => ({ value: x, label: nameLabel(locNames, x) }))} value={township} onChange={(tv) => {
             const p = new URLSearchParams(params);
             if (tv) p.set('township', tv); else p.delete('township');
             // မြို့နယ်ပြောင်းလျှင် ထိုမြို့နယ်၏ ရပ်ကွက်စာရင်းထဲ မပါတော့သော ရပ်ကွက်ဟောင်းကို ရှင်းသည်
@@ -326,7 +331,7 @@ export default function Listing() {
             if (ward && !newWards.includes(ward)) p.delete('ward');
             setParams(p);
           }} emptyLabel={t('မြို့နယ်အားလုံး')} placeholder={t('မြို့နယ်')} />
-          <SearchableSelect options={wardOptions.map((x) => ({ value: x, label: x }))} value={ward} onChange={(v) => setParam('ward', v)} emptyLabel={t('ရပ်ကွက်အားလုံး')} placeholder={t('ရပ်ကွက်/ကျေးရွာ')} />
+          <SearchableSelect options={wardOptions.map((x) => ({ value: x, label: nameLabel(locNames, x) }))} value={ward} onChange={(v) => setParam('ward', v)} emptyLabel={t('ရပ်ကွက်အားလုံး')} placeholder={t('ရပ်ကွက်/ကျေးရွာ')} />
           <SearchableSelect options={[{ value: 'newest', label: t('အသစ်ဆုံး') }, { value: 'price_low', label: t('ဈေးနည်းဆုံး') }, { value: 'price_high', label: t('ဈေးအများဆုံး (sort)') }]} value={sort} onChange={(v) => setParam('sort', v)} placeholder={t('စီရန်')} />
           {/* ဈေး (သိန်း) — အနည်းဆုံး ↔ အများဆုံး တွဲတည်း (grid cell ၂ ခု ကျယ်) */}
           <div className="sf-price">

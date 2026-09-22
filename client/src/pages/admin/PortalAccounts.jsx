@@ -290,7 +290,7 @@ function PortalAccountFormModal({ open, onClose, editing, plans, onSaved }) {
         <div className="field"><label>{t('Plan အဆင့်')}</label>
           <select className="select" value={form.plan_id} onChange={(e) => setForm({ ...form, plan_id: e.target.value })}>
             {(plans || []).map((p) => (
-              <option key={p.id} value={p.id}>{p.label}{Number(p.price_monthly) > 0 ? ` — ${p.price_monthly}` : ''}{p.is_default ? ` (${t('မူလ')})` : ''}</option>
+              <option key={p.id} value={p.id}>{t(p.label)}{Number(p.price_monthly) > 0 ? ` — ${p.price_monthly}` : ''}{p.is_default ? ` (${t('မူလ')})` : ''}</option>
             ))}
           </select>
           <div className="hint">{t('Plan တစ်ခုချင်းစီ၏ အင်္ဂါရပ်များကို 💳 Plan များ စီမံရန် မှ ပြင်နိုင်သည်')}</div>
@@ -396,7 +396,7 @@ function PlansManager({ open, onClose, onChanged }) {
                 <tr key={p.id}>
                   <td>
                     <div className="col" style={{ gap: 2, alignItems: 'flex-start' }}>
-                      <span className="bold">{p.label}{p.is_default ? <span className="badge" style={{ background: '#dbeafe', color: '#1e40af', marginLeft: 6 }}>⭐ {t('မူလ')}</span> : null}</span>
+                      <span className="bold">{t(p.label)}{p.is_default ? <span className="badge" style={{ background: '#dbeafe', color: '#1e40af', marginLeft: 6 }}>⭐ {t('မူလ')}</span> : null}</span>
                       <span className="text-xs muted mono">{p.key}</span>
                     </div>
                   </td>
@@ -471,7 +471,7 @@ function PlanFormModal({ open, onClose, editing, onSaved }) {
     <Modal open={open} onClose={onClose} title={editing ? `${t('Plan ပြင်ဆင်ရန်')} — ${editing.label}` : t('Plan အသစ် ဖန်တီးရန်')} size="lg"
       footer={<div className="row"><button className="btn btn-ghost" onClick={onClose}>{t('ပိတ်မည်')}</button><button className="btn btn-primary" onClick={submit}>{t('သိမ်းမည်')}</button></div>}>
       <div className="grid grid-2">
-        <div className="field"><label>{t('Plan အမည်')} *</label><input className="input" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} /></div>
+        <div className="field"><label>{t('Plan အမည်')} *</label><input className="input" value={t(form.label)} onChange={(e) => setForm({ ...form, label: e.target.value })} /></div>
         <div className="field"><label>{t('လစဉ်ကြေး (ကျပ်)')}</label><input className="input mono" type="number" min="0" value={form.price_monthly} onChange={(e) => setForm({ ...form, price_monthly: e.target.value })} /></div>
         <div className="field"><label>{t('Key (slug — ဗလာထားလျှင် အမည်မှ အလိုအလျောက်)')}</label><input className="input mono" value={form.key} onChange={(e) => setForm({ ...form, key: e.target.value })} disabled={!!editing} /></div>
         <div className="field"><label>{t('ဖော်ပြချက်')}</label><input className="input" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>

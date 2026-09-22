@@ -156,13 +156,13 @@ export default function BackupPage() {
       setAckRowRestore(false);
       load();
       // restore ပြီးနောက် user/ဆက်တင် ပြောင်းနိုင်သောကြောင့် login ပြန်ဝင်ရန် အကြံပြု
-      setTimeout(() => toast('ဒေတာပြန်သွင်းပြီးပါပြီ — အချို့ဆက်တင်များ ပြောင်းလဲနိုင်ပါသည်။ Login ပြန်ဝင်ပါ'), 600);
+      setTimeout(() => toast(t('ဒေတာပြန်သွင်းပြီးပါပြီ — အချို့ဆက်တင်များ ပြောင်းလဲနိုင်ပါသည်။ Login ပြန်ဝင်ပါ')), 600);
     } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
   };
 
   const del = async (b) => {
     if (!(await confirm({ title: t('Backup ဖျက်မည်'), message: `"${b.filename}" ကို ဖျက်မည်လား?`, danger: true, okText: t('ဖျက်မည်') }))) return;
-    try { await api.del(`/api/backup/${b.id}`); toast('ဖျက်ပြီးပါပြီ'); load(); }
+    try { await api.del(`/api/backup/${b.id}`); toast(t('ဖျက်ပြီးပါပြီ')); load(); }
     catch (e) { toast(e.message, 'error'); }
   };
 
@@ -182,7 +182,7 @@ export default function BackupPage() {
       load();
       // user / settings ရှင်းထားလျှင် စာမျက်နှာပြန်စရန် အကြံပြု
       if (selectedScopes.includes('users') || selectedScopes.includes('settings')) {
-        setTimeout(() => toast('User/ဆက်တင်များ ပြောင်းလဲထားပါသည် — Login ပြန်ဝင်ရန် လိုအပ်နိုင်သည်'), 600);
+        setTimeout(() => toast(t('User/ဆက်တင်များ ပြောင်းလဲထားပါသည် — Login ပြန်ဝင်ရန် လိုအပ်နိုင်သည်')), 600);
       }
     } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
   };
@@ -273,7 +273,7 @@ export default function BackupPage() {
       <div className="row" style={{ gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
         {TABS.map((tb) => (
           <button key={tb.key} type="button" className={`btn btn-sm ${tab === tb.key ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setTab(tb.key)}>
-            {tb.label}
+            {t(tb.label)}
           </button>
         ))}
       </div>
@@ -347,7 +347,7 @@ export default function BackupPage() {
 
           <div className="card card-pad" style={{ borderColor: 'var(--info)' }}>
             <div className="row-between" style={{ gap: 10, flexWrap: 'wrap' }}>
-              <div className="card-title" style={{ margin: 0 }}>☁️ Cloud Backup အခြေအနေ</div>
+              <div className="card-title" style={{ margin: 0 }}>{t('☁️ Cloud Backup အခြေအနေ')}</div>
               <button className="btn btn-sm btn-outline" onClick={() => setTab('cloud')}>☁️ {t('ဆက်တင်သို့ သွားရန်')}</button>
             </div>
             <div className="row" style={{ gap: 14, flexWrap: 'wrap', marginTop: 8 }}>
@@ -520,7 +520,7 @@ export default function BackupPage() {
                 <label key={k} className="reset-scope" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', border: `1.5px solid ${on ? 'var(--danger)' : 'var(--border)'}`, borderRadius: 10, padding: '9px 12px', cursor: 'pointer', transition: 'all .15s ease', background: on ? 'rgba(220,38,38,.05)' : 'var(--surface)' }}>
                   <input type="checkbox" checked={on} onChange={() => toggleScope(k)} style={{ marginTop: 3, width: 16, height: 16, accentColor: 'var(--danger)' }} />
                   <span style={{ flex: 1 }}>
-                    <span style={{ display: 'block', fontWeight: 600, fontSize: '.92em' }}>{sc.label} <span className="text-xs" style={{ color: on ? 'var(--danger-readable)' : 'var(--text-3)', fontWeight: 700 }}>({sc.count})</span></span>
+                    <span style={{ display: 'block', fontWeight: 600, fontSize: '.92em' }}>{t(sc.label)} <span className="text-xs" style={{ color: on ? 'var(--danger-readable)' : 'var(--text-3)', fontWeight: 700 }}>({sc.count})</span></span>
                     <span className="text-xs muted">{sc.desc}</span>
                   </span>
                 </label>

@@ -372,13 +372,14 @@ export default function Login() {
                   <button type="button" className="btn-link" onClick={() => { setMode('login'); setOtpUser(''); setError(''); setMsg(''); setResendIn(0); setAltMethods([]); setDevCode(''); }}>{t('← ပြန်ဝင်ရန်')}</button>
                 </div>
                 <div className="login-hint">
+                  {/* 🌐 OTP လမ်းညွှန် — t() ဖြင့် ဘာသာပြန် (မြန်မာ default တွင် မူရင်းအတိုင်း) */}
                   {otpMethod === 'authenticator'
-                    ? 'ဖုန်းထဲက Authenticator App ကို ဖွင့်ပြီး လက်ရှိ code ကို ရိုက်ပါ (30 စက္ကန့်တစ်ခါ ပြောင်းသည်) — ဖုန်းပျောက်လျှင် သိမ်းထားသော Backup Code (10 လုံး) ရိုက်နိုင်သည်'
+                    ? t('ဖုန်းထဲက Authenticator App ကို ဖွင့်ပြီး လက်ရှိ code ကို ရိုက်ပါ (30 စက္ကန့်တစ်ခါ ပြောင်းသည်) — ဖုန်းပျောက်လျှင် သိမ်းထားသော Backup Code (10 လုံး) ရိုက်နိုင်သည်')
                     : otpMethod === 'telegram'
-                    ? 'Telegram Bot ထံမှ ပို့ထားသော Code ကို ရိုက်ပါ · ၅ မိနစ်အတွင်း သုံးပါ'
+                    ? t('Telegram Bot ထံမှ ပို့ထားသော Code ကို ရိုက်ပါ · ၅ မိနစ်အတွင်း သုံးပါ')
                     : otpMethod === 'sms'
-                    ? 'ဖုန်းနံပါတ်သို့ SMS ပို့ထားသော Code ကို ရိုက်ပါ · ၅ မိနစ်အတွင်း သုံးပါ — Code မရောက်ပါက အောက်မှ "Code ပြန်ပို့မည်" ဖြင့် ပြန်တောင်းနိုင်သည်'
-                    : 'Code မရောက်ရင် inbox / spam ကို စစ်ပါ · ၅ မိနစ်အတွင်း သုံးပါ'}
+                    ? t('ဖုန်းနံပါတ်သို့ SMS ပို့ထားသော Code ကို ရိုက်ပါ · ၅ မိနစ်အတွင်း သုံးပါ — Code မရောက်ပါက အောက်မှ "Code ပြန်ပို့မည်" ဖြင့် ပြန်တောင်းနိုင်သည်')
+                    : t('Code မရောက်ရင် inbox / spam ကို စစ်ပါ · ၅ မိနစ်အတွင်း သုံးပါ')}
                 </div>
               </>
             )}

@@ -2,6 +2,7 @@
 // — အိမ်ခြံမြေနာမည်ပါသော message ကြိုထည့်ပြီး ဖုန်းအက်ပ်ကို တိုက်ရိုက်ဖွင့်ပေးသည်
 // (Website ရော Admin ရော သုံးနိုင်ရန် သီးသန့် component)
 import { useLang } from '../context/LangContext.jsx';
+import { T } from '../lib/i18nRuntime.js';
 
 // ဖုန်းနံပါတ် → နိုင်ငံတကာ ပုံစံ (မြန်မာ: 09xxxxxxxxx → 959xxxxxxxxx)
 export function intlPhone(raw) {
@@ -13,9 +14,10 @@ export function intlPhone(raw) {
 
 // အိမ်ခြံမြေနာမည်ပါသော message
 export function chatMessage(s, p = {}) {
-  const name = p.title || p.code || 'အိမ်ခြံမြေ';
+  // 🌐 chat message ကို လက်ရှိ ဘာသာစကားဖြင့် — T() (hook မဟုတ်သဖြင့် helper များအတွက် bridge)
+  const name = p.title || p.code || T('အိမ်ခြံမြေ');
   const code = p.code ? ` (${p.code})` : '';
-  return `မင်္ဂလာပါ — ${name}${code} အိမ်ခြံမြေနှင့် ပတ်သက်၍ စုံစမ်းလိုပါသည်။`;
+  return `${T('မင်္ဂလာပါ — ')}${name}${code}${T(' အိမ်ခြံမြေနှင့် ပတ်သက်၍ စုံစမ်းလိုပါသည်။')}`;
 }
 
 export default function ChatButtons({ s = {}, p = {}, compact = false }) {

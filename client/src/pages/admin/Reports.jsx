@@ -437,7 +437,7 @@ export default function Reports() {
         <div className="filter-bar mb-4">
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             {PRESETS.map((p) => (
-              <button key={p.label} className="btn btn-sm btn-outline" onClick={() => setPreset(p)}>{tr(p.label)}</button>
+              <button key={tr(p.label)} className="btn btn-sm btn-outline" onClick={() => setPreset(p)}>{tr(p.label)}</button>
             ))}
           </div>
           <div className="spacer" />

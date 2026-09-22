@@ -4,7 +4,7 @@
 // · token callback → onToken + hidden input value
 // · error callback → retry message + token reset
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { act, render, screen, cleanup, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '../test/server.js';
 import TurnstileBox from './TurnstileBox.jsx';
@@ -78,7 +78,9 @@ describe('TurnstileBox (M-11)', () => {
     const { container } = renderBox(onToken);
     await waitFor(() => expect(window.turnstile.render).toHaveBeenCalled());
 
-    captured.opts.callback('tok-abc123');
+    // Cloudflare callback သည် component ထဲ setState('ready') ကို တိုက်ရိုက် ခေါ်သည် —
+    // act() အတွင်း ခေါ်မှသာ React state update ကို test က မြင်သည် (act warning မပေါ်)
+    await act(async () => { captured.opts.callback('tok-abc123'); });
     await waitFor(() => expect(onToken).toHaveBeenCalledWith('tok-abc123'));
     expect(container.querySelector('input[name="cf-turnstile-response"]').value).toBe('tok-abc123');
   });
@@ -92,8 +94,11 @@ describe('TurnstileBox (M-11)', () => {
     const { container } = renderBox(onToken);
     await waitFor(() => expect(window.turnstile.render).toHaveBeenCalled());
 
-    captured.opts.callback('tok-abc123');
-    captured.opts['error-callback']();
+    // callback နှစ်ခုလုံး setState ခေါ်သည် — act() အတွင်း ခေါ်ရမည် (အပေါ်က test နှင့် တူညီ)
+    await act(async () => {
+      captured.opts.callback('tok-abc123');
+      captured.opts['error-callback']();
+    });
     await waitFor(() => expect(onToken).toHaveBeenLastCalledWith(''));
     expect(container.querySelector('input[name="cf-turnstile-response"]').value).toBe('');
     // test UI သည် မြန်မာ default (LangContext) — မြန်မာ message ပေါ်ရမည်

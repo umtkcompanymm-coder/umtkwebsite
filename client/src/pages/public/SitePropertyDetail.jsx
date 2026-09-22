@@ -11,6 +11,7 @@ import { PageSkeleton } from '../../components/Skeleton.jsx';
 import { TYPE_LABELS, priceText, areaText, perSqftText, docMeta } from '../../components/Labels.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
+import { useLocationLabels, nameLabel } from '../../lib/locationNames.js';
 import ImgFallback from '../../components/ImgFallback.jsx';
 import Lightbox from '../../components/Lightbox.jsx';
 import Modal from '../../components/Modal.jsx';
@@ -85,6 +86,8 @@ const openOnKey = (fn) => (e) => {
 
 export default function SitePropertyDetail() {
   const { id } = useParams();
+  // 🌐 နေရာနာမည် ဘာသာပြန် map (တိုင်း/မြို့နယ်/ရပ်ကွက်) — ဒေတာတန်ဖိုး မထိ
+  const locNames = useLocationLabels();
   const { settings } = useSettings() || {};
   const s = settings || {};
   const { toast } = useToast();
@@ -308,7 +311,8 @@ export default function SitePropertyDetail() {
           </div>
           <h1>{p.title}</h1>
           <div className="mb-3">
-            <div className="text-2">📍 {[p.region, p.township, p.ward_village, p.street].filter(Boolean).join('၊ ') || t('နေရာမဖော်ပြရသေး')}</div>
+            {/* 🌐 နေရာနာမည် — ဒေတာတန်ဖိုး မထိ၊ ပြသချိန်တွင် ဘာသာပြန် */}
+            <div className="text-2">📍 {[nameLabel(locNames, p.region), nameLabel(locNames, p.township), nameLabel(locNames, p.ward_village), p.street].filter(Boolean).join('၊ ') || t('နေရာမဖော်ပြရသေး')}</div>
             {p.address && <div className="text-sm" style={{ color: 'var(--text-3)', marginTop: 2 }}>📌 {p.address}</div>}
           </div>
 
@@ -339,13 +343,13 @@ export default function SitePropertyDetail() {
                 p.bedrooms && { Icon: IconBed, color: '#818cf8', label: t('အိပ်ခန်း'), value: p.bedrooms },
                 p.bathrooms && { Icon: IconBath, color: '#38bdf8', label: t('ရေချိုးခန်း'), value: p.bathrooms },
                 p.floors && { Icon: IconBuilding, color: '#a78bfa', label: t('အထပ်'), value: p.floors },
-                p.facing && { Icon: IconNav, color: '#fbbf24', label: t('မျက်နှာမူ'), value: p.facing },
+                p.facing && { Icon: IconNav, color: '#fbbf24', label: t('မျက်နှာမူ'), value: t(p.facing) },
                 (p.dim_length && p.dim_width) && { Icon: IconRuler, color: '#34d399', label: t('အလျားအနံ'), value: `${Number(p.dim_length)}×${Number(p.dim_width)} ${t('ပေ')}` },
                 p.frontage_ft && { Icon: IconWidth, color: '#fb923c', label: t('မျက်နှာစာ'), value: `${Number(p.frontage_ft)} ${t('ပေ')}` },
-                p.land_type && { Icon: IconTag, color: '#818cf8', label: t('မြေအမျိုးအစား'), value: p.land_type },
-                p.doc_type && { Icon: IconDoc, color: '#f87171', label: t('စာရွက်စာတမ်း'), value: p.doc_type },
+                p.land_type && { Icon: IconTag, color: '#818cf8', label: t('မြေအမျိုးအစား'), value: t(p.land_type) },
+                p.doc_type && { Icon: IconDoc, color: '#f87171', label: t('စာရွက်စာတမ်း'), value: t(p.doc_type) },
                 p.price_per_sqft && Number(p.price_per_sqft) > 0 && { Icon: IconMoney, color: '#007a2d', label: t('1 sqft ဈေး'), value: perSqftText(p.price_per_sqft, p.currency) },
-                p.features && typeof p.features === 'object' && Object.keys(p.features).length > 0 && { Icon: IconSparkle, color: '#f59e0b', label: t('Features'), value: Object.entries(p.features).filter(([,v]) => v).map(([k]) => k).join(', ') },
+                p.features && typeof p.features === 'object' && Object.keys(p.features).length > 0 && { Icon: IconSparkle, color: '#f59e0b', label: t('Features'), value: Object.entries(p.features).filter(([,v]) => v).map(([k]) => t(k)).join(', ') },
                 p.payment_plan && { Icon: IconMoney, color: '#0ea5e9', label: t('အရစ်ကျ စနစ်'), value: p.payment_plan },
               ].filter(Boolean).map((s) => (
                 <div key={s.label} className="spec-card">
@@ -368,7 +372,11 @@ export default function SitePropertyDetail() {
 
           {(p.tags || []).length > 0 && (
             <div className="row mb-4" style={{ gap: 6, flexWrap: 'wrap' }}>
-              {(p.tags || []).map((t) => <span key={t} className="pill active" style={{ cursor: 'default' }}>{t}</span>)}
+              {/* ⚠️ `t` (translator) ကို shadow မလုပ်ရ — မူရင်း `map((t) => …)` ဖြစ်ခဲ့လို့ tag များသည်
+                  English/中文 တွင်လည်း မြန်မာလိုသာ ပေါ်နေခဲ့သည်။ tag အမည်သည် Admin မှ သတ်မှတ်သည့်
+                  ရွေးချယ်စရာ (FEATURE_OPTIONS စသည်) နှင့် တူညီလေ့ရှိသဖြင့် t() ဖြင့် ဘာသာပြန်သည်
+                  (အဘိဓာန်တွင် မပါသော စိတ်ကြိုက် tag သည် မူရင်းအတိုင်း ကျန်) */}
+              {(p.tags || []).map((tag) => <span key={tag} className="pill active" style={{ cursor: 'default' }}>{t(tag)}</span>)}
             </div>
           )}
 

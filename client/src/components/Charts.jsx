@@ -21,11 +21,13 @@ const tooltipStyle = {
 };
 
 export function AreaTimeChart({ data, xKey = 'period', series = [{ key: 'sale_amount', name: 'ရောင်းရငွေ', color: BRAND }], money = true }) {
+  const { t } = useLang(); // 🌐 legend အမည်များ (ဥပမာ "ရောင်းရငွေ") ဘာသာပြန်ရန်
+  const named = series.map((s) => ({ ...s, name: t(s.name) })); // default ဖြစ်စေ caller ပေးသည်ဖြစ်စေ
   return (
     <ResponsiveContainer width="100%" height="100%">
       <AreaChart data={data} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
         <defs>
-          {series.map((s) => (
+          {named.map((s) => (
             <linearGradient key={s.key} id={`grad-${s.key}`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={s.color} stopOpacity={0.35} />
               <stop offset="100%" stopColor={s.color} stopOpacity={0.02} />
@@ -38,7 +40,7 @@ export function AreaTimeChart({ data, xKey = 'period', series = [{ key: 'sale_am
           tickFormatter={(v) => (money ? fmtMoney(v) : v)} />
         <Tooltip contentStyle={tooltipStyle} formatter={(v, name) => (money ? [fmtMoney(v), name] : [v, name])} />
         <Legend wrapperStyle={{ fontSize: 12 }} />
-        {series.map((s) => (
+        {named.map((s) => (
           <Area key={s.key} type="monotone" dataKey={s.key} name={s.name} stroke={s.color} strokeWidth={2.5}
             fill={`url(#grad-${s.key})`} dot={{ r: 3, fill: s.color, strokeWidth: 0 }} activeDot={{ r: 5 }} />
         ))}
@@ -321,6 +323,7 @@ const purposeColor = (base, purpose) => {
 
 // Hover မှာ — ထိုကာလ၏ အမြင့်ဆုံးတန်ဖိုးကို ထိပ်ဆုံးတွင် highlight ပြသော tooltip
 function RankTooltip({ active, payload, money }) {
+  const { t } = useLang(); // 🌐 "ရောင်း/ငှား" အမည်များ ဘာသာပြန်ရန် (hook ကို early return မတိုင်မီ ခေါ်ရမည်)
   if (!active || !payload || !payload.length) return null;
   const rows = payload
     .map((p) => ({ name: p.name, value: Number(p.value || 0), color: p.color, stroke: p.stroke }))
@@ -353,7 +356,7 @@ function RankTooltip({ active, payload, money }) {
       ))}
       {payload[0]?.payload?.period && payload[0]?.payload?.sale_count !== undefined && (
         <div style={{ fontSize: 11.5, color: 'var(--text-2)', marginTop: 7, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
-          ရောင်း {Number(payload[0].payload.sale_count || 0)} · ငှား {Number(payload[0].payload.rent_count || 0)}
+          {t('ရောင်း')} {Number(payload[0].payload.sale_count || 0)} · {t('ငှား')} {Number(payload[0].payload.rent_count || 0)}
         </div>
       )}
     </div>
@@ -361,11 +364,13 @@ function RankTooltip({ active, payload, money }) {
 }
 
 export function TownshipLines({ data, mode = 'count', labelKey = 'township', emptyText = 'ရွေးထားသော ကာလအတွင်း အရောင်းအဝယ် မှတ်တမ်း မရှိသေးပါ။' }) {
+  // 🌐 ဘာသာစကား — ဇယား ခေါင်းစဉ်များ (line အမည် · "အခြား N ခု" · "ရောင်း/ငှား") ကို ပြန်ရန်
+  const { t } = useLang();
   const rows = data || [];
   if (!rows.length) {
     return (
       <div className="muted text-sm" style={{ padding: 40, textAlign: 'center' }}>
-        {emptyText}
+        {t(emptyText)}
       </div>
     );
   }
@@ -382,7 +387,9 @@ export function TownshipLines({ data, mode = 'count', labelKey = 'township', emp
   let labels = Object.keys(totals).sort((a, b) => totals[b] - totals[a]);
   const others = labels.slice(MAX_LINES);
   labels = labels.slice(0, MAX_LINES);
-  if (others.length) labels.push(`(အခြား ${others.length} ခု)`);
+  // "(အခြား N ခု)" — ဒေတာ key နှင့် ပြသ label နှစ်မျိုးလုံးအတွက် တူညီသော စာသား တစ်ခုတည်း သုံးသည်
+  const othersLabel = `(${t('အခြား')} ${others.length} ${t('ခု')})`;
+  if (others.length) labels.push(othersLabel);
 
   const rawPeriods = rows.map((d) => d.period).sort();
   const isYear = /^\d{4}$/.test(rawPeriods[0] || '');
@@ -398,7 +405,7 @@ export function TownshipLines({ data, mode = 'count', labelKey = 'township', emp
   const byPeriod = {};
   rows.forEach((d) => {
     if (!d[labelKey]) return;
-    const bucket = others.includes(d[labelKey]) ? `(အခြား ${others.length} ခု)` : d[labelKey];
+    const bucket = others.includes(d[labelKey]) ? othersLabel : d[labelKey];
     byPeriod[d.period] = byPeriod[d.period] || { sale_count: 0, rent_count: 0 };
     byPeriod[d.period].sale_count += Number(d.sale_count || 0);
     byPeriod[d.period].rent_count += Number(d.rent_count || 0);
@@ -429,21 +436,23 @@ export function TownshipLines({ data, mode = 'count', labelKey = 'township', emp
   const series = periods.map((p) => {
     const row = { period: p, sale_count: 0, rent_count: 0 };
     if (isPurpose) {
-      labels.forEach((t) => { row[keyOf(t, 'sale')] = 0; row[keyOf(t, 'rent')] = 0; });
+      labels.forEach((lbl) => { row[keyOf(lbl, 'sale')] = 0; row[keyOf(lbl, 'rent')] = 0; });
     } else {
-      labels.forEach((t) => { row[t] = 0; });
+      labels.forEach((lbl) => { row[lbl] = 0; });
     }
     Object.assign(row, byPeriod[p] || {});
     return row;
   });
 
   const money = mode === 'amount' || mode === 'price';
+  // ⚠️ map variable ကို `t` မဟုတ်ဘဲ `lbl` ဟု ခေါ်သည် — `t` (ဘာသာပြန်) ကို ဖုံးလွှမ်းလျှင်
+  // ခလုတ်/line အမည်များတွင် t() ခေါ်လို့ မရတော့ပါ (ယခင် ဤအမှား ဖြစ်ခဲ့ဖူးသည်)
   const lineDefs = isPurpose
-    ? labels.flatMap((t, i) => [
-        { key: keyOf(t, 'sale'), name: `ရောင်း — ${t}`, color: purposeColor(LINE_COLORS[i % LINE_COLORS.length], 'sale') },
-        { key: keyOf(t, 'rent'), name: `ငှား — ${t}`, color: purposeColor(LINE_COLORS[i % LINE_COLORS.length], 'rent') },
+    ? labels.flatMap((lbl, i) => [
+        { key: keyOf(lbl, 'sale'), name: `${t('ရောင်း')} — ${lbl}`, color: purposeColor(LINE_COLORS[i % LINE_COLORS.length], 'sale') },
+        { key: keyOf(lbl, 'rent'), name: `${t('ငှား')} — ${lbl}`, color: purposeColor(LINE_COLORS[i % LINE_COLORS.length], 'rent') },
       ])
-    : labels.map((t, i) => ({ key: t, name: displayOf(t), color: readableLine(LINE_COLORS[i % LINE_COLORS.length]) }));
+    : labels.map((lbl, i) => ({ key: lbl, name: displayOf(lbl), color: readableLine(LINE_COLORS[i % LINE_COLORS.length]) }));
 
   return (
     <ResponsiveContainer width="100%" height="100%">
@@ -469,11 +478,12 @@ export function TownshipLines({ data, mode = 'count', labelKey = 'township', emp
 // Website အလိုက် လအလိုက် ပျမ်းမျှ ကြော်ငြာဈေး — line တစ်ကြောင်းစီ = website တစ်ခု
 // data rows: { period: '2026-01', website, avg_price, n }
 export function WebsitePriceLines({ data, xKey = 'period', labelKey = 'website', valueKey = 'avg_price', emptyText = 'ဈေးနှုန်းဒေတာ မရှိသေးပါ။' }) {
+  const { t } = useLang(); // 🌐 ဇယား အမည်များအတွက် (hook ကို early return မတိုင်မီ)
   const rows = data || [];
   if (!rows.length) {
     return (
       <div className="muted text-sm" style={{ padding: 40, textAlign: 'center' }}>
-        {emptyText}
+        {t(emptyText)}
       </div>
     );
   }
@@ -483,22 +493,23 @@ export function WebsitePriceLines({ data, xKey = 'period', labelKey = 'website',
   let labels = Object.keys(totals).sort((a, b) => totals[b] - totals[a]);
   const others = labels.slice(MAX_LINES);
   labels = labels.slice(0, MAX_LINES);
+  const othersLabel = `(${t('အခြား')} ${others.length} ${t('ခု')})`;
 
   const periods = [...new Set(rows.map((d) => d.period))].sort();
   const series = periods.map((p) => {
     const row = { [xKey]: p };
     rows.forEach((d) => {
       if (d.period !== p) return;
-      const bucket = others.includes(d[labelKey]) ? `(အခြား ${others.length} ခု)` : d[labelKey];
+      const bucket = others.includes(d[labelKey]) ? othersLabel : d[labelKey];
       row[bucket] = Number(d[valueKey] || 0);
     });
     return row;
   });
-  const lineDefs = labels.map((t, i) => ({
-    key: t, name: t, color: readableLine(LINE_COLORS[i % LINE_COLORS.length]),
+  const lineDefs = labels.map((lbl, i) => ({
+    key: lbl, name: lbl, color: readableLine(LINE_COLORS[i % LINE_COLORS.length]),
   }));
   if (others.length) {
-    lineDefs.push({ key: `(အခြား ${others.length} ခု)`, name: `(အခြား ${others.length} ခု)`, color: readableLine(LINE_COLORS[labels.length % LINE_COLORS.length]) });
+    lineDefs.push({ key: othersLabel, name: othersLabel, color: readableLine(LINE_COLORS[labels.length % LINE_COLORS.length]) });
   }
 
   return (

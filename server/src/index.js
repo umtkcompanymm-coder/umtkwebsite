@@ -245,7 +245,8 @@ app.get('/uploads/photo/t/:file', (req, res, next) => {
 });
 
 // 🛟 DB base64 fallback — /uploads/photo/:file ကို disk မှာ မတွေ့ရင် (backup restore ပြီးနောက်
-// ဒါမှမဟုတ် ဖိုင် sync လွဲခြင်း) DB ထဲမှ သိမ်းထားသော base64 (property_media.data · avatar_data ·
+// ဒါမှမဟုတ် ဖိုင် sync လွဲခြင်း · uploads/ သည် .gitignore ဖြစ်သဖြင့် clone/zip ဖြင့် မပါလာခြင်း)
+// DB ထဲမှ သိမ်းထားသော base64 (property_media.data · announcements.image_data · avatar_data ·
 // agency_logo_data · logo_data) မှ ပြန်ကျွေးသည် — schema.sql က ကတိပြုထားသော အပြုအမူ။
 // (static က disk မှာ ရှိသော ဖိုင်ကို အရင်ကျွေးပြီးမှ next() → ဤ route ရောက်သည်)
 const IMG_MIME_RE = /^image\/(jpeg|png|gif|webp|bmp|avif)$/;
@@ -258,7 +259,12 @@ async function serveDbPhoto(req, res, next) {
     let row = (await query(
       `SELECT data, mime FROM property_media WHERE filename = $1 AND kind = 'photo' AND COALESCE(data, '') <> '' LIMIT 1`, [file]
     )).rows[0];
-    // 2) user avatar / agency logo · agent avatar · client avatar
+    // 2) ကြော်ငြာ/သတင်း Banner ပုံ — image_data (base64 · migration 024)
+    //    (announcements.image သည် URL အဖြစ် သိမ်း — ဖိုင် ပျောက်လျှင် ဤမိတ္တူမှ ကျွေး)
+    if (!row) row = (await query(
+      `SELECT image_data AS data, image_mime AS mime FROM announcements WHERE image = $1 AND COALESCE(image_data, '') <> '' LIMIT 1`, [url]
+    )).rows[0];
+    // 3) user avatar / agency logo · agent avatar · client avatar
     if (!row) row = (await query(
       `SELECT COALESCE(avatar_data, agency_logo_data) AS data, COALESCE(avatar_mime, agency_logo_mime) AS mime
          FROM users WHERE avatar = $1 OR agency_logo = $1 LIMIT 1`, [url]
@@ -269,7 +275,7 @@ async function serveDbPhoto(req, res, next) {
     if (!row) row = (await query(
       `SELECT avatar_data AS data, avatar_mime AS mime FROM clients WHERE avatar = $1 LIMIT 1`, [url]
     )).rows[0];
-    // 3) brand logo (settings key-value)
+    // 4) brand logo (settings key-value)
     if (!row) {
       const kv = (await query(
         `SELECT key, value FROM settings WHERE key = ANY($1::text[])`, [['logo', 'logo_data']]
@@ -361,6 +367,7 @@ import helpRoutes from './routes/help.js';
 import mapRoutes from './routes/maps.js';
 import boundariesRoutes from './routes/boundaries.js';
 import aiRoutes from './routes/ai.js';
+import translationRoutes from './routes/translations.js';
 
 app.use('/api/auth', authRoutes);
 app.use('/api/favorites', favoriteRoutes);
@@ -391,6 +398,7 @@ app.use('/api/help', helpRoutes);
 app.use('/api/maps', mapRoutes);
 app.use('/api/boundaries', boundariesRoutes);
 app.use('/api/ai', aiRoutes);
+app.use('/api/translations', translationRoutes);
 
 app.get('/api/health', (req, res) => res.json({
   ok: true,

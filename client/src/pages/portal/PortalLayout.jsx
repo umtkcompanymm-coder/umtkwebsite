@@ -29,6 +29,7 @@ export default function PortalLayout() {
     { to: '/portal/import', label: '📥 Social Post Import' },
     { to: '/portal/inquiries', label: '📩 မေးမြန်းချက်များ' },
     { to: '/portal/settings', label: '⚙️ ပရိုဖိုင်/ဆက်တင်' },
+    { to: '/portal/help', label: '❓ လမ်းညွှန် (Help)' },
   ];
 
   // Active nav တစ်ခုထဲ ဖြစ်ရန် — အရှည်ဆုံး prefix match က အနိုင်ယူသည်
@@ -86,7 +87,7 @@ export default function PortalLayout() {
               // function form — v6 က string ပေးလျှင် auto 'active' ထပ်ထည့်တာ ကာကွယ်ရန်
               className={() => `nav-item ${activeTo === item.to ? 'active' : ''}`}
               onClick={() => setOpenMobile(false)}>
-              {item.label}
+              {t(item.label)}
             </NavLink>
           ))}
           {user && (

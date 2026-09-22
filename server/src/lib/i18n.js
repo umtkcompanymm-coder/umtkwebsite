@@ -26,6 +26,9 @@ export const TRANSLATABLE = {
   chatbot_faqs: ['question', 'answer'],
   plans: ['label', 'description'],
   settings: ['value'],
+  // 🌐 နေရာနာမည် — တိုင်း/မြို့မယ်/ရပ်ကွက် (migration 023)။ ဒေတာတန်ဖိုးများ (region ￫ township ￫ ward
+  // ကော်လံများ) က မြန်မာမူရင်း — ဘာသာပြန်များကသာ i18n JSONB ထဲ ရောက်သည်
+  locations: ['region', 'township', 'ward'],
 };
 
 /** value တစ်ခုစီ၏ အများဆုံး အလျား (XSS/DB ဖောင်းပွမှု ကာကွယ်ရန်) */
@@ -166,6 +169,30 @@ export function localizeRow(row, lang, table) {
 export function localizeRows(rows, lang, table) {
   if (!Array.isArray(rows)) return rows;
   return rows.map((r) => localizeRow(r, lang, table));
+}
+
+/**
+ * 🌐 နေရာနာမည် ဇယား — locations row များမှ **{ မြန်မာနာမည် → ဘာသာပြန် }** map ကို ဖန်တီးသည်။
+ *
+ * နာမည်များ (တိုင်း/မြို့နယ်/ရပ်ကွက်) သည် ဒေတာဖြစ်သဖြင့် တန်ဖိုးအဖြစ်လည်း သုံးသည် (စစ်ထုတ်မှု · link)။
+ * ထို့ကြောင့် တန်ဖိုးများကို **မထိ** — ပြသရာတွင်သာ ပြောင်းလဲနိုင်ရန် map ဖြင့် ပြန်ပေးသည်
+ * (client က `labels[raw] || raw` ဟု လက်ခံသည် → ဘာသာပြန် မရှိသေးလျှင် မြန်မာမူရင်း ပေါ်သည်)။
+ */
+export function locationLabels(rows, lang) {
+  const target = normalizeLang(lang);
+  const out = {};
+  if (target === BASE_LANG || !Array.isArray(rows)) return out;
+  const order = target === 'zh' ? ['en', 'zh'] : ['en'];
+  for (const r of rows) {
+    const block = mergeTranslations(r && r.i18n, order);
+    if (!block) continue;
+    for (const f of TRANSLATABLE.locations) {
+      const name = r[f];
+      const v = block[f];
+      if (name && v !== undefined && v !== null && String(v).trim() !== '') out[name] = String(v).trim();
+    }
+  }
+  return out;
 }
 
 /**

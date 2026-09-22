@@ -17,7 +17,8 @@ import { sendServerError } from '../lib/httpError.js';
 import { optimizeLogo } from '../lib/images.js';
 import { shortCache, invalidatePublic } from '../lib/publicCache.js';
 // 🌐 Data i18n — ကုမ္ပဏီ အချက်အလက် (company_name/about/address…) ဘာသာပြန်
-import { sanitizeI18n, TRANSLATABLE } from '../lib/i18n.js';
+// localizeSettings — GET handler တွင် ?lang= အတွက် (public site က ဤ endpoint ကို သုံးသည်)
+import { sanitizeI18n, TRANSLATABLE, localizeSettings, langOf } from '../lib/i18n.js';
 // 🔐 M-5 — secrets encryption-at-rest (settings table)
 import { encryptSecret, decryptSecretsInPlace, SECRET_KEYS } from '../lib/secretCrypto.js';
 
@@ -147,9 +148,19 @@ const PUBLIC_SETTINGS = [
 ];
 
 router.get('/', optionalAuth, shortCache(30 * 1000, 'settings'), async (req, res) => {
-  const rows = await query('SELECT key, value FROM settings');
+  // 🌐 i18n ကိုပါ ဆွဲ — website (public) က ဤ endpoint ကို ?lang= ဖြင့် ခေါ်သဖြင့်
+  // ဘာသာပြန် တန်ဖိုးများ (settings.i18n — tagline · open_hours · about · address …)
+  // ဒီမှ ပြန်ရမည် (ယခင်က /api/public/settings မှသာ localize လုပ်ခဲ့သည် —
+  // SettingsContext က /api/settings ကို သုံးသဖြင့် EN/中文 တွင် မြန်မာလိုပဲ ကျန်နေခဲ့သည်)
+  const rows = await query('SELECT key, value, i18n FROM settings');
   const s = { ...DEFAULTS };
-  for (const r of rows.rows) s[r.key] = r.value;
+  const i18nByKey = {};
+  for (const r of rows.rows) {
+    s[r.key] = r.value;
+    if (r.i18n && typeof r.i18n === 'object' && !Array.isArray(r.i18n)) i18nByKey[r.key] = r.i18n;
+  }
+  // 🌐 ဘာသာပြန် (settings ဇယားတွင် per-key i18n) — မြန်မာ မူရင်း ကော်လံ မထိ
+  Object.assign(s, localizeSettings(s, i18nByKey, langOf(req)));
   // 🔐 M-5 — DB ထဲ စာဝှက်ထားသော secret keys ကို plaintext ပြန် (admin မြင်ရမည့် payload —
   // non-admin response တွင် အောက်မှာ ဖျက်ပြီးသားဖြစ်သည်)။ legacy plaintext rows များလည်း
   // ဒီမှ မထိခိုက်ဘဲ ပြန်ရသည် (backward compatible)။

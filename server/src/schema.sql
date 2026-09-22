@@ -526,6 +526,10 @@ CREATE TABLE IF NOT EXISTS announcements (
 CREATE INDEX IF NOT EXISTS idx_announcements_active ON announcements (active, placement, sort_order);
 -- idempotent for databases created before the video column existed
 ALTER TABLE announcements ADD COLUMN IF NOT EXISTS video TEXT DEFAULT '';
+-- 024 — ကြော်ငြာ ပုံ၏ DB မိတ္တူ (base64) — uploads/ ဖိုင် ပျောက်လျှင်လည်း Banner ပုံ ဆက်ပေါ်နိုင်ရန်
+-- (property_media.data နည်းတူ · server/src/index.js — serveDbPhoto · migration 024_announcement_image_data)
+ALTER TABLE announcements ADD COLUMN IF NOT EXISTS image_data TEXT DEFAULT '';
+ALTER TABLE announcements ADD COLUMN IF NOT EXISTS image_mime TEXT DEFAULT '';
 
 -- အကျိုးဆောင်များ (Agent) — အိမ်ခြံမြေစာရင်းတွင် ရွေးရန် စီမံထားသော စာရင်း
 CREATE TABLE IF NOT EXISTS agents (
@@ -740,6 +744,17 @@ CREATE TABLE IF NOT EXISTS help_overrides (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Help section view analytics — Help အခန်းတစ်ခုချင်းစီကို ဘယ် user များ အများဆုံး ဖွင့်ကြောင်း
+-- (POST /api/help/track · GET /api/help/stats — routes/help.js · migration 022_help_section_views)
+CREATE TABLE IF NOT EXISTS help_section_views (
+  id SERIAL PRIMARY KEY,
+  section_key TEXT NOT NULL,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  viewed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_help_views_section ON help_section_views (section_key, viewed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_help_views_user ON help_section_views (user_id, viewed_at DESC);
+
 -- ---------- Property Alerts (စာရင်းအသစ် အကြောင်းကြားချက်) ----------
 -- Website မှ "ဤအခြေအနေနှင့် ကိုက်ညီသော စာရင်းအသစ် ပေါ်ပါက အကြောင်းကြားပါ" စာရင်းသွင်းသူများ
 -- filter တူသော အိမ်ခြံမြေ အသစ် ပေါ်တိုင်း email/Telegram ဖြင့် အကြောင်းကြားသည်
@@ -825,3 +840,7 @@ ALTER TABLE testimonials ADD COLUMN IF NOT EXISTS i18n JSONB NOT NULL DEFAULT '{
 ALTER TABLE chatbot_faqs ADD COLUMN IF NOT EXISTS i18n JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE plans ADD COLUMN IF NOT EXISTS i18n JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS i18n JSONB NOT NULL DEFAULT '{}'::jsonb;
+-- 023 — Location name i18n (တိုင်း/မြို့နယ်/ရပ်ကွက် နာမည် ဘာသာပြန်)
+-- မူရင်း region/township/ward ကော်လံများ မထိ — ဘာသာပြန် = i18n JSONB
+-- (server/src/lib/i18n.js — TRANSLATABLE.locations · migration 023_locations_i18n)
+ALTER TABLE locations ADD COLUMN IF NOT EXISTS i18n JSONB NOT NULL DEFAULT '{}'::jsonb;

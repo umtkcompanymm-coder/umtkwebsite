@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, setMoneyUnit } from '../api.js';
 import { applyThemeVars } from '../lib/theme.js';
+import { useLang } from './LangContext.jsx';
 import { mergeDropdowns } from '../components/Labels.jsx';
 
 const SettingsContext = createContext(null);
@@ -14,10 +15,12 @@ export const FONT_STACKS = {
   system: '"Segoe UI", "Noto Sans Myanmar", "Pyidaungsu", "Padauk", system-ui, -apple-system, sans-serif',
 };
 
-// ပထမဆုံး render တည်းက မှန်သော နာမည်/logo ပေါ်ရန် — server ထည့်ပေးသော <meta name="re-brand"> (ပထမဆုံး) သို့မဟုတ်
-// localStorage brand cache မှ ချက်ချင်းဖတ် (async /api/settings fetch ကို မစောင့်ရ — ဝင်ချိန်တွင်
-// 'အိမ်ခြံမြေစနစ်' + 🏠 ခဏပြတဲ့ flash ကာကွယ် · hero စာသားပါ မပြောင်းတော့ဘဲ CLS မဖြစ်)
-const cachedBrand = (() => {
+// ပထမဆုံး render တည်းက မှန်သော နာမည်/logo ပေါ်ရန် — ထို ဘာသာစကားအတွက် localStorage brand cache
+// (သို့) server ထည့်ပေးသော <meta name="re-brand"> မှ ချက်ချင်းဖတ် (async /api/settings fetch ကို
+// မစောင့်ရ — ဝင်ချိန်တွင် 'အိမ်ခြံမြေစနစ်' + 🏠 ခဏပြတဲ့ flash ကာကွယ် · hero စာသားပါ မပြောင်းတော့ဘဲ CLS မဖြစ်)
+// ⚠️ function အဖြစ် ထားသည် (module-load တွင် တစ်ခါတည်း မတွက်ရ) — ဘာသာစကား ပြောင်းလျှင်
+// ထို ဘာသာစကား၏ တန်ဖိုးကို ပြန်ဖတ်ရမည်။
+function readBrand(lang = langOf()) {
   try {
     const injected = (() => {
       try {
@@ -25,7 +28,11 @@ const cachedBrand = (() => {
         return m ? JSON.parse(m.getAttribute('content') || 'null') : null;
       } catch { return null; }
     })();
-    const b = injected || JSON.parse(localStorage.getItem('re_brand_cache') || 'null');
+    // ⚠️ ဤ cache ကို **server meta ထက် ဦးစားပေး**သည် (ဘာသာစကား အလိုက် သိမ်းထားသဖြင့်)။
+    // server meta သည် request တွင် ဘာသာစကား မပါသဖြင့် **မြန်မာမူရင်း** သာ ဖြစ်သည် —
+    // 中文/English သုံးသူ ပထမ paint တွင် မြန်မာလို (သို့) အရင် ဘာသာစကားအတိုင်း ပေါ်မည့်အစား
+    // ဤ ဘာသာစကားအတွက် ယခင် ရရှိထားသည့် တန်ဖိုးကို ပြသည် (CLS/flash ကာကွယ်)။
+    const b = JSON.parse(localStorage.getItem(BRAND_CACHE_KEY(lang)) || 'null') || injected;
     if (b && (b.name || b.logo)) {
       // server meta (re-brand) က hero သာမက about/contact/social fields ပါ ထည့်ပေးသည် —
       // footer + contact card ပထမဆုံး render တည်းက ပြည့်စုံစေရန် (short pages တွင် footer က viewport အတွင်းမို့
@@ -49,14 +56,34 @@ const cachedBrand = (() => {
     }
   } catch { /* silent */ }
   return null;
-})();
+}
+
+// ယခင် (ဘာသာစကား မခွဲထားသည့်) cache များကို ဖျက်သည် — ထိုအထဲတွင် ကျန်ခဲ့သည့် ဘာသာပြန်
+// (ဥပမာ 中文 ဖတ်ထားချိန် ရေးခဲ့သော address) ကို English UI က ပြန်မယူစေရန် (တကယ် ဖြစ်ခဲ့သည့် bug)
+function clearLegacyCaches() {
+  try {
+    localStorage.removeItem(LEGACY_SETTINGS_CACHE_KEY);
+    localStorage.removeItem(LEGACY_BRAND_CACHE_KEY);
+  } catch { /* silent */ }
+}
 
 // ============================================================
 //  Settings short-TTL cache (localStorage) — page load တိုင်း /api/settings မခေါ်ရန်
 //  TTL 30s — server ၏ anonymous Cache-Control: public, max-age=30 နှင့် တပြေးညီ
 //  (server cache ထက် ပိုကြာမသိမ်း — အချက်အလက် stale မဖြစ်စေရန်)
+//
+//  ⚠️ cache key သည် **ဘာသာစကား အလိုက်** ဖြစ်ရမည် ('re_settings_cache_zh' စသည်) —
+//  /api/settings က ?lang= အလိုက် address/open_hours/tagline/about များကို ဘာသာပြန်ပြသသည်။
+//  key ကို မခွဲလျှင် 中文 ဖတ်ထားသည့် payload ကို English UI က cache ထဲမှ ပြန်ယူပြီး
+//  ဆက်တင် စာသား (ဆက်သွယ်ရန်/ဖွင့်ချိန်/နိဒါန်း) သည် 中文 လိုပဲ ကျန်နေမည် (တကယ် ဖြစ်ခဲ့သည်)။
 // ============================================================
-const SETTINGS_CACHE_KEY = 're_settings_cache';
+const langOf = () => {
+  try { return (localStorage.getItem('site_lang') || 'my').slice(0, 5) || 'my'; } catch { return 'my'; }
+};
+const SETTINGS_CACHE_KEY = (lang = langOf()) => `re_settings_cache_${lang}`;
+const BRAND_CACHE_KEY = (lang = langOf()) => `re_brand_cache_${lang}`;
+const LEGACY_SETTINGS_CACHE_KEY = 're_settings_cache';
+const LEGACY_BRAND_CACHE_KEY = 're_brand_cache';
 const SETTINGS_CACHE_TTL = 30 * 1000;
 
 // localStorage တွင် မသိမ်းသင့်သော fields — SMTP/mail လျှို့ဝှက်ချက်များ (server ၏ SMTP_PRIVATE_KEYS နှင့် ကိုက်) +
@@ -77,9 +104,9 @@ function isFullSettings(s) {
 }
 
 // သက်တမ်းကုန်ပြီး (stale) cache ကိုပါ ပြန်ပေးနိုင်ရန် — readStale သတ်မှတ်လျှင် TTL မစစ်
-function readCachedSettings(readStale = false) {
+function readCachedSettings(readStale = false, lang = langOf()) {
   try {
-    const c = JSON.parse(localStorage.getItem(SETTINGS_CACHE_KEY) || 'null');
+    const c = JSON.parse(localStorage.getItem(SETTINGS_CACHE_KEY(lang)) || 'null');
     if (c && c.data && (readStale || typeof c.ts === 'number' && Date.now() - c.ts < SETTINGS_CACHE_TTL)) {
       return c.data;
     }
@@ -87,16 +114,20 @@ function readCachedSettings(readStale = false) {
   return null;
 }
 
-function writeCachedSettings(data) {
+function writeCachedSettings(data, lang = langOf()) {
   try {
-    localStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify({ ts: Date.now(), data: sanitizeForCache(data) }));
+    localStorage.setItem(SETTINGS_CACHE_KEY(lang), JSON.stringify({ ts: Date.now(), data: sanitizeForCache(data) }));
   } catch { /* silent — private mode / quota */ }
 }
 
 export function SettingsProvider({ children }) {
-  // ကနဦး settings — short-TTL cache လတ်ဆတ်နေလျှင် အပြည့်အစုံ (dropdowns/အရောင်များ ပါ) ချက်ချင်း ရသည်
-  // (fetch ပြီးမှသာ အပြည့်အစုံ ရမည့် ယခင်နည်းထက် ပထမဆုံး render တည်းက မှန်သည်)
-  const [settings, setSettings] = useState(readCachedSettings() || cachedBrand);
+  // 🌐 လက်ရှိ ဘာသာစကား — settings ထဲက စာသား (address/open_hours/tagline/about စသည်) သည်
+  // server မှ ?lang= အလိုက် ဘာသာပြန်လာသဖြင့် **ဘာသာစကား ပြောင်းတိုင်း ပြန်ဆွဲရမည်**။
+  // (မယူလျှင် — footer/contact card သည် အရင် ဘာသာစကားအတိုင်း ဆက်ကျန်နေမည်)
+  const { lang } = useLang();
+  // ကနဦး settings — ထို ဘာသာစကား၏ short-TTL cache လတ်ဆတ်နေလျှင် အပြည့်အစုံ (dropdowns/အရောင်များ ပါ)
+  // ချက်ချင်း ရသည် (fetch ပြီးမှသာ အပြည့်အစုံ ရမည့် ယခင်နည်းထက် ပထမဆုံး render တည်းက မှန်သည်)
+  const [settings, setSettings] = useState(() => readCachedSettings(false, lang) || readBrand(lang));
   // dropdown စာရင်းများ (Admin မှ ပြင်ဆင်နိုင်) — settings နှင့် အတူ ဖြည့်ပေး
   const dropdowns = settings ? mergeDropdowns(settings.dropdown_options) : null;
   // scope — logged-in user id (admin) သို့မဟုတ် 'guest' (website visitor)
@@ -175,8 +206,10 @@ export function SettingsProvider({ children }) {
   const load = async (force = false, bypassMem = false) => {
     // short-TTL cache လတ်ဆတ်နေလျှင် — /api/settings ကို လုံးဝ မခေါ် (DB round-trip + network သက်သာ)
     // force (Admin သိမ်းပြီးနောက် refresh) ဆိုလျှင် အမြဲ fetch
+    // ⚠️ cache ကို **လက်ရှိ ဘာသာစကား** ဖြင့် ရှာသည် — အခြား ဘာသာစကား၏ payload ကို
+    // ပြန်မယူစေရ (မဟုတ်လျှင် English UI တွင် 中文 ဆက်တင် စာသား ကျန်နေမည်)
     if (!force) {
-      const cached = readCachedSettings();
+      const cached = readCachedSettings(false, lang);
       if (cached) {
         // ⚠️ full (admin) settings ရှိပြီးသားကို public cache နဲ့ မအစားထိုးပါ — cache သည်
         // admin-သာ keys (SMTP စသည်) ပါသော full payload မဟုတ်လို့ ဤသို့ ပြန်စိုက်မိလျှင်
@@ -192,6 +225,8 @@ export function SettingsProvider({ children }) {
       if (mc && Date.now() - mc.at < FULL_MEM_TTL) { setSettings(mc.data); return; }
     }
     try {
+      // api.js က လက်ရှိ ဘာသာစကားကို ?lang= အဖြစ် တပ်ပေးသည် (i18nRuntime ၏ currentLangCode မှ —
+      // localStorage မဟုတ်သဖြင့် ဘာသာစကား ပြောင်းပြီးချိန် အဟောင်း မဖတ်မိ)
       const res = await api.get('/api/settings');
       // ⚠️ /app (force) တွင် admin-သာ fields (smtp_enabled/notify_email) မပါသော payload လက်ခံမရ —
       // session cookie မမှန်/သက်တမ်းကုန် ဖြစ်နေလျှင် ဆာဗာက anonymous (ဖြတ်ထားသော) settings ပြန်ပို့သည်။
@@ -217,12 +252,12 @@ export function SettingsProvider({ children }) {
           return prev;
         });
       }
-      writeCachedSettings(res.settings);
+      writeCachedSettings(res.settings, lang);
       cancelRetry(); // အောင်ပြီ — pending retry ရှိလျှင် ရပ်
     } catch {
       // network ပြဿနာ / full payload မရ — ရှိပြီးသား full settings ကို မဖျက်ပါ ({ } ဖြင့် အစားမထိုး —
       // ထိုသို့ဆိုလျှင် AdminPanel က skeleton ပြနေမည်) · သက်တမ်းကုန်နေသော cache ရှိလျှင် ၎င်းဖြင့် ပြန်ပြ
-      setSettings((prev) => (isFullSettings(prev) ? prev : (readCachedSettings(true) || prev)));
+      setSettings((prev) => (isFullSettings(prev) ? prev : (readCachedSettings(true, lang) || prev)));
       // /app (full settings လို) ဆိုလျှင် — ၁၀ စက္ကန့်စောင့်ပြီး ပြန်ကြိုးစား (self-heal —
       // skeleton မှာ ထာဝရ ရစ်နေမည့်အစား ဆာဗာ ပြန်ရလျှင် အလိုအလျောက် ပေါ်လာသည်)
       if (force) {
@@ -250,6 +285,19 @@ export function SettingsProvider({ children }) {
     load(isApp);
     // load သည် stable မဟုတ်သော်လည်း mount + /app ဝင်/ထွက်ချိန်များတွင်သာ ခေါ်ရန် ရည်ရွယ်သည် (deps ထဲ မထည့်)
   }, [location.pathname]);
+
+  // 🌐 ဘာသာစကား ပြောင်းချိန် — settings ကို ထို ဘာသာစကားအတိုင်း ပြန်ဆွဲရမည်။
+  // မလုပ်လျှင် footer/contact card မှ ဆက်သွယ်ရန် အချက်အလက် · ဖွင့်ချိန် · နိဒါန်း (about) · tagline
+  // စသည့်တို့သည် အရင် ဘာသာစကားအတိုင်း ဆက်ကျန်နေမည် (English/မြန်မာ ပြောင်းလည်း 中文 လိုပဲ ကျန်နေသည့်
+  // bug ၏ အရင်း)။ bypassMem=true — cache/memory ကို မယုံဘဲ အသစ် ဆွဲသည်။
+  const prevLangRef = useRef(lang);
+  useEffect(() => {
+    if (prevLangRef.current === lang) return;
+    prevLangRef.current = lang;
+    // ယခင် (ဘာသာစကား မခွဲထားသည့်) cache များကို ဖျက် — 中文 ကျန်ခဲ့သည့် တန်ဖိုး မပြန်လာစေရ
+    clearLegacyCaches();
+    load(false, true);
+  }, [lang]);
 
   useEffect(() => {
     if (!settings) return;
@@ -306,7 +354,9 @@ export function SettingsProvider({ children }) {
       }
       // နောက် refresh တွင် React မတင်မီ ချက်ချင်း မှန်သော နာမည် ပေါ်ရန် localStorage တွင် သိမ်း
       // (about/contact fields ပါ ထည့်သည် — footer/contact card ပထမဆုံး render ပြည့်စုံစေရန်)
-      localStorage.setItem('re_brand_cache', JSON.stringify({
+      // ⚠️ ဘာသာစကား အလိုက် key — English UI သည် 中文 ဖတ်ထားချိန် ရေးထားသည့်
+      // address/open_hours များကို ပထမ paint တွင် ပြန်မယူစေရ (reload ပြီးလည်း မကျန်စေရ)
+      localStorage.setItem(BRAND_CACHE_KEY(lang), JSON.stringify({
         name: settings.company_name || '', tagline: settings.tagline || '', theme: primary || '',
         logo: settings.logo || '', about: settings.about || '',
         phone: settings.phone || '', phone2: settings.phone2 || '', phone3: settings.phone3 || '',
@@ -317,7 +367,8 @@ export function SettingsProvider({ children }) {
         brand_hero: settings.brand_hero || '',
       }));
     } catch { /* silent */ }
-  }, [settings, personalDark, personalGlass, personalTheme]);
+    // lang — brand cache ကို လက်ရှိ ဘာသာစကား key အောက်တွင် ရေးရန် (deps ထဲ ပါရမည်)
+  }, [settings, personalDark, personalGlass, personalTheme, lang]);
 
   // ထိရောက်သော (effective) အခြေအနေ — personal pref ရှိလျှင် ၎င်း၊ မရှိလျှင် စနစ်ဆက်တင်
   const effDark = personalDark !== null ? personalDark === '1' : String(settings?.dark_mode) === '1';

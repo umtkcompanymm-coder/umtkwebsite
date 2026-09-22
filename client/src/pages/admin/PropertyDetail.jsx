@@ -399,7 +399,7 @@ export default function PropertyDetail() {
               )}
               {p.features && Object.keys(p.features).length > 0 && (
                 <div className="type-pills mt-3">
-                  {Object.entries(p.features).filter(([, v]) => v).map(([k]) => <span key={k} className="pill active" style={{ cursor: 'default' }}>{k}</span>)}
+                  {Object.entries(p.features).filter(([, v]) => v).map(([k]) => <span key={k} className="pill active" style={{ cursor: 'default' }}>{t(k)}</span>)}
                 </div>
               )}
             </div>

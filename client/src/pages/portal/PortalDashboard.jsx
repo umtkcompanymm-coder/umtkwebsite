@@ -45,10 +45,10 @@ export default function PortalDashboard() {
 
       <div className="grid grid-4 mb-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>
         {cards.map((c) => (
-          <Link key={c.label} to={c.to} className="stat-card" style={{ textDecoration: 'none' }}>
+          <Link key={t(c.label)} to={c.to} className="stat-card" style={{ textDecoration: 'none' }}>
             <div className="stat-icon">{c.icon}</div>
             <div className="stat-value">{c.value}</div>
-            <div className="stat-label">{c.label}</div>
+            <div className="stat-label">{t(c.label)}</div>
           </Link>
         ))}
       </div>

@@ -9,7 +9,7 @@ import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { OPTION_DEFAULTS, UNIT_LABELS, TYPE_LABELS, STATUS_LABELS, mergeDropdowns, fmtNum, kyatToLakh, lakhToKyat } from '../../components/Labels.jsx';
+import { OPTION_DEFAULTS, UNIT_LABELS, TYPE_LABELS, STATUS_LABELS, mergeDropdowns, fmtNum, kyatToLakh, lakhToKyat, labelOptions } from '../../components/Labels.jsx';
 import SocialEditor, { PROPERTY_SOCIAL_ROWS } from '../../components/SocialEditor.jsx';
 import SocialContentModal from '../../components/SocialContentModal.jsx';
 import MediaUploader from '../../components/MediaUploader.jsx';
@@ -965,7 +965,7 @@ export default function PropertyForm({ initial = null, importMode = false, impor
                 <div className="field">
                   <label>{t('မြေအမျိုးအစား')}</label>
                   <SearchableSelect
-                    options={allLandTypes}
+                    options={labelOptions(allLandTypes)}
                     value={newOpts.land_type || form.land_type}
                     onChange={(v) => { setAddingOpt(null); clearNewOpt('land_type'); set('land_type', v); }}
                     emptyLabel={t('— ရွေးပါ —')}
@@ -982,7 +982,7 @@ export default function PropertyForm({ initial = null, importMode = false, impor
                 <div className="field">
                   <label>{t('စာရွက်စာတမ်းအမျိုးအစား')}</label>
                   <SearchableSelect
-                    options={allDocTypes}
+                    options={labelOptions(allDocTypes)}
                     value={newOpts.doc_type || form.doc_type}
                     onChange={(v) => { setAddingOpt(null); clearNewOpt('doc_type'); set('doc_type', v); }}
                     emptyLabel={t('— ရွေးပါ —')}
@@ -1095,7 +1095,7 @@ export default function PropertyForm({ initial = null, importMode = false, impor
               <div className="grid grid-2 grid-stack">
                 <div className="field">
                   <label>{t('မျက်နှာမူ')}</label>
-                  <SearchableSelect options={OPTIONS.facings.map((f) => ({ value: f, label: f }))} value={form.facing} onChange={(v) => set('facing', v)} emptyLabel={t('ရွေးပါ')} placeholder={t('မျက်နှာမူ')} />
+                  <SearchableSelect options={labelOptions(OPTIONS.facings)} value={form.facing} onChange={(v) => set('facing', v)} emptyLabel={t('ရွေးပါ')} placeholder={t('မျက်နှာမူ')} />
                 </div>
                 <div className="field"><label>{t('ပိုင်ရှင်အမည်')}</label><input className="input" value={form.owner_name} onChange={(e) => set('owner_name', e.target.value)} /></div>
                 <div className="field"><label>{t('ပိုင်ရှင်ဖုန်း')}</label><input className="input" value={form.owner_phone} onChange={(e) => set('owner_phone', e.target.value)} /></div>
@@ -1186,8 +1186,9 @@ export default function PropertyForm({ initial = null, importMode = false, impor
                 <label>{t('အင်္ဂါရပ်များ')}</label>
                 <div className="type-pills" style={{ marginTop: 6 }}>
                   {OPTIONS.features.map((f) => (
+                    // 🌐 key/value = မြန်မာမူရင်း (DB ထဲ သိမ်းသည့် တန်ဖိုး) · ပြသစာသားသာ ဘာသာပြန်
                     <button key={f} type="button" className={`pill ${form.features?.[f] ? 'active' : ''}`} onClick={() => toggleFeature(f)}>
-                      {f}
+                      {t(f)}
                     </button>
                   ))}
                 </div>

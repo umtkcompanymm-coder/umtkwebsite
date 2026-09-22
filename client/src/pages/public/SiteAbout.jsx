@@ -65,7 +65,9 @@ export default function SiteAbout() {
       <div className="about-hero">
         <div className="about-hero-logo">{logoEl}</div>
         <h1>{s.company_name || 'UMTK Real Estate'}</h1>
-        {s.tagline ? <div className="about-hero-tagline">{s.tagline}</div> : null}
+        {/* 🌐 tagline — ဆိုက်ဆက်တင် (settings.i18n) မှ ဘာသာပြန် ရောက်လာပြီးသား ·
+            dictionary တွင်ပါ ရှိနိုင်သဖြင့် t() ဖြင့် ထပ်စစ်သည် (မြန်မာမူရင်း ပြန်လည်ရရှိစေရန်) */}
+        {s.tagline ? <div className="about-hero-tagline">{t(s.tagline)}</div> : null}
       </div>
 
       {/* Company story */}

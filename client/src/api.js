@@ -93,6 +93,10 @@
 
 // ============================================================
 
+// 🌐 ဘာသာပြန် bridge — ဒီဖိုင်က React component မဟုတ်လို့ useLang() မရပါ
+// (formatMMKAmount ရဲ့ 'သိန်း/သန်း/ကုဋေ' ယူနစ်များကို English/中文 တွင် ဘာသာပြန်ရန်)
+import { T, currentLangCode } from './lib/i18nRuntime.js';
+
 // ============================================================
 //  Photo URL → WebP thumbnail URL (card/grid/lightbox-thumb များအတွက်)
 //  Server က upload ချိန်တွင် uploads/photo/thumb-<file>.webp ဖြစ်အောင် ထုတ်ထားသည် —
@@ -154,12 +158,19 @@ const PDF_TIMEOUT_MS = 120000; // 120s — PDF export / user manual
 // 🌐 Data i18n — website (public) တောင်းခံမှုတိုင်းတွင် လက်ရှိ ဘာသာစကား (?lang=) ပါသွားရန်။
 // Server က မြန်မာ မူရင်း ကော်လံများကို မထိဘဲ i18n JSONB ထဲက ဘာသာပြန် ပြသည်။
 // မြန်မာ (default) ဖြစ်လျှင် မထည့် — URL/cache key အတိုင်း ကျန်သည် (backward compatible)။
-const PUBLIC_API_RE = /^\/api\/public\//;   // regex (string literal မဟုတ် — api-sync guard က string သာ ရေတွက်သည်)
+// ?lang= တပ်ရမည့် endpoint များ — public data အားလုံး + settings (SettingsContext က သုံးသည် —
+// မူရင်း `/api/public/` prefix ဖြင့် ကန့်သတ်ခဲ့သော်လည်း settings က `/api/settings` တွင် ရှိသည်)
+const PUBLIC_API_RE = /^\/api\/(public\/[^?]*|settings)$/;
 function withLang(path) {
   if (typeof path !== 'string' || !PUBLIC_API_RE.test(path)) return path;
   if (/[?&]lang=/.test(path)) return path;
-  let lang = 'my';
-  try { lang = localStorage.getItem('site_lang') || 'my'; } catch { /* private mode */ }
+  // ⚠️ **localStorage ကို လုံးဝ မဖတ်ရ** — LangProvider က render အတွင်း (children မတိုင်မီ)
+  // setTranslator() ဖြင့် အသစ်ဆုံး ဘာသာစကားကို သတ်မှတ်သဖြင့် `currentLangCode()` သာ ကိုက်သည်။
+  // localStorage ('site_lang') သည် LangProvider ၏ **effect** မှ ရေးသဖြင့် children ၏ effect
+  // (ဒေတာ ဆွဲသည့် နေရာ) သည် ၎င်းကို မမီသေးပါ — မြန်မာ (default) သို့ ပြောင်းချိန်တွင်
+  // အဟောင်း 'en'/'zh' ကို ဖတ်မိပြီး **ဘာသာစကား အဟောင်း၏ ဒေတာ** ပြန်လာမည်
+  // (ဥပမာ — 中文 ဖတ်ထားသည့် ဆက်တင် စာသား English/မြန်မာ UI တွင် ဆက်ကျန်နေခြင်း)။
+  const lang = currentLangCode();
   if (!lang || lang === 'my') return path;
   return `${path}${path.includes('?') ? '&' : '?'}lang=${encodeURIComponent(lang)}`;
 }
@@ -311,6 +322,8 @@ export async function downloadWithAuth(path, filename, opts = {}) {
 }
 
 // ငွေပမာဏ ပြသယူနစ် — 'lakh' (သိန်း) / 'million' (သန်း) / 'crore' (ကုဋေ) — Administration → ဆက်တင်မှ ပြောင်းနိုင်သည်
+// 🌐 ယူနစ် စာသားများကို T() ဖြင့် ဖတ်သည် — English/中文 တွင် '3,500 Lakh' ဖြစ်လာသည်
+// (မြန်မာ default တွင် T() က မူရင်းစာသားကိုပင် ပြန်သဖြင့် လုံးဝ မပြောင်း)
 let moneyUnit = 'lakh';
 export function setMoneyUnit(u) { moneyUnit = ['lakh', 'million', 'crore'].includes(u) ? u : 'lakh'; }
 
@@ -319,16 +332,16 @@ export function setMoneyUnit(u) { moneyUnit = ['lakh', 'million', 'crore'].inclu
 export function formatMMKAmount(num) {
   const abs = Math.abs(num);
   if (moneyUnit === 'lakh') {
-    if (abs >= 1e5) return `${(num / 1e5).toLocaleString('en-US', { maximumFractionDigits: 1 })} သိန်း`;
+    if (abs >= 1e5) return `${(num / 1e5).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${T('သိန်း')}`;
     return num.toLocaleString();
   }
   if (moneyUnit === 'million') {
-    if (abs >= 1e6) return `${(num / 1e6).toLocaleString('en-US', { maximumFractionDigits: 1 })} သန်း`;
+    if (abs >= 1e6) return `${(num / 1e6).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${T('သန်း')}`;
     return num.toLocaleString();
   }
   // crore
-  if (abs >= 1e7) return `${(num / 1e7).toLocaleString('en-US', { maximumFractionDigits: 2 })} ကုဋေ`;
-  if (abs >= 1e5) return `${(num / 1e5).toLocaleString('en-US', { maximumFractionDigits: 1 })} သိန်း`;
+  if (abs >= 1e7) return `${(num / 1e7).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${T('ကုဋေ')}`;
+  if (abs >= 1e5) return `${(num / 1e5).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${T('သိန်း')}`;
   return num.toLocaleString();
 }
 
@@ -367,45 +380,107 @@ export const fmtDateTime = (d) => {
 };
 
 // Relative time in Burmese — e.g. "လွန်ခဲ့သော 3 နာရီ 50 မိနစ်", "1 ရက် ခန့်က"
-export function timeAgo(d) {
-  if (!d) return '—';
-  const dt = new Date(d);
-  if (isNaN(dt)) return '—';
-  const diffMs = Date.now() - dt.getTime();
-  const sec = Math.max(0, Math.floor(diffMs / 1000));
-  if (sec < 60) return 'ယခုလေးတင် Update လုပ်ခဲ့သည်';
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `လွန်ခဲ့သော ${min} မိနစ်က Update လုပ်ခဲ့သည်`;
-  const hrs = Math.floor(min / 60);
-  const remMin = min % 60;
-  if (hrs < 24) {
-    // e.g. 1:00PM မှာ ပြင်ခဲ့ပြီး အခု 3:50 ဆိုလျှင် — "လွန်ခဲ့သော 3 နာရီ 50 မိနစ်"
-    if (remMin > 0) return `လွန်ခဲ့သော ${hrs} နာရီ ${remMin} မိနစ်က Update လုပ်ခဲ့သည်`;
-    return `လွန်ခဲ့သော ${hrs} နာရီ ခန့်က Update လုပ်ခဲ့သည်`;
+// 🌐 အချိန် အလိုက် စာသား — မြန်မာလို ဆက်စပ်ရိုက်ထားသည့် စာသားများ ('1 ပတ် ခန့်က') က
+// English/中文 တွင် မြန်မာစာ ကျန်နေခဲ့သည် (dict key အဖြစ် ထားလို့ မရ — ဂဏန်း ပါလို့).
+// ထို့ကြောင့် တွက်ချက်ပြီးသည့် တန်ဖိုးများ (unit + number) ကို ဘာသာစကား အလိုက် ရိုက်သည်။
+// မြန်မာမူရင်း စာသားများ အတိအကျ တူညီအောင် ထိန်းထားသည် (လက်ရှိ UI မပြောင်း)။
+// မြန်မာလို ယူနစ် (wk/mo/yr) — ကျန် ဘာသာများက ရှေ့တွင် တိုက်ရိုက် ရိုက်ထားသည်
+const MY_UNIT = { wk: 'ပတ်', mo: 'လ', yr: 'နှစ်' };
+
+/** "Update လုပ်ခဲ့သည်" ပါ အပြည့်အစုံ (PropertyDetail · SitePropertyDetail) */
+function agoFull(lang, parts) {
+  const { kind, a, b } = parts;
+  if (lang === 'en') {
+    if (kind === 'now') return 'Updated just now';
+    if (kind === 'min') return `Updated ${a} min ago`;
+    if (kind === 'hr') return b ? `Updated ${a}h ${b}m ago` : `Updated about ${a}h ago`;
+    if (kind === 'day1') return 'Updated yesterday';
+    if (kind === 'day') return `Updated ${a} days ago`;
+    if (kind === 'wk') return `Updated about ${a} week${a === 1 ? '' : 's'} ago`;
+    if (kind === 'mo') return `Updated about ${a} month${a === 1 ? '' : 's'} ago`;
+    return `Updated about ${a} year${a === 1 ? '' : 's'} ago`;
   }
-  const days = Math.floor(hrs / 24);
-  if (days < 7) return days === 1 ? 'မနေ့က (1 ရက်) Update လုပ်ခဲ့သည်' : `လွန်ခဲ့သော ${days} ရက်က Update လုပ်ခဲ့သည်`;
-  if (days < 30) return `လွန်ခဲ့သော ${Math.floor(days / 7)} ပတ်ခန့်က Update လုပ်ခဲ့သည်`;
-  if (days < 365) return `လွန်ခဲ့သော ${Math.floor(days / 30)} လခန့်က Update လုပ်ခဲ့သည်`;
-  return `လွန်ခဲ့သော ${Math.floor(days / 365)} နှစ်ခန့်က Update လုပ်ခဲ့သည်`;
+  if (lang === 'zh') {
+    if (kind === 'now') return '刚刚更新';
+    if (kind === 'min') return `更新于 ${a} 分钟前`;
+    if (kind === 'hr') return b ? `${a} 小时 ${b} 分钟前更新` : `约 ${a} 小时前更新`;
+    if (kind === 'day1') return '昨天更新（1 天前）';
+    if (kind === 'day') return `${a} 天前更新`;
+    if (kind === 'wk') return `约 ${a} 周前更新`;
+    if (kind === 'mo') return `约 ${a} 个月前更新`;
+    return `约 ${a} 年前更新`;
+  }
+  // မြန်မာမူရင်း (အတိအကျ)
+  if (kind === 'now') return 'ယခုလေးတင် Update လုပ်ခဲ့သည်';
+  if (kind === 'min') return `လွန်ခဲ့သော ${a} မိနစ်က Update လုပ်ခဲ့သည်`;
+  if (kind === 'hr') return b
+    ? `လွန်ခဲ့သော ${a} နာရီ ${b} မိနစ်က Update လုပ်ခဲ့သည်`
+    : `လွန်ခဲ့သော ${a} နာရီ ခန့်က Update လုပ်ခဲ့သည်`;
+  if (kind === 'day1') return 'မနေ့က (1 ရက်) Update လုပ်ခဲ့သည်';
+  if (kind === 'day') return `လွန်ခဲ့သော ${a} ရက်က Update လုပ်ခဲ့သည်`;
+  if (kind === 'wk') return `လွန်ခဲ့သော ${a} ပတ်ခန့်က Update လုပ်ခဲ့သည်`;
+  if (kind === 'mo') return `လွန်ခဲ့သော ${a} လခန့်က Update လုပ်ခဲ့သည်`;
+  return `လွန်ခဲ့သော ${a} နှစ်ခန့်က Update လုပ်ခဲ့သည်`;
 }
 
-// Short version for cards/rows: "3 နာရီ 50 မိနစ် ခန့်က" / "1 ရက် ခန့်က"
-export function timeAgoShort(d) {
-  if (!d) return '—';
+/** အကျဉ်း (card/row): "3 နာရီ 50 မိနစ် ခန့်က" / "1d ago" / "3 天前" */
+function agoShort(lang, parts) {
+  const { kind, a, b } = parts;
+  if (lang === 'en') {
+    if (kind === 'now') return 'Just now';
+    if (kind === 'min') return `${a}m ago`;
+    if (kind === 'hr') return b ? `${a}h ${b}m ago` : `${a}h ago`;
+    if (kind === 'day') return `${a}d ago`;
+    if (kind === 'wk') return `${a}w ago`;
+    if (kind === 'mo') return `${a}mo ago`;
+    return `${a}y ago`;
+  }
+  if (lang === 'zh') {
+    if (kind === 'now') return '刚刚';
+    if (kind === 'min') return `${a} 分钟前`;
+    if (kind === 'hr') return b ? `${a} 小时 ${b} 分钟前` : `${a} 小时前`;
+    if (kind === 'day') return `${a} 天前`;
+    if (kind === 'wk') return `${a} 周前`;
+    if (kind === 'mo') return `${a} 个月前`;
+    return `${a} 年前`;
+  }
+  // မြန်မာမူရင်း (အတိအကျ)
+  if (kind === 'now') return 'ယခုလေးတင်';
+  if (kind === 'min') return `${a} မိနစ် ခန့်က`;
+  if (kind === 'hr') return b ? `${a} နာရီ ${b} မိနစ်ခန့်က` : `${a} နာရီ ခန့်က`;
+  if (kind === 'day') return `${a} ရက် ခန့်က`;
+  if (kind === 'wk') return `${a} ${MY_UNIT.wk} ခန့်က`;
+  if (kind === 'mo') return `${a} ${MY_UNIT.mo} ခန့်က`;
+  return `${a} ${MY_UNIT.yr} ခန့်က`;
+}
+
+/** ရက်စွဲ → အချိန် အပိုင်းအခြား (ဘာသာစကား မခွဲခြားသော တွက်ချက်မှု) */
+function agoParts(d) {
+  if (!d) return null;
   const dt = new Date(d);
-  if (isNaN(dt)) return '—';
-  const diffMs = Date.now() - dt.getTime();
-  const sec = Math.max(0, Math.floor(diffMs / 1000));
-  if (sec < 60) return 'ယခုလေးတင်';
+  if (isNaN(dt)) return null;
+  const sec = Math.max(0, Math.floor((Date.now() - dt.getTime()) / 1000));
+  if (sec < 60) return { kind: 'now' };
   const min = Math.floor(sec / 60);
-  if (min < 60) return `${min} မိနစ် ခန့်က`;
+  if (min < 60) return { kind: 'min', a: min };
   const hrs = Math.floor(min / 60);
-  const remMin = min % 60;
-  if (hrs < 24) return remMin > 0 ? `${hrs} နာရီ ${remMin} မိနစ်ခန့်က` : `${hrs} နာရီ ခန့်က`;
+  if (hrs < 24) return { kind: 'hr', a: hrs, b: min % 60 };
   const days = Math.floor(hrs / 24);
-  if (days < 7) return `${days} ရက် ခန့်က`;
-  if (days < 30) return `${Math.floor(days / 7)} ပတ် ခန့်က`;
-  if (days < 365) return `${Math.floor(days / 30)} လ ခန့်က`;
-  return `${Math.floor(days / 365)} နှစ် ခန့်က`;
+  if (days < 7) return days === 1 ? { kind: 'day1' } : { kind: 'day', a: days };
+  if (days < 30) return { kind: 'wk', a: Math.floor(days / 7) };
+  if (days < 365) return { kind: 'mo', a: Math.floor(days / 30) };
+  return { kind: 'yr', a: Math.floor(days / 365) };
+}
+
+export function timeAgo(d) {
+  const parts = agoParts(d);
+  if (!parts) return '—';
+  return agoFull(currentLangCode(), parts);
+}
+
+// Short version for cards/rows: "3 နာရီ 50 မိနစ် ခန့်က" / "1d ago" / "3 天前"
+export function timeAgoShort(d) {
+  const parts = agoParts(d);
+  if (!parts) return '—';
+  return agoShort(currentLangCode(), parts);
 }

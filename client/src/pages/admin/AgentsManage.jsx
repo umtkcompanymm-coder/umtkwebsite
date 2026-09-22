@@ -185,9 +185,9 @@ export default function AgentsManage() {
                     </td>
                     <td className="mono">{a.phone || '—'}</td>
                     <td className="text-sm muted">{a.note || '—'}</td>
-                    <td><span className="badge badge-available">{a.property_count || 0} ခု</span></td>
-                    <td><span className="badge badge-rent">{a.transaction_count || 0} ခု</span></td>
-                    <td><span className="badge badge-both">{a.client_count || 0} ဦး</span></td>
+                    <td><span className="badge badge-available">{a.property_count || 0} {t('ခု')}</span></td>
+                    <td><span className="badge badge-rent">{a.transaction_count || 0} {t('ခု')}</span></td>
+                    <td><span className="badge badge-both">{a.client_count || 0} {t('ဦး')}</span></td>
                     <td>
                       <button className={`badge ${a.active ? 'badge-available' : 'badge-cancelled'}`} style={{ cursor: 'pointer', border: 'none' }}
                         onClick={() => toggleActive(a)} title={t('နှိပ်၍ ဖွင့်/ပိတ်')}>

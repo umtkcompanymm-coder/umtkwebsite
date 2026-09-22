@@ -5,8 +5,10 @@ import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
 import { EmptyState } from '../../components/EmptyState.jsx';
+import { labelMap } from '../../components/Labels.jsx';
 
-const STATUS_LABELS = { new: '🆕 အသစ်', contacted: '📞 ဆက်သွယ်ပြီး', closed: '✅ ပိတ်ပြီး' };
+// ဖတ်ချိန်တွင် T() ဖြင့် ဘာသာပြန်မည် (labels.jsx ထဲက Proxy နည်းတူ)
+const STATUS_LABELS = labelMap({ new: '🆕 အသစ်', contacted: '📞 ဆက်သွယ်ပြီး', closed: '✅ ပိတ်ပြီး' });
 
 export default function PortalInquiries() {
   const { t } = useLang();

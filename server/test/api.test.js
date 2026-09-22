@@ -601,6 +601,47 @@ describe('Excel — export/import round-trip (exceljs)', () => {
     assert.ok(list.body.items.some((p) => p.title === 'Round trip house'), 'imported property should appear in list');
   });
 
+  it('import — 1sqft ဈေး ကော်လံ မပါလျှင် ဈေး ÷ ဧရိယာဖြင့် အလိုအလျောက် တွက် (ယူနစ် မြန်မာလိုဖြစ်လည်)', async () => {
+    const xl = await xlsxBuffer({
+      sheets: [{
+        name: 'Properties',
+        rows: [
+          // ⚠️ xlsxBuffer က ပထမတန်း၏ key များဖြင့်သာ header ဆောက်သဖြင့် — price_per_sqft ကို
+          // ပထမတန်းတွင် ဗလာအဖြစ် ထည့်ထားသည် (ကော်လံ အမှန် တည်ရှိစေရန် · တန်ဖိုး ဗလာ = auto တွက်)
+          { title: 'Per-sqft auto sqft', type: 'house', price: 300000000, area_value: 2500, area_unit: 'စတုရန်းပေ', price_per_sqft: '', township: 'ဗိုလ်တထောင်', region: 'ရန်ကုန်', currency: 'MMK' },
+          { title: 'Per-sqft auto acres', type: 'land', price: 217800000, area_value: 0.5, area_unit: 'ဧက', township: 'မရမ်းကုန်း', region: 'ရန်ကုန်', currency: 'MMK' },
+          // ကော်လံ ပါလာလျှင် — ထို တန်ဖိုးသာ အတိအကျ ရမည် (auto တွက်ချက်မှု မလွှမ်းရ)
+          { title: 'Per-sqft explicit', type: 'house', price: 300000000, area_value: 2500, area_unit: 'sqft', price_per_sqft: 999999, township: 'စမ်းချောင်း', region: 'ရန်ကုန်', currency: 'MMK' },
+        ],
+      }],
+    });
+    const form = new FormData();
+    form.append('file', new Blob([xl], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'persqft.xlsx');
+    const imp = await request(port, '/api/properties/import', { method: 'POST', cookie: adminCookie, form });
+    assert.equal(imp.status, 200);
+    assert.equal(imp.body.created, 3, `all rows imported — ${JSON.stringify(imp.body)}`);
+
+    const list = await request(port, '/api/properties?q=Per-sqft', { cookie: adminCookie });
+    const find = (title) => list.body.items.find((p) => p.title === title);
+
+    // 2500 စတုရန်းပေ (မြန်မာလို ရေးထားသော ယူနစ်) → canonical 'sqft' သို့ ပြောင်းရမည်
+    const a = find('Per-sqft auto sqft');
+    assert.ok(a, 'imported sqft row not found');
+    assert.equal(a.area_unit, 'sqft', 'မြန်မာ ယူနစ် → canonical key');
+    assert.equal(Number(a.price_per_sqft), 120000, '300,000,000 ÷ 2,500 sqft');
+
+    // 0.5 ဧက = 21,780 sqft
+    const b = find('Per-sqft auto acres');
+    assert.ok(b, 'imported acres row not found');
+    assert.equal(b.area_unit, 'acres');
+    assert.equal(Number(b.price_per_sqft), 10000, '217,800,000 ÷ 21,780 sqft');
+
+    // Excel ထဲ ပေးထားသော တန်ဖိုး အတိအကျ ကျန်ရမည်
+    const c = find('Per-sqft explicit');
+    assert.ok(c, 'imported explicit row not found');
+    assert.equal(Number(c.price_per_sqft), 999999, 'explicit price_per_sqft must win');
+  });
+
   it('import HTML disguised as .xlsx → 400 (magic-byte)', async () => {
     const form = new FormData();
     form.append('file', new Blob([HTML_SNIPPET], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'evil.xlsx');
@@ -1106,6 +1147,37 @@ describe('Security — all upload routes magic-byte coverage', () => {
     });
     assert.equal(up.status, 200);
     assert.match(up.body.image, /^\/uploads\/photo\//);
+  });
+
+  it('announcement image — uploads/ ဖိုင် ပျောက်လျှင်လည်း DB မိတ္တူမှ ပြန်ကျွေး (Banner ပုံ မကျိုး)', async () => {
+    // 1) ပုံ တင် — disk ထဲ ဖိုင် + (ကြော်ငြာ သိမ်းချိန်တွင်) DB ထဲ base64 မိတ္တူ
+    const up = await request(port, '/api/announcements/image', {
+      method: 'POST', cookie: adminCookie,
+      form: uploadForm('fallback.png', PNG_1PX, 'image/png', {}, 'file'),
+    });
+    assert.equal(up.status, 200);
+    const url = up.body.image;
+    assert.match(url, /^\/uploads\/photo\//);
+    const file = url.replace('/uploads/photo/', '');
+
+    // 2) ကြော်ငြာ ဖန်တီး — ဤအချိန်တွင် ဖိုင်ကို ဖတ်၍ base64 မိတ္တူ သိမ်းသည်
+    const created = await request(port, '/api/announcements', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { title: 'banner image fallback', image: url, placement: 'banner', active: true },
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    // base64 မိတ္တူ (မီဂါဘိုက် အထိ) ကို API response မှ ဖယ်ထားရမည်
+    assert.equal(created.body.announcement.image_data, undefined, 'image_data must not be returned by the API');
+
+    // 3) uploads/ ဖိုင် ပျောက် (clone/zip checkout · ဖိုင် sync လွဲ · restore) — DB မိတ္တူမှ ပြန်ကျွေးရမည်
+    fs.unlinkSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'uploads', 'photo', file));
+    const got = await request(port, `/uploads/photo/${file}`, { raw: true });
+    assert.equal(got.status, 200, 'lost uploads file must be served back from the DB copy');
+    assert.ok(Buffer.isBuffer(got.body) && got.body.length > 0, 'served image must be non-empty');
+    assert.equal(
+      got.body.subarray(0, 8).toString('hex'), PNG_1PX.subarray(0, 8).toString('hex'),
+      'served bytes must be the original PNG (PNG magic)'
+    );
   });
 
   it('POST /api/announcements/video — HTML disguised as video → 400', async () => {

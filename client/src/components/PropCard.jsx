@@ -5,6 +5,7 @@ import { TYPE_LABELS, priceText, areaText } from './Labels.jsx';
 import { intlPhone, chatMessage } from './ChatButtons.jsx';
 import { useSettings } from '../context/SettingsContext.jsx';
 import { useLang } from '../context/LangContext.jsx';
+import { useLocationLabels, nameLabel } from '../lib/locationNames.js';
 import ImgFallback from './ImgFallback.jsx';
 import { useFavorites } from '../hooks/useFavorites.js';
 import ShareMenu from './ShareMenu.jsx';
@@ -22,6 +23,7 @@ function PropCard({ p }) {
   const { settings } = useSettings() || {};
   const s = settings || {};
   const { t } = useLang();
+  const locNames = useLocationLabels(); // 🌐 တိုင်း/မြို့မယ်/ရပ်ကွက် ဘာသာပြန်
   const photo = thumbUrl(p.photos?.[0] || null); // card ပုံ — WebP thumbnail (မူရင်းကြီး မဆွဲရန်)
   // မူလပုံ ၏ ပြသပုံ (focal point) — Portrait/Landscape နှစ်မျိုးလုံး ချိန်ထားသည့် နေရာကို ဗဟိုပြုပြရန်
   const coverPos = p.cover_pos || '50% 50%';
@@ -91,7 +93,11 @@ function PropCard({ p }) {
       <div className="pc-body">
         <Link to={`/properties/${p.id}`} className="pc-title">{p.title}</Link>
         <div className="pc-loc">
-          <Meta Icon={IconPin} title={t('နေရာ')}>{[p.township, p.ward_village, p.region].filter(Boolean).join(', ') || t('နေရာမဖော်ပြရသေး')}</Meta>
+          {/* 🌐 နေရာနာမည် (တိုင်း/မြို့နယ်/ရပ်ကွက်) — ဒေတာတန်ဖိုး မထိ၊ ပြသချိန်တွင် ဘာသာပြန် */}
+          <Meta Icon={IconPin} title={t('နေရာ')}>
+            {[nameLabel(locNames, p.township), nameLabel(locNames, p.ward_village), nameLabel(locNames, p.region)]
+              .filter(Boolean).join(', ') || t('နေရာမဖော်ပြရသေး')}
+          </Meta>
           {p.latitude && p.longitude && (
             <a className="pc-nav" href={`https://www.google.com/maps/dir/?api=1&destination=${Number(p.latitude)},${Number(p.longitude)}`}
               target="_blank" rel="noreferrer" title={t('Google Maps လမ်းကြောင်းပြ (Navigate)')}
@@ -106,8 +112,9 @@ function PropCard({ p }) {
         <div className="pc-feats">
           {p.bedrooms ? <Meta Icon={IconBed} title={t('အိပ်ခန်း')}>{p.bedrooms}</Meta> : null}
           {p.bathrooms ? <Meta Icon={IconBath} title={t('ရေချိုးခန်း')}>{p.bathrooms}</Meta> : null}
-          {p.facing ? <Meta Icon={IconNav} title={t('မျက်နှာစာ')}>{p.facing}</Meta> : null}
-          {p.doc_type ? <Meta Icon={IconDoc} title={t('စာရွက်စာတမ်း')}>{p.doc_type}</Meta> : null}
+          {/* 🌐 data values are stored in Myanmar — translate at display time only */}
+          {p.facing ? <Meta Icon={IconNav} title={t('မျက်နှာစာ')}>{t(p.facing)}</Meta> : null}
+          {p.doc_type ? <Meta Icon={IconDoc} title={t('စာရွက်စာတမ်း')}>{t(p.doc_type)}</Meta> : null}
           <span style={{ marginLeft: 'auto', color: 'var(--text-3)', whiteSpace: 'nowrap' }} title="Last Update">
             <IconClock width={13} height={13} aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: 3 }} />{timeAgoShort(p.updated_at)}
           </span>

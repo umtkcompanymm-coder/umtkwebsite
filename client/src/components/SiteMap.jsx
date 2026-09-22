@@ -12,10 +12,12 @@ import { thumbUrl } from '../api.js';
 import { getPurposeColors, purposeMarkerIcon, MapLegend, addLocateDot } from '../lib/mapMarkers.jsx';
 import { useSettings } from '../context/SettingsContext.jsx';
 import { useLang } from '../context/LangContext.jsx';
+import { useLocationLabels, nameLabel } from '../lib/locationNames.js';
 
 // Website (Customer View) အတွက် အိမ်ခြံမြေစာရင်း မြေပုံ — အရောင်ခွဲ marker + Legend + popup ပါ
 export default function SiteMap({ items, height = 420 }) {
   const { t } = useLang();
+  const locNames = useLocationLabels(); // 🌐 တိုင်း/မြို့နယ် ဘာသာပြန် (popup စာသားအတွက်)
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const tileRef = useRef(null);
@@ -116,7 +118,7 @@ export default function SiteMap({ items, height = 420 }) {
           <div class="mm-photo">${photo}${badge}</div>
           <div class="mm-body">
             <div class="mm-title">${p.title || ''}</div>
-            <div class="mm-sub">${[p.region, p.township].filter(Boolean).join(t('၊ ')) || ''}</div>
+            <div class="mm-sub">${[nameLabel(locNames, p.region), nameLabel(locNames, p.township)].filter(Boolean).join(t('၊ ')) || ''}</div>
             <div class="mm-price">${priceText(p)}</div>
           </div>
           ${p.latitude && p.longitude ? `<a class="mm-nav" href="https://www.google.com/maps/dir/?api=1&destination=${Number(p.latitude)},${Number(p.longitude)}" target="_blank" rel="noreferrer">🧭 ${t('Google Maps လမ်းကြောင်းပြ')}</a>` : ''}

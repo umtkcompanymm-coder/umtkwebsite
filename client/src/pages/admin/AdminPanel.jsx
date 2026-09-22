@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, fmtDateTime, setMoneyUnit } from '../../api.js';
 import { useToast } from '../../components/Toast.jsx';
+import LocationNameTranslator from '../../components/LocationNameTranslator.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import Modal from '../../components/Modal.jsx';
 import { ROLE_LABELS } from '../../components/Labels.jsx';
@@ -167,7 +168,7 @@ function UsersTab() {
   };
   const del = async (u) => {
     if (!(await confirm({ title: t('User ဖျက်မည်'), message: `"${u.username}" ကို ဖျက်မည်လား?`, danger: true, okText: t('ဖျက်မည်') }))) return;
-    try { await api.del(`/api/admin/users/${u.id}`); toast('ဖျက်ပြီးပါပြီ'); load(); }
+    try { await api.del(`/api/admin/users/${u.id}`); toast(t('ဖျက်ပြီးပါပြီ')); load(); }
     catch (e) { toast(e.message, 'error'); }
   };
 
@@ -294,7 +295,7 @@ export function PlanModal({ user, onClose, onSaved }) {
         <label>{t('Plan အဆင့်')}</label>
         <select className="select" value={form.plan_id} onChange={(e) => setForm({ ...form, plan_id: e.target.value })}>
           {(plans || []).map((p) => (
-            <option key={p.id} value={p.id}>{p.label}{Number(p.price_monthly) > 0 ? ` — ${p.price_monthly}` : ''}{p.is_default ? ` (${t('မူလ')})` : ''}</option>
+            <option key={p.id} value={p.id}>{t(p.label)}{Number(p.price_monthly) > 0 ? ` — ${p.price_monthly}` : ''}{p.is_default ? ` (${t('မူလ')})` : ''}</option>
           ))}
         </select>
         <div className="hint" style={{ marginTop: 8 }}>
@@ -316,7 +317,7 @@ export function PlanModal({ user, onClose, onSaved }) {
               <button key={pr.months} type="button" className={`pill${active ? ' active' : ''}`}
                 onClick={() => setForm({ ...form, plan_until: val })}
                 title={`${pr.label} → ${val}`}>
-                ⏱ {pr.label}
+                ⏱ {t(pr.label)}
               </button>
             );
           })}
@@ -376,8 +377,8 @@ export function UserFormModal({ open, onClose, editing, groups, onSaved }) {
   const togglePerm = (key) => setForm((f) => ({ ...f, permissions: f.permissions.includes(key) ? f.permissions.filter((p) => p !== key) : [...f.permissions, key] }));
 
   const submit = async () => {
-    if (!form.username.trim()) { toast('Username ထည့်ပါ', 'warning'); return; }
-    if (!editing && form.password.length < 6) { toast('စကားဝှက် အနည်းဆုံး 6 လုံး', 'warning'); return; }
+    if (!form.username.trim()) { toast(t('Username ထည့်ပါ'), 'warning'); return; }
+    if (!editing && form.password.length < 6) { toast(t('စကားဝှက် အနည်းဆုံး 6 လုံး'), 'warning'); return; }
     try {
       const body = { full_name: form.full_name, email: form.email, phone: form.phone, role: form.role, group_id: form.group_id || null, permissions: form.permissions, active: form.active };
       if (editing) await api.put(`/api/admin/users/${editing.id}`, body);
@@ -401,7 +402,7 @@ export function UserFormModal({ open, onClose, editing, groups, onSaved }) {
         <div className="field"><label>{t('User အဖွဲ့')}<span className="text-xs muted">{t('(အဖွဲ့၏ ခွင့်ပြုချက်များ ရရှိမည်)')}</span></label>
           <SearchableSelect options={groups.map((g) => ({ value: String(g.id), label: `${g.name}${g.description ? ` — ${g.description}` : ''}` }))} value={form.group_id} onChange={(v) => setForm({ ...form, group_id: v })} emptyLabel={t("(အဖွဲ့ မချိတ်ပါ)")} placeholder={t("User အဖွဲ့")} />
         </div>
-        <div className="field"><label>စကားဝှက် {editing ? t('(ပြောင်းရန် မလိုပါက ချန်ထားပါ)') : '*'}</label><input className="input" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></div>
+        <div className="field"><label>{t('စကားဝှက်')} {editing ? t('(ပြောင်းရန် မလိုပါက ချန်ထားပါ)') : '*'}</label><input className="input" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></div>
       </div>
       <div className="perm-editor" style={{ marginTop: 6 }}>
         <div className="perm-editor-title">{t('ကိုယ်ပိုင် ခွင့်ပြုချက်များ')}
@@ -411,7 +412,7 @@ export function UserFormModal({ open, onClose, editing, groups, onSaved }) {
       </div>
       <label className="row" style={{ gap: 8, cursor: 'pointer', marginTop: 8 }}>
         <input type="checkbox" className="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />
-        အကောင့် ဖွင့်ထားရန်
+        {t('အကောင့် ဖွင့်ထားရန်')}
       </label>
     </Modal>
   );
@@ -426,7 +427,7 @@ function PermissionsEditor({ perms, onToggle, groupKey = null, onGroupAll = null
       {groups.map((g) => (
         <div key={g.key} className="perm-group">
           <div className="perm-group-label">
-            <span>{g.label}</span>
+            <span>{t(g.label)}</span>
             {onGroupAll && (
               <span className="row" style={{ gap: 6 }}>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => onGroupAll(g, true)}>{t('အကုန်ဖွင့်')}</button>
@@ -439,7 +440,7 @@ function PermissionsEditor({ perms, onToggle, groupKey = null, onGroupAll = null
               <label key={p.key} className={`perm-chip${p.adminOnly ? ' perm-admin-only' : ''}`}
                 title={p.adminOnly ? t('ဖျက်ခြင်းကို Admin သာ လုပ်နိုင်သည် — ဝန်ထမ်း အကောင့်များအတွက် အလုပ်မလုပ်ပါ') : undefined}>
                 <input type="checkbox" checked={perms.includes(p.key)} onChange={() => onToggle(p.key)} disabled={!!p.adminOnly} />
-                <span>{p.label}</span>
+                <span>{t(p.label)}</span>
                 {p.adminOnly && <em className="admin-only-tag">{t('Admin သာ')}</em>}
               </label>
             ))}
@@ -467,7 +468,7 @@ function GroupsTab() {
 
   const del = async (g) => {
     if (!(await confirm({ title: t('User အဖွဲ့ ဖျက်မည်'), message: `"${g.name}" အဖွဲ့ကို ဖျက်မည်လား?\n(အဖွဲ့ဝင် User များသည် အဖွဲ့မဲ့ ဖြစ်သွားမည်)`, danger: true, okText: t('ဖျက်မည်') }))) return;
-    try { await api.del(`/api/admin/groups/${g.id}`); toast('ဖျက်ပြီးပါပြီ'); load(); }
+    try { await api.del(`/api/admin/groups/${g.id}`); toast(t('ဖျက်ပြီးပါပြီ')); load(); }
     catch (e) { toast(e.message, 'error'); }
   };
 
@@ -494,7 +495,7 @@ function GroupsTab() {
               </div>
             </div>
             <div className="text-xs muted mt-2">
-              <IconUsers /> {g.user_count} user · ခွင့်ပြုချက် {g.permissions?.length || 0} ခု
+              <IconUsers /> {g.user_count} user · ခွင့်ပြုချက် {g.permissions?.length || 0} {t('ခု')}
             </div>
             <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
               {(g.permissions || []).slice(0, 7).map((p) => (
@@ -571,8 +572,8 @@ export function ResetModal({ user, onClose }) {
   const [pw, setPw] = useState('');
   if (!user) return null;
   const submit = async () => {
-    if (pw.length < 6) { toast('အနည်းဆုံး 6 လုံး', 'warning'); return; }
-    try { await api.post(`/api/admin/users/${user.id}/reset-password`, { password: pw }); toast('စကားဝှက် ပြန်သတ်မှတ်ပြီးပါပြီ'); onClose(); }
+    if (pw.length < 6) { toast(t('အနည်းဆုံး 6 လုံး'), 'warning'); return; }
+    try { await api.post(`/api/admin/users/${user.id}/reset-password`, { password: pw }); toast(t('စကားဝှက် ပြန်သတ်မှတ်ပြီးပါပြီ')); onClose(); }
     catch (e) { toast(e.message, 'error'); }
   };
   return (      <Modal open onClose={onClose} title={`"${user.username}" ${t('စကားဝှက် ပြန်သတ်မှတ်ရန်')}`} size="sm"
@@ -703,7 +704,7 @@ function useBrandForm() {
       if (telegramWebhookStatus && !telegramWebhookStatus.ok) {
         toast(`⚠️ Telegram webhook မှတ်ပုံတင်၍ မရပါ: ${result.telegramWebhook.error}`, 'error');
       } else {
-        toast('ဆက်တင်များ သိမ်းပြီးပါပြီ');
+        toast(t('ဆက်တင်များ သိမ်းပြီးပါပြီ'));
       }
       refresh();
     } catch (e) { toast(e.message, 'error'); }
@@ -744,7 +745,7 @@ function useBrandForm() {
       // Logo သည် အသွင်အပြင် ဆက်တင်ဖြစ်သောကြောင့် password မလို
       const res = await api.upload('/api/settings/logo', fd, { skipGuard: true });
       setForm((f) => ({ ...f, logo: res.logo }));
-      toast('လိုဂို တင်ပြီးပါပြီ');
+      toast(t('လိုဂို တင်ပြီးပါပြီ'));
       // Logo ၏ အရောင်များကို ဖတ်၍ swatch များအဖြစ် ပြသည် — Theme ကို မပြောင်းပါ
       // (အရောင်ချိန်းချင်မှ အောက်က "Logo မှ အရောင်ယူမည်" သို့မဟုတ် swatch ကို နှိပ်ရမည်)
       try {
@@ -767,7 +768,7 @@ function useBrandForm() {
     applyThemeVars(document.documentElement, primary, accent);
     try {
       await api.put('/api/settings', { primary_color: primary, accent_color: accent }, { skipGuard: true });
-      toast('Theme အရောင် ချိန်းပြီးပါပြီ — App တစ်ခုလုံး ချက်ချင်း ပြောင်းသွားပါပြီ');
+      toast(t('Theme အရောင် ချိန်းပြီးပါပြီ — App တစ်ခုလုံး ချက်ချင်း ပြောင်းသွားပါပြီ'));
     } catch (e) { toast(e.message, 'error'); }
   };
 
@@ -782,7 +783,7 @@ function useBrandForm() {
       const body = {};
       keys.forEach((k) => { body[k] = form[k] || null; });
       await api.put('/api/settings', body);
-      toast('မြေပုံ marker အရောင်များ သိမ်းပြီးပါပြီ — Admin & Website မြေပုံများ ချက်ချင်း ပြောင်းသွားပါပြီ');
+      toast(t('မြေပုံ marker အရောင်များ သိမ်းပြီးပါပြီ — Admin & Website မြေပုံများ ချက်ချင်း ပြောင်းသွားပါပြီ'));
       refresh();
     } catch (e) { toast(e.message, 'error'); }
   };
@@ -817,7 +818,7 @@ function useBrandForm() {
     try {
       // ဖောင့်သည် အသွင်အပြင် ဆက်တင်ဖြစ်သောကြောင့် password မလို
       await api.put('/api/settings', { font_family: v }, { skipGuard: true });
-      toast('Font ပြောင်းပြီးပါပြီ — Admin ရော Website ရော ချက်ချင်း သက်ရောက်ပါပြီ');
+      toast(t('Font ပြောင်းပြီးပါပြီ — Admin ရော Website ရော ချက်ချင်း သက်ရောက်ပါပြီ'));
     } catch (e) { toast(e.message, 'error'); }
   };
 
@@ -828,7 +829,7 @@ function useBrandForm() {
     try {
       // ငွေပမာဏ ပြသယူနစ်သည် ဖော်ပြမှု ဆက်တင်ဖြစ်သောကြောင့် password မလို
       await api.put('/api/settings', { money_unit: v }, { skipGuard: true });
-      toast('ငွေပမာဏ ယူနစ် ပြောင်းပြီးပါပြီ — Dashboard / ဇယား / ကတ်များ အကုန် ချက်ချင်း သက်ရောက်ပါပြီ');
+      toast(t('ငွေပမာဏ ယူနစ် ပြောင်းပြီးပါပြီ — Dashboard / ဇယား / ကတ်များ အကုန် ချက်ချင်း သက်ရောက်ပါပြီ'));
     } catch (e) { toast(e.message, 'error'); }
   };
 
@@ -858,7 +859,7 @@ function useBrandForm() {
   const saveDropdowns = async () => {
     try {
       await api.put('/api/settings', { dropdown_options: JSON.stringify(dd) });
-      toast('Unit စာရင်းများ သိမ်းပြီးပါပြီ — ချက်ချင်း သက်ရောက်ပါပြီ');
+      toast(t('Unit စာရင်းများ သိမ်းပြီးပါပြီ — ချက်ချင်း သက်ရောက်ပါပြီ'));
       refresh();
     } catch (e) { toast(e.message, 'error'); }
   };
@@ -868,7 +869,7 @@ function useBrandForm() {
     set('site_width', v);
     try {
       await api.put('/api/settings', { site_width: v }, { skipGuard: true });
-      toast('Website အကျယ် ပြောင်းပြီးပါပြီ — Website မှာ ချက်ချင်း သက်ရောက်ပါပြီ');
+      toast(t('Website အကျယ် ပြောင်းပြီးပါပြီ — Website မှာ ချက်ချင်း သက်ရောက်ပါပြီ'));
       refresh();
     } catch (e) { toast(e.message, 'error'); }
   };
@@ -893,7 +894,7 @@ function useBrandForm() {
     document.documentElement.style.setProperty('--glass-blur', `${parseFloat(v) || 12}px`);
     try {
       await api.put('/api/settings', { glass_blur: String(parseFloat(v) || 12) }, { skipGuard: true });
-      toast('Glass blur အား သိမ်းပြီးပါပြီ — ချက်ချင်း သက်ရောက်ပါပြီ');
+      toast(t('Glass blur အား သိမ်းပြီးပါပြီ — ချက်ချင်း သက်ရောက်ပါပြီ'));
       refresh();
     } catch (e) { toast(e.message, 'error'); }
   };
@@ -962,7 +963,7 @@ function BrandTab() {
         </div>
 
         <div className="card card-pad">
-          <div className="card-title"><span className="s-icon">🌐</span> ဆိုရှယ်မီဒီယာ
+          <div className="card-title"><span className="s-icon">🌐</span> {t('ဆိုရှယ်မီဒီယာ')}
             <span className="text-xs muted" style={{ fontWeight: 400, marginLeft: 8 }}>{t('— ဖြည့်ထားသည့် ချန်နယ်များသာ Website တွင် ပြမည်')}</span>
           </div>
           <SocialEditor rows={COMPANY_SOCIAL_ROWS} form={form} set={set} />
@@ -1438,7 +1439,7 @@ export function SettingsTab() {
       {tab === 'system' && (
       <div className="col" style={{ gap: 22 }}>
       <section>
-        <div className="section-title"><span className="s-icon">⚙️</span> စနစ် ဆက်တင်များ
+        <div className="section-title"><span className="s-icon">⚙️</span> {t('စနစ် ဆက်တင်များ')}
           <span className="section-sub">{t('ငွေကြေး၊ ကုဒ် Prefix')}</span>
         </div>
         <div className="card card-pad">
@@ -1767,7 +1768,7 @@ export function ApiKeysTab() {
 
   const fieldInput = (f) => {
     if (f.select) {
-      return <SearchableSelect options={f.select} value={val(f)} onChange={(v) => onChangeField(f, v)} placeholder={f.label} />;
+      return <SearchableSelect options={f.select} value={val(f)} onChange={(v) => onChangeField(f, v)} placeholder={t(f.label)} />;
     }
     if (f.secret) {
       const has = !!stored(f.k);
@@ -1806,7 +1807,7 @@ export function ApiKeysTab() {
             <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', marginTop: 10 }}>
               {g.fields.map((f) => (
                 <div className="field" key={f.k}>
-                  <label>{f.label}{f.secret && stored(f.k) ? <span className="text-xs muted"> — {t('သိမ်းထားပြီး')}</span> : null}</label>
+                  <label>{t(f.label)}{f.secret && stored(f.k) ? <span className="text-xs muted"> — {t('သိမ်းထားပြီး')}</span> : null}</label>
                   <div className="row" style={{ gap: 8 }}>
                     {fieldInput(f)}
                     {f.secret && stored(f.k) && !typed[f.k] && (
@@ -1814,7 +1815,7 @@ export function ApiKeysTab() {
                         title={t('သိမ်းထားပြီးသား တန်ဖိုးကို ရှင်းမည်')} onClick={() => clearSecret(g, f)}>🗑</button>
                     )}
                   </div>
-                  {f.hint && <div className="hint">{f.hint}</div>}
+                  {f.hint && <div className="hint">{t(f.hint)}</div>}
                 </div>
               ))}
             </div>
@@ -1923,7 +1924,7 @@ function EmailSettingsTab() {
   return (
       <div className="col" style={{ gap: 22 }}>
       <section>
-        <div className="section-title"><span className="s-icon">📧</span> အီးမေးလ် အသိပေးချက်
+        <div className="section-title"><span className="s-icon">📧</span> {t('အီးမေးလ် အသိပေးချက်')}
           <span className="section-sub">{t('Customer မေးမြန်းချက်အသစ်ဝင်တိုင်း သင့် email သို့ ပို့ပေးမည်')}</span>
         </div>
         <div className="card card-pad">
@@ -2053,7 +2054,7 @@ function UnitSettingsTab() {
   return (
       <div className="col" style={{ gap: 22 }}>
       <section>
-        <div className="section-title"><span className="s-icon">📋</span> Unit စာရင်းများ
+        <div className="section-title"><span className="s-icon">📋</span> {t('Unit စာရင်းများ')}
           <span className="section-sub">{t('Dropdown/ရွေးစရာများ — Data List')}</span>
         </div>
         <div className="card card-pad">
@@ -2142,7 +2143,7 @@ function LocationsTab() {
     setBusy(true);
     try {
       await api.post('/api/locations', { region, township, ward });
-      toast('ထည့်ပြီးပါပြီ');
+      toast(t('ထည့်ပြီးပါပြီ'));
       setForm({ region: '', township: '', ward: '' });
       setAdding(null);
       setNewNames({ region: '', township: '', ward: '' });
@@ -2170,7 +2171,7 @@ function LocationsTab() {
     if (!(await confirm({ title: t('နေရာစာရင်း ဖျက်မည်'), message: `"${label}" ကို ဖျက်မည်လား?`, danger: true, okText: t('ဖျက်မည်') }))) return;
     try {
       await api.del(`/api/locations?${what}`);
-      toast('ဖျက်ပြီးပါပြီ');
+      toast(t('ဖျက်ပြီးပါပြီ'));
       load();
     } catch (e) { toast(e.message, 'error'); }
   };
@@ -2270,6 +2271,9 @@ function LocationsTab() {
         </div>
       )}
 
+      {/* 🌐 နေရာနာမည် ဘာသာပြန် — နာမည်တစ်ခု တစ်ခါ ပြန်လျှင် card · dropdown တွင်ြ ပေါ်သည် */}
+      <LocationNameTranslator tree={tree} onSaved={load} />
+
       <div className="card card-pad">
         {!tree.length && <div className="empty"><IconPin /><h3>{t('နေရာစာရင်း မရှိသေးပါ')}</h3><p className="text-sm muted">{t('"အသစ်ထည့်ရန်" ဖြင့် စတင်ထည့်ပါ')}</p></div>}
         {tree.map((r) => (
@@ -2364,7 +2368,7 @@ function TestimonialsTab() {
 
   const del = async (it) => {
     if (!(await confirm({ title: t('ချီးကျူးစာ ဖျက်မည်'), message: `"${it.name}" ၏ ချီးကျူးစာကို ဖျက်မည်လား?`, danger: true, okText: t('ဖျက်မည်') }))) return;
-    try { await api.del(`/api/testimonials/${it.id}`); toast('ဖျက်ပြီးပါပြီ'); load(); }
+    try { await api.del(`/api/testimonials/${it.id}`); toast(t('ဖျက်ပြီးပါပြီ')); load(); }
     catch (e) { toast(e.message, 'error'); }
   };
 
@@ -2455,4 +2459,3 @@ function TestimonialsTab() {
     </>
   );
 }
-

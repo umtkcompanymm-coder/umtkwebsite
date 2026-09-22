@@ -4,6 +4,8 @@ import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
 import { hasForeignLetters } from '../lib/myanmarText.js';
+import { normalizeI18nInput } from '../lib/i18n.js';
+import { invalidatePublic } from '../lib/publicCache.js';
 
 // မြို့နယ်/ရပ်ကွက် စာရင်းအုပ်ချုပ်မှု — Administration မှ ကြိုထည့်ထားသော စာရင်းများ
 const router = Router();
@@ -11,13 +13,15 @@ router.use(requireAuth);
 
 // GET /api/locations — စီမံထားသော နေရာစာရင်း (region → township → wards ပုံစံ)
 router.get('/', async (req, res) => {
+  // 🌐 i18n ကိုပါ ပြန် — Administration က နာမည် ဘာသာပြန် ဖည့်ရန် (AdminPanel → နေရာစာရင်း)
   const rows = await query(
-    `SELECT id, region, township, ward FROM locations
+    `SELECT id, region, township, ward, i18n FROM locations
      ORDER BY region NULLS LAST, township NULLS LAST, ward NULLS LAST`
   );
   const regions = new Map(); // region -> { townships: Map<township -> Set<ward> + id> }
   const regionOrder = [];
   const regionIds = new Map();
+  const regionI18n = new Map();
   for (const r of rows.rows) {
     if (!r.region) continue;
     if (!regions.has(r.region)) {
@@ -26,18 +30,22 @@ router.get('/', async (req, res) => {
     }
     const townships = regions.get(r.region);
     if (!r.township) continue;
-    if (!townships.has(r.township)) townships.set(r.township, { wards: new Map(), id: r.id });
-    if (r.ward && !townships.get(r.township).wards.has(r.ward)) townships.get(r.township).wards.set(r.ward, r.id);
-    if (!regionIds.has(r.region)) regionIds.set(r.region, r.id);
+    if (!townships.has(r.township)) townships.set(r.township, { wards: new Map(), id: r.id, i18n: r.i18n });
+    if (r.ward && !townships.get(r.township).wards.has(r.ward)) {
+      townships.get(r.township).wards.set(r.ward, { id: r.id, i18n: r.i18n });
+    }
+    if (!regionIds.has(r.region)) { regionIds.set(r.region, r.id); regionI18n.set(r.region, r.i18n); }
   }
   const tree = regionOrder.map((region) => ({
     region,
     id: regionIds.get(region),
+    i18n: regionI18n.get(region) || {},
     townships: [...regions.get(region).entries()].map(([township, v]) => ({
       township,
       id: v.id,
+      i18n: v.i18n || {},
       wards: [...v.wards.entries()]
-        .map(([name, id]) => ({ id, name }))
+        .map(([name, w]) => ({ id: w.id, name, i18n: w.i18n || {} }))
         .sort((a, b) => a.name.localeCompare(b.name, 'my')),
     })),
   }));
@@ -91,9 +99,34 @@ router.post('/', requirePerm('locations.manage'), async (req, res) => {
   res.json({ ok: true, id });
 });
 
+// PUT /api/locations/i18n — နာမည် ဘာသာပြန် သိမ်းရန် (bulk)
+//   body: { entries: [{ id, i18n: { en: { region, township, ward }, zh: { … } } }] }
+//   · မူရင်း region/township/ward ကော်လံများ လုံးဝ မထိ (ဘာသာပြန်သာ ရေးသည်)
+//   · မသိသော ဘာသာ/အကွက် အားလုံး sanitizeI18n က ဖျောက်သည် (mass-assignment ကာကွယ်ရန်)
+router.put('/i18n', requirePerm('locations.manage'), async (req, res) => {
+  const entries = Array.isArray(req.body?.entries) ? req.body.entries : [];
+  if (!entries.length) return res.status(400).json({ error: 'ဘာသာပြန် စာရင်း လိုအပ်သည်' });
+  let saved = 0;
+  for (const e of entries) {
+    const id = parseInt(e?.id, 10);
+    if (!Number.isInteger(id)) continue;
+    const tr = normalizeI18nInput(e?.i18n, 'locations');
+    if (!tr.ok) continue;
+    const r = await query('UPDATE locations SET i18n = $1::jsonb WHERE id = $2 RETURNING id', [tr.value, id]);
+    if (r.rows.length) saved++;
+  }
+  // website ရဲ့ နေရာနာမည် cache ကို ချက်ချင်း သက်တမ်းတိုး —
+  // မဟုတ်ပါက သိမ်းပြီးနောက် ၅ မိနစ်အထိ ဘာသာပြန်အဟောင်း ပေါ်နေမည်
+  invalidatePublic('location-names');
+  await logActivity(req.user, 'translate_locations', 'locations', null, { saved, requested: entries.length });
+  res.json({ ok: true, saved });
+});
+
 // DELETE /api/locations — ?id= (ရပ်ကွက် တစ်ခုတည်း) | ?region= | ?township= (&region=)
 router.delete('/', requirePerm('locations.manage'), async (req, res) => {
   const { id, region, township } = req.query;
+  // နေရာ ဖျက်လျှင် ထို နာမည်ရဲ့ ဘာသာပြန် cache လည်း ဖျက်ရမည်
+  invalidatePublic('location-names');
   if (id) {
     const r = await query('DELETE FROM locations WHERE id=$1 RETURNING id', [parseInt(id, 10)]);
     if (r.rows.length) await logActivity(req.user, 'delete_location', 'locations', parseInt(id, 10), { byId: true });

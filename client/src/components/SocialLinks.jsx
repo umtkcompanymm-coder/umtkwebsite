@@ -3,6 +3,11 @@
 import { intlPhone } from './ChatButtons.jsx';
 import { InstagramIcon, LinkedInIcon, XIcon } from './SocialIcons.jsx';
 import { IconPhone, IconMail, IconClock, IconPin } from './Icons.jsx';
+// 🌐 ဆက်တင် တန်ဖိုးများ (ဖွင့်လှစ်ချိန် · လိပ်စာ · tagline) — server မှ ?lang= ဖြင့် ဘာသာပြန်
+// ရောက်လာပြီးသား (settings.i18n · ဘာသာပြန် မဖြည့်ရသေးလျှင် မြန်မာမူရင်း fallback)။
+// ဒါပေမယ့် **dictionary** ထဲပါသည့် စာသားလည်း ဖြစ်နိုင်သဖြင့် T() bridge ဖြင့် ထပ်စစ်သည်
+// (ဥပမာ tagline ကို admin က မြန်မာ ရိုက်ထားပြီး dictionary ထဲ ဘာသာပြန် ရှိနိုင်သည်)
+import { T } from '../lib/i18nRuntime.js';
 
 // တကယ့် ဆိုရှယ်မီဒီယာ logo ပုံများ (client/public/icons/)
 const SOCIAL_IMG = {
@@ -34,9 +39,9 @@ export default function SocialLinks({ s = {}, withPhoneEmail = true, withAddress
       items.push({ svg: <IconPhone aria-hidden="true" />, label: String(p).trim(), href: `tel:${String(p).trim()}` });
     });
     if (s.email) items.push({ svg: <IconMail aria-hidden="true" />, label: s.email, href: `mailto:${s.email}` });
-    if (s.open_hours) items.push({ svg: <IconClock aria-hidden="true" />, label: s.open_hours, href: null });
+    if (s.open_hours) items.push({ svg: <IconClock aria-hidden="true" />, label: T(s.open_hours), href: null });
   }
-  if (withAddress && s.address) items.push({ svg: <IconPin aria-hidden="true" />, label: s.address, href: null });
+  if (withAddress && s.address) items.push({ svg: <IconPin aria-hidden="true" />, label: T(s.address), href: null });
   if (showSocial && s.whatsapp) items.push({ img: SOCIAL_IMG.whatsapp, label: 'WhatsApp', href: `https://wa.me/${intlPhone(s.whatsapp)}`, external: true, cls: 'whatsapp' });
   if (showSocial && s.viber) items.push({ img: SOCIAL_IMG.viber, label: 'Viber', href: `viber://chat?number=${encodeURIComponent('+' + intlPhone(s.viber))}`, external: true, cls: 'viber' });
   if (showSocial && s.telegram) items.push({ img: SOCIAL_IMG.telegram, label: 'Telegram', href: `https://t.me/${String(s.telegram).replace(/^@/, '')}`, external: true, cls: 'telegram' });

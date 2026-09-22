@@ -4,7 +4,7 @@ import path from 'path';
 import { query, q1 } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
-import { upload, UPLOAD_DIR, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
+import { upload, UPLOAD_DIR, verifyUploadContent, verifyUploadSize, MAX_DB_PROPERTY_PHOTO } from '../middleware/upload.js';
 import { logActivity, diffFields } from '../lib/audit.js';
 import { invalidatePublic } from '../lib/publicCache.js';
 // 🌐 Data i18n — ကြေညာချက် ခေါင်းစဉ်/စာ ဘာသာပြန် (မြန်မာ မူရင်း မထိ)
@@ -30,6 +30,42 @@ function sanitizeLink(v) {
   if (s.startsWith('/')) return s;
   if (/^https?:\/\//i.test(s)) return s;
   return '';
+}
+
+// 🛟 ကြော်ငြာ ပုံကို DB ထဲ base64 အဖြစ် မိတ္တူ သိမ်းသည် — `server/uploads/` ဖိုင် (gitignored)
+// ပျောက်သွားလျှင်/checkout အသစ်တွင် မပါလာလျှင် `/uploads/photo/:file` route က DB ထဲမှ
+// ပြန်ကျွေးနိုင်ရန် (property_media.data · users.avatar_data တို့နှင့် တူညီသော ပုံစံ —
+// server/src/index.js — serveDbPhoto · migration 024_announcement_image_data)။
+// ဖိုင် မတွေ့ · ပုံ မဟုတ် · ကြီးလွန်း (10MB အထက်) · /uploads/ မဟုတ်သော (ပြင်ပ) URL ဖြစ်လျှင်
+// မိတ္တူ မသိမ်း ('' ပြန်) — မူရင်း URL အလုပ်လုပ်သည့်အတိုင်း ကျန်သည်။
+const MIME_BY_EXT = {
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
+  '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.avif': 'image/avif',
+};
+
+function imageDbSnapshot(imageUrl) {
+  const empty = { data: '', mime: '' };
+  const url = String(imageUrl || '');
+  if (!url.startsWith('/uploads/')) return empty;
+  const rel = url.replace(/^\/uploads\//, '');
+  if (!rel || rel.includes('..')) return empty;                    // path traversal ကာကွယ်ရန်
+  const filePath = path.join(UPLOAD_DIR, rel);
+  if (!filePath.startsWith(UPLOAD_DIR + path.sep)) return empty;
+  const mime = MIME_BY_EXT[path.extname(filePath).toLowerCase()];
+  if (!mime) return empty;                                          // ပုံ အမျိုးအစား မသေချာလျှင် မသိမ်း
+  try {
+    const buf = fs.readFileSync(filePath);
+    if (!buf.length || buf.length > MAX_DB_PROPERTY_PHOTO) return empty;
+    return { data: buf.toString('base64'), mime };
+  } catch { return empty; }
+}
+
+// base64 မိတ္တူ (image_data) ကို response မှ ဖယ် — client က `image` URL သာ သုံးသည်
+// (မဖယ်လျှင် admin save response တွင် မိတ္တူ အပြည့် ပါလာမည်)
+function withoutImageData(row) {
+  if (!row || typeof row !== 'object') return row;
+  const { image_data, ...rest } = row;
+  return rest;
 }
 
 // သိမ်းထားသော မီဒီယာဖိုင် ဖျက်ရန် (best-effort) — URL /uploads/photo/xxx သို့မဟုတ် /uploads/video/xxx → ဖိုင်ကို ဖျက်သည်
@@ -136,16 +172,19 @@ router.post('/', async (req, res) => {
   if (!b.title || !String(b.title).trim()) return res.status(400).json({ error: 'ခေါင်းစဉ် ထည့်ရပါမည်' });
   // 🌐 ဘာသာပြန် (ပါလာမှ)
   const tr = normalizeI18nInput(b.i18n, 'announcements');
+  // 🛟 ပုံ မိတ္တူ — upload လုပ်ပြီးသား ဖိုင်ကို DB ထဲ base64 အဖြစ် သိမ်း (ဖိုင် ပျောက်လျှင် ပြန်ကျွေးရန်)
+  const snap = imageDbSnapshot(b.image);
   const row = await q1(
-    `INSERT INTO announcements (title, message, link, image, video, placement, sort_order, active, created_by, i18n)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb) RETURNING *`,
+    `INSERT INTO announcements (title, message, link, image, video, placement, sort_order, active, created_by, i18n, image_data, image_mime)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12) RETURNING *`,
     [String(b.title).trim(), b.message || '', sanitizeLink(b.link), b.image || '', b.video || '',
      sanitizePlacement(b.placement),
-     Math.max(0, parseInt(b.sort_order, 10) || 0), b.active !== false, req.user.id, tr.ok ? tr.value : '{}']
+     Math.max(0, parseInt(b.sort_order, 10) || 0), b.active !== false, req.user.id, tr.ok ? tr.value : '{}',
+     snap.data, snap.mime]
   );
   await logActivity(req.user, 'create_announcement', 'announcement', row.id, { title: row.title });
   invalidatePublic('announcements'); // website banner/news cache ကို ချက်ချင်း သက်တမ်းတိုး
-  res.status(201).json({ announcement: row });
+  res.status(201).json({ announcement: withoutImageData(row) });
 });
 
 router.put('/:id', async (req, res) => {
@@ -161,6 +200,13 @@ router.put('/:id', async (req, res) => {
     else if (f === 'link') { params.push(sanitizeLink(b.link)); sets.push(`link = $${params.length}`); }
     else { params.push(String(b[f] ?? '')); sets.push(`${f} = $${params.length}`); }
   }
+  // 🛟 ပုံ မိတ္တူ — ပုံ အသစ်ပြောင်းလျှင် (သို့) မိတ္တူ မရှိသေးလျှင် DB ထဲ base64 ပြန်ယူ
+  // (image မပို့လာလျှင် — active toggle စသည် — မိတ္တူ ကို လုံးဝ မထိ)
+  if (b.image !== undefined && (String(b.image || '') !== String(old?.image || '') || !old?.image_data)) {
+    const snap = imageDbSnapshot(b.image);
+    params.push(snap.data); sets.push(`image_data = $${params.length}`);
+    params.push(snap.mime); sets.push(`image_mime = $${params.length}`);
+  }
   // 🌐 ဘာသာပြန် — b.i18n ပါလာမှသာ ထိ
   pushI18nUpdate(sets, params, b.i18n, 'announcements');
   if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
@@ -173,7 +219,7 @@ router.put('/:id', async (req, res) => {
   const changed = diffFields(old || {}, b, ['title', 'message', 'link', 'image', 'video', 'placement', 'sort_order', 'active']);
   await logActivity(req.user, 'update_announcement', 'announcement', row.id, { title: row.title, changed });
   invalidatePublic('announcements'); // website banner/news cache ကို ချက်ချင်း သက်တမ်းတိုး
-  res.json({ announcement: row });
+  res.json({ announcement: withoutImageData(row) });
 });
 
 router.delete('/:id', async (req, res) => {

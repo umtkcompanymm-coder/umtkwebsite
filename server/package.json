@@ -15,6 +15,7 @@
     "migrate:rollback": "node src/migrations/cli.js rollback",
     "migrate:status": "node src/migrations/cli.js status",
     "migrate:stamp": "node src/migrations/cli.js stamp",
+    "i18n:data": "node scripts/i18n-data-audit.mjs",
     "test": "node --test test/api.test.js test/api-sync.test.js test/permissions-sync.test.js test/schema-sync.test.js test/wiring-sync.test.js test/logo-resolve.test.js test/gemini.test.js test/secretCrypto.test.js test/envOverride.test.js test/broadcast-audience.test.js test/i18n.test.js",
     "test:guards": "node --test test/wiring-sync.test.js test/api-sync.test.js test/logo-resolve.test.js",
     "otp:status": "node scripts/otp-toggle.mjs status",

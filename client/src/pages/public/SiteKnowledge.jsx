@@ -15,9 +15,12 @@ const extOf = (name = '') => String(name).split('.').pop()?.toLowerCase() || '';
 const isImgExt = (e) => ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif', 'svg'].includes(e);
 const isVidExt = (e) => ['mp4', 'webm', 'mov', 'mkv', 'ogv', 'm4v', '3gp'].includes(e);
 
+// 🌐 ဘာသာစကား အလိုက် ရက်စွဲ format — 中文 က မြန်မာ ရက်စွဲပုံစံ မဖြစ်စေရ (၃ ဘာသာလုံး)
+const DATE_LOCALE = { my: 'my-MM', en: 'en-US', zh: 'zh-CN' };
+
 function fmtDate(iso, lang) {
   try {
-    return new Date(iso).toLocaleDateString(lang === 'en' ? 'en-US' : 'my-MM', { day: 'numeric', month: 'short', year: 'numeric' });
+    return new Date(iso).toLocaleDateString(DATE_LOCALE[lang] || 'my-MM', { day: 'numeric', month: 'short', year: 'numeric' });
   } catch {
     return new Date(iso).toLocaleDateString();
   }
@@ -25,9 +28,12 @@ function fmtDate(iso, lang) {
 
 function FileChip({ file }) {
   const { t } = useLang();
+  // 🛟 မီဒီယာ ဖိုင် မရ (404 — uploads/ ဖိုင် ပျောက်) ဖြစ်လျှင် အလွတ် ပုံပျက် (alt စာသား) မပြဘဲ
+  // ဖိုင် chip (မြင်သာသော ဒေါင်းလုဒ် ခလုတ်နှင့်) သို့ ကျသည် — ဖိုင်နာမည်/ဒေါင်းလုဒ်လင့် ဆက်ရှိသည်
+  const [broken, setBroken] = useState(false);
   const ext = extOf(file.original_name || file.filename);
-  const isImg = file.kind === 'photo' || isImgExt(ext);
-  const isVid = file.kind === 'video' || isVidExt(ext);
+  const isImg = !broken && (file.kind === 'photo' || isImgExt(ext));
+  const isVid = !broken && (file.kind === 'video' || isVidExt(ext));
   const url = file?.url || '';
   const name = file.original_name || file.filename || '';
   const dlName = name || `knowledge-file-${Date.now()}`;
@@ -37,7 +43,7 @@ function FileChip({ file }) {
     return (
       <span className="kn-media">
         <a className="kn-img" href={url} target="_blank" rel="noopener noreferrer" title={name} aria-label={`${name} — ${t('ဖွင့်ကြည့်ရန်')}`}>
-          <img src={url} alt={name} loading="lazy" />
+          <img src={url} alt={name} loading="lazy" onError={() => setBroken(true)} />
         </a>
         <a className="kn-media-dl" href={url} download={dlName} title={t('ဒေါင်းလုဒ်')} aria-label={`${name} — ${t('ဒေါင်းလုဒ်')}`} onClick={(e) => e.stopPropagation()}>
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -53,7 +59,7 @@ function FileChip({ file }) {
     return (
       <span className="kn-media">
         <a className="kn-img" href={url} target="_blank" rel="noopener noreferrer" title={name} aria-label={`${name} — ${t('ဖွင့်ကြည့်ရန်')}`}>
-          <video src={url} muted playsInline preload="metadata" />
+          <video src={url} muted playsInline preload="metadata" onError={() => setBroken(true)} />
           <span className="kn-vid-play">▶</span>
         </a>
         <a className="kn-media-dl" href={url} download={dlName} title={t('ဒေါင်းလုဒ်')} aria-label={`${name} — ${t('ဒေါင်းလုဒ်')}`} onClick={(e) => e.stopPropagation()}>
@@ -65,12 +71,18 @@ function FileChip({ file }) {
     );
   }
 
-  // အခြား ဖိုင်များ — ဒေါင်းလုဒ် chip
+  // အခြား ဖိုင်များ — ဒေါင်းလုဒ် chip (ဖိုင် ၄၀၄/မရလျှင်လည်း ဤပုံစံသို့ ကျသည်)
   return (
     <a className="kn-file-chip" href={url} download={dlName} target="_blank" rel="noopener noreferrer">
       <span className="kn-file-ico">{FILE_ICONS[ext] || '📁'}</span>
       <span className="kn-file-name">{name}</span>
-      <span className="kn-file-act">{t('ဒေါင်းလုဒ်')}</span>
+      {/* ⬇ ပါသော အစိမ်း ခလုတ် — ဖိုင်တစ်ခုချင်းစီဘေးတွင် ဒေါင်းလုဒ်ခလုတ် ရှင်းရှင်းလင်းလင်း မြင်ရန် */}
+      <span className="kn-file-act">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M7 10l5 5 5-5" /><path d="M12 15V3" />
+        </svg>
+        {t('ဒေါင်းလုဒ်')}
+      </span>
     </a>
   );
 }

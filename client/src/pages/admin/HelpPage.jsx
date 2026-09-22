@@ -847,6 +847,28 @@ export const HELP_SECTIONS = [
       'ဘာသာပြန် မဖြည့်သေးသည့် အကွက်များ Website တွင် မြန်မာ မူရင်း ပြမည် — ဗလာ မဖြစ်ပါ (ဖောက်သည် ဘာမှ မမြင်ရသည့် အခြေအနေ မရှိပါ)။',
     ],
   },
+  {
+    key: 'translations', label: 'ဘာသာပြန် စီမံခန့်ခွဲမှု (Workbench)', icon: '🌐',
+    desc: 'ဘာသာပြန် မပြည့်သေးသည့် ဒေတာ အားလုံး (ကြော်ငြာ · အိမ်ခြံမြေ · အသိပညာ · FAQ · နေရာနာမည် · ဆိုက်ဆက်တင်) ကို တစ်နေရာတည်းတွင် English/中文 ဖြည့်ရန်',
+    steps: [
+      'Sidebar → Website → "ဘာသာပြန်" နှိပ်ပါ — ဇယား တစ်ခုစီတွင် ဘာသာပြန် မပြည့်သေးသည့် အတန်းများ စာရင်း ပေါ်လာသည် (လိုအပ်သည့် ခွင့်ပြုချက် ရှိသည့် ဇယားများသာ ပြသည်)။',
+      'စာမျက်နှာ ထိပ်ရှိ ခလုတ်များဖြင့် ဇယား ရွေးပါ (အိမ်ခြံမြေ · ကြော်ငြာ · အသိပညာ · ထောက်ခံစကား · Chatbot FAQ · အစီအစဉ် · ဆိုက်ဆက်တင် · နေရာနာမည်) — ဘေးရှိ နံပါတ်က ဘာသာပြန် လိုအပ်သည့် အကွက် အရေအတွက်။',
+      'အတန်း တစ်ခုစီတွင် မြန်မာ မူရင်း စာသား (မီးခိုးရောင် အကွက်) ကို ဖတ်ပြီး English နှင့် 中文 အကွက်များတွင် ဘာသာပြန် ရိုက်ထည့်ပါ — "ဘာသာပြန် မပြည့်သေးသည်များသာ" အမှတ်အသား ဖြုတ်လျှင် ဖြည့်ပြီးသားများပါ မြင်ရသည်။',
+      '✨ AI ခလုတ် (အတန်းတစ်ခုချင်း သို့မဟုတ် "AI ဖြင့် အားလုံး ဘာသာပြန်") က Gemini ဖြင့် အကြံပြု ဘာသာပြန် ဖြည့်ပေးသည် — **သူ့အလိုလို မသိမ်းပါ**၊ စစ်ဆေးပြီးမှ "သိမ်းမည်" နှိပ်ပါ။',
+      '"သိမ်းမည်" နှိပ်လိုက်လျှင် i18n JSONB ထဲသာ ရေးသည် (မြန်မာ မူရင်း ကော်လံများ လုံးဝ မထိ) နှင့် Website cache ကို ချက်ချင်း ဖျက်သဖြင့် reload မလိုဘဲ ဘာသာပြန်အသစ် ပေါ်သည်။',
+      'နေရာနာမည် (တိုင်း/မြို့နယ်/ရပ်ကွက်) ကို အပြည့်အစုံ စီမံရန် — Administration → Location Lists → "နာမည် ဘာသာပြန်" တွင်လည်း ရနိုင်သည် (မြို့နယ်အလိုက် အုပ်စုဖွဲ့ ပြသည်)။',
+    ],
+    tips: [
+      'အရင်ဆုံး ဖောက်သည် အများဆုံး မြင်သည့် ဒေတာကို ပြန်ပါ — ကြော်ငြာ (Banner) ခေါင်းစဉ်/စာ နှင့် အိမ်ခြံမြေ ခေါင်းစဉ်/လိပ်စာ။',
+      'AI ဘာသာပြန် သည် နည်းပညာ/နေရာနာမည် များတွင် မှားတတ်သည် — မြို့နယ်နာမည် တစ်ခုကို အတန်းတစ်ခုတည်းတွင် အရင် ပြင်ထားလျှင် ကျန် အတန်းများအတွက် စံနှုန်း ဖြစ်သည် (တစ်သမတ်တည်း ဖြစ်စေရန်)။',
+      '中文 ဘာသာပြန် မရှိသေးလျှင် English ကို အလိုအလျောက် ဆက်ပြသည် — ထို့ကြောင့် English ကို အရင် အပြည့် ဖြည့်ထားခြင်းက အကောင်းဆုံး။',
+    ],
+    warnings: [
+      'Gemini API key မထည့်ထားလျှင် ✨ AI ခလုတ် အလုပ်မလုပ်ပါ — ဆက်တင် → AI တွင် key ထည့်ပါ (လက်ဖြင့် ရိုက်ထည့်လည်း ရသည်၊ AI သည် အပိုဆောင်း အဆင်ပြေမှုသာ)။',
+      'API key/စကားဝှက် စသည့် လုံခြုံရေး ဆက်တင်များကို ဤစာမျက်နှာတွင် လုံးဝ မပြပါ (ဘာသာပြန် မလိုအပ်သောကြောင့်)။',
+      'ဤစာမျက်နှာတွင် မသိမ်းရသေးသည့် အကွက်များ ရှိစဉ် စာမျက်နှာ မထွက်မီ "သိမ်းမည်" နှိပ်ပါ — မဟုတ်လျှင် ရိုက်ထားသည့် စာသား ပျောက်သည်။',
+    ],
+  },
 ];
 export default function HelpPage() {
   const { t: tr } = useLang();
@@ -908,6 +930,7 @@ export default function HelpPage() {
     const p = params.get('page');
     if (p && sections.some((s) => s.key === p)) {
       setActive(p);
+      trackView(p);
       setTimeout(() => {
         const el = sectionRefs.current[p];
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -918,11 +941,31 @@ export default function HelpPage() {
 
   const scrollTo = (key) => {
     setActive(key);
+    trackView(key);
     const el = sectionRefs.current[key];
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const canEdit = can(user?.permissions, 'settings.manage');
+
+  // 📊 Help အခန်း ဖွင့်မှု analytics — အခန်းတစ်ခုစီ ပထမအကြိမ် ဖွင့်မှုကိုသာ မှတ်သည်
+  // (fire-and-forget — POST guard မစစ် · မအောင်မြင်လျှင်လည်း Help အသုံးပြုမှု မထိခိုက်)
+  const trackedRef = useRef({});
+  const trackView = (key) => {
+    if (trackedRef.current[key]) return;
+    trackedRef.current[key] = true;
+    api.post('/api/help/track', { section: key }, { skipGuard: true }).catch(() => {});
+  };
+
+  // 📊 Stats — settings.manage ခွင့်ရှိလျှင်သာ ဆွဲသည် (အခန်းအလိုက် view + top users)
+  const [stats, setStats] = useState(null);
+  const [showStats, setShowStats] = useState(false);
+  useEffect(() => {
+    if (!canEdit) return;
+    api.get('/api/help/stats')
+      .then((r) => setStats(r))
+      .catch(() => {}); // မရလျှင် panel ပြမည် မဟုတ် — တိတ်တဆိတ် ကျော်
+  }, [canEdit]);
 
   const downloadPdf = async () => {
     toast(tr('PDF ထုတ်နေသည် — ပထမအကြိမ် တစ်မိနစ်ခန့် ကြာနိုင်သည်…'));
@@ -972,10 +1015,78 @@ export default function HelpPage() {
           <h1 style={{ marginBottom: 2 }}>{tr('လမ်းညွှန် (Help)')}</h1>
           <div className="muted text-sm">{tr('စာမျက်နှာတစ်ခုချင်းစီအတွက် အသုံးပြုနည်း အဆင့်ဆင့် — ဘယ်စာမျက်နှာမှာဖြစ်ဖြစ် ထိပ်ဆုံးက "?" ခလုတ်နှိပ်ရင် သက်ဆိုင်ရာ အပိုင်းကို တိုက်ရိုက် ရောက်ပါတယ်')}</div>
         </div>
-        <button className="btn btn-primary" onClick={downloadPdf}>
-          <IconDownload /> {tr('PDF လက်စွဲ ဒေါင်းလုဒ်')}
-        </button>
+        <div style={{ display: 'flex', gap: 8, flex: 'none' }}>
+          {canEdit && (
+            <button className="btn btn-outline" onClick={() => setShowStats((v) => !v)}>
+              📊 {tr('ဖွင့်မှု စာရင်း')}{stats ? ` (${stats.bySection.reduce((n, r) => n + r.views, 0)})` : ''}
+            </button>
+          )}
+          <button className="btn btn-primary" onClick={downloadPdf}>
+            <IconDownload /> {tr('PDF လက်စွဲ ဒေါင်းလုဒ်')}
+          </button>
+        </div>
       </div>
+
+      {/* 📊 Help ဖွင့်မှု စာရင်း — settings.manage ရှိသူများအတွက် */}
+      {showStats && canEdit && (
+        <div className="card card-pad mb-4">
+          <div className="help-sec-head">
+            <span className="help-sec-icon">📊</span>
+            <div>
+              <h3 style={{ marginBottom: 2 }}>{tr('Help အခန်း ဖွင့်မှု စာရင်း')}{stats ? ` — ${tr('နောက်ဆုံး')} ${stats.days} ${tr('ရက်')}` : ''}</h3>
+              <div className="muted text-sm">{tr('အခန်းတစ်ခုချင်းစီကို ဘယ် user များ အများဆုံး ဖွင့်ကြောင်း — Help အကြောင်းအရာ တိုးတက်ရန် အသုံးပြုပါ')}</div>
+            </div>
+          </div>
+          {!stats ? (
+            <div className="muted text-sm">{tr('စာရင်း ဆွဲနေသည်…')}</div>
+          ) : stats.bySection.length === 0 ? (
+            <div className="muted text-sm">{tr('မှတ်တမ်း မရှိသေးပါ')}</div>
+          ) : (
+            <div className="help-stats-grid">
+              <div>
+                <div className="help-block-title">📈 {tr('အခန်းအလိုက် ဖွင့်မှု')}</div>
+                <div className="table-wrap">
+                  <table className="table">
+                    <thead>
+                      <tr><th>{tr('အခန်း')}</th><th>{tr('ဖွင့်မှု')}</th><th>{tr('user')}</th></tr>
+                    </thead>
+                    <tbody>
+                      {stats.bySection.map((r) => {
+                        const sec = HELP_SECTIONS.find((s) => s.key === r.section_key);
+                        return (
+                          <tr key={r.section_key}>
+                            <td>{sec ? `${sec.icon} ${sec.label}` : r.section_key}</td>
+                            <td><strong>{r.views}</strong></td>
+                            <td>{r.users}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div>
+                <div className="help-block-title">👑 {tr('အများဆုံး ဖွင့်သူများ')}</div>
+                <div className="table-wrap">
+                  <table className="table">
+                    <thead>
+                      <tr><th>{tr('အသုံးပြုသူ')}</th><th>{tr('ဖွင့်မှု')}</th></tr>
+                    </thead>
+                    <tbody>
+                      {stats.topUsers.map((u) => (
+                        <tr key={u.user_id}>
+                          <td>{u.full_name || u.username} <span className="muted text-xs">({u.role})</span></td>
+                          <td><strong>{u.views}</strong></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="help-layout">
         {/* ဘယ်ဘက် — စာမျက်နှာစာရင်း */}

@@ -167,7 +167,7 @@ export default function ChatbotFaqs() {
 
   const del = async (f) => {
     if (!(await confirm({ title: t('FAQ ဖျက်မည်'), message: `"${f.question}" ကို ဖျက်မည်လား?`, danger: true, okText: t('ဖျက်မည်') }))) return;
-    try { await api.del(`/api/chatbot-faqs/${f.id}`); toast('ဖျက်ပြီးပါပြီ'); load(); }
+    try { await api.del(`/api/chatbot-faqs/${f.id}`); toast(t('ဖျက်ပြီးပါပြီ')); load(); }
     catch (e) { toast(e.message, 'error'); }
   };
 

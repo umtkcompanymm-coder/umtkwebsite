@@ -1075,7 +1075,25 @@
   white-space: nowrap;
   max-width: 190px;
 }
-.kn-file-act { font-size: 12px; font-weight: 700; color: var(--brand-readable); background: color-mix(in srgb, var(--brand) 9%, transparent); padding: 3px 8px; border-radius: 999px; flex-shrink: 0; }
+/* ⬇ ဖိုင်တစ်ခုစီဘေးက ဒေါင်းလုဒ်ခလုတ် — chip ၏ စာသားအဆင့် မဟုတ်ဘဲ တကယ့် ခလုတ်အဖြစ် မြင်သာစေရန်
+   (အရင်: အစိမ်းဖျော့ စာသားလေး — အလွယ် မမြင်ရ)။ brand gradient + ⬇ icon + inset highlight
+   သည် .btn-brand နှင့် တူညီသော ပုံစံ — dark mode တွင်လည်း ဖတ်ရလွယ်ရန် white text သုံးသည် */
+.kn-file-act {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11.5px; font-weight: 800; letter-spacing: 0.01em;
+  color: #fff;
+  background: linear-gradient(180deg, var(--brand-400) 0%, var(--brand) 45%, var(--brand-600) 100%);
+  border: 1px solid var(--brand-600);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), var(--shadow-sm);
+  padding: 4px 10px; border-radius: 999px; flex-shrink: 0;
+  transition: filter 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+.kn-file-act svg { width: 12px; height: 12px; display: block; }
+.kn-file-chip:hover .kn-file-act {
+  filter: brightness(1.07); transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), var(--shadow);
+}
+.kn-file-chip:hover .kn-file-name { color: var(--brand-readable); }
 .kn-img {
   width: 84px; height: 64px;
   border-radius: 10px;
@@ -1182,17 +1200,18 @@
 }
 .kn-media-dl {
   position: absolute; right: 5px; bottom: 5px;
-  width: 24px; height: 24px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.94);
+  width: 28px; height: 28px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.96);
   color: #0f172a;
   display: flex; align-items: center; justify-content: center;
   text-decoration: none;
+  border: 1px solid rgba(15, 23, 42, 0.14);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
-  transition: transform 0.15s ease, background 0.15s ease;
+  transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
   z-index: 1;
 }
-.kn-media-dl:hover { transform: scale(1.12); background: #fff; }
+.kn-media-dl:hover { transform: scale(1.12); background: #fff; color: var(--brand-readable); }
 
 /* Admin Knowledge ပုံစံ — cover (မျက်နှာဖုံး) emoji ရွေးချယ်ရန် + အကြိုကြည့်ရှုမှု */
 .kn-cover-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -1462,6 +1481,9 @@
 /* Ken Burns effect — ပုံသည် အဆင့်အတွင်းတွင် ဖြည်းဖြည်းချင်း ကြီးလာသည် (zoom-in) — active slide ပေါ်မှသာ ပြန်စပြီး လှုပ်ရှားသည် */
 .banner-bg {
   position: absolute; inset: 0;
+  /* <img> ဖြင့် ဆွဲသည် (load fail ကို onError ဖြင့် ဖမ်းရန်) — div ဖြစ်လျှင်လည် အတူတူ ပြည့်စေရန် */
+  width: 100%; height: 100%;
+  object-fit: cover;
   background-size: cover;
   background-position: center;
 }

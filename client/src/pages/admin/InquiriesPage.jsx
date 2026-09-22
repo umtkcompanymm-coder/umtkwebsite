@@ -82,7 +82,7 @@ export function InquiriesTab() {
               style={tb.highlight && !active && (counts?.company?.new ?? 0) > 0 ? { borderColor: '#f59e0b', color: '#b45309', background: 'rgba(245,158,11,0.08)' } : undefined}
               onClick={() => { setRouted(tb.routed); setStatus(tb.status); setPage(1); }}
             >
-              {tb.label}
+              {t(tb.label)}
               {tb.badge != null && (
                 <span className="badge" style={{ marginLeft: 6, padding: '1px 7px', fontSize: 12, background: tb.highlight && !active && (counts?.company?.new ?? 0) > 0 ? '#f59e0b' : 'rgba(100,116,139,0.18)', color: tb.highlight && !active && (counts?.company?.new ?? 0) > 0 ? '#fff' : 'inherit' }}>{tb.badge}</span>
               )}

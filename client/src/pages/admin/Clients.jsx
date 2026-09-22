@@ -159,7 +159,8 @@ export default function Clients() {
         </div>
         <SearchableSelect options={Object.entries(CLIENT_TYPE_LABELS).map(([k, v]) => ({ value: k, label: v }))} value={filters.type} onChange={(v) => setF('type', v)} emptyLabel={t('အမျိုးအစားအားလုံး')} placeholder={t('အမျိုးအစား')} />
         <SearchableSelect options={CLIENT_STATUS_ORDER.map((k) => ({ value: k, label: CLIENT_STATUS_LABELS[k] }))} value={filters.status} onChange={(v) => setF('status', v)} emptyLabel={t('အဆင့်အားလုံး')} placeholder={t('အဆင့်')} />
-        <SearchableSelect options={LEAD_SOURCE_OPTIONS.map(([k, v]) => ({ value: k, label: v }))} value={filters.lead_source} onChange={(v) => setF('lead_source', v)} emptyLabel={t('လာရင်းအားလုံး')} placeholder={t('လာရင်း')} />
+        {/* 🌐 value = code · label သာ ဘာသာပြန် */}
+        <SearchableSelect options={LEAD_SOURCE_OPTIONS.map(([k, v]) => ({ value: k, label: t(v) }))} value={filters.lead_source} onChange={(v) => setF('lead_source', v)} emptyLabel={t('လာရင်းအားလုံး')} placeholder={t('လာရင်း')} />
         <div className="row" style={{ gap: 4 }}>
           <button className={`btn btn-sm${view === 'list' ? ' btn-brand' : ' btn-outline'}`} onClick={() => switchView('list')}>📋 {t('စာရင်း')}</button>
           <button className={`btn btn-sm${view === 'kanban' ? ' btn-brand' : ' btn-outline'}`} onClick={() => switchView('kanban')}>🗂️ Pipeline</button>
@@ -450,7 +451,7 @@ function ClientFormModal({ open, onClose, editing, onSaved }) {
           <SearchableSelect options={CLIENT_STATUS_ORDER.map((k) => ({ value: k, label: CLIENT_STATUS_LABELS[k] }))} value={form.status} onChange={(v) => setForm({ ...form, status: v })} placeholder={tr('အဆင့်')} />
         </div>
         <div className="field"><label>{tr('လာရင်းအမြစ်')}</label>
-          <SearchableSelect options={LEAD_SOURCE_OPTIONS.map(([k, v]) => ({ value: k, label: v }))} value={form.lead_source} onChange={(v) => setForm({ ...form, lead_source: v })} emptyLabel={tr('— ရွေးမည် —')} placeholder={tr('လာရင်း')} />
+          <SearchableSelect options={LEAD_SOURCE_OPTIONS.map(([k, v]) => ({ value: k, label: tr(v) }))} value={form.lead_source} onChange={(v) => setForm({ ...form, lead_source: v })} emptyLabel={tr('— ရွေးမည် —')} placeholder={tr('လာရင်း')} />
         </div>
         <div className="field"><label>{tr('အကျိုးဆောင်')}</label>
           <SearchableSelect options={agents.map((a) => ({ value: a.name, label: a.name }))} value={form.agent_name}
@@ -583,7 +584,7 @@ function ClientDetailModal({ detail, onClose, onChanged }) {
           <h3 style={{ margin: 0 }}>{c.name}</h3>
           <span className={`badge badge-${c.type}`}>{CLIENT_TYPE_LABELS[c.type]}</span>
           <div className="row mt-2" style={{ gap: 6, flexWrap: 'wrap' }}>
-            <SearchableSelect options={CLIENT_STATUS_ORDER.map((k) => ({ value: k, label: CLIENT_STATUS_LABELS[k] }))} value={c.status || 'new'} onChange={setStatus} placeholder="အဆင့်" />
+            <SearchableSelect options={CLIENT_STATUS_ORDER.map((k) => ({ value: k, label: CLIENT_STATUS_LABELS[k] }))} value={c.status || 'new'} onChange={setStatus} placeholder={tr('အဆင့်')} />
             {c.lead_source && <span className="badge badge-pending">🌐 {c.lead_source}</span>}
           </div>
           {c.phone && <div className="text-sm mt-2"><IconPhone /> {c.phone}</div>}

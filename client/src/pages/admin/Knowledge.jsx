@@ -370,13 +370,13 @@ export default function KnowledgeTab() {
 
   const del = async (a) => {
     if (!(await confirm({ title: t('အသိပညာ ဖျက်မည်'), message: `"${a.title}" ကို ဖျက်မည်လား?`, danger: true, okText: t('ဖျက်မည်') }))) return;
-    try { await api.del(`/api/knowledge/${a.id}`); toast('ဖျက်ပြီးပါပြီ'); load(); }
+    try { await api.del(`/api/knowledge/${a.id}`); toast(t('ဖျက်ပြီးပါပြီ')); load(); }
     catch (e) { toast(e.message, 'error'); }
   };
 
   const deleteFile = async (fileId, knowledgeId) => {
     if (!(await confirm({ title: t('ဖိုင် ဖျက်မည်'), message: t('ဤဖိုင်ကို ဖျက်မည်လား?'), danger: true, okText: t('ဖျက်မည်') }))) return;
-    try { await api.del(`/api/knowledge/files/${fileId}`); toast('ဖျက်ပြီးပါပြီ'); load(); }
+    try { await api.del(`/api/knowledge/files/${fileId}`); toast(t('ဖျက်ပြီးပါပြီ')); load(); }
     catch (e) { toast(e.message, 'error'); }
   };
 

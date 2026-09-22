@@ -211,7 +211,7 @@ export default function Dashboard() {
         <div className="chart-card mb-4">
           <div className="row-between mb-2" style={{ alignItems: 'flex-end', flexWrap: 'wrap', gap: 8 }}>
             <div>
-              <div className="card-title">📈 ဒေသ ရွေးပြီး မြို့နယ်/ဒေသများကို Line ဇယားနဲ့ ယှဉ်ကြည့်ရန်</div>
+              <div className="card-title">{t('📈 ဒေသ ရွေးပြီး မြို့နယ်/ဒေသများကို Line ဇယားနဲ့ ယှဉ်ကြည့်ရန်')}</div>
               <div className="muted text-sm">
                 {regionSource === 'market'
                   ? t('📊 ဈေးကွက်စာရင်း (Market Watch — manual ထည့်ထားသော စာရင်း) သာ — တစ်ကွက်ဈေးနှုန်း အကြမ်းဖျဉ်း ဒေသအလိုက် ယှဉ်ကြည့်ရန်')

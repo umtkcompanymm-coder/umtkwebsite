@@ -1,10 +1,12 @@
 import { memo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useLang } from '../context/LangContext.jsx';
 
 // ကြော်ငြာ/သတင်း ကတ်တစ်ခုစီ — သတင်းကဏ္ဍ၊ စိတ်ကြိုက် placement အပိုင်းများနှင့် /ad/:placement စာမျက်နှာ အကုန်တွင် သုံးသည်
 // memo — Home က re-render ဖြစ်တိုင်း မပြောင်းသော ကတ်များ ပြန်မဆွဲ (TBT ကျစေရန်)
 function AdCard({ n }) {
   const navigate = useNavigate();
+  const { t } = useLang();
   return (
     <article className="news-card card">
       {n.video
@@ -18,7 +20,7 @@ function AdCard({ n }) {
         {n.message && <p className="news-msg">{n.message}</p>}
         {n.link && (
           <a className="news-link" href={n.link} onClick={(e) => { if (n.link.startsWith('/')) { e.preventDefault(); navigate(n.link); } }}>
-            အသေးစိတ်ကြည့်ရန် →
+            {t('အသေးစိတ်ကြည့်ရန် →')}
           </a>
         )}
       </div>
