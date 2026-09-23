@@ -8,6 +8,7 @@ import LocateButton from '../../components/LocateButton.jsx';
 import MapSearchBox, { pointInGeoJSON, geoJSONBounds } from '../../components/MapSearchBox.jsx';
 import MapBoundaryToggle from '../../components/MapBoundaryToggle.jsx';
 import HouseNumberLayer from '../../components/HouseNumberLayer.jsx';
+import PlotsLayer from '../../components/PlotsLayer.jsx';
 import Skeleton from '../../components/Skeleton.jsx';
 import { IconExpand, IconShrink } from '../../components/Icons.jsx';
 import { createGuardedMap, createBaseLayers, swapBaseLayer } from '../../lib/mapLayers.js';
@@ -387,6 +388,8 @@ function AllPropertiesMap({ properties, initialView, onViewChange, full, onExitF
       <MapLayerToggle satellite={satellite} onChange={setLayer} />
       <MapBoundaryToggle mapRef={mapRef} />
       <HouseNumberLayer mapRef={mapRef} />
+      {/* QGIS မှ သွင်းထားသော အကွက် (plot) များ — client/public/plots/ (npm run plots:import) */}
+      <PlotsLayer mapRef={mapRef} />
       <LocateButton
         onLocate={(lat, lng) => {
           const map = mapRef.current;

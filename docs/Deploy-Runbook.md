@@ -100,6 +100,44 @@ curl -sk "https://$DOMAIN/api/public/properties?lang=en&per_page=1" | head -c 20
 curl -sk "https://$DOMAIN/api/public/properties?lang=zh&per_page=1" | head -c 200   # title သည် 中文 ဖြစ်ရမည်
 ```
 
+## 6️⃣ ဟောင်း ဒေတာ ပြုပြင်ရေး — ဈေးနှုန်း / 1sqft ဈေး ပြန် တွက် (Excel bug မပြင်မီ တင်ခဲ့သည့် row)
+
+```bash
+cd $APP/server
+npm run props:repair                    # dry-run — ဈေး < 1 သိန်း · 1sqft ဈေး ဗလာ/မဖြစ်နိုင်သည့် row စာရင်း
+npm run props:repair -- --json | head -60   # row အားလုံး စစ်ရန်
+npm run props:repair -- --apply         # တကယ် ရေး (data/props-repair-backup-<ts>.json သိမ်း)
+npm run props:repair                    # ပြန်စစ် — "ပြင်ရန် မရှိပါ" ဖြစ်ရမည် (idempotent)
+```
+
+* **အရင် backup ရေးပါ** — database dump အပြင် `data/props-repair-backup-*.json` က ထို row များ၏ မူရင်း `price`/`price_per_sqft` ကို သိမ်းထားသဖြင့် `npm run props:repair -- --restore=data/<file>.json` ဖြင့် ပြန်ထည့်နိုင်သည်။
+* 🔎 **အလိုအလျောက် မပြင် ရသည့် row များ** — ဈေးနှုန်း 10 သိန်းအောက် (`lowPrice`) နှင့် 1sqft ဈေး တွက်ချက်မှုနှင့် ၃ ဆ ကျော် ကွာသည့် (`inconsistent`) row များကို report တွင် ပြရုံသာ — ကိုယ်တိုင် စစ်ပြီး ဖောင်/Admin မှ ပြင်ပါ။
+* ⚠️ production တွင် ဒုတိယ အကြိမ် run လျှင် (`--apply`) ထပ် ရှာသည့် row မရှိသင့်ပါ — ရှိလျှင် တင်သွင်းထားသည့် အသစ် ဒေတာ ဖြစ်နိုင်သဖြင့် `--json` ဖြင့် ဖိုင် စစ်ပြီးမှ ဆက်ပါ။
+
+## 7️⃣ မြေပုံဧရိယာ ပြန်တွက် (area.js bug — 2026-09-23)
+
+```bash
+cd $APP/server
+npm run polygon:areas                  # dry-run — ဘယ် row ကွာနေလဲ (မူလ ~၉ ဆ သေး)
+npm run polygon:areas -- --apply        # တကယ် ရေး (data/polygon-areas-<ts>.json သိမ်း)
+npm run polygon:areas                   # ပြန်စစ် — "ပြင်ရန် မရှိပါ" ဖြစ်ရမည်
+```
+
+* အိမ်ခြံမြေ စာရင်းများတွင် **မြေပုံဆွဲထားပြီးသား** (polygon ရှိသည့်) row များ၏ ဧရိယာသည် အရင် ~၉ ဆ သေးခဲ့သည် — `polygon` မှ ပြန်တွက်ပေးသည် (`polygon` ကို မထိ · ဧရိယာ ၃ ကော်လံသာ)။
+* မ run မီ **database dump** ယူပါ (backup ဖိုင် ရှိသော်လည်း dump က ပိုလုံခြုံ)။
+
+## 8️⃣ QGIS အကွက်များ → စာရင်း မြေပုံ polygon
+
+```bash
+cd $APP/server
+npm run qgis:plots -- inspect --src=/path/to/qgis2web_export   # အကွက် စာရင်း
+npm run qgis:plots -- match --src=/path/to/qgis2web_export      # စာရင်း ↔ အကွက် တွဲချက် (dry-run)
+npm run qgis:plots -- apply --apply --src=/path/to/qgis2web_export
+```
+
+* QGIS/qgis2web export folder ကို server ပေါ် upload လုပ်ပြီးမှ run ပါ (`--src=` မပေးလျှင် `%TEMP%/qgis2web` ထဲက နောက်ဆုံး export ကို ရှာသည် — server ပေါ်တွင် မရှိသဖြင့် `--src=` လိုသည်)။
+* `--apply` သည် polygon ရှိပြီးသား row ကို **မထိ** (`--overwrite` ဖြင့်သာ ထိ) · backup `data/qgis-plot-apply-<ts>.json` → `npm run qgis:plots -- --restore=<file>`။
+
 * မြန်မာမူရင်း ကော်လံများကို **လုံးဝ မ UPDATE** — `i18n` JSONB သာ ရေးသည် (ဘာသာပြန် ဖျက်လျှင်လည် မြန်မာမူရင်း ရှိနေသည်)။
 * `--apply` သည် **idempotent** — ထပ် run လျှင် ဘာမှ မ ပြောင်း (ရှိပြီးသား ဘာသာပြန် မဖျက်)။
 * glossary ထဲ မရှိသေးသည့် စာသားများကို `--apply` မတိုင်မီ (dry-run တွင်) ပြသည် —

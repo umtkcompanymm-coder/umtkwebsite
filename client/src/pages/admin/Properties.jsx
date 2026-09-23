@@ -9,6 +9,7 @@ import { SkTableRows } from '../../components/Skeleton.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { TYPE_LABELS, STATUS_LABELS, PURPOSE_LABELS, STATUS_FILTER_OPTIONS, UNIT_LABELS, OPTION_DEFAULTS, mergeDropdowns, areaText, priceText, labelOptions } from '../../components/Labels.jsx';
+import { looksLikeLakh } from '../../lib/importHints.js';
 import {
   IconSearch, IconPlus, IconDownload, IconUpload, IconCompare, IconEdit, IconTrash, IconHome, IconEye, IconDoc, IconMail,
 } from '../../components/Icons.jsx';
@@ -103,7 +104,7 @@ const MAPPABLE_FIELDS = [
   { key: 'dim_length', label: 'အလျား ပေ (dim_length)' },
   { key: 'dim_width', label: 'အနံ ပေ (dim_width)' },
   { key: 'frontage_ft', label: 'မျက်နှာစာ ပေ (frontage_ft)' },
-  { key: 'price_per_sqft', label: '1 sqft ဈေး (price_per_sqft)' },
+  { key: 'price_per_sqft', label: '1 sqft ဈေး — ကျပ်/သိန်း (price_per_sqft)' },
   { key: 'latitude', label: 'လတ္တီကျု (latitude)' },
   { key: 'longitude', label: 'လောင်ဂျီကျု (longitude)' },
   { key: 'tags', label: 'Tags (tags)' },
@@ -174,7 +175,8 @@ const FIELD_ALIASES = {
   dim_length: ['dim_length', 'အလျား'],
   dim_width: ['dim_width', 'အနံ'],
   frontage_ft: ['frontage_ft', 'မျက်နှာစာ'],
-  price_per_sqft: ['price_per_sqft'],
+  // 1sqft ဈေး — ဇယားများတွင် '1Sft Rate' / '1 sqft ဈေး' ဟူ၍လည် ရေးတတ်သည် (တန်ဖိုးက သိန်း/ကျပ် — server က ဆုံးဖြတ်သည်)
+  price_per_sqft: ['price_per_sqft', '1Sft Rate', '1sft rate', '1 Sft Rate', '1 Sqft Rate', '1SftRate', '1 sqft ဈေး', '1sqft ဈေး', 'တစ်စတုရန်းပေ ဈေး'],
   latitude: ['latitude', 'Lat'],
   longitude: ['longitude', 'Lng', 'Lon'],
   tags: ['tags', 'Tags'],
@@ -1062,6 +1064,13 @@ export default function Properties() {
               </div>
             )}
 
+            {/* 💡 "ဈေးနှုန်း" ကော်လံက သိန်းဖြင့် ရေးထားပုံရလျှင် — မတင်သွင်းမီ ရှင်းလင်း ဖော်ပြသည်
+                (server က MMK · 1 သိန်းအောက် ဈေးနှုန်းကို သိန်းအဖြစ် ယူ၍ ×100,000 ပြောင်းသည်) */}
+            {!importMapping.price_lakh && looksLikeLakh(importPreview.sample, importMapping.price) && (
+              <div className="hint mb-3" role="status">
+                💡 {t('ဈေးနှုန်း ကော်လံထဲက တန်ဖိုးများသည် 1 သိန်း အောက် ဖြစ်နေသည် — သိန်းဖြင့် ရေးထားသည်ဟု ယူပြီး တင်သွင်းချိန် ကျပ် (×100,000) ပြောင်းပေးမည်')}
+              </div>
+            )}
             <div className="import-map-header">
               <div className="pct">
                 <span className="bold text-sm">{t('ကော်လံမြေပုံဆွဲမှု')}</span>
@@ -1110,6 +1119,11 @@ export default function Properties() {
                 ❌ {t('အမှား')}: <b>{(importResult.errors || []).length}</b>
               </span>
             </div>
+            {importResult.priceLakhRows > 0 && (
+              <div className="text-sm mt-1" style={{ color: 'var(--text-2)' }}>
+                💡 {t('ဈေးနှုန်းကို သိန်းအဖြစ် ဖတ်ပြီး ကျပ် ပြောင်းခဲ့သည် (×100,000)')} — <b>{importResult.priceLakhRows}</b>
+              </div>
+            )}
             {importResult.autoTitled > 0 && (
               <div className="text-sm mt-1" style={{ color: 'var(--brand-600)' }}>
                 ℹ️ {t('ခေါင်းစဉ် ဗလာဖြစ်နေသော')} {importResult.autoTitled} {t('ခုကို ဒေတာအရ အလိုအလျောက် ဖန်တီးပေးပါသည်')}

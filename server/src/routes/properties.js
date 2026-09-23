@@ -19,6 +19,8 @@ import { notifySavedSearchMatches } from '../lib/propertyAlerts.js';
 import { insertPropertyRow, codeAssignSql } from '../lib/propertyInsert.js';
 // 🌐 Data i18n — ဘာသာပြန် (title/description/address…) ကို i18n JSONB ထဲ သိမ်း (မြန်မာ မထိ)
 import { normalizeI18nInput } from '../lib/i18n.js';
+// 💰 Excel import — ဈေးနှုန်း (သိန်း/ကျပ်) နှင့် 1 စတုရန်းပေ ဈေး ဖြေရှင်းမှု (pure · test ရှိ)
+import { resolvePriceKyat, resolvePerSqft, perSqftOf } from '../lib/importMoney.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -457,6 +459,7 @@ router.post('/import', requirePerm('properties.import'), upload.single('file'), 
   const errors = [];
   const duplicates = []; // ထပ်နေလို့ မတင်ခဲ့သော row များ (result summary တွင် သီးခြား ပြမည်)
   let autoTitleCount = 0; // ခေါင်းစဉ် ဗလာဖြစ်၍ အလိုအလျောက် ဖန်တီးပေးခဲ့သော အရေအတွက်
+  let priceLakhRows = 0; // "ဈေးနှုန်း" ကော်လံကို သိန်းအဖြစ် ဖတ်ပြီး ကျပ် ပြောင်းခဲ့သော row အရေအတွက်
   const prefix = await getCodePrefix();
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
@@ -526,13 +529,22 @@ router.post('/import', requirePerm('properties.import'), upload.single('file'), 
     };
     const currency = (String(pick('currency', ['currency', 'ငွေကြေး']) || 'MMK').toUpperCase()) || 'MMK';
     // ကြေးနှုန်း · ဧရိယာ · ယူနစ် — 1 စတုရန်းပေ ဈေး auto တွက်ရန် အရင် ဆွဲထုတ်သည်
-    const price = importPrice(pick, currency);
+    // 🆕 "ဈေးနှုန်း" ကော်လံသည် သိန်းဖြင့် ရေးထားလျှင် (MMK · 1 သိန်းအောက်) — မှတ်မိပြီး
+    // ကျပ် (×100,000) ပြောင်းသည် ⇒ 1sqft ဈေး မှန်ကန်စွာ တွက်နိုင်သည် (lib/importMoney.js)
+    const priceRes = importPrice(pick, currency);
+    const price = priceRes.price;
+    if (priceRes.lakhDetected) priceLakhRows++;
     const areaValue = pickNum('area_value', ['area_value', 'ဧရိယာ']);
     // ယူနစ်ကို canonical (acres/sqft/sqm/perches) သို့ ပြောင်း — Excel တွင် 'စတုရန်းပေ' ရေးထားလည် ကိုက်သည်
     const areaUnit = mapUnit(pick('area_unit', ['area_unit', 'ယူနစ်'])) || 'acres';
     // 🆕 Excel တွင် 1sqft ဈေး ကော်လံ မပါ/ဗလာဖြစ်လျှင် ဈေး ÷ ဧရိယာ ဖြင့် အလိုအလျောက် တွက်သည်
     // (ယခင် — import လုပ်ပြီးလျှင် ဤအကွက် ဗလာကျန်ခဲ့သဖြင့် ဖောင်တွင် ယူနစ်/ဈေး ပြန်ရွေးမှ ပေါ်လာသည်)
-    const pricePerSqft = pickNum('price_per_sqft', ['price_per_sqft']) ?? perSqftOf(price, areaValue, areaUnit);
+    // ကော်လံ ပါလျှင် — ကျပ်/သိန်း ကွာဟမှုကို resolvePerSqft က ဖြေရှင်းသည် (0.94 သိန်း → 94,000 ကျပ်)
+    const pricePerSqft = resolvePerSqft({
+      explicit: pick('price_per_sqft', PER_SQFT_ALIASES),
+      computed: perSqftOf(price, areaValue, areaUnit, mapUnit),
+      currency,
+    });
     const body = {
       title,
       code: pick('code', ['code', 'ကုဒ်']),
@@ -638,7 +650,7 @@ router.post('/import', requirePerm('properties.import'), upload.single('file'), 
     }
   }
   await logActivity(req.user, 'import_properties', 'property', null, { created: created.length, duplicates: duplicates.length, errors: errors.length, autoTitled: autoTitleCount });
-  res.json({ ok: true, created: created.length, duplicates, duplicatesCount: duplicates.length, errors, autoTitled: autoTitleCount });
+  res.json({ ok: true, created: created.length, duplicates, duplicatesCount: duplicates.length, errors, autoTitled: autoTitleCount, priceLakhRows });
 });
 
 // ---------------- EXPORT ----------------
@@ -800,7 +812,7 @@ router.get('/template', requirePerm('properties.import'), async (req, res) => {
     ['type', 'အမျိုးအစား: house / land / condo / farm / shop / office', 'house'],
     ['status', 'အခြေအနေ: available / sold / rented / withdrawn', 'available'],
     ['purpose', 'ရည်ရွယ်ချက်: sale / rent / both', 'sale'],
-    ['price', 'ဈေးနှုန်း (ကျပ်)', '500000000'],
+    ['price', 'ဈေးနှုန်း (ကျပ်) — သိန်းဖြင့် ရေးထားလျှင် (1 သိန်း = 100,000 အောက်) အလိုအလျောက် ×100,000 ပြောင်းပေးသည်', '500000000'],
     ['price_lakh', 'ဈေးနှုန်း (သိန်း) — ဤကော်လံဖြည့်ပါက price ကို မဖြည့်ပါနှင့်။ သိန်း 1500 = ကျပ် 150,000,000', '5000'],
     ['rent_price', 'ငှားဈေး', '1500000'],
     ['currency', 'ငွေကြေး: MMK / USD / THB / SGD', 'MMK'],
@@ -828,7 +840,7 @@ router.get('/template', requirePerm('properties.import'), async (req, res) => {
     ['dim_length', 'အလျား (ပေ)', '40'],
     ['dim_width', 'အနံ (ပေ)', '60'],
     ['frontage_ft', 'မျက်နှာစာ ပေအကျယ်', '40'],
-    ['price_per_sqft', '1 sqft ဈေးနှုန်း — မထည့်ပါက ဈေးနှုန်း ÷ ဧရိယာဖြင့် အလိုအလျောက် တွက်ပေးသည်', '250000'],
+    ['price_per_sqft', '1 sqft ဈေးနှုန်း (ကျပ် · သိန်းဖြင့်လည် ရသည် — ဈေး ÷ ဧရိယာ နှင့် နှိုင်းယှဉ်ပြီး ဆုံးဖြတ်သည်) — မထည့်ပါက ဈေးနှုန်း ÷ ဧရိယာဖြင့် အလိုအလျောက် တွက်ပေးသည်', '250000'],
     ['latitude', 'လတ္တီကျု', '16.77'],
     ['longitude', 'လောင်ဂျီကျု', '96.16'],
     ['tags', 'Tags (ကော်မာ ခြား)', 'ထောင့်ကွက်, ကားပါကင်'],
@@ -1410,11 +1422,11 @@ function numOrNull(v) {
 // သိန်း 1 = ကျပ် 100,000 — ဥပမာ price_lakh=1500 → price=150,000,000 (MMK)
 // USD/THB/SGD ကဲ့သို့ ငွေကြေးများအတွက်မူ တန်ဖိုးအတိုင်း သိမ်းသည် (PropertyForm နှင့် ကိုက်ညီ)
 function importPrice(pick, currency) {
-  const lakh = numOrNull(pick('price_lakh', ['price_lakh', 'ဈေးနှုန်း(သိန်း)']));
-  if (lakh !== null) {
-    return (currency === 'MMK' || currency === '') ? lakh * 100000 : lakh;
-  }
-  return numOrNull(pick('price', ['price', 'ဈေးနှုန်း']));
+  return resolvePriceKyat({
+    price: pick('price', ['price', 'ဈေးနှုန်း']),
+    priceLakh: pick('price_lakh', ['price_lakh', 'ဈေးနှုန်း(သိန်း)']),
+    currency,
+  });
 }
 function mapType(t) {
   const s = String(t).toLowerCase();
@@ -1464,21 +1476,13 @@ function mapUnit(u) {
   }
   return raw;
 }
-// 1 စတုရန်းပေ = မည်မျှ sqft — (1 sqft ဈေး တွက်ရန်)
-const SQFT_PER_UNIT = { sqft: 1, acres: 43560, sqm: 10.7639, perches: 272.25, hectares: 107639 };
-// 1 စတုရန်းပေ ဈေး = ဈေး ÷ (ဧရိယာ × factor) — ဖောင် (PropertyForm.autoPerSqft) နှင့်
-// Social Post Import (lib/socialImport.js) တို့နှင့် တူညီသော တွက်နည်း။
-// ယူနစ် မသိ/ဧရိယာ ဗလာ/ဈေး ဗလာ ဖြစ်လျှင် null (မှားသော ကိန်း မထည့်စေရ)
-function perSqftOf(price, areaValue, areaUnit) {
-  const p = numOrNull(price);
-  const a = numOrNull(areaValue);
-  if (p === null || a === null || p <= 0 || a <= 0) return null;
-  // ယူနစ် မထည့်ထားလျှင် ဖောင်၏ default အတိုင်း acres (ဧက) ဟု ယူသည်
-  const unit = String(areaUnit || 'acres').toLowerCase();
-  const factor = SQFT_PER_UNIT[unit] || SQFT_PER_UNIT[mapUnit(areaUnit)];
-  if (!factor) return null;
-  return Math.round(p / (a * factor));
-}
+// 1 စတုရန်းပေ ဈေး ကော်လံ အမည်မျိုးစုံ — Admin mapping တွင် မရွေးထားလျှင် auto-detect
+// (ဤ ဇယားများတွင် '1Sft Rate' သည် မြန်မာ့အလေ့အကျင့်အတိုင်း **သိန်း** ဖြင့် ရေးထားတတ်သည် —
+//  resolvePerSqft က ဈေး ÷ ဧရိယာ နှင့် နှိုင်းယှဉ်ပြီး ကျပ်/သိန်း ဆုံးဖြတ်သည်)
+const PER_SQFT_ALIASES = [
+  'price_per_sqft', '1Sft Rate', '1sft rate', '1 Sft Rate', '1 Sqft Rate', '1sqft rate',
+  '1SftRate', '1 sqft ဈေး', '1sqft ဈေး', '1 စတုရန်းပေ ဈေး', 'တစ်စတုရန်းပေ ဈေး',
+];
 // ရည်ရွယ်ချက်အတွက် မြန်မာလို ခေါင်းစဉ်တိုတို — auto-title ဖန်တီးရာတွင် သုံးသည်
 function purposeLabel(s) {
   const v = String(s || '').toLowerCase();

@@ -146,6 +146,9 @@ upsert_env PORT "3001"
 upsert_env JWT_SECRET "$(openssl rand -hex 48)"
 upsert_env TRUST_PROXY "true"
 upsert_env MAX_UPLOAD_MB "200"
+# 📄 စာရွက်စာတမ်း (PDF) cap — 100MB အထက် Admin တင်နိုင်ရန် 200 ထားသည် ·
+# ယခင် setup များက `MAX_DOC_MB=50` ကျန်ခဲ့လျှင် ">50MB PDF" error ဆက်တက်နေမည် — ဤ upsert က ပြင်ပေးသည်
+upsert_env MAX_DOC_MB "200"
 if [[ -n "$DOMAIN" ]]; then
   upsert_env SITE_URL "https://${DOMAIN}"
   upsert_env SITE_URLS "https://www.${DOMAIN}"

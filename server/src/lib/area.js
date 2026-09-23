@@ -1,20 +1,30 @@
 // Spherical polygon area calculation (same method as Turf.js / Google Maps)
 // Returns area in square meters. Works for GeoJSON rings or [lat,lng] arrays.
+//
+// ⚠️ 2026-09-23 — အရင် ကုဒ်သည် x/y ကို လွဲ၍ (x = latitude · y = longitude) တွက်ခဲ့သဖြင့်
+// ဧရိယာသည် **~၉ ဆ သေး** ထွက်ခဲ့သည် (QGIS အကွက် ၁၁၈.၆ m² → ၁၃.၅ m² အဖြစ် မှတ်)။
+// ထို တန်ဖိုးကို `properties.polygon_area_acres/sqft/sqm` ထဲ သိမ်းသဖြင့် စာရင်း/
+// MarketWatch/PDF တို့တွင် ဧရိယာ မှားပြခဲ့သည် (မြေပုံ popup က client turf ဖြစ်၍ မှန်ခဲ့သည် —
+// နှစ်ဘက် ကွာနေခြင်းကို ဖမ်းမိသည်မှာ `test/area.test.js` ဖြစ်သည်)။
+//
+// Turf.js နှင့် တူညီရမည် — x = **longitude** (rad) · y = **latitude** (rad)
+// (GeoJSON ၏ [lng, lat] အစီအစဉ်အတိုင်း)။
 
 const EARTH_RADIUS_M = 6378137; // WGS84 equatorial radius
+const rad = (deg) => (deg * Math.PI) / 180;
 
+/** @param {Array<[number,number]>} coords ring — [lng, lat] အစီအစဉ် */
 function ringAreaM2(coords) {
-  // coords: array of [lng, lat] or [lat, lng]? We normalize to [lng, lat] inside.
   let area = 0;
   const n = coords.length;
   if (n < 3) return 0;
   for (let i = 0; i < n; i++) {
     const p1 = coords[i];
     const p2 = coords[(i + 1) % n];
-    const x1 = (p1[1] * Math.PI) / 180;
-    const y1 = (p1[0] * Math.PI) / 180;
-    const x2 = (p2[1] * Math.PI) / 180;
-    const y2 = (p2[0] * Math.PI) / 180;
+    const x1 = rad(p1[0]); // lng
+    const y1 = rad(p1[1]); // lat
+    const x2 = rad(p2[0]);
+    const y2 = rad(p2[1]);
     area += (x2 - x1) * (2 + Math.sin(y1) + Math.sin(y2));
   }
   return (area * EARTH_RADIUS_M * EARTH_RADIUS_M) / 2;

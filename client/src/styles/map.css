@@ -222,6 +222,97 @@
 /* လက်ရှိ zoom အဆင့် — ထင်ရှားသည် */
 .map-boundary-legend .ml-item.active { font-weight: 700; }
 .map-boundary-legend .ml-item.active .ml-label { color: var(--text, #0f172a); }
+/* ---- QGIS အကွက် (plot) များ — ခလုတ်က နယ်နိမိတ်/အိမ်အမှတ် ခလုတ်များ အပေါ်တွင် ---- */
+.map-plots-wrap {
+  position: absolute;
+  bottom: 122px;
+  right: 10px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+/* အကွက် အရေအတွက် (မဖွင့်မီ အကြိုသိရန်) */
+.map-plots-hint {
+  background: rgba(15, 23, 42, 0.72);
+  color: #fff;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: calc(10px * var(--font-scale));
+  font-weight: 700;
+}
+.map-plots-err {
+  max-width: 190px;
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: calc(11px * var(--font-scale));
+  line-height: 1.35;
+}
+/* အကွက် polygon (Leaflet SVG path) — အရောင်/အထူ အားလုံး QGIS style မှ inline လာသည်
+   (CSS ဖြင့် အရောင် မသတ်မှတ်ရ — presentation attribute ကို CSS က လွှမ်းမိုးသွားမည်) */
+.plot-parcel,
+.plot-area {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  cursor: pointer;
+}
+.plot-parcel:hover { stroke-width: 2.5 !important; }
+/* QGIS label (permanent tooltip) — အရောင်/font/halo ကို component က inline သတ်မှတ်သည် */
+.plot-label {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+  font-family: 'Open Sans', 'Noto Sans Myanmar', sans-serif;
+  white-space: nowrap;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+.plot-label::before { display: none; } /* Leaflet ၏ မြှား (ကွက်လေး) မလိုပါ */
+.plot-label-area { font-weight: 800; }
+.dark-mode .map-plots-hint { background: rgba(226, 232, 240, 0.22); }
+.dark-mode .map-plots-err { background: #3f1d24; color: #fca5a5; border-color: #7f1d1d; }
+/* QGIS layer list ကဲ့သို့ အရောင် အတိုက်အခံ စာရင်း */
+.map-plots-legend {
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid var(--border-2, #cbd5e1);
+  border-radius: 9px;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.18);
+  padding: 6px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 230px;
+}
+.map-plots-legend .mpl-row { display: flex; align-items: center; gap: 6px; }
+.map-plots-legend .mpl-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  border: 1px solid rgba(15, 23, 42, 0.35);
+  flex: none;
+}
+.map-plots-legend .mpl-text {
+  font-size: calc(11px * var(--font-scale));
+  color: var(--text, #0f172a);
+  line-height: 1.4;
+}
+.map-plots-legend .mpl-count {
+  margin-left: auto;
+  font-size: calc(10px * var(--font-scale));
+  font-weight: 700;
+  color: var(--text-3, #64748b);
+}
+.dark-mode .map-plots-legend { background: rgba(15, 23, 42, 0.94); border-color: var(--border-2); }
+.dark-mode .map-plots-legend .mpl-text { color: var(--text); }
+/* fullscreen တွင် layer toggle က အပေါ်သို့ ရွှေ့သဖြင့် အောက်ဘက် ခလုတ်များ မပြောင်း */
+.map-box.full .map-plots-wrap { bottom: 122px; }
+
 /* အိမ်/အကွက်အမှတ် (OSM house numbers) — နယ်နိမိတ်ခလုတ် အောက်တွင် */
 .map-houseno-wrap {
   position: absolute;

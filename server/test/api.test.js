@@ -459,7 +459,7 @@ describe('Security — upload magic-byte verification', () => {
     assert.match(String(res3.body.error), /စာရွက်စာတမ်း/);
   });
 
-  it('📄 document 100–200MB — staff/admin လက်ခံ · agent (Portal) 400', () => {
+  it('📄 document 100–200MB — Internal (admin/manager/staff) လက်ခံ · agent/customer 400', () => {
     const MB = 1024 * 1024;
     const mkRes = () => {
       const res = { statusCode: 0, body: null };
@@ -468,7 +468,7 @@ describe('Security — upload magic-byte verification', () => {
       return res;
     };
     const mkPdf = (size) => [{ size, mimetype: 'application/pdf', originalname: 'big.pdf', path: '' }];
-    // 100MB အထက် — staff (req.user.role='admin') → next()
+    // 100MB အထက် — admin (req.user.role='admin') → next()
     const res1 = mkRes();
     let called = false;
     verifyUploadSize({ body: { kind: 'document' }, files: mkPdf(150 * MB), file: null, user: { role: 'admin' } }, res1, () => { called = true; });
@@ -479,13 +479,28 @@ describe('Security — upload magic-byte verification', () => {
     let called2 = false;
     verifyUploadSize({ body: { kind: 'document' }, files: mkPdf(150 * MB), file: null, user: { role: 'agent' } }, res2, () => { called2 = true; });
     assert.equal(res2.statusCode, 400, 'agent must not upload 100MB+ documents');
-    assert.match(String(res2.body.error), /Portal/);
+    assert.match(String(res2.body.error), /Admin\/Staff/);
     assert.equal(called2, false);
-    // req.user မရှိ (avatar route ကဲ့သို့ requireAuth အပြီး) — staff အနေနဲ့ လက်ခံ (backward-safe default)
+    // manager/staff လည် လက်ခံ (Internal ဝန်ထမ်းများ)
+    for (const role of ['manager', 'staff']) {
+      let ok = false;
+      verifyUploadSize({ body: { kind: 'document' }, files: mkPdf(150 * MB), file: null, user: { role } }, mkRes(), () => { ok = true; });
+      assert.equal(ok, true, `${role} may upload 100MB+ documents`);
+    }
+    // Customer (ဝယ်သူ/ငှားသူ) နှင့် viewer — 100MB အထက် မရ (self-registered အကောင့်ဖြင့် disk ဖြည့်နိုင်မှု ကာကွယ်)
+    for (const role of ['customer', 'viewer', 'agent', '']) {
+      const resX = mkRes();
+      let ok = false;
+      verifyUploadSize({ body: { kind: 'document' }, files: mkPdf(150 * MB), file: null, user: { role } }, resX, () => { ok = true; });
+      assert.equal(resX.statusCode, 400, `${role || '(none)'} must not upload 100MB+ documents`);
+      assert.equal(ok, false);
+    }
+    // req.user မရှိလျှင်လည် 400 — fail-closed (auth မပါသည့် route အသစ် ပေါ်လာလျှင် ကာကွယ်ရန်)
     const res3 = mkRes();
     let called3 = false;
     verifyUploadSize({ body: { kind: 'document' }, files: mkPdf(150 * MB), file: null }, res3, () => { called3 = true; });
-    assert.equal(called3, true, 'unknown role treated as staff (default allow)');
+    assert.equal(res3.statusCode, 400, 'no user → 100MB+ document rejected (fail-closed)');
+    assert.equal(called3, false);
   });
 
   it('API: HTML disguised as PNG upload → 400', async () => {
@@ -670,6 +685,51 @@ describe('Excel — export/import round-trip (exceljs)', () => {
     const c = find('Per-sqft explicit');
     assert.ok(c, 'imported explicit row not found');
     assert.equal(Number(c.price_per_sqft), 999999, 'explicit price_per_sqft must win');
+  });
+
+  it('import — ဇယားက "ဈေးနှုန်း" ကို သိန်းဖြင့် ရေးထားလျှင် ကျပ် ပြောင်းပြီး 1sqft ဈေး တွက်သည်', async () => {
+    // အသုံးပြုသူ တင်ပြခဲ့သော ဇယား၏ ပုံစံ — 'ဈေးနှုန်း' = 2,250 (သိန်း) · '1Sft Rate' = 0.94 (သိန်း)
+    // ယခင် — ဈေးကို ကျပ် ဟု ယူသဖြင့် 1sqft ဈေး "0.00 သိန်း" ဖြစ်ခဲ့သည်
+    const xl = await xlsxBuffer({
+      sheets: [{
+        name: 'Properties',
+        rows: [
+          { 'ခေါင်းစဉ်': 'Sheet lakh price', 'ဈေးနှုန်း': 2250, 'ဧရိယာ': 2400, 'ယူနစ်': 'စတုရန်းပေ', '1Sft Rate': 0.94, 'မြို့နယ်': 'ဒဂုံဆိပ်ကမ်း', 'တိုင်း': 'ရန်ကုန်', currency: 'MMK' },
+          // ကျပ် ဖြင့် ရေးထားသော ဇယား — မထိရ (1sqft ဈေး 145,833 ကျပ်)
+          { 'ခေါင်းစဉ်': 'Sheet kyat price', 'ဈေးနှုန်း': 350000000, 'ဧရိယာ': 2400, 'ယူနစ်': 'စတုရန်းပေ', '1Sft Rate': 145833, 'မြို့နယ်': 'မြောက်ဒဂုံ', 'တိုင်း': 'ရန်ကုန်', currency: 'MMK' },
+          // 1sqft ဈေး ကော်လံ ဗလာ → ဈေး ÷ ဧရိယာ
+          { 'ခေါင်းစဉ်': 'Sheet no rate', 'ဈေးနှုန်း': 120000000, 'ဧရိယာ': 2000, 'ယူနစ်': 'စတုရန်းပေ', '1Sft Rate': '', 'မြို့နယ်': 'မရမ်းကုန်း', 'တိုင်း': 'ရန်ကုန်', currency: 'MMK' },
+        ],
+      }],
+    });
+    const form = new FormData();
+    form.append('file', new Blob([xl], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'myanmar-sheet.xlsx');
+    const imp = await request(port, '/api/properties/import', { method: 'POST', cookie: adminCookie, form });
+    assert.equal(imp.status, 200);
+    assert.equal(imp.body.created, 3, `all rows imported — ${JSON.stringify(imp.body)}`);
+    // Transparency — သိန်းအဖြစ် ဖတ်ခဲ့သည့် row အရေအတွက် ဖော်ပြရမည် (တိတ်တဆိတ် မဟုတ်)
+    assert.equal(imp.body.priceLakhRows, 1, 'သိန်းဖြင့် ရေးထားသော row ၁ ခုသာ');
+
+    const list = await request(port, '/api/properties?q=Sheet', { cookie: adminCookie });
+    const find = (title) => list.body.items.find((p) => p.title === title);
+
+    // သိန်း 2,250 = ကျပ် 225,000,000 · 1sqft ဈေး = 0.94 သိန်း = 94,000 ကျပ်
+    const a = find('Sheet lakh price');
+    assert.ok(a, 'imported lakh row not found');
+    assert.equal(Number(a.price), 225000000, '2,250 သိန်း → ကျပ် 225,000,000');
+    assert.equal(a.area_unit, 'sqft');
+    assert.equal(Number(a.price_per_sqft), 94000, '0.94 သိန်း → 94,000 ကျပ်/sqft (ကျပ် 0.94 မဟုတ်ရ)');
+
+    // ကျပ် ဇယား — ဈေးလည် 1sqft ဈေးလည် မထိရ
+    const b = find('Sheet kyat price');
+    assert.ok(b, 'imported kyat row not found');
+    assert.equal(Number(b.price), 350000000, 'ကျပ် ဈေးနှုန်း မပြောင်းရ');
+    assert.equal(Number(b.price_per_sqft), 145833, 'ကျပ် ဖြင့် ရေးထားသော 1sqft ဈေး အတိအကျ');
+
+    // ကော်လံ ဗလာ → ဈေး (120,000,000) ÷ ဧရိယာ (2,000) = 60,000
+    const c = find('Sheet no rate');
+    assert.ok(c, 'imported no-rate row not found');
+    assert.equal(Number(c.price_per_sqft), 60000, 'ကော်လံ မပါလျှင် ဈေး ÷ ဧရိယာ');
   });
 
   it('import HTML disguised as .xlsx → 400 (magic-byte)', async () => {

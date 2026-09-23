@@ -603,8 +603,12 @@ if (fs.existsSync(CLIENT_DIST)) {
   app.use(express.static(CLIENT_DIST, {
     maxAge: '7d',
     // index.html + sw.js ကို cache မလုပ်ရန် — deploy အသစ်မှာ ချက်ချင်း သက်ရောက်ရန်
+    // `/plots/` (QGIS အကွက် data) လည်း ထို့အတူ — `npm run plots:import` ဖြင့် ပြန်သွင်းတိုင်း
+    // အဟောင်း အကွက်များ ၇ ရက် ဆက်ပြနေမည် မဟုတ်စေရ (client က ?v=<hash> ဖြင့်လည်း ကာထားသည်)
     setHeaders: (res, filePath) => {
+      const p = filePath.replace(/\\/g, '/');
       if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) res.setHeader('Cache-Control', 'no-cache');
+      else if (p.includes('/plots/')) res.setHeader('Cache-Control', 'no-cache');
     },
   }));
   app.get(/^\/(?!api\/|uploads\/).*/, async (req, res, next) => {

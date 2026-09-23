@@ -34,6 +34,11 @@ const BOT_EMOJI = `<span class="ai-chat-fab-emoji" aria-hidden="true">🤖</span
 export const NAV_FAV = `<a title="သိမ်းထားသော စာရင်းများ" class="nav-fav" href="/favorites">${HEART_SVG}</a>`;
 export const MOBILE_FAV = `<a class="" href="/favorites">${HEART_SVG} <!-- -->သိမ်းထားသော စာရင်းများ</a>`;
 export const MOBILE_LANG_LABEL = `<span class="mobile-lang-label">${GLOBE_SVG} <!-- -->ဘာသာစကား</span>`;
+// ဘာသာစကား dropdown (LangSwitch) ၏ **ပိတ်ထား** ပုံစံ — SiteLayout က ဤ markup ကို ပထမ render တွင်
+// ထုတ်သဖြင့် byte ကိုက်ရမည် (homeShellParity.test.js က စစ်သည်)။ ဖွင့်ထားသည့် စာရင်းကို client က
+// state ဖြင့် ထည့်သဖြင့် shell တွင် မ ပါဝင်။
+// ⚠️ LANGS စာရင်း (client/src/context/LangContext.jsx) မှ ပထမဆုံး = default 'my' — label 'မြန်မာ'
+export const langSwitch = (cls) => `<div class="lang-switch ${cls}"><button type="button" class="lang-switch-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="ဘာသာစကား" title="ဘာသာစကား">မြန်မာ<span class="lang-switch-caret" aria-hidden="true">▾</span></button></div>`;
 export const PORTAL_LINK = `<a href="/login">${AGENT_SVG} ကုမ္ပဏီ/အကျိုးဆောင် Portal</a>`;
 export const ADMIN_LINK = `<a class="foot-admin" href="/login">${SETTINGS_SVG} Admin</a>`;
 export const LANG_H2 = `<h2>${GLOBE_SVG} <!-- -->Language</h2>`;
@@ -106,7 +111,7 @@ const nav = (s, dark) => `<nav class="site-nav"><div class="site-nav-inner">` +
   themeTopbarBtn(dark) +
   `<button type="button" class="site-menu-btn " aria-label="မီနူး" aria-expanded="false">${MENU_SVG}</button>` +
   `</div>` +
-  `<div class="site-mobile-menu "><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/wanted">ဝယ်လိုသည့် စာရင်း</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/about">အကြောင်း</a><a class="" href="/loan-calculator">ချေးငွေ/အရစ်ကျ တွက်စက်</a>${MOBILE_FAV}<a class="admin-link" title="ဝင်ရန် (သို့) အကောင့်ဖွင့်ရန်" href="/login">${USER_SVG} <!-- -->ဝင်ရန်</a><div class="mobile-lang">${MOBILE_LANG_LABEL}<div class="mobile-lang-toggle" role="group" aria-label="ဘာသာစကား"><button type="button" class="on" aria-pressed="true">မြန်မာ</button><button type="button" class="" aria-pressed="false">English</button><button type="button" class="" aria-pressed="false">中文</button></div></div></div>` +
+  `<div class="site-mobile-menu "><a aria-current="page" class="active" href="/">ပင်မ</a><a class="" href="/properties">အိမ်ခြံမြေများ</a><a class="" href="/wanted">ဝယ်လိုသည့် စာရင်း</a><a class="" href="/knowledge">အသိပညာ</a><a class="" href="/about">အကြောင်း</a><a class="" href="/loan-calculator">ချေးငွေ/အရစ်ကျ တွက်စက်</a>${MOBILE_FAV}<a class="admin-link" title="ဝင်ရန် (သို့) အကောင့်ဖွင့်ရန်" href="/login">${USER_SVG} <!-- -->ဝင်ရန်</a><div class="mobile-lang">${MOBILE_LANG_LABEL}${langSwitch('lang-switch-menu-v')}</div></div>` +
   `</nav>`;
 
 // Footer — SiteLayout.jsx အတိုင်း: trust strip + site-foot-inner ၄ ကော်လံ + copy
@@ -168,7 +173,7 @@ const footer = (s, year) => {
     '</div>' +
     '<div>' +
     LANG_H2 +
-    '<div class="lang-seg" role="group" aria-label="ဘာသာစကား"><button type="button" class="on" aria-pressed="true">မြန်မာ</button><button type="button" class="" aria-pressed="false">English</button><button type="button" class="" aria-pressed="false">中文</button></div>' +
+    langSwitch('lang-switch-footer') +
     '</div>' +
     '<div>' +
     '<h2>ဆက်သွယ်ရန်</h2>' +

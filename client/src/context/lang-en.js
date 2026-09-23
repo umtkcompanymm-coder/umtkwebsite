@@ -845,6 +845,9 @@ const EN = {
   'မျက်နှာစာ ပေအကျယ်': 'Frontage width (ft)',
   '1 စတုရန်းပေ ဈေးနှုန်း': 'Price per sqft',
   'ဈေးနှုန်းနှင့် ဧရိယာ ထည့်ပြီးပါက အလိုအလျောက် တွက်ပေးမည် (ဈေး ÷ စတုရန်းပေ) — ကိုယ်တိုင်လည်း ပြန်ပြင်နိုင်သည်': 'Auto-calculated from price and area (price ÷ sqft) — you can override it',
+  // Excel import — "ဈေးနှုန်း" ကို သိန်းဖြင့် ရေးထားသည့် ဇယားများအတွက် ရှင်းလင်းချက်
+  'ဈေးနှုန်း ကော်လံထဲက တန်ဖိုးများသည် 1 သိန်း အောက် ဖြစ်နေသည် — သိန်းဖြင့် ရေးထားသည်ဟု ယူပြီး တင်သွင်းချိန် ကျပ် (×100,000) ပြောင်းပေးမည်': 'The price column values are below 1 Lakh — they will be treated as Lakh and converted to kyat (×100,000) on import',
+  'ဈေးနှုန်းကို သိန်းအဖြစ် ဖတ်ပြီး ကျပ် ပြောင်းခဲ့သည် (×100,000)': 'Price was read as Lakh and converted to kyat (×100,000)',
   'ဤ အိမ်ခြံမြေကို ဖျက်မှာ သေချာပါသလား?\nမှတ်တမ်းအားလုံး ပါဖျက်မည်။': 'Are you sure you want to delete this property?\nAll its records will be deleted too.',
   'ဖိုင် ဖျက်မည်': 'Delete file',
   'ကို ဖျက်မည်လား?': '— delete it?',
@@ -2714,6 +2717,9 @@ const EN = {
   'OSM မှ အိမ်/အကွက်အမှတ်များ အားလုံး ဖွင့်/ပိတ်ရန်': 'Toggle all house / plot numbers from OSM',
   'အကွက်အမှတ်များ': 'Plot numbers',
   'အကွက်အမှတ်': 'Plot number',
+  'အကွက်': 'Plots',
+  'အကွက်များ ဖွင့်/ပိတ်ရန်': 'Show/hide plots',
+  'အကွက်များ ရယူ၍ မရပါ': 'Could not load plots',
   'Parser သေချာမှု': 'Parser confidence',
   'မီဒီယာ ကြည့်ရှုရန်': 'View media',
   'ပိတ်ရန် (Esc)': 'Close (Esc)',
@@ -3237,5 +3243,6 @@ const EN = {
   'ခု သည် 100MB ကျော်လွန်နေပါသည်': 'file(s) exceed 100MB',
   'တင်ရန် အချိန် ကြာနိုင်ပြီး server အပေါ် ဝန်ထည့်သည် — ဆက်လုပ်မည်လား?': 'Uploading may take a while and adds load to the server — continue?',
   'စာရွက်စာတမ်း အရွယ်အစား 100MB ကျော်လွန်နေပါသည် — Portal အကောင့်ဖြင့် 100MB အတွင်းသာ တင်နိုင်ပါသည်': 'Document exceeds 100MB — Portal accounts can only upload up to 100MB',
+  'ဤအကောင့်ဖြင့် 100MB အထက် စာရွက်စာတမ်း တင်၍ မရပါ — Admin/Staff ထံ ဆက်သွယ်ပါ': 'This account cannot upload documents above 100MB — please contact an Admin/Staff member',
 };
 export default EN;

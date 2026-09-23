@@ -1,0 +1,78 @@
+{
+  "version": 2,
+  "sets": [
+    {
+      "id": "dagon-seikkan",
+      "kind": "plot",
+      "label": "ဒဂုံဆိပ်ကမ်း (၅၉) ရပ်ကွက် အကွက်များ",
+      "file": "dagon-seikkan.geojson",
+      "count": 386,
+      "bbox": [
+        16.835236,
+        96.252071,
+        16.840206,
+        96.256258
+      ],
+      "labelField": "Plot_No",
+      "sampleLabel": "773",
+      "minZoom": 17,
+      "maxZoom": null,
+      "visible": true,
+      "style": {
+        "fill": "rgba(15,225,0,0.807843137254902)",
+        "stroke": "rgba(27,197,27,1.0)",
+        "weight": 0.988,
+        "labelFont": "13.0px \\'Open Sans\\', sans-serif",
+        "labelColor": "#323232",
+        "haloColor": "#fafafa",
+        "haloWidth": 3,
+        "offsetX": 0,
+        "offsetY": 0,
+        "textAlign": "center"
+      },
+      "source": {
+        "file": "DagonSeikkangrid_1.js",
+        "export": "qgis2web_2026_09_23-12_56_26_566791"
+      },
+      "importedAt": "2026-09-23T06:53:53.393Z",
+      "hash": "4fd9c2b4fa"
+    },
+    {
+      "id": "dagon-seikkan-area",
+      "kind": "area",
+      "label": "Wards",
+      "file": "dagon-seikkan-area.geojson",
+      "count": 1,
+      "bbox": [
+        16.835221,
+        96.24983,
+        16.842732,
+        96.256806
+      ],
+      "labelField": "Ward",
+      "sampleLabel": "59 Ward",
+      "minZoom": 3,
+      "maxZoom": 16,
+      "visible": true,
+      "style": {
+        "fill": "rgba(27,155,255,0.6666666666666666)",
+        "stroke": "rgba(25,25,183,1.0)",
+        "weight": 0.988,
+        "labelFont": "130.0px \\'Cambria\\', sans-serif",
+        "labelColor": "#0091ca",
+        "haloColor": "#ffffff",
+        "haloWidth": 3,
+        "offsetX": 8,
+        "offsetY": 3,
+        "textAlign": "left"
+      },
+      "source": {
+        "file": "Wards_2.js",
+        "export": "qgis2web_2026_09_23-12_56_26_566791"
+      },
+      "importedAt": "2026-09-23T06:53:53.398Z",
+      "hash": "788b97ebd3"
+    }
+  ],
+  "updatedAt": "2026-09-23T06:53:53.399Z"
+}

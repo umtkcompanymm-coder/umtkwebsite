@@ -97,10 +97,14 @@ export const UPLOAD_CAPS = {
 
 // 📄 PDF/စာရွက်စာတမ်း အကြီးအငယ် မူဝါဒ —
 // · document cap = global MAX_UPLOAD_MB (200MB) — PDF အကြီးများ ဖုံးရန် (အရင် 50MB)
-// · 100MB အထက် — staff/admin (agent မဟုတ်သူ) သာ တင်ခွင့် · agent (Portal) က 100MB အတွင်းသာ
+// · 100MB အထက် — Internal ဝန်ထမ်း (admin/manager/staff) သာ · Portal (agent) · Customer က 100MB အတွင်းသာ
 // · 100MB+ ကို client က confirm dialog ဖြင့် အတည်ပြုပြီးမှ တင်သည်
 const OVERSIZE_DOC_MB = 100;
 export const OVERSIZE_DOC_BYTES = OVERSIZE_DOC_MB * MB;
+// 📄 100MB အထက် စာရွက်စာတမ်း တင်ခွင့်ရှိသူ — **Internal ဝန်ထမ်း (admin/manager/staff) သာ**
+// Portal (agent) · Customer (ဝယ်သူ/ငှားသူ) · viewer — 100MB အတွင်းသာ (self-registered အကောင့်ဖြင့်
+// disk ကို 200MB ဖိုင် အထိ ဖြည့်နိုင်သည့် storage abuse ကို ကာကွယ်)
+export const DOC_APPROVER_ROLES = ['admin', 'manager', 'staff'];
 
 /**
  * M-8 — post-multer per-kind size cap · verifyUploadContent ရှေ့မှာ ခေါ်ရမည်။
@@ -113,7 +117,8 @@ export function verifyUploadSize(req, res, next) {
   if (!files.length) return next();
   // req.body.kind (client ရွေးထား) က single-kind batch (ဥပမာ logo အားလုံး photo) — အားလုံးကို ကန့်သည်
   const batchKind = KINDS.includes(req.body?.kind) ? req.body.kind : null;
-  const isAgent = req.user?.role === 'agent'; // Portal (agent) အကောင့် — 100MB+ စာရွက် မရ
+  // Portal (agent) · Customer · viewer · (req.user မရှိလျှင်) — 100MB+ စာရွက် မရ (fail-closed)
+  const canOversizeDoc = DOC_APPROVER_ROLES.includes(String(req.user?.role || '').toLowerCase());
   for (const f of files) {
     const kind = batchKind || guessKind(f.mimetype, f.originalname);
     const cap = UPLOAD_CAPS[kind] ?? 0;
@@ -122,10 +127,11 @@ export function verifyUploadSize(req, res, next) {
       const label = { photo: 'ပုံ', video: 'ဗီဒီယို', document: 'စာရွက်စာတမ်း' }[kind] || kind;
       return res.status(400).json({ error: `${label} ဖိုင် အရွယ်အစား ကန့်သတ်ချက် (${Math.floor(cap / MB)}MB) ကျော်လွန်နေပါသည်` });
     }
-    // 📄 agent (Portal) — 100MB အထက် စာရွက် တင်ခွင့် မရှိ (staff/admin သာ · client က confirm မေးပြီးမှ ပို့သည်)
-    if (kind === 'document' && isAgent && f.size > OVERSIZE_DOC_BYTES) {
+    // 📄 Internal (admin/manager/staff) သာ — 100MB အထက် စာရွက် တင်ခွင့် ရှိသည်
+    // (client က confirm dialog ဖြင့် အတည်ပြုပြီးမှ ပို့သည် — lib/largeFileConfirm.js)
+    if (kind === 'document' && !canOversizeDoc && f.size > OVERSIZE_DOC_BYTES) {
       for (const up of files) { try { if (up.path) fs.unlinkSync(up.path); } catch { /* best-effort */ } }
-      return res.status(400).json({ error: `စာရွက်စာတမ်း အရွယ်အစား ${OVERSIZE_DOC_MB}MB ကျော်လွန်နေပါသည် — Portal အကောင့်ဖြင့် ${OVERSIZE_DOC_MB}MB အတွင်းသာ တင်နိုင်ပါသည်` });
+      return res.status(400).json({ error: `စာရွက်စာတမ်း အရွယ်အစား ${OVERSIZE_DOC_MB}MB ကျော်လွန်နေပါသည် — ${OVERSIZE_DOC_MB}MB အထက် စာရွက်စာတမ်းများကို Admin/Staff သာ တင်နိုင်ပါသည်` });
     }
   }
   next();

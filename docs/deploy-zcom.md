@@ -153,6 +153,8 @@ SITE_URL=https://yourdomain.com
 SITE_URLS=https://www.yourdomain.com
 TRUST_PROXY=true                       # Nginx နောက်ကွယ် — မထည့်ရင် login rate-limit ပိတ်နိုင်
 MAX_UPLOAD_MB=200
+MAX_DOC_MB=200                         # ⚠️ 50 မထားပါနှင့် — 100MB+ PDF ကို Admin တင်ခွင့်ရရန်
+                                       # (50 ကျန်ခဲ့လျှင် "စာရွက်စာတမ်း ဖိုင် အရွယ်အစား ကန့်သတ်ချက် (50MB) ကျော်လွန်နေပါသည်" error တက်)
 # DB_SSL မလို — VPS ပေါ်က local PostgreSQL ဖြစ်လို့
 # REDIS_URL မလို — single instance ဆိုရင် in-memory rate limit နဲ့ ရတယ်
 # AUTO_SETUP=true — (optional) boot တိုင်း schema+admin ပြန်စစ် (Render အတွက်သာ လို)

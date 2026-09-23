@@ -6,6 +6,7 @@ import MapLayerToggle from './MapLayerToggle.jsx';
 import LocateButton from './LocateButton.jsx';
 import MapSearchBox, { pointInGeoJSON, geoJSONBounds } from './MapSearchBox.jsx';
 import MapBoundaryToggle from './MapBoundaryToggle.jsx';
+import PlotsLayer from './PlotsLayer.jsx';
 import { createGuardedMap, createBaseLayers, swapBaseLayer } from '../lib/mapLayers.js';
 import { priceText } from './Labels.jsx';
 import { thumbUrl } from '../api.js';
@@ -180,6 +181,8 @@ export default function SiteMap({ items, height = 420 }) {
           )}
           <MapLayerToggle satellite={satellite} onChange={setLayer} />
           <MapBoundaryToggle mapRef={mapRef} />
+          {/* QGIS မှ သွင်းထားသော အကွက် (plot) များ — မရှိလျှင် ခလုတ် မပေါ်ပါ */}
+          <PlotsLayer mapRef={mapRef} />
           <MapLegend colors={colors} />
         </>
       )}

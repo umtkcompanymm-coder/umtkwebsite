@@ -1096,7 +1096,6 @@ pre { max-width: 100%; overflow-x: auto; }
 .dark-mode .chip-active { background: var(--brand); color: #fff; }
 .dark-mode .placement-opt { background: var(--surface-2); }
 .dark-mode .placement-opt.locked { background: var(--surface); }
-.dark-mode .site-links .lang-toggle { background: var(--surface-2); color: var(--text-2); border-color: var(--border-2); }
 /* nav link အရောင်များ — dark မှာ brand-600 (အစိမ်းရင့်) စာလုံးက dark background ပေါ် မမြင်ရလို့ ပေါ့သောအရောင် ပြောင်း */
 .dark-mode .site-links a { color: var(--text-2); }
 .dark-mode .site-links a:hover { background: var(--surface-2); color: var(--text); }
@@ -1112,7 +1111,6 @@ pre { max-width: 100%; overflow-x: auto; }
 .dark-mode .site-mobile-menu .admin-link:hover { background: var(--brand); color: #fff; }
 .dark-mode .site-menu-btn { color: var(--text-2); }
 .dark-mode .site-menu-btn:hover { background: var(--surface-2); color: var(--text); }
-.dark-mode .site-links .lang-toggle:hover { background: var(--brand-50); color: var(--text); }
 .dark-mode .data-table tbody tr:hover { background: rgba(255, 255, 255, 0.04); }
 /* `.dark-mode .table-scroll` (scrollbar အရောင်) ကို admin.css သို့ ရွှေ့ထားသည် —
    ဇယား scroll နှင့် ဆိုင်သော စည်းမျဉ်း အားလုံး တစ်နေရာတည်း (မှားလွဲမှု မဖြစ်စေရန်) */
@@ -1869,3 +1867,72 @@ pre { max-width: 100%; overflow-x: auto; }
 @media (max-width: 560px) {
   .empty-state { padding: 34px 12px; }
 }
+
+/* ===== Language dropdown — LangSwitch (admin topbar · site footer · mobile menu) =====
+   ရွေးထားသည့် ဘာသာစကား တစ်ခုသာ ပြသည် · click လုပ်မှ စာရင်း ပွင့်သည် (အရင် segmented bar အစား)
+   နေရာ အလိုက် အရောင်/အရွယ် ချိန်သည့် rules များသည် styles/admin.css · styles/site.css တွင် */
+.lang-switch { position: relative; display: inline-flex; }
+.lang-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  font: inherit;
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 700;
+  color: var(--text-2);
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 999px;
+  padding: 5px 10px 5px 12px;
+  cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+}
+.lang-switch-btn svg { width: 15px; height: 15px; flex: none; }
+.lang-switch-btn:hover { color: var(--text); border-color: var(--brand); }
+.lang-switch-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.lang-switch-btn[aria-expanded="true"] { color: var(--text); border-color: var(--brand); }
+.lang-switch-caret { font-size: 10px; line-height: 1; opacity: 0.7; transition: transform 0.16s ease; }
+.lang-switch-btn[aria-expanded="true"] .lang-switch-caret { transform: rotate(180deg); }
+
+.lang-switch-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  min-width: 158px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+}
+.lang-switch-menu.up { top: auto; bottom: calc(100% + 6px); }
+.lang-switch-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  font: inherit;
+  font-size: calc(13.5px * var(--font-scale));
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.lang-switch-item:hover { background: var(--brand-50); }
+/* ရွေးထားသည့် item — light တွင် အစိမ်း စာလုံး · dark တွင် brand နောက်ခံ + အဖြူ
+   (`.dark-mode .chip-active` နည်းတူ — dark ပေါ်တွင် --brand-600 [#005f23] သည် contrast ~1.5:1
+    သာ ဖြစ်သဖြင့့် ဖတ်မရနိုင်ပါ) */
+.lang-switch-item.on { font-weight: 700; color: var(--brand-readable, var(--brand-600)); }
+.dark-mode .lang-switch-item.on { background: var(--brand); color: #fff; }
+.lang-switch-tick { font-weight: 700; }

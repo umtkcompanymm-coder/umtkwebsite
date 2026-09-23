@@ -194,8 +194,12 @@ npm run dev       # sync:docs → vite → http://localhost:5173  (API ကို
 ### ၅.၁ ဘာသာစကား ၃ မျိုး (မြန်မာ / English / 中文) — UI နှင့် Data
 
 **UI စာသား** — `LangContext` ကို `LANGS = my | en | zh` ဖြင့် ချဲ့ထားသည် (`context/LangContext.jsx` တွင် တစ်နေရာတည်း)။
-Switcher ၃ ခု (mobile menu · footer segmented · admin topbar) အားလုံး `LANGS` မှ ဆွဲသည် —
-ဘာသာစကား အသစ် ထပ်ထည့်လျှင် ထို array တစ်နေရာတည်း ပြင်ရုံပင်။
+Switcher ၃ ခု (admin topbar · Website footer · ဖုန်း hamburger menu) သည် **`components/LangSwitch.jsx` တစ်ခုတည်း** ကို သုံးသည် —
+လက်ရှိ ရွေးထားသည့် ဘာသာစကား တစ်ခုသာ ပြပြီး click လုပ်မှ စာရင်း ပွင့်သည် (button ၃ ခု segmented bar မဟုတ်တော့ပါ)။
+ဘာသာစကား အသစ် ထပ်ထည့်လျှင် `LANGS` array တစ်နေရာတည်း ပြင်ရုံပင်။
+
+⚠️ **Website နှစ်ခုကို SSR shell နှင့် တွဲပြင်ရမည်** — home page ကို server က ကြိုတင် render လုပ်သဖြင့် `server/src/home-shell-parts.js`
+ထဲက `langSwitch()` markup သည် client ၏ **ပထမ render (ပိတ်ထား state)** နှင့် တူရမည် — `client/src/lib/homeShellParity.test.js` က ဖမ်းသည်။
 
 * fallback အစီအစဉ်: `lang-zh.js` → `lang-en.js` → မြန်မာမူရင်း (中文 မရှိသေးလျှင် English — မြန်မာ ပြန်မပြ)
 * ဘာသာပြန် ထည့်ရန်: `context/lang-zh.js` တွင် `'မြန်မာစာ': '中文'` တစ်ကြောင်း ထည့်ပါ။ **ZH_SITE** (LangContext.jsx) ထဲ ပါသော key များကို တန်ဖိုး တူညီအောင် နှစ်နေရာလုံး ထားရမည် (`langKeys.test.js` က parity စစ်သည်)။
@@ -271,6 +275,102 @@ Admin ၏ နေရာစာရင်း, client/အကျိုးဆောင�
 * Guard — `components/SearchableSelect.test.jsx` (row/Enter/argument စည်းမျဉ်း) + `pages/admin/__tests__/PropertyForm.test.jsx` (➕ → box ပေါ်ခြင်း · Enter → တန်ဖိုး ဝင်ခြင်း)။
 * JSX text ထဲ မတော်တဆ ကျန်နေသော `)}` — Babel/build က ဖြတ်သွားသော်လည်း (JSX text အဖြစ် ဖတ်သည်) စာမျက်နှာတွင် စာသားအဖြစ် ပေါ်လာသည် · vitest (oxc) က parse error ပြသည် — PropertyForm တွင် ၂ နေရာ ရှိခဲ့ပြီး 2026-09-22 တွင် ဖျက်ပြီး။
 
+### ၅.၃ ဈေးနှုန်း ယူနစ် (သိန်း ↔ ကျပ်) — UI · DB · Excel import
+
+| အလွှာ | စည်းမျဉ်း |
+|---|---|
+| **DB** | `price` · `rent_price` · `price_per_sqft` သည် **ကျပ် (MMK)** ဖြင့်သာ သိမ်းသည် (1 သိန်း = 100,000 ကျပ်) |
+| **ဖောင်** (`PropertyForm`) | input သည် **သိန်း** — `lakhToKyat` ဖြင့် ကျပ် ပြောင်းသိမ်း · ဈေး/ဧရိယာ ထည့်လျှင် `autoPerSqft` က 1sqft ဈေးကို တွက် (ဈေး ÷ (ဧရိယာ × ယူနစ် factor)) |
+| **Excel import** | `lib/importMoney.js` — ① "ဈေးနှုန်း" ကော်လံက **1 သိန်းအောက်** (MMK) ဖြစ်လျှင် သိန်းဖြင့် ရေးထားသည် ⇒ ×100,000 (row အရေအတွက်ကို `priceLakhRows` ဖြင့် ပြန်ပို့ — တိတ်တဆိတ် မ ပြောင်းရ) ② 1sqft ဈေး ကော်လံ ("1Sft Rate" စသည်) ပါလျှင် ဈေး ÷ ဧရိယာ နှင့် နှိုင်းယှဉ်ပြီး ကျပ်/သိန်း ဆုံးဖြတ် — ကော်လံ မပါ/ဗလာလျှင် တွက်သည် |
+
+⚠️ **ဘာကြောင့် လိုသလဲ** — Excel တွင် `ဈေးနှုန်း = 2,250` (သိန်း 2,250 = ကျပ် 225,000,000) ဟု ရေးထားလျှင် ယခင် import က ကျပ် 2,250 ဟု ယူသဖြင့် 1sqft ဈေး = **1 ကျပ်** (ဖောင်တွင် "0.00 သိန်း") ဖြစ်ခဲ့သည် — လက်ဖြင့် ရိုက်သလို မ တွက်ပေးသလို ခံစားရသည်။ ဤ bug ကို 2026-09-23 တွင် ပြင်ပြီး — ဇယားမှ တင်သွင်းသည့် row များသည် ယခု ဖောင် (လက်ဖြင့် ရိုက်) နှင့် တူညီစွာ တွက်သည်။
+* Test — `server/test/import-money.test.js` (pure ၁၉) + `server/test/api.test.js` ("ဈေးနှုန်း သိန်းဖြင့် ရေးထားသည့် ဇယား" e2e) · `client/src/lib/importHints.test.js` (မြေပုံဆွဲ အဆင့် သတိပေးချက်)
+* ပြောင်းလဲလျှင် — ဖိုင် ၃ ခု တစ်ချိန်တည်း ညှိရမည် (server lib · ဖောင် `autoPerSqft` · `Labels.kyatToLakh`) — မဟုတ်လျှင် ဖောင် နှင့် import ကွာဟမည်။
+
+### ၅.၄ ဟောင်း မှတ်တမ်းများ၏ ဈေးနှုန်း — `npm run props:repair`
+
+အထက်ပါ bug မပြင်မီ တင်သွင်းခဲ့သည့် row များ ဒေတာထဲ ကျန်နိုင်သည် (ဈေး 100,000 ဆ သေး · 1sqft ဈေး "0.00 သိန်း")။
+```
+cd server
+npm run props:repair                          # dry-run (default) — ဘာမှ မ ပြောင်း
+npm run props:repair -- --rules=price-lakh     # စည်းမျဉ်း တစ်ခုတည်း (price-lakh | per-sqft)
+npm run props:repair -- --json                 # machine-readable
+npm run props:repair -- --apply                # တကယ် ရေး → data/props-repair-backup-<ts>.json အရင် သိမ်း
+npm run props:repair -- --restore=data/props-repair-backup-<ts>.json   # ပြန်ထည့်
+```
+
+* စည်းမျဉ်း (`server/src/lib/propertyPriceRepair.js` — pure · `test/property-price-repair.test.js` ၂၀ test)
+  * **price-lakh** — MMK · `price` > 0 ဖြစ်ပြီး **1 သိန်းအောက်** ⇒ ဇယားက သိန်းဖြင့် ရေးထားသည် ⇒ ×100,000
+  * **per-sqft** — `price_per_sqft` ဗလာ ⇒ ဈေး ÷ (ဧရိယာ × ယူနစ်) ဖြည့် · တန်ဖိုး **1,000 ကျပ် အောက်** ရှိပြီး တွက်ချက်မှုနှင့် မတူလျှင် အစားထိုး
+* **မထိသော အရာ** — `rent_price` (1 သိန်းအောက် ငှားဈေး ဖြစ်နိုင်) · `updated_at`/`entry_date` (Last Update မပျက်ရန်) · MMK မဟုတ်သော row (skip) · `price_per_sqft` ≥ 1,000 (ကိုယ်တိုင် ထည့်ထားသည့် တန်ဖိုးဟု လေးစား)
+* 🔎 **သတင်းပို့ရုံ (အလိုအလျောက် မ ပြင်ရ)** — ① ဈေးနှုန်း **10 သိန်းအောက်** ဖြစ်နေလျှင် (`lowPrice`) ဈေး ၁ · ထို ဈေးမှ ဆင်းသက်သည့် 1sqft ဈေး ၂ ကိုပါ မလုပ်ပါ (မှားသည့် အခြေခံမှ တန်ဖိုး ဆင်းသက်လျှင် နောက်တွင် ပြင် ရ ခက်သည်) — ဈေးကို လက်ဖြင့် ပြင်ပြီးမှ ပြန် run ② 1sqft ဈေး ≥ 1,000 ဖြစ်သော်လည်း တွက်ချက်မှုနှင့် **၃ ဆ ကျော်** ကွာလျှင် (`inconsistent`)
+* **Idempotent** — `--apply` ပြီးနောက် ထပ် run လျှင် "ပြင်ရန် မရှိပါ" ဖြစ်ရမည် (test က ကာ)
+* ⚠️ `--restore` ၏ "အခြားသူ ပြင်ထားသလား" စစ်ဆေးမှုသည် `sameMoney()` ဖြင့် **ကိန်းအဖြစ်** နှိုင်းယှဉ်ရမည် — postgres `numeric` က `"2700000000.00"` (string) ပြန်သဖြင့် `String()===` နှိုင်းယှဉ်လျှင် row အားလုံး ကျော်သွားသည် (2026-09-23 တွင် တကယ် တွေ့၍ ပြင်ပြီး)
+* rollback ဖိုင်များ (`server/data/props-repair-backup-*.json`) — `.gitignore` တွင် ချန်
+
+### ၅.၅ Deploy freshness + cache policy — "undefined နှစ် ခန့်က" ပြန်မဖြစ်စေရန် (2026-09-23)
+
+**ဖြစ်ခဲ့သည့် အမျိုးအစား** — `day1` fix ("undefined နှစ် ခန့်က" → "မနေ့က") သည် HEAD source ထဲ ရောက်နေပြီးဖြစ်သော်လည်း production bundle က **အဟောင်း build** ဖြစ်နေခဲ့သည် — source နှင့် live site ကွာနေမှုကို ဘယ် test ကမှ မဖမ်း။ ယခု guard ၃ ထပ် —
+
+| Guard | ဖိုင် | ဖမ်းသည့် အမှား |
+|---|---|---|
+| **Deploy freshness** | `client/src/lib/deployFreshness.test.js` | build output (dist) ထဲ အရေးကြီး fix (timeAgo day1 — "မနေ့က"·"1d ago"·"1 天前") မရောက် · index.html ↔ bundle hash ကွဲ · sw.js ပျက် — build ပြီးတိုင်း run (dist မရှိလျှင် skip) |
+| **Cache policy** | `server/test/static-cache-policy.test.js` | hashed asset ကို immutable မလုပ် · HTML/sw.js ကို cache မိ · SW က HTML cache လုပ်မိ (stale deploy ၏ အဓိက အကြောင်းရင်းများ) |
+| **Constants sync** | `client/src/lib/constantsSync.test.js` | `KYAT_PER_LAKH` (client ၂ · server ၂ နေရာ) · `DOC_APPROVER_ROLES`/100MB (upload role gate) တစ်ဘက်တည်း ပြင်မိ |
+
+**Deploy runbook နိုင်ငံသား စည်းမျဉ်း** — client ပြောင်းလဲမှု တိုင်း → `cd client && npm test && npm run build` → `npx vitest run src/lib/deployFreshness.test.js` (dist စစ်) → ထို့နောက်မှ deploy။ **Build အဟောင်းဖြင့် deploy မလုပ်ရ** — ဤ guard က အဟောင်း dist ကို ဖမ်းပေးသည်။
+
+* User browser cache — hashed asset = `immutable` ၇ ရက် · index.html/sw.js = `no-cache` · SW navigation = network-only (brotli-static + express.static + sw.js v5) — policy ပြောင်းလျှင် `static-cache-policy.test.js` fail မည်
+* production တွင် user မြင်ရသေးပါက — hard refresh မလုပ်မီ **deploy ရောက်ထားခြင်း ရှိ/မရှိ** `curl -sk https://<domain>/assets/index-<hash>.js | grep -c 'မနေ့က'` ဖြင့် စစ်ပါ (0 ပါနေလျှင် deploy မရောက်သေးပါ)
+
+### ၅.၆ QGIS အကွက် → App မြေပုံပေါ်တွင် ပြခြင်း (qgis2web export)
+
+QGIS တွင် ဆွဲထားသည့် အကွက်များကို **qgis2web** plugin ဖြင့် export (`index.html` + `layers/<name>.js`) → ဖိုင် `index.html` ကို browser တွင် ဖွင့်ရုံဖြင့် ကြည့်နိုင်သည် (server မလိုပါ)။
+
+#### (က) လွယ်ဆုံး — အကွက်နေရာများကို App မြေပုံပေါ်တွင် ပြရန် (DB မလိုပါ)
+
+```
+cd client
+npm run plots:import                             # QGIS export အသစ်ဆုံးကို အလိုအလျောက် ရှာသည်
+npm run plots:import -- --from="D:/export"        # folder (သို့) .js/.geojson ဖိုင် တိုက်ရိုက်
+npm run plots:import -- --from=... --name=dagon --label="ဒဂုံ အကွက်များ"
+npm run plots:import -- --list                   # လက်ရှိ အကွက်အစုများ ကြည့်
+npm run plots:import -- --remove=dagon           # ဖျက်
+```
+
+| အချက် | အသေးစိတ် |
+|---|---|
+| **ထွက်ရှိသည့် ဖိုင်** | `client/public/plots/<id>.geojson` + `index.json` — layer တစ်ခုချင်း၏ **QGIS style** (fill/stroke အရောင် · weight · label font/အရောင်/halo · offset) · label field · **zoom အပိုင်းအခြား** · content hash တို့ ပါသည် |
+| **မြေပုံပေါ်တွင် (QGIS အတိုင်း)** | Admin → မြေပုံ · Website → မြေပုံ — ညာဘက်အောက် **"အကွက်"** ခလုတ် → ဖွင့်/ပိတ်။ QGIS web map နှင့် တူညီစွာ — ① **အရောင်** (fill + stroke မူရင်း) ② **label** (`Plot_No` = အကွက်နံပါတ် · `Ward` = ရပ်ကွက်) အမြဲ မြင်ရ + halo ③ **zoom အပိုင်းအခြား** (QGIS `min/maxResolution` မှ ပြောင်း — ဥပမာ အကွက် grid က zoom ≥ 17 · ရပ်ကွက်နယ်နိမိတ်က zoom ≤ 16) ④ အကွက်ပေါ် click → popup (အကွက်အမှတ် + ရပ်ကွက်) ⑤ legend တွင် အရောင် အတိုက်အခံ |
+| **မသွင်းရသေးလျှင်** | ခလုတ် **လုံးဝ မပေါ်** (မြေပုံ UI မပျက်) · `index.json` format မှား/geojson မရလျှင် ချက်ချင်း ပြန်ပိတ် + သတိပေး |
+| **stale cache (ဖြစ်ခဲ့သည်)** | static server က data ဖိုင်များကို ၇ ရက် cache ပေးထားသဖြင့် ပြန်သွင်းပြီးလျှင်လည်း browser က အဟောင်း အကွက် ဆက်ပြခဲ့သည် ⇒ ① geojson URL တွင် `?v=<content hash>` ② `index.json` ကို `cache: 'no-cache'` ဖြင့် ဆဲါ ③ server က `/plots/` ဖိုင်များကို `no-cache` (`static-cache-policy.test.js` က ကာ) |
+| **ကာထားသည်** | `src/lib/plots.test.js` (၃၁) · `src/components/PlotsLayer.test.jsx` (၆) · `server/test/static-cache-policy.test.js` (`/plots` no-cache) |
+| **deploy** | `client/public/` သည် `vite build` တွင် `dist/plots/` သို့ အလိုအလျောက် ကူး ⇒ **`plots:import` ပြီးတိုင်း `npm run build` ပြန် run ရမည်** (မဟုတ်လျှင် dist ထဲ အဟောင်း data ဆက်ပါနေမည်) |
+| **အမျိုးအစား ခွဲခြားမှု** | plot နံပါတ် ကော်လံ (`Plot_No`/`Lot`/`Plot`) ပါသော layer = **plot** (ခလုတ်၏ အရေအတွက်/ခလုတ် စာသား) · မပါသော layer (ဥပမာ `Wards`) = **area** — ချန်လှပ်ခြင်း မဟုတ်တော့ဘဲ နယ်နိမိတ်အဖြစ် QGIS အရောင်/label ဖြင့် ပြသည် |
+
+#### (ခ) ရွေးချယ်နိုင် — အကွက်ကို စာရင်း (property) တစ်ခုချင်းနှင့် တွဲ၍ DB ထဲ သိမ်းရန်
+
+```
+cd server
+npm run qgis:plots                          # inspect — export ထဲ အကွက် ဘယ်နှကွက် / ဘယ်အကွက်အမှတ်
+npm run qgis:plots -- match                  # စာရင်း ↔ အကွက် တွဲချက် (ဘာမှ မ ရေး)
+npm run qgis:plots -- apply --apply           # တကယ် ရေး (backup ဖိုင် အရင် သိမ်း)
+npm run qgis:plots -- apply --apply --code=UMTK-0186 --plot=773   # အကွက် တိုက်ရိုက် သတ်မှတ်
+npm run qgis:plots -- export --out=plots.geojson                  # GeoJSON အဖြစ် ထုတ်
+npm run qgis:plots -- inspect --src=C:/path/to/export             # export folder ညွှန်း
+```
+
+| အချက် | စည်းမျဉ်း |
+|---|---|
+| **format** | qgis2web layer သည် GeoJSON (CRS84 = `[lng,lat]`) — App ၏ `properties.polygon` JSONB နှင့် တူညီ |
+| **တွဲသည့် နည်းလမ်း** | ① `lot_no` ⇄ `Plot_No` တိုက်ရိုက် ကိုက် (မြန်မာဂဏန်း `၉၈၄` → `984` · `773.0` → `773` · `498+499` → အပိုင်း တစ်ခု ကိုက်လျှင် လက်ခံ) ② စာရင်း၏ lat/lng အကွက် **အတွင်း** ကျ ③ အလယ်ဗဟို `--max-meters` (default 300) အတွင်း **အနီးဆုံး** |
+| **တွဲမှု မရလျှင်** | `--max-meters` တိုး (သို့) `--code=` + `--plot=` ဖြင့် ကိုယ်တိုင် သတ်မှတ် |
+| **မသုံးရသည့် layer** | အကွက်အမှတ် (Plot_No) **မပါသော** polygon — ဥပမာ ရပ်ကွက်နယ်နိမိတ် (`Wards`) — ဧရိယာ ကြီးသဖြင့် စာရင်း အားလုံးကို မှားဆွဲမည် ⇒ တွဲမှုမှ အလိုအလျောက် ချန် (`boundaries` အဖြစ် ရေတွက်ပြရုံ) |
+| **ဧရိယာ** | `src/lib/area.js` (Turf.js နှင့် တူ) — `polygon_area_acres/sqft/sqm` ၃ ကော်လံ မွမ်းမံ |
+| **လုံခြုံရေး** | default dry-run · `--apply` ဖြင့်သာ ရေး · `--overwrite` မပေးလျှင် polygon ရှိပြီးသား row ကို မထိ · backup `data/qgis-plot-apply-<ts>.json` → `--restore=` |
+
+⚠️ **ဧရိယာ bug (2026-09-23)** — `area.js` သည် x/y လွဲ၍ တွက်ခဲ့သဖြင့် `polygon_area_acres/sqft/sqm` **~၉ ဆ သေး** ခဲ့သည် (မြေပုံ popup က client turf ဖြစ်၍ မှန် — စာရင်း/MarketWatch/PDF က မှား)။ ပြင်ပြီး — `test/area.test.js` ဖြင့် ကာ။ **ဟောင်း row များ ပြန်တွက်ရန်** `cd server && npm run polygon:areas` (dry-run) → `-- --apply` (backup/restore ရှိ)။
+
 ---
 
 ## ၆။ နေ့စဉ် အလုပ်လုပ်ပုံ — Feature တစ်ခု ထည့်သည့် အဆင့်
@@ -311,9 +411,10 @@ git push origin master
 
 | Layer | Command | အတိုးအရှယ် | အကာအကွယ် |
 |---|---|---|---|
-| Client unit/UI | `cd client && npm test` | **292 tests / 44 ဖိုင်** | component + CSS placement + parity + guard |
-| Server API/security | `cd server && npm test` | **308 tests / ၅၄ suite** | Auth · Permission · CRUD · Upload magic-byte · CSRF · Excel · Backup · Views · Knowledge · env-override · broadcast |
-| Server guards (အမြန်) | `cd server && npm run test:guards` | 13 tests | `wiring-sync` (dead module/mount) · `api-sync` (404 drift) · `logo-resolve` |
+| Server (အားလုံး) | `cd server && npm test` | **442 tests / 86 suite** (postgres လိုသည်) | DB · API · guard အားလုံး |
+| Client unit/UI | `cd client && npm test` | **349 tests / 51 ဖိုင်** | component + CSS placement + parity + guard (`constantsSync` — client↔server ကိန်း · `deployFreshness` — build output ထဲ fix ရောက်မှု · `swAssets` — SW bucket) |
+| Server API/security | `cd server && npm test` | **384 tests / ၇၀ suite** | Auth · Permission · CRUD · Upload magic-byte · CSRF · Excel · Backup · Views · Knowledge · env-override · broadcast |
+| Server guards (အမြန်) | `cd server && npm run test:guards` | 90 tests | `wiring-sync` (dead module/mount) · `api-sync` (404 drift) · `logo-resolve` · `import-money` · `property-price-repair` · `static-cache-policy` (immutable/no-cache/SW) · `area` (ဧရိယာ formula) · `qgis-plots` (QGIS → polygon) |
 | Help coverage | `cd client && npx vitest run src/lib/helpCoverage.test.js` | 7 tests | admin လမ်းကြောင်း တိုင်း Help အပိုင်း ရှိရမည် · client `HELP_SECTIONS` ↔ server `CHAPTERS` key တူရမည် |
 | Browser a11y | `cd server && npm run test:a11y` | Playwright | public page accessibility |
 | Lighthouse | `npm run lh:mobile` / `lh:desktop` / `lh:ci` | — | perf/SEO — `lh:ci` သည် **public + admin (`/app/**`) · desktop + mobile** ကို စစ်သည် |
@@ -349,12 +450,19 @@ bash deploy/update.sh app-update.bundle   # manual bundle ဖြင့်
 | `TRUST_PROXY` | `true` (nginx နောက်ကွယ် — rate limit IP မှန်ရန်) |
 | `SITE_URL` / `SITE_URLS` | `https://yourdomain.com` (+ `www`) — CORS whitelist |
 | `DB_SSL` | cloud DB ဖြစ်လျှင် `true` |
+| `MAX_UPLOAD_MB` | `200` (global ceiling) |
+| `MAX_DOC_MB` | **`200`** — ⚠️ သင့် `.env` တွင် `50` ကျန်ခဲ့လျှင် PDF ကြီးများ **"ကန့်သတ်ချက် (50MB) ကျော်လွန်နေပါသည်"** ဆိုတဲ့ error ဆက်တက်နေမည် (ကုဒ် အသစ် ဖြစ်နေလည် — env က လွှမ်းသည်) |
+| `MAX_PHOTO_MB` / `MAX_VIDEO_MB` | optional (`15` / `200`) — မထားလျှင် ကုဒ် default |
 
 ### ၈.၄ Deploy ပြီးတိုင်း စစ်ရန်
 ```bash
 curl -s https://yourdomain.com/api/health
 cd /opt/realestate/server && npm run migrate:status    # pending မကျန်ရ
 pm2 status                                             # restart ဖြစ်ပြီးလား
+# 📦 upload limit တကယ် အတည်ဖြစ်နေလား (ကုဒ် default: photo 15MB · video 200MB · document 200MB)
+grep -E "^MAX_(UPLOAD|PHOTO|VIDEO|DOC)_MB=" server/.env   # MAX_DOC_MB=50 ကျန်နေလျှင် ဖျက်/ပြင်ပါ
+nginx -T 2>/dev/null | grep client_max_body_size            # 200M မဟုတ်လျှင် nginx reload ထပ်လုပ်ပါ
+cd server && node -e "import('./src/middleware/upload.js').then(m=>console.log(Object.fromEntries(Object.entries(m.UPLOAD_CAPS).map(([k,v])=>[k,v/1048576+'MB']))))"
 ```
 - Browser တွင် **hard reload** (sw.js v5 က navigation ကို cache မလုပ်တော့သော်လည်း page အဟောင်း ကျန်နိုင်သည်)
 - Deploy runbook: `docs/deploy-zcom.md` · `docs/Deploy-Runbook.md` · `DEPLOYMENT.md`
@@ -369,6 +477,7 @@ pm2 status                                             # restart ဖြစ်ပ
 | Port နေရာယူထား | `netstat -ano \| grep :3001` → process ပိတ် သို့မဟုတ် `.env` တွင် PORT ပြောင်း (Vite proxy ကိုပါ ပြောင်းရမည်) |
 | `❌ JWT_SECRET …` ဖြင့် server ရပ် | `server/.env` တွင် ၃၂ လုံးအထက် random ထည့်ပါ |
 | CORS error | `SITE_URL`/`SITE_URLS` ထဲ ကိုယ့် origin ထည့်ပါ (production တွင် localhost မပါ) |
+| ဖိုင် မတင် ဖြစ်ပြီး စာသားသာ ဝင်ခြင်း ("ဖိုင် ၀/၄ တင်သွင်းပြီး") | ① server ၏ document cap — `.env` တွင် `MAX_DOC_MB=50` ကျန်နေလျှင် 100MB+ PDF မရ (§၈.၃ ကြည့်) ② 100MB အထက် စာရွက်သည် **admin/manager/staff သာ** (Portal/Customer 100MB အတွင်း) ③ ကွန်နက်ရှင် နှေးလျှင် — upload timeout သည် ဖိုင် အရွယ်အစား အလိုက် အလိုအလျောက် တိုးသည် (`api.js` — `uploadTimeoutMs`) · progress ရှိနေသရွေ့ မဖြတ် |
 | POST အားလုံး 403 | CSRF — `re_csrf` cookie နှင့် `X-CSRF-Token` မကိုက် (client `api.js` က အလိုအလျောက် ထည့်သည်; script ဖြင့် ခေါ်လျှင် Bearer သုံးပါ) |
 | Login `များလွန်းသည်` (lock) | rate limit — ၁ မိနစ် → ၅ → ၁၅ → ၁ နာရီ → ၁ ရက် အထိ တိုးသည်; nginx ရှိလျှင် `TRUST_PROXY` စစ်ပါ |
 | `npm install` တွင် engines warning | Node ≥ 22.22 သုံးပါ (`.nvmrc`) |
@@ -404,6 +513,10 @@ pm2 status                                             # restart ဖြစ်ပ
 | i18n စစ်ဆေး (UI) | `cd client && npm run i18n:audit` (ဖတ်ရုံ) · `npm run i18n:baseline` (ratchet ချုံ့) |
 | i18n စစ်ဆေး (ဒေတာ) | `cd server && npm run i18n:data` (read-only · DB လိုသည်) |
 | i18n ဖြည့် (ဒေတာ) | `cd server && npm run i18n:fill` (dry-run) → `-- --apply` (တကယ် ရေး · backup ဖိုင် ရေးသည်) |
+| ဈေးနှုန်း ပြန် တွက် (ဒေတာ) | `cd server && npm run props:repair` (dry-run) → `-- --apply` (backup ဖိုင် သိမ်း) · `-- --restore=data/<file>.json` |
+| မြေပုံဧရိယာ ပြန် တွက် | `cd server && npm run polygon:areas` (dry-run) → `-- --apply` |
+| QGIS အကွက် → မြေပုံပေါ် | `cd client && npm run plots:import` → `npm run build` (QGIS export အသစ်ဆုံးကို အလိုအလျောက် ရှာ) |
+| QGIS အကွက် → DB (property တွဲ) | `cd server && npm run qgis:plots` → `-- match` → `-- apply --apply` |
 | AI ဘာသာပြန် | Admin → Website → **ဘာသာပြန်** → ✨ AI ခလုတ် (Gemini key လိုသည် — Admin → ဆက်တင်) |
 | Build | `cd client && npm run build` |
 | DB setup/seed | `cd server && npm run setup && npm run seed` |

@@ -13,6 +13,7 @@
     "sync:docs": "node scripts/sync-public-docs.mjs",
     "i18n:baseline": "node scripts/i18n-coverage-baseline.mjs",
     "i18n:audit": "node scripts/i18n-audit.mjs",
+    "plots:import": "node scripts/plots-import.mjs",
     "test": "vitest run"
   },
   "dependencies": {

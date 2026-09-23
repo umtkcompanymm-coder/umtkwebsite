@@ -7,7 +7,8 @@ import { useSettings } from '../context/SettingsContext.jsx';
 import ThemeBar from './ThemeBar.jsx';
 import ForcePasswordChange from './ForcePasswordChange.jsx';
 import { can } from '../lib/permissions.js';
-import { useLang, LANGS } from '../context/LangContext.jsx';
+import { useLang } from '../context/LangContext.jsx';
+import LangSwitch from './LangSwitch.jsx';
 import { ToastProvider } from './Toast.jsx';
 import NotificationsBell from './NotificationsBell.jsx';import UserAvatar from './UserAvatar.jsx';
 import {
@@ -195,7 +196,7 @@ function useNavCounts(perms) {
 export default function AdminLayout() {
   const { user, logout } = useAuth();
   const { settings, setPersonalScope } = useSettings();
-  const { t, lang, setLang } = useLang();
+  const { t } = useLang();
 
   // Admin user တစ်ဦးစီ၏ ကိုယ်ပိုင် dark/glass ရွေးချယ်မှု သီးခြားသိမ်းရန်
   // (mount တိုင်း လည်း သတ်မှတ် — website မှ ပြန်ဝင်လျှင် guest scope မှ user scope သို့ ပြန်ပြောင်းရန်)
@@ -373,12 +374,8 @@ export default function AdminLayout() {
             </button>
             <div className="page-title">{settings?.company_name || 'Dashboard'}</div>
             <div className="spacer" />
-            <div className="lang-toggle" role="group" aria-label={t('ဘာသာစကား')}>
-              {LANGS.map((l) => (
-                <button key={l.code} type="button" className={lang === l.code ? 'on' : ''}
-                  aria-pressed={lang === l.code} onClick={() => setLang(l.code)}>{l.label}</button>
-              ))}
-            </div>
+            {/* ဘာသာစကား — ရွေးထားသည့် တစ်ခုသာ ပြ · click လုပ်မှ စာရင်း ပွင့်သည် (LangSwitch) */}
+            <LangSwitch className="lang-switch-topbar" withIcon />
             <NotificationsBell />
             <ThemeBar topbar />
             {helpKey && (

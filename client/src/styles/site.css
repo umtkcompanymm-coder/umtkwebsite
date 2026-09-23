@@ -112,19 +112,6 @@
 .cust-bell-item:hover { background: var(--bg-2, rgba(148,163,184,.08)); }
 .dark-mode .cust-bell-panel { background: var(--surface-2, #1e293b); color: var(--text-1); }
 .dark-mode .cust-bell-head { background: var(--surface-2, #1e293b); }
-.site-links .lang-toggle {
-  margin-left: 6px;
-  border: 1.5px solid var(--border, #cbd5e1);
-  background: #fff;
-  color: var(--text-2);
-  border-radius: 999px;
-  padding: 7px 13px;
-  font-weight: 700;
-  font-size: calc(13px * var(--font-scale));
-  cursor: pointer;
-  transition: all 0.16s;
-}
-.site-links .lang-toggle:hover { border-color: var(--brand); color: var(--brand-600); background: var(--brand-50); }
 
 /* ---- အလယ်အလတ် အကျယ် (tablet / ကျဉ်းသော window) — nav ကို ကျစ်အောင် ချိန်၍ wrap မဖြစ်စေရန် ---- */
 @media (max-width: 1080px) {
@@ -225,31 +212,19 @@
     color: var(--text-2);
   }
   .site-mobile-menu .mobile-lang-label svg { width: 15px; height: 15px; flex: none; }
-  .site-mobile-menu .mobile-lang-toggle {
-    display: inline-flex;
-    padding: 3px;
-    border-radius: 999px;
-    border: 1px solid var(--border-2);
-    background: var(--surface);
+  /* ဖုန်း — ဖွင့်ထားသည့် menu အတွင်း dropdown အစား စာရင်းကို တိုက်ရိုက် ချပြသည် (nested popup မလို) */
+  .site-mobile-menu .lang-switch { width: 100%; }
+  .site-mobile-menu .lang-switch-btn {
+    width: 100%;
+    justify-content: space-between;
+    padding: 9px 12px;
+    border-radius: 10px;
   }
-  .site-mobile-menu .mobile-lang-toggle button {
-    border: none;
-    background: transparent;
-    color: var(--text-2);
-    font-size: calc(13px * var(--font-scale));
-    font-weight: 700;
-    padding: 6px 14px;
-    border-radius: 999px;
-    cursor: pointer;
-    transition: background 0.16s, color 0.16s;
-  }
-  .site-mobile-menu .mobile-lang-toggle button.on {
-    background: var(--brand);
-    color: #fff;
-  }
-  .site-mobile-menu .mobile-lang-toggle button:hover:not(.on) {
-    background: var(--brand-50);
-    color: var(--brand-600);
+  .site-mobile-menu .lang-switch-menu {
+    position: static;
+    width: 100%;
+    margin-top: 6px;
+    box-shadow: none;
   }
 }
 
@@ -801,25 +776,23 @@
 /* Footer — ဆိုရှယ်မီဒီယာ (Links ကော်လံအတွင်း) — အပေါ်က nav links နှင့် ခြားရန် နေရာလွတ် */
 .foot-social-block { margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.12); }
 
-/* Footer — Language segmented buttons (မြန်မာ | English | 中文)
-   မူလက ၂ လုံး switch (role="switch") ဖြစ်ခဲ့သည် — ဘာသာစကား ၃ မျိုးအတွက်
-   segmented buttons အဖြစ် ပြောင်းသည် (N လုံး အထိ တိုးနိုင် — LANGS စာရင်း) */
-.lang-seg { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-.lang-seg button {
-  font: inherit;
-  font-size: calc(13px * var(--font-scale));
-  font-weight: 600;
-  color: rgba(255,255,255,0.72);
+/* Footer — Language dropdown (site-foot သည် အမဲရောင် နောက်ခံ — အရောင် ချိန်ရသည်)
+   ရွေးထားသည့် ဘာသာစကား တစ်ခုသာ ပြ · click လုပ်မှ စာရင်း (LangSwitch) */
+.site-foot .lang-switch-btn {
+  color: rgba(255,255,255,0.78);
   background: rgba(255,255,255,0.10);
-  border: 1.5px solid rgba(255,255,255,0.28);
-  border-radius: 999px;
-  padding: 4px 12px;
-  cursor: pointer;
-  transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+  border-color: rgba(255,255,255,0.28);
 }
-.lang-seg button.on { color: #fff; font-weight: 700; background: var(--brand); border-color: var(--brand); }
-.lang-seg button:hover:not(.on) { color: #fff; border-color: rgba(255,255,255,0.65); }
-.lang-seg button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.site-foot .lang-switch-btn:hover,
+.site-foot .lang-switch-btn[aria-expanded="true"] { color: #fff; border-color: rgba(255,255,255,0.65); }
+.site-foot .lang-switch-menu {
+  background: #0f172a;
+  border-color: rgba(255,255,255,0.18);
+  color: #fff;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+}
+.site-foot .lang-switch-item:hover { background: rgba(255,255,255,0.10); }
+.site-foot .lang-switch-item.on { color: #fff; background: var(--brand); }
 
 /* ===== Site property detail — modern hero + gallery =====
    Hero သည် rounded card + hover zoom + click → lightbox (ပုံအကြီး) */

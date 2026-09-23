@@ -144,7 +144,33 @@ async function guardMutate(path) {
 // fetch timeout — Tab ဖွင့်ထားကြာလျှင် connection သေသွားနိုင်သည် (laptop sleep / network ပြောင်း /
 // Render cold start) — ထာဝရ ရစ်နေမည့်အစား အချိန်ကုန်လျှင် ရှင်းလင်းသော အမှားပြန်ပေးရန်
 const REQUEST_TIMEOUT_MS = 40000; // 40s — Render cold start (10-40s) ကို တစ်ခါတည်း ကျော်ရန် (အရင်က 30s ဆို မကြာခဏ ဖြတ်ခံရသည်)
-const UPLOAD_TIMEOUT_MS = 90000; // 90s — ဖိုင်/ပုံ တင်ခြင်း (ပိုကြီးသော payload)
+const UPLOAD_TIMEOUT_MS = 90000; // 90s — ဖိုင်/ပုံ တင်ခြင်း၏ **အနိမ့်ဆုံး** timeout
+// 📤 2026-09-23 — ဖိုင် အရွယ်အစား အလိုက် upload timeout (အရင် 90s ပုံသေ)
+// · ရှေးက 100MB PDF (Admin သာ တင်နိုင်သည်) များသည် 90s ကျော်တာနှင့် အလိုအလျောက် ရပ်ခံရသည် —
+//   "တင်ခြင်း ရပ်စဲလိုက်ပါပြီ" ဖြင့် ဖိုင် လုံးဝ မရောက် (စာသားသာ သိမ်းပြီး ကျန် ခဲ့သည်)
+// · ခန့်မှန်း 200KB/s (≈1.6 Mbps အတက်) + 1.5× margin · အနိမ့်ဆုံး 90s · အများဆုံး 20 မိနစ်
+const UPLOAD_BYTES_PER_SEC = 200 * 1024;
+const UPLOAD_MAX_TIMEOUT_MS = 20 * 60 * 1000;
+/** ဖိုင် အရွယ်အစား (bytes) အလိုက် upload timeout — တစ်ခုတည်း သော ကိန်းရင်း */
+export function uploadTimeoutMs(bytes) {
+  const n = Number(bytes) || 0;
+  if (n <= 0) return UPLOAD_TIMEOUT_MS;
+  const estimate = (n / UPLOAD_BYTES_PER_SEC) * 1000 * 1.5;
+  return Math.min(UPLOAD_MAX_TIMEOUT_MS, Math.max(UPLOAD_TIMEOUT_MS, Math.ceil(estimate)));
+}
+/** FormData ထဲက ဖိုင်များ၏ စုစုပေါင်း bytes — timeout ခန့်မှန်းရန် */
+export function formDataBytes(fd) {
+  if (!fd || typeof fd.entries !== 'function') return 0;
+  let total = 0;
+  for (const [, v] of fd.entries()) {
+    if (typeof File !== 'undefined' && v instanceof File) total += v.size || 0;
+    else if (typeof Blob !== 'undefined' && v instanceof Blob) total += v.size || 0;
+  }
+  return total;
+}
+// 📤 XHR upload — progress ရှိနေသရွေ့ မဖြတ် (idle timeout): ဤအချိန်အတွင်း
+// တိုးတက်မှု လုံးဝ မရှိမှသာ ရပ်သည် (ကွန်ရက် သေ / server မတုံ့ပြန်မှု)
+const UPLOAD_IDLE_TIMEOUT_MS = 120000; // 120s idle
 
 // 🔐 5xx server errors — H-4 အရ server က generic ('Server error') message သာ ပြန်သည် —
 // ထို English raw message ကို user ကို မပြ — user-friendly မြန်မာလို + retry hint ဖြင့် အစားထိုးသည်
@@ -193,7 +219,8 @@ async function request(path, options = {}) {
     headers['Content-Type'] = 'application/json';
   }
   const isUpload = options.body instanceof FormData;
-  const timeoutMs = options.timeout || (isUpload ? UPLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
+  // upload ဆိုလျှင် ဖိုင် အရွယ်အစား အလိုက် — 100MB+ PDF များ ဖြတ်မခံရရန်
+  const timeoutMs = options.timeout || (isUpload ? uploadTimeoutMs(formDataBytes(options.body)) : REQUEST_TIMEOUT_MS);
   // GET/HEAD — idempotent ဖြစ်၍ Render cold start / connection ပြတ်ချက် ဖြစ်လျှင် တစ်ကြိမ် auto-retry လုပ်သည်
   // (ဆာဗာ နိုးလာပြီး ပြန်ရလာလျှင် error မပြဘဲ အောင်မြင်သည် — "အချိန်ကုန်" banner ခဏခဏ မပေါ်ရန်)
   // mutation (POST/PUT/DELETE) ကို ပြန်မလုပ်ရ — duplicate မဖြစ်စေရန်
@@ -262,10 +289,22 @@ export const api = {
         xhr.withCredentials = true;
         const csrf = getCsrfToken();
         if (csrf) xhr.setRequestHeader('X-CSRF-Token', csrf);
-        const timeoutMs = opts.timeout || UPLOAD_TIMEOUT_MS;
+        // 📤 progress တစ်ကြိမ် တိုင်း idle timer ပြန်စ — ကြီးသော ဖိုင် (100MB+) များ
+        // ဝင်ရောက်မှု မရှိမှသာ ရပ် (အရင် — 90s ပုံသေ: 2 Mbps လိုင်းတွင် 100MB ဆိုလျှင် ဖြတ်ခဲ့)
+        const idleMs = opts.idleTimeout || UPLOAD_IDLE_TIMEOUT_MS;
+        const hardMs = opts.timeout || uploadTimeoutMs(formDataBytes(formData));
+        const startedAt = Date.now();
         let timedOut = false;
-        const timer = setTimeout(() => { timedOut = true; xhr.abort(); }, timeoutMs);
+        let timer = null;
+        const arm = (ms) => {
+          if (timer) clearTimeout(timer);
+          const left = hardMs - (Date.now() - startedAt);
+          const ms2 = Math.min(ms, Math.max(1000, left));
+          timer = setTimeout(() => { timedOut = true; xhr.abort(); }, ms2);
+        };
+        arm(idleMs);
         xhr.upload.onprogress = (e) => {
+          arm(idleMs); // တိုးတက်မှု ရှိနေသည် — အချိန် ပြန်ရေတွက်
           if (e.lengthComputable && onProgress) {
             onProgress({ loaded: e.loaded, total: e.total, pct: Math.min(100, Math.round((e.loaded / e.total) * 100)) });
           }
@@ -291,7 +330,7 @@ export const api = {
         };
         xhr.onabort = () => {
           clearTimeout(timer);
-          reject(new Error(timedOut ? 'ဆာဗာနှင့် ချိတ်ဆက်မှု အချိန်ကုန်သည် — ထပ်စမ်းကြည့်ပါ (Refresh နှိပ်လျှင် ပြန်ရနိုင်သည်)' : 'တင်ခြင်း ရပ်စဲလိုက်ပါပြီ'));
+          reject(new Error(timedOut ? 'ဖိုင် တင်ပို့နေစဉ် တိုးတက်မှု မရှိတော့ပါ — ကွန်နက်ရှင် စစ်ပြီး ထပ်စမ်းကြည့်ပါ (Refresh နှိပ်လျှင် ပြန်ရနိုင်သည်)' : 'တင်ခြင်း ရပ်စဲလိုက်ပါပြီ'));
         };
         xhr.send(formData);
       })().catch(reject);

@@ -1,8 +1,12 @@
 // 📄 ဖိုင် အရွယ်အစား မူဝါဒ (server/src/middleware/upload.js နှင့် ကိုက်ညီရမည်) —
-// · document 100MB အထက် (100–200MB) — staff/admin (agent မဟုတ်သူ) သာ · client က confirm dialog ဖြင့် အတည်ပြုပြီးမှ တင်သည်
-// · Portal (agent) အကောင့် — 100MB အတွင်းသာ (server ကလည်း ပယ်သည် — ဒီနေရာမှာ client ဘက် အရင်ပိတ်ခြင်း)
+// · document 100MB အထက် (100–200MB) — Internal ဝန်ထမ်း (admin/manager/staff) သာ ·
+//   client က confirm dialog ဖြင့် အတည်ပြုပြီးမှ တင်သည် · အခြား role (agent/customer/viewer) — client ဘက်မှ အရင်ပိတ်
+// · Portal (agent) နှင့် Customer အကောင့် — 100MB အတွင်းသာ (server ကလည် ပယ်သည်)
 // · အခြား kind (photo/video) — server cap အတိုင်း (photo 15MB · video 200MB) — ဒီ helper က မထိ
 export const DOC_SOFT_LIMIT_BYTES = 100 * 1024 * 1024; // 100MB — အထက်ရောက်လျှင် confirm မေး
+// 📄 100MB အထက် စာရွက် တင်ခွင့်ရှိသူ — Internal ဝန်ထမ်း (admin/manager/staff) သာ
+// (server/src/middleware/upload.js ၏ DOC_APPROVER_ROLES နှင့် တူညီရမည်)
+export const DOC_APPROVER_ROLES = ['admin', 'manager', 'staff'];
 const MB = 1024 * 1024;
 
 const fmt = (n) => (n % 1 === 0 ? String(n) : n.toFixed(1));
@@ -42,8 +46,12 @@ export async function confirmLargeFiles(files, { confirm, toast, t = (s) => s, r
 
   const biggest = Math.max(...oversize.map((f) => f.size)) / MB;
 
-  if (role === 'agent') {
-    toast(`${t('စာရွက်စာတမ်း အရွယ်အစား 100MB ကျော်လွန်နေပါသည် — Portal အကောင့်ဖြင့် 100MB အတွင်းသာ တင်နိုင်ပါသည်')} (${t('အကြီးဆုံး')} ${fmt(biggest)}MB)`, 'error');
+  if (!DOC_APPROVER_ROLES.includes(role || '')) {
+    // Portal (agent) — ရှိပြီးသား စာသား · အခြား (customer/viewer) — Admin/Staff လိုအပ်ကြောင်း
+    const msg = role === 'agent'
+      ? t('စာရွက်စာတမ်း အရွယ်အစား 100MB ကျော်လွန်နေပါသည် — Portal အကောင့်ဖြင့် 100MB အတွင်းသာ တင်နိုင်ပါသည်')
+      : t('ဤအကောင့်ဖြင့် 100MB အထက် စာရွက်စာတမ်း တင်၍ မရပါ — Admin/Staff ထံ ဆက်သွယ်ပါ');
+    toast(`${msg} (${t('အကြီးဆုံး')} ${fmt(biggest)}MB)`, 'error');
     return false;
   }
 

@@ -10,6 +10,10 @@ server/src/uploads/
 server/.cache/
 server/backups/
 
+# props:repair rollback snapshots (server/data/props-repair-backup-*.json — never commit):
+# regenerate/restore with `npm run props:repair -- --restore=data/<file>.json`
+server/data/props-repair-backup-*.json
+
 # build output
 client/dist/
 

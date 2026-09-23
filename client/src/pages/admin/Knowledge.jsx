@@ -98,19 +98,40 @@ function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDele
         articleId = res.article.id;
       }
       // ဖိုင်များ တစ်ခုချင်းစီ — progress ပြပြီး တင်သည်
+      // ⚠️ တစ်ခု ကျရှုံးလျှင် **ကျန်တာများကို ဆက် တင်သည်** (အရင် — ပထမ ကျရှုံးသည်နှင့်
+      // အလိုအလျောက် ရပ်သဖြင့် ကျန် ဖိုင်များ လုံးဝ မတက်ခဲ့ — "ဖိုင် မတင်သွားဘူး" ဟု ခံစားရသည်။
+      // ယခု — ကျရှုံးသည့် ဖိုင်ကို ❌ + အကြောင်းရင်းဖြင့် list တွင် ချန်ထားပြီး "သိမ်းမည်" ပြန်နှိပ်၍ ပြန်တင်နိုင်သည်)
+      const okIdx = [];
+      const failMsg = new Map();
       for (let i = 0; i < files.length; i++) {
         const f = files[i];
         const fd = new FormData();
         fd.append('file', f.file);
         fd.append('kind', f.kind);
         if (f.caption?.trim()) fd.append('caption', f.caption.trim());
-        await api.uploadProgress(`/api/knowledge/${articleId}/files`, fd, ({ pct }) => {
-          setFiles((prev) => prev.map((x, xi) => xi === i ? { ...x, pct } : x));
-        });
+        try {
+          await api.uploadProgress(`/api/knowledge/${articleId}/files`, fd, ({ pct }) => {
+            setFiles((prev) => prev.map((x, xi) => xi === i ? { ...x, pct } : x));
+          });
+          okIdx.push(i);
+        } catch (e) {
+          failMsg.set(i, e.message || 'Upload failed');
+        }
       }
-      toast(editing ? t('ပြင်ဆင်ပြီးပါပြီ') : t('ထည့်ပြီးပါပြီ'));
-      onSaved();
-      onClose();
+      // အောင်မြင်သည့် ဖိုင်များ list မှ ဖယ် · ကျရှုံးသည့်ဟာသာ ❌ ဖြင့် ကျန်
+      setFiles((prev) => prev
+        .map((f, i) => ({ f, i }))
+        .filter(({ i }) => failMsg.has(i))
+        .map(({ f, i }) => ({ ...f, pct: null, error: failMsg.get(i) })));
+      if (failMsg.size > 0) {
+        // ကိန်းများဖြင့် ရိုးရိုး — အဘိဓာန်တွင် လိုအပ်သည့် key အသစ် မထည့်ရ (ခွဲစိတ် စာကြောင်း များစုခြင်း မလိုရန်)
+        toast(`📄 ${okIdx.length}/${files.length} ${t('တင်သွင်းပြီး')} — ${[...failMsg.values()][0]}`, 'error');
+        onSaved(); // စာသား မူတည်ဆောင်ချက် သိမ်းပြီးသား — list refresh (modal ဖွင့်ထားဆဲ)
+      } else {
+        toast(editing ? t('ပြင်ဆင်ပြီးပါပြီ') : t('ထည့်ပြီးပါပြီ'));
+        onSaved();
+        onClose();
+      }
     } catch (e) { toast(e.message, 'error'); }
     finally { setUploading(false); }
   };
@@ -252,6 +273,7 @@ function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDele
                   {f.pct !== null && f.pct < 100 && (
                     <div className="kn-progress"><div className="kn-progress-bar" style={{ width: `${f.pct}%` }} /></div>
                   )}
+                  {f.error && <div className="text-xs" style={{ color: 'var(--danger-readable)' }}>❌ {f.error}</div>}
                 </div>
                 <input className="input" style={{ width: 150, fontSize: 12, padding: '4px 8px' }} placeholder={t('Caption')} value={f.caption} onChange={(e) => updateCaption(idx, e.target.value)} />
                 <button className="icon-btn danger" style={{ width: 28, height: 28 }} onClick={() => removeFile(idx)}>✕</button>
