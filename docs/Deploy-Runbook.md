@@ -81,6 +81,31 @@ echo "== 5.env (6 ရမည်) =="; grep -cE "^(JWT_SECRET|SITE_URL|TRUST_PROXY
 
 **အစိမ်း အားလုံးရှိမှ deploy ပြီးမြောက်ပါသည်** — `{ok:true}` · `Location: https://` · `max-age` · `on:true` · `6`
 
+## 5️⃣ Data i18n — ဒေတာ ဘာသာပြန် (deploy ပြီးတိုင်း တစ်ကြိမ်)
+
+```bash
+cd $APP/server
+
+# ၁။ လက်ရှိ အခြေအနေ (read-only) — EN/中文 လွတ် ဘယ်နှစ်ခု
+git pull && npm install --omit=dev
+npm run i18n:data                     # ဇယား အလိုက် EN ✓ / zh ✓ / လွတ်
+
+# ၂။ အဘိဓာန် (data/i18n-translations.json) မှ ဖြည့် — default dry-run
+npm run i18n:fill                     # ဘာ ဖြည့်မည် / glossary မရှိသေး ဘယ်နှစ်ခု ပြသည်
+npm run i18n:fill -- --apply          # တကယ် ရေး (i18n-backup-<timestamp>.json အရင် သိမ်းသည်)
+
+# ၃။ ပြန်စစ်
+npm run i18n:data                     # EN လွတ် 0 / zh လွတ် 0 ရမည် (dropdown_options = canonical — ချန်)
+curl -sk "https://$DOMAIN/api/public/properties?lang=en&per_page=1" | head -c 200   # title သည် English ဖြစ်ရမည်
+curl -sk "https://$DOMAIN/api/public/properties?lang=zh&per_page=1" | head -c 200   # title သည် 中文 ဖြစ်ရမည်
+```
+
+* မြန်မာမူရင်း ကော်လံများကို **လုံးဝ မ UPDATE** — `i18n` JSONB သာ ရေးသည် (ဘာသာပြန် ဖျက်လျှင်လည် မြန်မာမူရင်း ရှိနေသည်)။
+* `--apply` သည် **idempotent** — ထပ် run လျှင် ဘာမှ မ ပြောင်း (ရှိပြီးသား ဘာသာပြန် မဖျက်)။
+* glossary ထဲ မရှိသေးသည့် စာသားများကို `--apply` မတိုင်မီ (dry-run တွင်) ပြသည် —
+  ဖြည့်ရန် ထို စာသားနှင့် ဘာသာပြန်ကို `server/data/i18n-translations.json` ထဲ ထည့်ပါ (သို့) Admin ဖောင်မှ တစ်ခုချင်း။
+* Admin CRUD တွင် `?lang=` မပါသဖြင့် admin ဖောင်သည် မြန်မာမူရင်း ကိုသာ ဖတ်/သိမ်းသည် — ဤဖြည့်ခြင်းကြောင့် ဒေတာ မလွဲပါ။
+
 ---
 
-*Runbook — audit checklist #6/#10/#17 လက်တွေ့ စစ်ဆေးရန် (2026-09-14) · အသေးစိတ် ရှင်းလင်းချက် — `DEPLOYMENT.md`*
+*Runbook — audit checklist #6/#10/#17 လက်တွေ့ စစ်ဆေးရန် (2026-09-14 · data i18n §5 — 2026-09-22) · အသေးစိတ် ရှင်းလင်းချက် — `DEPLOYMENT.md`*

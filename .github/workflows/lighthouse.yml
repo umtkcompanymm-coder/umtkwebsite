@@ -8,9 +8,9 @@ on:
 
 jobs:
   lighthouse:
-    name: Lighthouse score audit
+    name: Lighthouse score audit (public + admin · desktop + mobile)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:16
@@ -35,7 +35,24 @@ jobs:
       SITE_URL: http://localhost:3001
       PDF_WARM: '0'
       LH_CI_URL: http://localhost:3001
-      LH_CI_PRESET: desktop
+      # ── Lighthouse gate ───────────────────────────────────────────────────────
+      # desktop + mobile · အများပြည်သူ (public) + အုပ်ချုပ်ရေး (`/app/**`) စာမျက်နှာ နှစ်မျိုးလုံး။
+      # အုပ်စု အလိုက် threshold ကို server/src/lib/lhBudget.js က ဖြေသည် —
+      # public က မြင့် (perf 0.90) · admin က နိမ့် (floor — admin bundle ကြီးသဖြင့်)။
+      # အောက်ရောက်လျှင် lh:ci က exit 1 → job ကျ။
+      LH_CI_PRESETS: desktop,mobile
+      LH_CI_ADMIN: '1'
+      # CI DB သည် throwaway — AUTO_SETUP က admin/admin123 ကို must_change_password=true ဖြင့်
+      # ဆောက်သည်။ မဖျက်လျှင် admin စာမျက်နှာ တိုင်းတွင် ForcePasswordChange ဖန်သားပြင်သာ ပေါ်မည်။
+      LH_CI_UNLOCK_ADMIN: '1'
+      # public စာမျက်နှာ — desktop 0.90 (မူလ gate) · mobile 0.70 (2026-09-23 တိုင်းတာချက် 0.82–0.89 ·
+      # machine အားလျော့ချိန်တွင် median 0.96 — dev box ၏ noise ကို ခံနိုင်ရန် 0.70 ထားသည်)
+      LH_PERF_MIN: '0.90'
+      LH_PERF_MIN_MOBILE: '0.70'
+      # admin အုပ်စု၏ floor များ (perf 0.60 · seo 0.60) ကို server/src/lib/lhBudget.js က ထိန်းသည် —
+      # ဤ env ၂ လုံးသည် public ကိုသာ လွှမ်းသည် (group default သည် preset/base env ကို ဖြတ်သဖြင့်
+      # LH_PERF_MIN တစ်လုံး ပြောင်းရုံနှင့် admin budget မပျောက်) — test/lh-budget.test.js က ကာသည်။
+      # admin ကို ပြောင်းလိုလျှင် LH_PERF_MIN_ADMIN=0.75 / LH_SEO_MIN_ADMIN=0.7 ဖြင့် override လုပ်ပါ။
       # test:a11y uses the preinstalled system Chrome (channel:'chrome') — no browser download
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
     steps:
@@ -86,7 +103,7 @@ jobs:
         working-directory: server
         run: npm run seed
 
-      - name: Run Lighthouse CI (lh:ci)
+      - name: Run Lighthouse CI (lh:ci — public + admin · desktop + mobile)
         working-directory: server
         run: npm run lh:ci
 

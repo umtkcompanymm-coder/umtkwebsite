@@ -122,6 +122,27 @@ for (const f of FILES) {
 const INDEX_SRC = SOURCES.get('index.js');
 const ROUTE_FILES = FILES.filter((f) => f.startsWith('routes/'));
 
+/**
+ * `src/` အပြင်ဘက် (`scripts/` · `test/`) မှ ရည်ညွှန်းခံရသည့် module များ။
+ * `src` အတွင်း import မဖြစ်သော်လည်း CLI script က သုံးသည့် library များရှိသည် (ဥပမာ
+ * `lib/i18nFill.js` ← `scripts/i18n-fill.mjs` + `test/i18n-fill.test.js`) — ၎င်းတို့ကို
+ * "dead module" ဟု မှား၍ မှတ်ခြင်း မဖြစ်စေရ။ **တကယ် ရည်ညွှန်းကြောင်း စစ်သည်**
+ * (allow-list မဟုတ် — ရည်ညွှန်းချက် ဖျက်ခံရလျှင် ဤစာရင်း မှ ကျပြီး guard က ဖမ်းသည်)။
+ */
+function referencedOutsideSrc() {
+  const refs = new Set();
+  for (const dir of ['scripts', 'test']) {
+    const root = path.join(__dirname, '..', dir);
+    if (!fs.existsSync(root)) continue;
+    for (const name of fs.readdirSync(root)) {
+      if (!/\.(mjs|js)$/.test(name)) continue;
+      const code = stripComments(fs.readFileSync(path.join(root, name), 'utf8'));
+      for (const f of FILES) if (code.includes(`src/${f}`)) refs.add(f);
+    }
+  }
+  return refs;
+}
+
 describe('wiring sync — server/src module graph', () => {
   it('guard ကိုယ်တိုင် အလုပ်လုပ်နေသည် (walk / regex ပျက်လျှင် အလွတ် pass မဖြစ်စေရ)', () => {
     assert.ok(FILES.length > 50, `src အောက်မှ .js ဖိုင် ရှာမတွေ့သလောက် — guard ပျက်နေသည် (${FILES.length})`);
@@ -153,9 +174,11 @@ describe('wiring sync — server/src module graph', () => {
     }
   });
 
-  it('import ခံရမှုမရှိသော (dead) module မရှိရ', () => {
+  it('import ခံရမှုမရှိသော (dead) module မရှိရ — src/scripts/test အားလုံးမှ ရှာသည်', () => {
     const allowed = new Set([...ENTRY_POINTS, ...MANUAL_TOOLS]);
-    const dead = FILES.filter((f) => !referencedBy.has(f) && !allowed.has(f));
+    const outside = referencedOutsideSrc();
+    assert.ok(outside.size > 0, 'scripts/test မှ src module ရည်ညွှန်းချက် ရှာမတွေ့ — guard ပျက်နေသည်');
+    const dead = FILES.filter((f) => !referencedBy.has(f) && !allowed.has(f) && !outside.has(f));
     assert.deepEqual(
       dead,
       [],

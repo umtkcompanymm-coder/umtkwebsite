@@ -65,7 +65,7 @@ export default function AdminPanel() {
     <div>
       <div className="row-between mb-4">
         <div>
-          <h1 style={{ marginBottom: 2 }}>Administration</h1>
+          <h1 style={{ marginBottom: 2 }}>{tr('စနစ် စီမံခန့်ခွဲမှု')}</h1>
           <div className="muted text-sm">{tr('User များ / User အဖွဲ့များ ခွင့်ပြုချက် သတ်မှတ်မှု · Email အသိပေးချက် · Unit စာရင်းများ · နေရာစာရင်း')}</div>
         </div>
       </div>

@@ -5,8 +5,10 @@
 //
 //   ① အဘိဓာန် လွှမ်းခြုံမှု (ratchet) — `t()` key တိုင်း EN/中文 ရှိမရှိ · baseline နှင့် တိုက်စစ်
 //   ② Hardcoded မြန်မာစာ — `t()` အပြင်ဘက် ကျန်နေသည့် စာသားများ (wrap လုပ်နိုင်သည် / အဘိဓာန် လိုသည်)
-//   ③ ဖိုင် အလိုက် အများဆုံး နေရာများ + နမူနာ
-//   ④ ⚠️ `t`/`tr` ကို parameter အမည်အဖြစ် သုံးထားသည့် function များ (wrap လုပ်မီ စစ်ရန်)
+//   ③ ဖိုင် အလိုက် အများဆုံး နေရာများ + နမူနာ (hardcoded မြန်မာစာ)
+//   ④ မြန်မာ mode တွင် **အင်္ဂလိပ်** လို ကျန်နေသည့် စာသား — `t()` သည် my mode တွင် စာသားကို
+//      အတိုင်း ပြန်သဖြင့် English key = English UI (sidebar label များ အပါအဝင် · scope = `src` တစ်ခုလုံး)
+//   ⑤ ⚠️ `t`/`tr` ကို parameter အမည်အဖြစ် သုံးထားသည့် function များ (wrap လုပ်မီ စစ်ရန်)
 //
 //  Flags —
 //    --json           machine-readable JSON (CI/tooling အတွက်)
@@ -23,8 +25,10 @@
 import {
   AUDIT_DIRS,
   CONTENT_FILES,
+  scanEnglishLabels,
   scanHardcoded,
   shadowingParams,
+  summarizeEnglish,
   summarizeHardcoded,
 } from '../src/lib/i18nAudit.js';
 import { computeMissing, isStrict, readBaseline } from '../src/lib/i18nCoverage.js';
@@ -112,6 +116,18 @@ const hardcoded = {
 };
 
 // ------------------------------------------------------------
+//  ⑤ မြန်မာ mode တွင် အင်္ဂလိပ်လို ကျန်နေသည့် စာသား (key ကိုယ်တိုင် အင်္ဂလိပ်)
+//     `t()` သည် `lang === 'my'` တွင် စာသားကို အတိုင်း ပြန်သဖြင့် — English key = English UI။
+//     scope — `src` တစ်ခုလုံး (sidebar label များသည် components/ ထဲ ရှိသည်)။
+// ------------------------------------------------------------
+const english = FILE_FILTER
+  ? (() => {
+    const all = scanEnglishLabels();
+    return summarizeEnglish(all.hits.filter((h) => h.file.includes(String(FILE_FILTER))));
+  })()
+  : summarizeEnglish(scanEnglishLabels().hits);
+
+// ------------------------------------------------------------
 //  ④ shadowing (t/tr ကို parameter အမည်အဖြစ် သုံးခြင်း)
 // ------------------------------------------------------------
 const shadows = [];
@@ -125,7 +141,7 @@ const problems = (coverage.strict.en + coverage.strict.zh) > 0
   || coverage.missingEn.stale.length > 0 || coverage.missingZh.stale.length > 0;
 
 if (AS_JSON) {
-  console.log(JSON.stringify({ coverage, hardcoded, shadows }, null, 2));
+  console.log(JSON.stringify({ coverage, hardcoded, english, shadows }, null, 2));
 } else {
   const pct = (a, b) => `${b ? Math.round((a / b) * 100) : 100}%`;
   console.log('\n🌐 i18n audit — ' + DIRS.join(', ') + '  (read-only စစ်ဆေးမှု)\n');
@@ -185,8 +201,17 @@ if (AS_JSON) {
   sample(`⚠️ နမူနာ — အဘိဓာန်ထဲ မရှိသေး (ဘာသာပြန် အရင် ထည့်ရန်)`, needsDict);
   sample(`· နမူနာ — config label ဖတ်ချက်`, labelReads);
 
+  console.log('\n④ မြန်မာ mode တွင် အင်္ဂလိပ်လို ကျန်နေသည့် စာသား');
+  console.log(`   key ${english.keyCount} ခု · နေရာ ${english.sites}  (t() ${english.sitesByWhere.wrapped} · label/prop ${english.sitesByWhere.props} · attr ${english.sitesByWhere.attrs})`);
+  console.log(`   └ အဘိဓာန် EN ရှိပြီးသား (identity) ${english.withEn.length} ခု — my mode က မဖတ်သဖြင့် အင်္ဂလိပ်လိုပင် ကျန်သည်`);
+  console.log('   ⓘ platform/brand များ (Facebook · TikTok · WhatsApp · Telegram …) နှင့် placeholder နမူနာ (email · API key) များလည် ပါဝင်သည်');
+  for (const [file, n] of english.byFile.slice(0, TOP)) console.log(`   ${String(n).padStart(4)}  ${file}`);
+  if (english.keys.length) {
+    console.log(`\n   နမူနာ (key အားလုံး ကြည့်ရန် --json): ${english.keys.slice(0, SAMPLES).map((k) => JSON.stringify(k)).join(' · ')}`);
+  }
+
   if (shadows.length) {
-    console.log('\n④ ⚠️ `t`/`tr` ကို parameter အမည်အဖြစ် သုံးထားသည် — ထို scope ထဲ wrap မလုပ်မီ စစ်ပါ');
+    console.log('\n⑤ ⚠️ `t`/`tr` ကို parameter အမည်အဖြစ် သုံးထားသည် — ထို scope ထဲ wrap မလုပ်မီ စစ်ပါ');
     for (const s of shadows.slice(0, SAMPLES)) console.log(`   ${s.file}:${s.line}  (${s.params})`);
     if (shadows.length > SAMPLES) console.log(`   … စုစုပေါင်း ${shadows.length}`);
   }

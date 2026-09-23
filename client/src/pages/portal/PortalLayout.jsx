@@ -23,10 +23,10 @@ export default function PortalLayout() {
   }, []);
 
   const nav = [
-    { to: '/portal', end: true, label: '📊 Dashboard' },
+    { to: '/portal', end: true, label: '📊 ဒက်ရှ်ဘုတ်' },
     { to: '/portal/properties', label: '🏠 ကျွန်ုပ်၏ စာရင်းများ' },
     { to: '/portal/properties/new', label: '➕ စာရင်းအသစ် တင်ရန်' },
-    { to: '/portal/import', label: '📥 Social Post Import' },
+    { to: '/portal/import', label: '📥 Post မှ စာရင်း တင်သွင်းရန်' },
     { to: '/portal/inquiries', label: '📩 မေးမြန်းချက်များ' },
     { to: '/portal/settings', label: '⚙️ ပရိုဖိုင်/ဆက်တင်' },
     { to: '/portal/help', label: '❓ လမ်းညွှန် (Help)' },

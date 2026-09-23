@@ -1,0 +1,174 @@
+{
+  "_note": "DB ဒေတာ ဘာသာပြန် အဘိဓာန် — npm run i18n:fill (scripts/i18n-fill.mjs) က ဤဖိုင်ကို ဖတ်ပြီး i18n JSONB ထဲ ဖြည့်သည်။ key = မြန်မာမူရင်း စာသား (အတိအကျ) · value = { en, zh }။ မြန်မာမူရင်း ကော်လံများ ကို လုံးဝ မထိပါ။ အဘိဓာန် စကားလုံးများသည် client ၏ lang-en.js/lang-zh.js နှင့် locations ဇယား၏ ဘာသာပြန်များနှင့် တူညီအောင် ရေးထားသည် (ဥပမာ သိန်း = Lakh / 十万 · Ward (29) = 29 街区 · East Dagon = 东达贡)။",
+  "properties": {
+    "title": {
+      "မြောက်ဒဂုံ (၂၉) ရပ်ကွက် မြေကွက်အရောင်း": {
+        "en": "Land plot for sale, Ward (29), North Dagon",
+        "zh": "北达贡 29 街区 地块出售"
+      },
+      "မြောက်ဒဂုံ (၃၁)ရပ်ကွက် သခင်ဗစိန်လမ်းမပေါ် မြေကွက်အရောင်း": {
+        "en": "Land plot for sale on Thakhin Ba Sein Road, Ward (31), North Dagon",
+        "zh": "北达贡 31 街区 德钦巴盛路旁 地块出售"
+      },
+      "အရှေ့ဒဂုံ၊ ကျန်စစ်သားလမ်းမကြီးပေါ် မြေကွက်အရောင်း": {
+        "en": "Land plot for sale on the Kyan Sit Thar main road, East Dagon",
+        "zh": "东达贡 江喜陀大路旁 地块出售"
+      },
+      "စီးပွါးရေးလုပ်ရန်အကောင်းဆုံး ဂရန်အမည်ပေါက် မြေကွက်ကျယ်အရောင်း": {
+        "en": "Large grant-registered land plot, ideal for business — for sale",
+        "zh": "已登记地契（Grant）大块土地出售 —— 最适合商业用途"
+      },
+      "အရှေ့ဒဂုံ (၆)ရပ်ကွက် ကျန်စစ်သားလမ်းမပေါ်အရောင်း": {
+        "en": "For sale on Kyan Sit Thar Road, Ward (6), East Dagon",
+        "zh": "东达贡 6 街区 江喜陀路旁 出售"
+      },
+      "တောင်ဒဂုံမြို့နယ် လမ်းမတန်းပေါ်ရှိ မြေကွက်အရောင်း": {
+        "en": "Land plot for sale with main-road frontage, South Dagon Township",
+        "zh": "南达贡镇区 临主路 地块出售"
+      },
+      "ဒဂုံဆိပ်ကမ်း (၇၇)ရပ်ကွက် မြနန္ဒာလမ်းတည့်ပေါက် မြေသီးသန့်အရောင်း": {
+        "en": "Standalone land for sale facing Mya Nan Dar Road, Ward (77), Dagon Seikkan",
+        "zh": "达贡色甘 77 街区 妙南达路正对面 空地出售"
+      },
+      "အရှေ့ဒဂုံ၊ ကျန်စစ်သားလမ်းမပေါ် မြေကွက်အရောင်း": {
+        "en": "Land plot for sale on Kyan Sit Thar Road, East Dagon",
+        "zh": "东达贡 江喜陀路旁 地块出售"
+      },
+      "အရှေ့ဒဂုံမြို့ူနယ် ၁၃ ရပ်ကွက်တွင်ရှိသော ကုန်းဘောင်လမ်း နှင့် ရှင်ထွေးညိုလမ်း ဒဲ့ပေါက်‌ေမြေကွက်အရောင်း": {
+        "en": "Land plot for sale at the intersection of Konbaung Road and Shin Htwet Nyo Road, Ward 13, East Dagon Township",
+        "zh": "东达贡镇区 13 街区 贡榜路与欣图纽路相交处 地块出售"
+      },
+      "အရှေ့ဒဂုံ (၂)ရပ်ကွက် ကျန်စစ်သားလမ်းမပေါ် မြေကွက်အရောင်း": {
+        "en": "Land plot for sale on Kyan Sit Thar Road, Ward (2), East Dagon",
+        "zh": "东达贡 2 街区 江喜陀路旁 地块出售"
+      },
+      "🏠 ကွန်ဒို ၃ ခန်း ၂ ရုံ ၂ လွမ်းဆေးပြီးသား": {
+        "en": "🏠 Condo — 3 bedrooms, 2 halls, 2 bathrooms, fully finished",
+        "zh": "🏠 公寓 3 卧 2 厅 2 卫（已装修）"
+      },
+      "အိမ် ရောင်းရန် — အိုးအိမ်ပါမစ်မြေ 40×60 ပေ 1 ထပ် 3 အိပ်ခန်း — 3,500 သိန်း": {
+        "en": "House for sale — Oo-Hin permit land 40×60 ft, single storey, 3 bedrooms — 3,500 Lakh",
+        "zh": "房屋出售 —— 屋宅许可地 40×60 英尺 单层 3 卧 —— 3,500 十万"
+      }
+    },
+    "description": {
+      "ပြည်ထောင်စုလမ်းကျောကပ်၊ သခင်ဗစိန်လမ်းတည့်ပေါက် ၇ကွက်မြောက်": {
+        "en": "Just behind Pyidaungsu Road, facing Thakhin Ba Sein Road, 7th plot in from the corner",
+        "zh": "联邦路后侧，德钦巴盛路正对面，转角进来第 7 块"
+      },
+      "မြေပြင်တွင် ၄၅၃၃ စတုရန်းပေရှိပါသည်။ ကျန်စစ်သားလမ်းနှင့် ဝေသာလီလမ်းထောင့် ထောင့်ကွက်ဖြစ်ပါသည်။": {
+        "en": "4,533 sq ft of land. Corner plot at the junction of Kyan Sit Thar Road and Wethali Road.",
+        "zh": "土地面积 4,533 平方英尺。位于江喜陀路与维沙利路转角。"
+      },
+      "စီးပွားရေးပဲလုပ်မလား၊ အနာဂတ်အတွက် ရင်းနှီးမြှုပ်နှံထားမလား...\nဘာပဲလုပ်လုပ် စိတ်အေးရမယ့် ဂရံအမည်ပေါက် လမ်းမတန်း မြေကွက်ကျယ်လေး တစ်ကွက်ရှိနေပါတယ်... 🙋‍♀️\n\nမြောက်ဒဂုံရဲ့ အချက်အချာကျတဲ့ ရာဇဓိရာဇ်လမ်းမပေါ်မှာ တည်ရှိတာမို့ စီးပွားရေးလုပ်ငန်း လုပ်ကိုင်သူတွေအတွက် Showroom, Office, ဆိုင်ခန်းဖို့ အထူးသင့်တော်ပါတယ်။\n\nဒါ့အပြင် ပိုင်ဆိုင်မှုအတွက် တရားဝင် ဂရံအမည်ပေါက်ဖြစ်တဲ့အပြင် 45' × 100' (4,500 Sqft) အကျယ်အဝန်းရှိတာကြောင့် စိတ်ကြိုက် ပုံဖော်ဖန်တီးနိုင်မယ့် မြေကွက်ကောင်းတစ်ခုပဲနော်။": {
+        "en": "For business, or as an investment for the future...\nWhichever you choose, here is a large main-road frontage plot with an official grant (Form 7) title that gives you peace of mind... 🙋‍♀️\n\nIt sits on the very central Razadirit Road in North Dagon, which makes it especially suitable for a showroom, office or shop space.\n\nOn top of holding a fully legal grant title, the 45' × 100' (4,500 sq ft) extent lets you shape and build it exactly the way you want — a genuinely good plot.",
+        "zh": "用来做生意，还是为未来投资……\n无论哪种，这里都有一块临主路、地契（Grant／Form 7）齐全、让人安心的大面积土地…… 🙋‍♀️\n\n它位于北达贡核心的亚扎迪立路，非常适合做展厅、办公室或店面。\n\n除了产权为正式登记地契之外，45' × 100'（4,500 平方英尺）的面积也让您可以完全按自己的想法来规划 —— 是一块难得的好地。"
+      },
+      "ကုန်းဘောင်လမ်း နှင့် ရှင်ထွေးညိုလမ်း ဒဲ့ပေါက်": {
+        "en": "Right at the intersection of Konbaung Road and Shin Htwet Nyo Road",
+        "zh": "贡榜路与欣图纽路正相交处"
+      },
+      "အရှေ့ဒဂုံ (၂)ရပ်ကွက် ကျန်စစ်သားလမ်းမပေါ် မြေကွက်အရောင်း\nအကျယ် 2,400 စတုရန်းပေ\nအရောင်းဈေး 27,000 သိန်း\nဖုန်း 09761899991": {
+        "en": "Land plot for sale on Kyan Sit Thar Road, Ward (2), East Dagon\nArea 2,400 sq ft\nPrice 27,000 Lakh\nPhone 09761899991",
+        "zh": "东达贡 2 街区 江喜陀路旁 地块出售\n面积 2,400 平方英尺\n售价 27,000 十万\n电话 09761899991"
+      },
+      "🔥 ရောင်းမည်! အရေးပေါ် ကွန်ဒိုအိမ်သစ်\n\n📍 ကမာရွတ်မြို့နယ် (၁၃) ရပ်ကွက်\n🏠 ကွန်ဒို ၃ ခန်း ၂ ရုံ ၂ လွမ်းဆေးပြီးသား\n📐 အကျယ် 1,850 စတုရန်းပေ\n💰 ရောင်းဈေး ၃သိန်း ၂၅ (နှုန်းကောင်း)\n\n📞 09 775 441 222 ဆက်သွယ်ပါ": {
+        "en": "🔥 For sale! Brand-new condo — urgent sale\n\n📍 Kamayut Township, Ward (13)\n🏠 Condo — 3 bedrooms, 2 halls, 2 bathrooms, fully finished\n📐 Area 1,850 sq ft\n💰 Price 3 Lakh 25 (good rate)\n\n📞 Call 09 775 441 222",
+        "zh": "🔥 出售！全新公寓 —— 急售\n\n📍 卡玛尤镇区 13 街区\n🏠 公寓 3 卧 2 厅 2 卫（已装修）\n📐 面积 1,850 平方英尺\n💰 售价 3十万 25（价格好）\n\n📞 请致电 09 775 441 222"
+      },
+      "သန်လျင်မြို့၊ အောင်ချမ်းသာတိုးချဲ့ ၂ ၊ သိန်း ၄၀ သွင်းရပ်ကွက်မှာ ရှိတဲ့ မိသားစုအသင့်နေ တစ်ထပ်တိုက်လေးရောင်းပါမည်။ မြေအမျိုးအစား အိုးအိမ်ပါမစ်မြေ။ မြေအကျယ်အဝန်း ၄၀ x ၆၀ ပေ။ မြေအလှည့် အနောက်ဘက်လှည့်။ တစ်ထပ်တိုက် — Master Bedroom တစ်ခန်း ၊ Single နှစ်ခန်း။ စျေးနှုန်း = ၃၅၀၀ သိန်း (ညှိနှိုင်း) ☎️ 09420002133 (Viber) — ရွှေအိမ်တော် သန်လျင် အိမ်ခြံမြေအကျိုးတော်ဆောင်မှ": {
+        "en": "A ready-to-move-in single-storey family home for sale in Aung Chan Thar Extension (2), \"40-lakh entry\" ward, Thanlyin. Land type: Oo-Hin permit land. Land size 40 x 60 ft. Plot faces west. Single storey — one master bedroom and two single bedrooms. Price = 3,500 Lakh (negotiable) ☎️ 09420002133 (Viber) — from Shwe Inn Taw Thanlyin Real Estate Agency",
+        "zh": "出售位于丹林市「昂禅达扩建（2）」—— 四拾万缅元入场街区 —— 的单层家庭住宅，可直接入住。土地类型：屋宅许可地（Oo-Hin 许可）。土地面积 40 x 60 英尺。朝向：西。单层 —— 主卧 1 间、单人房 2 间。价格 = 3,500 十万（可议） ☎️ 09420002133（Viber）—— 由瑞因道丹林房地产经纪公司提供"
+      }
+    },
+    "township": {
+      "အရှေ့ဒဂုံ": { "en": "East Dagon", "zh": "东达贡" },
+      "မြောက်ဒဂုံ": { "en": "North Dagon", "zh": "北达贡" },
+      "တောင်ဒဂုံ": { "en": "South Dagon", "zh": "南达贡" },
+      "ဒဂုံဆိပ်ကမ်း": { "en": "Dagon Seikkan", "zh": "达贡色甘" }
+    },
+    "region": {
+      "ရန်ကုန်": { "en": "Yangon", "zh": "仰光" }
+    },
+    "ward_village": {
+      "(၂) ရပ်ကွက်": { "en": "Ward (2)", "zh": "2 街区" },
+      "၁၃ ရပ်ကွက်": { "en": "Ward 13", "zh": "13 街区" },
+      "(၇၇) ရပ်ကွက်": { "en": "Ward (77)", "zh": "77 街区" },
+      "(၃၈) ရပ်ကွက်": { "en": "Ward (38)", "zh": "38 街区" },
+      "(၆) ရပ်ကွက်": { "en": "Ward (6)", "zh": "6 街区" },
+      "(၁၅၄) ရပ်ကွက်": { "en": "Ward (154)", "zh": "154 街区" },
+      "(၃၁) ရပ်ကွက်": { "en": "Ward (31)", "zh": "31 街区" },
+      "(၂၉) ရပ်ကွက်": { "en": "Ward (29)", "zh": "29 街区" }
+    }
+  },
+  "knowledge": {
+    "title": {
+      "ဒဂုံ (၄) မြို့နယ် အကွက်မြေပုံများ": { "en": "Plot maps for the four Dagon townships", "zh": "四个达贡镇区的分块地图" },
+      "စမ်းသပ်ခြင်း": { "en": "Test entry", "zh": "测试内容" },
+      "ထပ်စမ်းခြင်း": { "en": "Test again", "zh": "再次测试" },
+      "မြေကွက် ဝယ်ယူသူများ သိထားသင့်သည့် အချက် ၅ ချက်": { "en": "5 things land buyers should know", "zh": "买地前应了解的 5 个要点" },
+      "အိမ်ခြံမြေ ရောင်းချသူများအတွက် ဈေးနှုန်း သတ်မှတ်နည်း": { "en": "How sellers should set a price", "zh": "卖家如何定价" },
+      "အိမ် ငှားရမ်းရာတွင် ငှားစာချုပ် မချုပ်မီ စစ်ဆေးရမည့်အချက်များ": { "en": "What to check before signing a rental agreement", "zh": "签订租赁合同前需要核对的要点" },
+      "အိမ်ခြံမြေ ရောင်းဝယ်ခွန် (ရရှိခွင့်ခွန်) အကြောင်း": { "en": "About the property transfer tax (income tax on sale)", "zh": "关于房地产交易税（出让所得税）" },
+      "အိမ်ခြံမြေ စာချုပ် ချုပ်ဆိုရာတွင် ဥပဒေရေးရာ သတိပြုချက်များ": { "en": "Legal points to watch when signing a property contract", "zh": "签订房地产合同时的法律注意事项" },
+      "ဒေသအလိုက် ဈေးနှုန်း လေ့လာနည်း — ဈေးကွက် လမ်းညွှန်": { "en": "How to study prices by area — market guide", "zh": "按地区研究价格的方法 —— 市场指南" }
+    },
+    "body": {
+      "ဘာညာသာရကာ": { "en": "Placeholder text", "zh": "占位文本" },
+      "မြေကွက် ဝယ်ယူခါနီးတွင် မြေရာဇဝင် စစ်ဆေးခြင်း၊ ပိုင်ဆိုင်မှု စာရွက်စာတမ်း အပြည့်အစုံ ကြည့်ခြင်း၊ အကွက်/ဂရမ် အမှန် ဖြစ်မဖြစ် မြေစာရင်း ဌာနတွင် စုံစမ်းခြင်း၊ အိမ်နီးချင်း နှင့် ရပ်ကွက် အုပ်ချုပ်ရေးမှ သေချာ မေးမြန်းခြင်း တို့ မဖြစ်မနေ ပြုလုပ်သင့်သည်။": {
+        "en": "Before buying a plot you should always: check the land history, review the complete ownership documents, verify at the Land Records Department that the plot and the grant are genuine, and confirm with the neighbours and the ward administration office.",
+        "zh": "购买土地前务必：查阅土地历史；查看完整的产权文件；到土地登记部门核实地块与地契是否真实；并向邻居及街区管理办公室仔细确认。"
+      },
+      "ပတ်ဝန်းကျင် ရောင်းချနေသော ဈေးနှုန်းများ၊ မြေပေါ်တန်ဖိုး နှင့် အဆောက်အဦး ပြန်လည် တည်ဆောက်ခ ကို ယှဉ်တွဲ တွက်ချက်၍ ဈေးနှုန်း သတ်မှတ်ပါ။ အလျင်စလို ဈေးချ ရောင်းခြင်းထက် စျေးကွက် အခြေအနေကို စောင့်ကြည့်၍ သင့်တင့်သော ကာလအတွင်း ရောင်းချခြင်းက ပို၍ အကျိုးရှိသည်။": {
+        "en": "Set the price by comparing nearby asking prices, the land value and the cost of rebuilding any structure. Rather than rushing into a price cut, watching the market and selling at the right time is usually more rewarding.",
+        "zh": "定价时请对比周边在售价格、土地价值以及重建建筑物的成本。与其急于降价，不如观察市场走势，在合适的时机出售往往更划算。"
+      },
+      "ငှားရမ်းခ ပေးချေမှု အစီအစဉ်၊ အာမခံငွေ ပြန်အမ်းမှု သတ်မှတ်ချက်၊ ပြုပြင်ထိန်းသိမ်းမှု တာဝန်ခွဲဝေခြင်း တို့ကို စာချုပ်တွင် ရှင်းလင်းစွာ ရေးသား ထားရန် လိုအပ်သည်။": {
+        "en": "The rent payment schedule, the terms for returning the deposit and how maintenance responsibilities are shared should all be written clearly in the contract.",
+        "zh": "租金支付安排、押金退还条件以及维修责任的划分，都应在合同中清楚写明。"
+      },
+      "အိမ်ခြံမြေ ရောင်းချရာတွင် အခွန်ဦးစီးဌာနသို့ ပေးဆောင်ရသည့် ရရှိခွင့်ခွန် နှုန်းထားများ နှင့် ကင်းလွတ်ခွင့် အခြေအနေများကို ရောင်းဝယ်မှု မပြုလုပ်မီ နားလည်ထားရန် လိုသည်။": {
+        "en": "Before completing a sale you should understand the rates and the exemption conditions of the tax payable to the Internal Revenue Department.",
+        "zh": "在完成交易前，应先了解需向国税局缴纳的税率与免税情形。"
+      },
+      "စာချုပ် မချုပ်မီ ရှေ့နေ သို့မဟုတ် ယုံကြည်ရသော အကြံပေး တစ်ဦး၏ ထောက်ခံချက် ရယူခြင်း၊ စာချုပ်ပါ အသေးစိတ် အချက်အလက် အားလုံး မှန်ကန်ကြောင်း သေချာ စစ်ဆေးခြင်း သည် အရေးကြီးသည်။": {
+        "en": "Before signing, it is important to get the advice of a lawyer or a trusted consultant and to check carefully that every detail in the contract is correct.",
+        "zh": "签约前，取得律师或可信顾问的意见，并仔细确认合同中的每一项细节都准确无误，这一点非常重要。"
+      },
+      "ရန်ကုန် မြို့နယ်အလိုက် ဈေးနှုန်း အကွာအဝေးကို ကျွန်ုပ်တို့၏ ဈေးကွက် စာရင်းများ (Market Watch) စာမျက်နှာတွင် ကြည့်ရှုနိုင်သည်။ ဒေသ တစ်ခုချင်းစီ၏ ဈေးနှုန်း လမ်းကြောင်းကို နားလည်ထားပါက ဝယ်ယူ/ရောင်းချရာတွင် ပို၍ စိတ်ချရသည်။": {
+        "en": "You can see the price range of each Yangon township on our Market Watch page. Understanding the price trend of an area makes buying and selling much safer.",
+        "zh": "您可以在我们的「市场观察（Market Watch）」页面查看仰光各镇区的价格区间。了解各地区的价格走势，能让买卖更安心。"
+      }
+    }
+  },
+  "announcements": {
+    "title": {
+      "သင့်အိမ်ခြံမြေ ရောင်းရန်/ငှားရန် ရှိပါသလား?": { "en": "Do you have property to sell or rent?", "zh": "您有房产要出售或出租吗？" },
+      "မြေပုံပေါ်တွင် ကြည့်ရှုနိုင်သည်": { "en": "View it on the map", "zh": "可在地图上查看" },
+      "လူကြည့်အများဆုံးရောင်းရန်အိမ်ခြံမြေများ": { "en": "The most-viewed properties for sale", "zh": "浏览量最高的待售房源" }
+    },
+    "message": {
+      "သင့်အိမ်ခြံမြေကို UMTK Real Estate ၏ ကွန်ရက်ဖြင့် ကြော်ငြာပေးပါမည် — ဈေးကွက်ဝယ်လိုအား မြင့်မားသော နေရာတွင် စတင်ရောင်းချလိုက်ပါ။": {
+        "en": "We will advertise your property through the UMTK Real Estate network — start selling where market demand is strongest.",
+        "zh": "我们会通过 UMTK 房地产的网络为您的房产做宣传 —— 从市场需求最旺的地方开始出售吧。"
+      },
+      "UMTK Real Estate ၏ အိမ်ခြံမြေတိုင်း နေရာအတိအကျကို မြေပုံပေါ်တွင် ကြည့်ရှုနိုင်သည် — ဧရိယာ တိကျစွာ တွက်ချက်ထားသည်။": {
+        "en": "Every UMTK Real Estate property can be viewed at its exact location on the map — with the area calculated precisely.",
+        "zh": "UMTK 房地产的每套房源都能在地图上查看确切位置 —— 面积已精确计算。"
+      },
+      "ထောင့်ကွက်၊ လမ်းမကြီးပေါ်": { "en": "Corner plot, on the main road", "zh": "转角地块，临主路" }
+    }
+  },
+  "plans": {
+    "description": {
+      "အခြေခံ — ဖောက်သည်က Company မှတဆင့်သာ ဆက်သွယ်နိုင် · စာရင်း ၃ ခုအထိ": {
+        "en": "Basic — customers reach you only through the company · up to 3 listings",
+        "zh": "基础 —— 客户只能通过公司联系您 · 最多 3 套房源"
+      },
+      "အဆင့်မြင့် — ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင် · စာရင်း အကန့်အသတ်မဲ့ · Featured ရ": {
+        "en": "Advanced — customers contact you directly · unlimited listings · gets Featured",
+        "zh": "高级 —— 客户可直接联系您 · 房源数量无限制 · 可获 Featured 推荐"
+      }
+    }
+  }
+}

@@ -23,7 +23,7 @@
 // ============================================================
 import 'dotenv/config';
 import pg from 'pg';
-import { TRANSLATABLE } from '../src/lib/i18n.js';
+import { CANONICAL_SETTINGS, TRANSLATABLE } from '../src/lib/i18n.js';
 
 const argv = process.argv.slice(2);
 const flag = (name, fallback = null) => {
@@ -58,6 +58,12 @@ const auditTable = async (table, fields) => {
   const exists = await client.query(`select to_regclass('public.${table}') is not null ok`);
   if (!exists.rows[0].ok) return null;
 
+  // `settings` — တန်ဖိုးသည် ဒေတာ key ဖြစ်သည့် (ဘာသာပြန် မလိုသော) keys ကို ချန်
+  const skip = table === 'settings' ? [...CANONICAL_SETTINGS] : [];
+  const scope = skip.length
+    ? `where key not in (${skip.map((k) => `'${String(k).replace(/'/g, "''")}'`).join(', ')})`
+    : '';
+
   const perField = [];
   for (const field of fields) {
     const { rows } = await client.query(`
@@ -66,7 +72,7 @@ const auditTable = async (table, fields) => {
                and nullif(btrim(coalesce(i18n->'en'->>'${field}', '')), '') is not null) en,
              count(*) filter (where ${presence(field)}
                and nullif(btrim(coalesce(i18n->'zh'->>'${field}', '')), '') is not null) zh
-      from ${table}`);
+      from ${table} ${scope}`);
     const n = Number(rows[0].n);
     perField.push({ field, values: n, en: Number(rows[0].en), zh: Number(rows[0].zh), missingEn: n - Number(rows[0].en), missingZh: n - Number(rows[0].zh) });
   }
@@ -102,10 +108,13 @@ if (SAMPLES > 0) {
     const need = r.fields.filter((f) => f.missingEn || f.missingZh).slice(0, SAMPLES);
     for (const f of need) {
       const cols = r.table === 'settings' ? 'key' : 'id';
+      const scopeAnd = r.table === 'settings' && CANONICAL_SETTINGS.size
+        ? `key not in (${[...CANONICAL_SETTINGS].map((k) => `'${String(k).replace(/'/g, "''")}'`).join(', ')}) and `
+        : '';
       const { rows } = await client.query(`
         select ${cols} as ref, left(${f.field}::text, 45) as value
         from ${r.table}
-        where ${presence(f.field)}
+        where ${scopeAnd}${presence(f.field)}
           and (nullif(btrim(coalesce(i18n->'en'->>'${f.field}', '')), '') is null
             or nullif(btrim(coalesce(i18n->'zh'->>'${f.field}', '')), '') is null)
         order by ${cols} limit ${SAMPLES}`);
@@ -118,7 +127,7 @@ if (SAMPLES > 0) {
 await client.end();
 
 if (AS_JSON) {
-  console.log(JSON.stringify({ totals, tables: results, samples }, null, 2));
+  console.log(JSON.stringify({ totals, tables: results, samples, canonicalSettings: [...CANONICAL_SETTINGS] }, null, 2));
 } else {
   console.log('\n🌐 DB data i18n audit (read-only · ' + TABLES.length + ' ဇယား)\n');
   console.log('  ဇယား            my value   EN ✓   zh ✓   EN လွတ်   zh လွတ်');
@@ -137,6 +146,11 @@ if (AS_JSON) {
   if (samples.length) {
     console.log('\n  ⚠️ နမူနာ — EN/zh မရှိသေး (fallback က မြန်မာ ပြမည်):');
     for (const s of samples) console.log(`     ${s.table}.${s.field} #${s.ref}  ${JSON.stringify(s.value)}`);
+  }
+  if (CANONICAL_SETTINGS.size) {
+    console.log(`\n  ⓘ ချန်ထားသည့် (canonical — တန်ဖိုးသည် ဒေတာ key, ပြသရန် စာသား မဟုတ်): ${[...CANONICAL_SETTINGS].join(' · ')}`);
+    console.log('     ၎င်း၏ လက်ခံရာ စာသားများကို client (`Labels.jsx` · `labelMap`) က ဘာသာပြန်သည် — i18n ဖြည့်လျှင် အင်္ဂလိပ်စာ ဒေတာ ထဲ ရောက်မည်။');
+    console.log('     ဖြည့်ရန်: Admin → စနစ်ဆက်တင် → Dropdown (ကော်လံ value အစား label ခွဲသည့် ဒီဇိုင်း လိုသည်)။');
   }
   console.log('\n  အဖြေ: ဒေတာ i18n ကို Admin ဖောင်များ၏ 🇲🇲/🇬🇧/🇨🇳 tab (TranslatableInput) သို့မဟုတ်');
   console.log('        PUT /api/<resource>/i18n ဖြင့် ဖြည့်သည် — မြန်မာမူရင်း ကော်လံများ မ ထိပါ။\n');

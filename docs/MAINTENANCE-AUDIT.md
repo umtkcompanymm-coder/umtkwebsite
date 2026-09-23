@@ -15,11 +15,13 @@
   Best long-term: generate the server list from a single shared source at build time.
 
 ### 2. `isFullSettings` defined twice, slightly differently
-- **Where:** `client/src/context/SettingsContext.jsx:75` and `client/src/pages/admin/AdminPanel.jsx:27`.
+- **Where:** `client/src/context/SettingsContext.jsx:102` and `client/src/pages/admin/AdminPanel.jsx:30`.
 - **Why fragile:** Both check `'smtp_enabled' in s || 'notify_email' in s` today, but they are separate copies. If one is tightened (e.g., add another admin-only key), the admin form and the context may disagree about when settings are "full", causing blank SMTP fields or premature form population.
+- **Status 2026-09-22:** နှစ်ခုလုံး လက်ရှိ **တူညီနေသည်** (စာလုံးအလိုက် တိုက်စစ်ပြီး — drift မရှိ)။ ဒါပေမယ့် ကော်ပီ ၂ ခု တည်ရှိနေဆဲ။
 - **How to fix later:** Export it once from a shared lib (e.g. `client/src/lib/settings.js`) and import in both places.
 
-### 3. `AdminPanel.jsx` is a 1,759-line monolith
+### 3. `AdminPanel.jsx` is a 2,461-line monolith
+- **Status 2026-09-22:** အတိုင်းအတာ **၂,၄၆၁ လိုင်း** (ဤစာရင်း ရေးချိန် ၁,၇၅၉ လိုင်း — နောက်ပိုင်း tab အသစ်များ တိုးလာသည်)။ ခွဲခြင်း မလုပ်ရသေးပါ။
 - **Where:** `client/src/pages/admin/AdminPanel.jsx` — contains ~10 tab components (Users, Groups, Email, Units, Locations, Testimonials, BrandTab, ThemeTab, SettingsTab, …) plus shared hooks (`useBrandForm`).
 - **Why fragile:** One edit risks unrelated tabs; a syntax slip breaks the whole admin settings area. `useBrandForm` is shared by BrandTab/ThemeTab/SettingsTab, so a change there affects all three.
 - **How to fix later (when touching it):**
@@ -33,9 +35,10 @@
 - **How to fix later:** If a new topbar rule misbehaves on panel content, check whether the selector needs a `>` (direct child) or an `:not(...)` guard. Robust long-term fix: render the panel through a React portal into `document.body` so it can never inherit topbar styles.
 
 ### 5. Settings key allow-lists must be kept in sync
-- **Where:** `server/src/routes/settings.js` — `PUBLIC_SETTINGS` (line ~116) and `SMTP_PRIVATE_KEYS`; also `SettingsContext.jsx` has its own `SETTINGS_CACHE_STRIP` list and a `cachedBrand` key allow-list.
+- **Where:** `server/src/routes/settings.js` — `PUBLIC_SETTINGS` (line ~139), `SMTP_PRIVATE_KEYS` နှင့် `CREDENTIAL_KEYS` (line ~178); also `SettingsContext.jsx` has its own `SETTINGS_CACHE_STRIP` list and a `cachedBrand` key allow-list.
 - **Why fragile:** A new public-facing setting (e.g., a future "show agent phone" flag) silently stays admin-only on the website unless it's added to `PUBLIC_SETTINGS`; a new secret (e.g., an API key) is served to everyone unless added to `SMTP_PRIVATE_KEYS` / `SETTINGS_CACHE_STRIP`.
-- **How to fix later:** Whenever a setting is added, check all three lists in the same commit. Never put secrets in settings without adding them to both private lists.
+- **⚠️ drift တကယ် ဖြစ်ခဲ့ပြီး (2026-09-22 တွေ့):** server မှ `CREDENTIAL_KEYS` (`tg_token` · `mega_password` · `gemini_api_key` · `google_maps_api_key`) ထည့်ချိန် client ၏ `SETTINGS_CACHE_STRIP` ကို မ ဖြည့်ခဲ့ပါ ⇒ admin session cookie ပါသော request တွင် ထို secrets များ **localStorage ထဲ plaintext** ရောက်ခဲ့သည် (SettingsContext ၏ comment က "secrets က memory ထဲသာ" ဟု ဆိုသည်နှင့် လွဲနေသည်)။ ဖြည့်ပြီး — guard: `client/src/context/SettingsContext.test.jsx` ("secrets ကို localStorage ထဲ မ သိမ်းရ")။
+- **How to fix later:** Whenever a setting is added, check all three lists in the same commit. Never put secrets in settings without adding them to both private lists (server `CREDENTIAL_KEYS`/`SMTP_PRIVATE_KEYS` **နှင့်** client `SETTINGS_CACHE_STRIP`).
 
 ---
 
@@ -52,6 +55,9 @@
 - **How to fix later:** When styling leaflet, prefer `!important` only for things leaflet's own stylesheet forces. For dark-mode variables, the `!important` on CSS custom properties is intentional (inline `--brand-*` from `applyThemeVars`) — don't remove those.
 
 ### 8. ~29 AdminPanel strings have no English translation
+- **Status 2026-09-22:** **ဖြည့်ပြီး** — ဘာသာပြန် coverage သည် English လွတ် **0** (`npm run i18n:audit` ① · ratchet က CI တွင် ကာ)။
+  ⚠️ ဒါပေမယ့် ဆန့်ကျင်ဘက် အမျိုးအစား တစ်ခု ကျန်သည် — **key ကိုယ်တိုင် အင်္ဂလိပ်** ဖြစ်နေသည့် UI စာသား ၉၉ ခု
+  (မြန်မာ mode တွင် အင်္ဂလိပ် ပြသည် — sidebar ၈ ခု အပါအဝင်)။ audit ၏ **④ အပိုင်း** က ပြသည် — `docs/PROJECT-GUIDE.md` §၅.၁။
 - **Where:** `client/src/pages/admin/AdminPanel.jsx` strings not present in `client/src/context/lang-en.js`. The `t()` fallback returns the Myanmar text, so English UI shows mixed Myanmar/English.
 - **Why fragile:** Not a bug, but the English mode is incomplete; new strings (like the recent Theme-tab ones) are added Myanmar-only.
 - **How to fix later:** For any user-visible string you add, also add the English entry in `lang-en.js` (keys are the exact Myanmar strings). To find missing ones: parse `t('…')` calls and diff against lang-en.js keys (see script in item 1 style).
@@ -60,6 +66,45 @@
 - **Where:** `mergeDropdowns` (Labels.jsx) used by ~6 files; `FONT_STACKS` defined in SettingsContext.jsx; `can()` re-implemented conceptually client+server.
 - **Why fragile:** Minor drift risk; acceptable today.
 - **How to fix later:** Only consolidate if touching the files anyway — low priority.
+
+### 9.၁ Duplicate/dead code audit — ရလဒ် (2026-09-22)
+
+ယခင် duplicate-consolidation အလုပ်များ (§J: `shared/myanmarText.js` · `shared/permissions-catalog.js` · `ReportsPage` → `PropertyReportsPage` · `docs/` sync · one-off scripts) မှ
+**error / broken reference မကျန်** — စစ်ဆေးပြီး: relative import ၃၁၆ ဖိုင် လုံး resolve ✓ · `myanmarText` shim ၃ ခု (client · server · shared) output တူညီ ✓ · `permissions-sync` guard ✓ · client ၃၀၂ + server ၃၃၉ test ✓ · build ✓။
+
+**ကျန်နေသည့် duplicate/dead leftovers (error မဟုတ် — သန့်ရှင်းရေး):**
+| အမျိုးအစား | တည်နေရာ | မှတ်ချက် |
+|---|---|---|
+| ထပ်တူ function ၂ ခု | `server/src/routes/ai.js:313` `excerpt` ≈ `server/src/routes/public.js:263` `excerptText` | body တူ — default `n` သာ ကွဲ (90 / 140) · `server/src/lib/text.js` တစ်နေရာတည်း ရွှေ့သင့် |
+| ထပ်တူ logic | `server/src/routes/auth.js:37` `normalizeIdentifier` ≈ `server/src/lib/sms.js:18` `normalizeMyanmarPhone` | ဖုန်း normalize (digits · 959→0 · len≥9) နေရာ ၂ ခု — body ကွဲသေး၍ drift မဖြစ်သေး |
+| dead const | `server/src/routes/admin.js:18` `PLAN_FEATURE_KEYS` | plan feature keys ကို `lib/monetization.js` (`parsePlanFeatures`/`normalizePlanFeatures`) က ကိုင်ပြီး — ဤက const သည် အဟောင်း |
+| dead const/function | `server/src/routes/ai.js:463` `STORY_TYPES` · `:465` `toneName` | validation က `SCRIPT_TYPES` (line 444) သုံးသည် · `toneName` ၏ မှတ်ချက်ပါ မှားနေသည် (`topicTitle` ၏ ဖော်ပြချက်) — refactor အကြွင်း |
+| dead state | `client/src/pages/portal/PortalLayout.jsx:17` `[open, setOpen]` | mobile menu က `openMobile` သုံးသည် |
+| legacy (ရည်ရွယ်ချက်ရှိရှိ ချန်ထား) | `client/src/pages/public/AccountPage.jsx:60-66, 119-145` | register flow ကို `/login` သို့ ရွှေ့ပြီး — `mode === 'register'` branch က link သာ ပြ · `regName…` + `onRegister` ကတော့ အသုံးမဝင်တော့ |
+| dead helper | `server/scripts/e2e-sw.mjs:16` `getCaches` | dev e2e script |
+| icon library | `client/src/components/Icons.jsx` (IconFilter · IconStar · IconGlass · IconReset · IconBot) | သုံးမည့်အခါ အတွက် ရည်ရွယ်ထားသည် — ထားလို့ ရသည် |
+
+**⚠️ အတွေ့အကြုံ သင်ခန်းစာ (2026-09-22):** ခလုတ်/flow တစ်ခုရှိ function ကို error မတင်ဘဲ ပြောင်းလိုက်ခြင်းသည် **တိတ်တဆိတ် ပျက်စေ** သည် —
+Dropdown "➕ အသစ်ထည့်မည်" ကို parent က argument လိုသည့် handler သို့ ချိတ်လိုက်ရာမှ ခလုတ်သည် ဘာမှ မလုပ်တော့ဘဲ ကျန်ခဲ့သည် (component test မရှိသော လမ်း)။
+ထို့ကြောင့် — interactive flow တစ်ခု ပြင်တိုင်း ၎င်း၏ test ကို တစ်ခါ run ပါ (`PropertyForm.test.jsx` · `SearchableSelect.test.jsx` ကဲ့သို့)။
+
+### 10. Admin စာမျက်နှာများ၏ perf budget — floor သာ ရှိသေး (2026-09-23)
+
+`lh:ci` သည် ယခု **public + admin (`/app/**`) · desktop + mobile** ကို စစ်ပြီး အောက်ရောက်လျှင် CI ကျသည်။
+budget ကို `server/src/lib/lhBudget.js` တစ်နေရာတည်းတွင် ထားပြီး `test/lh-budget.test.js` (11 tests) က ကာသည်။
+
+| အုပ်စု | perf | seo | တိုင်းတာချက် (2026-09-23) |
+|---|---|---|---|
+| public | 0.90 | 0.95 | mobile home **0.82–0.89** (အားလျော့ချိန် median 0.96) → floor **0.70** (`LH_PERF_MIN_MOBILE`) |
+| admin | 0.60 | 0.60 | `/app` **0.99 desktop · 0.77–0.88 mobile** · `/app/properties` 0.99 · SEO 0.66 |
+
+- **Where:** `client/src/pages/admin/**` — lazy route များ၏ JS/CSS bundle · `/app` တွင် meta description မရှိသဖြင့် SEO 0.66 မြဲနေသည်။
+- **Why fragile:** threshold သည် အောက်ခြေ (floor) သာ — admin bundle ကြီးလာလျှင် ရမှတ် အလိုအလျောက် ကျသည်။
+  ထို့ကြောင့် bundle အရွယ် ကြီးလာလျှင် `LH_PERF_MIN_ADMIN` ကို လျှော့ရမည် (သို့) bundle ကို ဖြတ်ရမည်။
+- **အရင် 57–58 ဟု မှတ်ထားသည့် ကိန်း** — `lighthouse/report-admin-desktop.report.json` (2026-08-17) ထဲ
+  `configSettings.screenEmulation.mobile = true (412×823)` ဖြစ်နေသည် — ဆိုလိုသည်မှာ **mobile emulation ဖြင့် တိုင်းထားသည်**
+  (ထိုအချိန်က `lh-ci` ၏ `preset` flag bug · README ၌ မှတ်ထားပြီး)။ ယခု တိုက်ရိုက် တိုင်းတာချက်က 0.99/0.87 ဖြစ်သည်။
+- **How to fix later:** `/app` route အတွက် meta description + admin bundle ခွဲခြင်း (tab/page အလိုက် lazy import ပိုသေး) —— ပြီးလျှင် floor ကို 0.75/0.85 သို့ တင်ပါ။
 
 ---
 

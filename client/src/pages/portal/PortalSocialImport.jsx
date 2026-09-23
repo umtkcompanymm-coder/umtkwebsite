@@ -55,7 +55,7 @@ export default function PortalSocialImport() {
 
   return (
     <div>
-      <h2 className="mb-4">📥 {t('Social Post Import')}</h2>
+      <h2 className="mb-4">📥 {t('Post မှ စာရင်း တင်သွင်းရန်')}</h2>
       <p className="muted mb-4">
         {t('Facebook / TikTok / Viber မှ အိမ်ခြံမြေ ကြောင်းကြားစာသားကို ကူးထည့်ပါ — အိမ်ခြံမြေအသစ်ထည့်ရန် Form တွင် အလိုအလျောက် ဖြည့်ပြပေးမည်။')}
       </p>

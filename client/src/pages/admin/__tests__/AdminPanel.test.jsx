@@ -30,10 +30,10 @@ function renderAdminPanel() {
 }
 
 describe('AdminPanel — integration', () => {
-  it('renders Administration heading', async () => {
+  it('renders the Administration heading (မြန်မာ — 2026-09-23 တွင် ဘာသာပြန်)', async () => {
     renderAdminPanel();
     await waitFor(() => {
-      expect(screen.getByText('Administration')).toBeTruthy();
+      expect(screen.getByText('စနစ် စီမံခန့်ခွဲမှု')).toBeTruthy();
     }, { timeout: 5000 });
   });
 
@@ -69,7 +69,7 @@ describe('AdminPanel — integration', () => {
     renderAdminPanel();
 
     await waitFor(() => {
-      expect(screen.getByText('Administration')).toBeTruthy();
+      expect(screen.getByText('စနစ် စီမံခန့်ခွဲမှု')).toBeTruthy();
     }, { timeout: 5000 });
 
     // Staff should NOT see admin-only tab buttons

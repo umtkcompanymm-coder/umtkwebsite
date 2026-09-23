@@ -430,6 +430,9 @@ function agoShort(lang, parts) {
     if (kind === 'now') return 'Just now';
     if (kind === 'min') return `${a}m ago`;
     if (kind === 'hr') return b ? `${a}h ${b}m ago` : `${a}h ago`;
+    // ⚠️ day1 ({ kind:'day1' } — ရက် ၁) သည် branch မရှိလျှင် နောက်ဆုံးလိုင်းသို့ ကျပြီး
+    // "undefinedy ago" ပေါ်မည် (2026-09-22 တွင် တကယ် ဖြစ်ခဲ့သည်)
+    if (kind === 'day1') return '1d ago';
     if (kind === 'day') return `${a}d ago`;
     if (kind === 'wk') return `${a}w ago`;
     if (kind === 'mo') return `${a}mo ago`;
@@ -439,6 +442,7 @@ function agoShort(lang, parts) {
     if (kind === 'now') return '刚刚';
     if (kind === 'min') return `${a} 分钟前`;
     if (kind === 'hr') return b ? `${a} 小时 ${b} 分钟前` : `${a} 小时前`;
+    if (kind === 'day1') return '1 天前';
     if (kind === 'day') return `${a} 天前`;
     if (kind === 'wk') return `${a} 周前`;
     if (kind === 'mo') return `${a} 个月前`;
@@ -448,6 +452,8 @@ function agoShort(lang, parts) {
   if (kind === 'now') return 'ယခုလေးတင်';
   if (kind === 'min') return `${a} မိနစ် ခန့်က`;
   if (kind === 'hr') return b ? `${a} နာရီ ${b} မိနစ်ခန့်က` : `${a} နာရီ ခန့်က`;
+  // ⚠️ ရက် ၁ (day1) — branch မရှိလျှင် "undefined နှစ် ခန့်က" ပေါ်မည် (card တွင် တကယ် ပေါ်ခဲ့သည်)
+  if (kind === 'day1') return 'မနေ့က';
   if (kind === 'day') return `${a} ရက် ခန့်က`;
   if (kind === 'wk') return `${a} ${MY_UNIT.wk} ခန့်က`;
   if (kind === 'mo') return `${a} ${MY_UNIT.mo} ခန့်က`;

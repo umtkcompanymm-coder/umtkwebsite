@@ -217,27 +217,62 @@ Notes:
 
 A score-gated Lighthouse run for CI, implemented with Lighthouse's **Node API** (`server/scripts/lh-ci.mjs`) so it needs no shell quoting and handles Windows Chrome quirks gracefully.
 
-**What it does:** audits the public pages (`/`, `/properties`, `/contact`, `/login`, plus one auto-discovered property detail page via `/api/public/properties`), enforces minimum category scores, writes per-page JSON reports to `../lighthouse/ci/`, and **exits 1 if any score is below threshold** (failing CI).
+**What it does:** audits **two groups of pages in two presets**, enforces per-group minimum scores, writes per-page JSON reports to `../lighthouse/ci/`, and **exits 1 if any score is below threshold** (failing CI).
+
+| group | pages | how it gets in |
+|---|---|---|
+| `public` | `/` · `/properties` · `/contact` · `/login` + one auto-discovered detail page (`/api/public/properties`) | no auth |
+| `admin` | `/app` · `/app/properties` (mobile: `/app`) | `POST /api/auth/login` → session cookie passed as `extraHeaders.Cookie` |
+
+Admin pages are **not** audited anonymously on purpose: without the cookie `/app` renders the login screen, which would report a fake green. So when `LH_CI_ADMIN=1` the runner logs in first and **fails the run if the session cannot be obtained** (or if the account is stuck on the force-password-change screen — see `LH_CI_UNLOCK_ADMIN`).
 
 **Env (all optional):**
 
 | Var | Default | Meaning |
 |---|---|---|
 | `LH_CI_URL` | `http://localhost:3001` | base URL to audit |
-| `LH_CI_PRESET` | `desktop` | `desktop` (stable, CI-friendly) or `mobile` (throttled) |
-| `LH_PERF_MIN` | `0.90` | minimum performance score |
+| `LH_CI_PRESETS` | `desktop` | comma list — `desktop`, `mobile`, or `desktop,mobile` (`LH_CI_PRESET` old name still works) |
+| `LH_CI_PAGES` | `/`,`/properties`,`/contact`,`/login` | public pages per preset (desktop) + auto detail |
+| `LH_CI_PAGES_MOBILE` | `/` | public pages for the mobile pass (mobile runs are slow) |
+| `LH_CI_ADMIN` | *(off)* | `1` → also audit `/app/**` (needs the login below) |
+| `LH_CI_ADMIN_PAGES` | `/app`,`/app/properties` | admin pages (non-mobile) |
+| `LH_CI_ADMIN_PAGES_MOBILE` | `/app` | admin pages for the mobile pass |
+| `LH_CI_LOGIN` | `admin:admin123` | audit credential (`user:pass`) |
+| `LH_CI_UNLOCK_ADMIN` | *(off)* | `1` → clear `must_change_password` for that user — **throwaway CI DBs only** |
+| `LH_PERF_MIN` | `0.90` | minimum performance score (base layer) |
 | `LH_A11Y_MIN` | `0.95` | minimum accessibility score |
 | `LH_BP_MIN` | `0.95` | minimum best-practices score |
 | `LH_SEO_MIN` | `0.95` | minimum seo score |
-| `LH_CI_PAGES` | *(defaults)* | comma-separated extra page paths |
 | `CHROME_PATH` | auto-detected | Chrome executable |
 
-**Workflow** (`.github/workflows/lighthouse.yml`): boots a Postgres 16 service → installs deps (`npm ci` both) → builds `client/dist` → starts the API server with `AUTO_SETUP=true` (fresh schema + admin into the throwaway DB) → runs `npm run seed` (so the detail page has data) → runs `npm run lh:ci` → uploads `lighthouse/ci/` as an artifact (even on failure). CI-only credentials (`DATABASE_URL`, `JWT_SECRET`) are throwaway values in the job env — never production.
+**Per-group thresholds (ratchets).** The budget lives in one place — `server/src/lib/lhBudget.js` — and is unit-tested (`server/test/lh-budget.test.js`). Resolution order for a page:
+
+1. group-scoped env — `LH_PERF_MIN_ADMIN[_MOBILE]`
+2. **group default** (in `lhBudget.js`) — `admin: {performance: 0.60, seo: 0.60}`
+3. preset env — `LH_PERF_MIN_MOBILE`
+4. base env — `LH_PERF_MIN`
+5. base default — `0.90 / 0.95 / 0.95 / 0.95`
+
+Step 2 beats steps 3–4 on purpose: setting `LH_PERF_MIN=0.90` for the public pages must not drag the admin floor up with it (the unit test pins that). Category tokens: `PERF`, `A11Y`, `BP`, `SEO`; `LH_PERF_MIN_PUBLIC` is intentionally ignored — the base key *is* the public key.
+
+| group | perf | seo | why |
+|---|---|---|---|
+| public | 0.90 | 0.95 | unchanged original gate (mobile floor 0.70 via `LH_PERF_MIN_MOBILE`) |
+| admin | 0.60 | 0.60 | heavy admin bundle + no meta tags on `/app` (SEO 66) |
+
+**Measured 2026-09-23** (authenticated admin session, local server; 4 runs, this dev box is noisy — several dev servers + a Chrome instance): `/app` perf **0.99 desktop · 0.77–0.88 mobile** (4× CPU simulate), `/app/properties` 0.99 desktop, `/app` SEO **0.66** on both presets. The public mobile home page measured 0.82–0.89 (a *quiet*-machine median from `lh:median` was 0.96) → mobile floor set to 0.70 so machine load alone cannot turn CI red.
+
+> ⚠️ The old "admin perf 57–58" number in `lighthouse/report-admin-*.report.json` (2026-08-17) came from **mobile emulation**, not desktop: open the report's `configSettings.screenEmulation` (`mobile: true · 412×823`), the same Node-API `preset` bug fixed in `lh-ci.mjs` earlier. Audited properly with the current runner the same page scores 0.99 (desktop) / 0.87–0.88 (mobile) — the TBT 1039 ms that produced 57 came from measuring on a machine under heavy load. Treat 0.60 as a floor to raise as the admin bundle shrinks, not as "good enough".
+
+**Workflow** (`.github/workflows/lighthouse.yml`): boots a Postgres 16 service → installs deps (`npm ci` both) → builds `client/dist` → starts the API server with `AUTO_SETUP=true` (fresh schema + admin into the throwaway DB) → runs `npm run seed` (so the detail page has data) → runs `npm run lh:ci` with `LH_CI_PRESETS=desktop,mobile`, `LH_CI_ADMIN=1` and `LH_CI_UNLOCK_ADMIN=1` → runs axe-core a11y → uploads `lighthouse/ci/` as an artifact (even on failure). CI-only credentials (`DATABASE_URL`, `JWT_SECRET`) are throwaway values in the job env — never production. Report files are named `<page>.<preset>.report.json` (e.g. `app.mobile.report.json`) so both presets coexist.
 
 ```bash
 # locally: server must be up, then
 cd server && npm run lh:ci
-LH_CI_PRESET=mobile LH_PERF_MIN=0.8 npm run lh:ci   # mobile gate, looser perf
+LH_CI_PRESETS=desktop,mobile LH_CI_ADMIN=1 LH_CI_LOGIN=you:yourpass npm run lh:ci   # full gate
+LH_CI_PRESETS=mobile LH_PERF_MIN_MOBILE=0.8 npm run lh:ci                        # mobile only, looser
 ```
+
+*Local notes:* your dev DB usually has `otp_enabled='1'`, so the audit login either needs an account with no email/phone or a server started with `OTP_DEV_ECHO=1` (the runner then completes `/api/auth/verify-otp` with the echoed `dev_code`). A page whose run ends in `runtimeError` (`NO_FCP`, `NO_NAVSTART`) is retried once before it counts as a failure.
 
 **CLS gate caught a real bug:** the first `lh:ci` run exposed **CLS 0.47 on `/contact`** and **0.33 on the property detail page** — the lazy-route Suspense skeleton was shorter than the real content, so the footer sat in-viewport and got pushed down when the section arrived (Home was already eager for this reason). Fix: `.site-page main .sk-page { min-height: 100dvh }` keeps the footer below the fold during the swap → **CLS 0.000 on all pages**. That's the gate doing its job.

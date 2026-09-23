@@ -31,6 +31,20 @@ export const TRANSLATABLE = {
   locations: ['region', 'township', 'ward'],
 };
 
+/**
+ * ဘာသာပြန် **မလို**သော settings keys — တန်ဖိုးသည် "ပြသရန် စာသား" မဟုတ်ဘဲ **ဒေတာ key** ဖြစ်သည်။
+ *
+ * `dropdown_options` — value သည် JSON ဖြစ်ပြီး ထဲက တန်ဖိုးများ (`လယ်မြေ` · `ထောင့်ကွက်` · `ဂရမ်` …) သည်
+ * `properties.land_type` / `features` / `doc_types` ကဲ့သို့ **ကော်လံများထဲ တိုက်ရိုက် သိမ်းသည့်
+ * မြန်မာမူရင်း key** များ။ ၎င်းတို့ကို i18n ဖြင့် ပြောင်းလိုက်လျှင် — `/api/settings` တွင် `?lang=` ပါသဖြင့်
+ * English mode က တန်ဖိုးများကို အင်္ဂလိပ်လို ရမည် ⇒ admin က သိမ်းလျှင် **အင်္ဂလိပ်စာ ဒေတာ** ထဲ ရောက်ပြီး
+ * မြန်မာ website တွင် အင်္ဂလိပ် ပေါ်မည် (labelLookup လည်း မကိုက်တော့)။
+ * ပြသရန် ဘာသာပြန်မှုကို client (`Labels.jsx` · `labelMap`) က ကိုင်ပြီးသား — ထို့ကြောင့် ဤ key သည်
+ * "ဘာသာပြန် လွတ်" မဟုတ်ပါ (audit မှ ချန် — `scripts/i18n-data-audit.mjs`)။
+ * label/value ခွဲခြင်း (ဒီဇိုင်း ပြောင်းလဲမှု) လုပ်မှသာ ဘာသာပြန်၍ ရမည်။
+ */
+export const CANONICAL_SETTINGS = new Set(['dropdown_options']);
+
 /** value တစ်ခုစီ၏ အများဆုံး အလျား (XSS/DB ဖောင်းပွမှု ကာကွယ်ရန်) */
 const MAX_VALUE = 8000;
 

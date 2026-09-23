@@ -261,7 +261,7 @@ export default function BackupPage() {
     <div>
       <div className="row-between mb-4">
         <div>
-          <h1 style={{ marginBottom: 2 }}>Backup & Restore</h1>
+          <h1 style={{ marginBottom: 2 }}>{t('Backup & ပြန်သွင်း')}</h1>
           <div className="muted text-sm">{t('ဒေတာအားလုံး (အိမ်ခြံမြေ၊ Client၊ မှတ်တမ်း၊ ဆက်တင်) + ပုံ/ဗီဒီယို/ဖိုင်အစစ်များ — ZIP အရန်ကူးခြင်းနှင့် ပြန်လည်သွင်းခြင်း · Server မသိမ်း')}</div>
         </div>
         <button className="btn btn-primary" onClick={create} disabled={busy}>

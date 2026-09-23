@@ -115,3 +115,41 @@ describe('SettingsProvider — ဘာသာစကား လိုက်ပြေ
     expect(JSON.parse(localStorage.getItem('re_settings_cache_en')).data.address).toBe(ADDRESS.en);
   });
 });
+
+// ============================================================
+//  Regression — secrets ကို localStorage ထဲ ဘယ်တော့မှ မ ရေးရ
+// ------------------------------------------------------------
+//  ဖြစ်ခဲ့သည့် drift: SettingsContext ၏ SETTINGS_CACHE_STRIP သည် server ၏ SMTP_PRIVATE_KEYS
+//  နှင့်သာ ကိုက်ပြီး CREDENTIAL_KEYS (tg_token · mega_password · gemini_api_key ·
+//  google_maps_api_key) ကို မ ဖြည့်ခဲ့ပါ။ admin session cookie ပါသော request တွင် server က
+//  ထို secrets များ ပြန်သဖြင့် cache ထဲ plaintext ရောက်ခဲ့သည် (comment က "secrets က memory
+//  ထဲသာ" ဟု ဆိုသည်နှင့် လွဲနေသည်)။
+// ============================================================
+describe('SettingsProvider — secrets ကို localStorage ထဲ မ သိမ်းရ', () => {
+  const SECRET_KEYS = ['smtp_pass', 'mail_api_key', 'tg_token', 'mega_password', 'gemini_api_key', 'google_maps_api_key'];
+
+  it('admin အတွက် ပြန်လာသော full payload ထဲက secrets များသည် cache ထဲ မ ကျရ', async () => {
+    server.use(
+      http.get('/api/settings', () => HttpResponse.json({
+        settings: {
+          company_name: 'Test Co', address: ADDRESS.my,
+          smtp_enabled: '1', smtp_pass: 'abcd efgh ijkl mnop', mail_api_key: 'mail-key',
+          tg_token: '123456:ABC-DEF', mega_password: 'mega-pw',
+          gemini_api_key: 'AIzaSyTESTKEY000', google_maps_api_key: 'gmaps-key',
+          logo_data: 'data:image/png;base64,AAAA',
+        },
+      })),
+    );
+    renderApp();
+    await waitFor(() => expect(screen.getByTestId('addr').textContent).toBe(ADDRESS.my));
+
+    const raw = localStorage.getItem('re_settings_cache_my');
+    expect(raw).toBeTruthy();
+    const cached = JSON.parse(raw).data;
+    for (const k of [...SECRET_KEYS, 'logo_data']) {
+      expect(cached[k], `${k} သည် cache ထဲ မ ပါရ`).toBeUndefined();
+    }
+    // လျှို့ဝှက်မဟုတ်သော field များကိုမူ ဆက်သိမ်းရမည် (settings ပြန်မဆွဲရန် cache က လိုအပ်သည်)
+    expect(cached.company_name).toBe('Test Co');
+  });
+});

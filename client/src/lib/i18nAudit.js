@@ -17,7 +17,7 @@
 // ============================================================
 import fs from 'node:fs';
 import path from 'node:path';
-import { SRC_DIR, readDictionaries, translatorNames } from './i18nCoverage.js';
+import { SRC_DIR, readDictionaries, sourceFiles, translatorNames } from './i18nCoverage.js';
 
 /** audit စစ်သည့် ဖိုင် အမြစ်များ (SRC_DIR အောက်) */
 export const AUDIT_DIRS = ['pages/admin', 'pages/portal'];
@@ -33,6 +33,17 @@ export const SAFE_ATTRS = new Set(['placeholder', 'title', 'aria-label', 'alt'])
 
 /** UI စာသား ပေးသည့် helper ခေါ်မှုများ (argument ကို wrap ရန်) */
 export const UI_CALLS = new Set(['toast', 'alert', 'confirm', 'notify', 'showToast']);
+
+/**
+ * render ဖြစ်သည့် prop အမည်များ — `label: '…'` ကဲ့သို့ config ဇယား တန်ဖိုးများ
+ * (render site က `t(item.label)` / `labelMap()` ဖြင့် ဘာသာပြန်သည်)။
+ */
+export const TEXT_PROPS = new Set([
+  'label', 'title', 'desc', 'subtitle', 'hint', 'help', 'tooltip', 'emptyLabel', 'okText', 'cancelText',
+]);
+
+/** JSX attribute အနေဖြင့် ပေါ်သည့် စာသား (placeholder · alt · title · aria-label) */
+export const TEXT_ATTRS = new Set(['placeholder', 'alt', 'title', 'aria-label']);
 
 const MYANMAR = /[\u1000-\u109F]/;
 /**
@@ -329,6 +340,67 @@ export function scanHardcoded({ dirs = AUDIT_DIRS, includeContent = false } = {}
     }
   }
   return { hits, files, failures };
+}
+
+// ------------------------------------------------------------
+//  အင်္ဂလိပ်လို ကျန်နေသည့် UI စာသား (မြန်မာ mode တွင် အင်္ဂလိပ် ပေါ်နေသည့် အကြောင်းရင်း)
+// ------------------------------------------------------------
+//  `LangContext.t()` က `lang === 'my'` ဖြစ်လျှင် စာသားကို **အတိုင်း ပြန်** သည် (ဘာသာပြန်
+//  အဘိဓာန် မဖွင့်)။ ဤ codebase ၏ key များသည် မြန်မာမူရင်း ဖြစ်သဖြင့် — key ကိုယ်တိုင်
+//  အင်္ဂလိပ် ဖြစ်နေလျှင် **မြန်မာ UI တွင်လည်း အင်္ဂလိပ် အတိုင်း** ပေါ်နေမည် (အဘိဓာန်ထဲ EN/ZH
+//  ရှိပါစေ — my mode က မဖတ်ပါ)။ ဤ scanner က ထို စာသားများကို ရှာသည်။
+/** အင်္ဂလိပ် စာလုံး တစ်လုံး ပါသလား · ဒေတာ/ကုဒ် (URL · path · email · key) ဟု ထင်ရသလား */
+const LATIN = /[A-Za-z]/;
+const DATAISH = /^(?:https?:|mailto:|\/|\.|#|\w+@|\w+\.\w+$|\d[\d\s.,:/+-]*$|[A-Z0-9_]{3,}$)/;
+
+export function scanEnglishFile(file, code, dicts) {
+  const { masked, strings } = lexSource(code);
+  const translators = translatorNames(code);
+  const hits = [];
+  for (const s of strings) {
+    if (s.template) continue;
+    const key = s.value.trim();
+    if (!key || MYANMAR.test(key) || !LATIN.test(key) || DATAISH.test(key)) continue;
+    const { kind, name } = classifyString(masked, s, translators);
+    let where = null;
+    if (kind === 'wrapped') where = 't()';
+    else if (kind === 'obj' && TEXT_PROPS.has(name)) where = name;
+    else if (kind === 'attr' && TEXT_ATTRS.has(name)) where = `attr:${name}`;
+    if (!where) continue;
+    hits.push({ file, line: s.line, key, where, hasEn: dicts.en.has(key), hasZh: dicts.zh.has(key) });
+  }
+  return hits;
+}
+
+/** `src` တစ်ခုလုံးကို စစ်ပြီး `{ hits, files }` ပြန်သည် (admin · portal · components · public အားလုံး) */
+export function scanEnglishLabels(dicts = readDictionaries()) {
+  const hits = [];
+  const files = sourceFiles();
+  for (const rel of files) {
+    const code = fs.readFileSync(path.join(SRC_DIR, rel), 'utf8');
+    hits.push(...scanEnglishFile(rel, code, dicts));
+  }
+  return { hits, files };
+}
+
+/** အင်္ဂလိပ် စာသား hit များကို ဖိုင်/key အလိုက် ရေတွက် (report အတွက်) */
+export function summarizeEnglish(hits) {
+  const keys = new Set(hits.map((h) => h.key));
+  const byFile = new Map();
+  for (const h of hits) byFile.set(h.file, (byFile.get(h.file) || 0) + 1);
+  const sitesWhere = (pred) => hits.filter(pred).length;
+  return {
+    sites: hits.length,
+    keyCount: keys.size,
+    keys: [...keys].sort(),
+    withEn: [...new Set(hits.filter((h) => h.hasEn).map((h) => h.key))].sort(),
+    byFile: [...byFile.entries()].sort((a, b) => b[1] - a[1]),
+    sitesByWhere: {
+      wrapped: sitesWhere((h) => h.where === 't()'),
+      props: sitesWhere((h) => TEXT_PROPS.has(h.where)),
+      attrs: sitesWhere((h) => h.where.startsWith('attr:')),
+    },
+  };
 }
 
 /** `t`/`tr` ကို parameter အမည်အဖြစ် သုံးထားသည့် function များ (wrap လုပ်မီ ကိုယ်တိုင် စစ်ရန်) */

@@ -132,7 +132,7 @@ export default function Dashboard() {
   if (!data) {
     return (
       <div>
-        <h1 style={{ marginBottom: 6 }}>Dashboard</h1>
+        <h1 style={{ marginBottom: 6 }}>{t('ဒက်ရှ်ဘုတ်')}</h1>
         <div className="empty">
           <IconChart /><h3>{t('ခွင့်ပြုထားသော အချက်အလက် မရှိသေးပါ')}</h3>
           <p className="text-sm muted">{t('သင့်အကောင့်အတွက် ခွင့်ပြုချက် (permission) များကို Admin မှ သတ်မှတ်ပေးနိုင်သည်')}</p>
@@ -151,7 +151,7 @@ export default function Dashboard() {
       <div className="row-between mb-4">
         <div className="row" style={{ gap: 10 }}>
           <div>
-            <h1 style={{ marginBottom: 2 }}>Dashboard</h1>
+            <h1 style={{ marginBottom: 2 }}>{t('ဒက်ရှ်ဘုတ်')}</h1>
             <div className="muted text-sm">{t('အိမ်ခြံမြေစနစ် အကျဉ်းချုပ်')}</div>
           </div>
           {canInquiries && newInquiries > 0 && (

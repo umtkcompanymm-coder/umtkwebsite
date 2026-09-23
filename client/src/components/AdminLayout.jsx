@@ -24,16 +24,16 @@ import { api } from '../api.js';
 // ============================================================
 const NAV = [
   {
-    id: 'dash', icon: <IconDashboard />, label: 'Dashboard', flat: true, // flat — single link, module ခေါင်းစဉ် မလို
+    id: 'dash', icon: <IconDashboard />, label: 'ဒက်ရှ်ဘုတ်', flat: true, // flat — single link, module ခေါင်းစဉ် မလို
     items: [
-      { to: '/app', end: true, icon: <IconDashboard />, label: 'Dashboard', perm: 'dashboard' },
+      { to: '/app', end: true, icon: <IconDashboard />, label: 'ဒက်ရှ်ဘုတ်', perm: 'dashboard' },
     ],
   },
   {
     id: 're', icon: <IconHome />, label: 'အိမ်ခြံမြေ',
     items: [
       { to: '/app/properties', icon: <IconHome />, label: 'အိမ်ခြံမြေစာရင်း', perm: 'properties.view' },
-      { to: '/app/social-import', icon: <IconDownload />, label: 'Social Post Import', perm: 'properties.create' },
+      { to: '/app/social-import', icon: <IconDownload />, label: 'Post မှ စာရင်း တင်သွင်းရန်', perm: 'properties.create' },
       { to: '/app/map', icon: <IconMap />, label: 'မြေပုံကြည့်ရန်', perm: 'map.view' },
       { to: '/app/transactions', icon: <IconChart />, label: 'ရောင်း/ငှား မှတ်တမ်း', perm: 'transactions.view' },
       { to: '/app/reports', icon: <IconPie />, label: 'အစီရင်ခံစာ', perm: 'reports.view' },
@@ -83,9 +83,9 @@ const NAV = [
     id: 'sys', icon: <IconSettings />, label: 'စနစ်',
     items: [
       { to: '/app/settings', icon: <IconSettings />, label: 'ဆက်တင်', perm: 'settings.manage' },
-      { to: '/app/admin', icon: <IconShield />, label: 'Administration', perm: ['users.manage', 'groups.manage', 'locations.manage', 'agents.manage', 'settings.manage', 'announcements.manage', 'inquiries.manage'] },
+      { to: '/app/admin', icon: <IconShield />, label: 'စနစ် စီမံခန့်ခွဲမှု', perm: ['users.manage', 'groups.manage', 'locations.manage', 'agents.manage', 'settings.manage', 'announcements.manage', 'inquiries.manage'] },
       { to: '/app/history', icon: <IconHistory />, label: 'မှတ်တမ်းများ', perm: ['history.view', 'activity.view'] },
-      { to: '/app/backup', icon: <IconBackup />, label: 'Backup & Restore', perm: 'backup.manage' },
+      { to: '/app/backup', icon: <IconBackup />, label: 'Backup & ပြန်သွင်း', perm: 'backup.manage' },
     ],
   },
 ];
@@ -348,7 +348,7 @@ export default function AdminLayout() {
               <IconHelp /> <span>{t('လမ်းညွှန် (Help)')}</span>
             </NavLink>
             <NavLink to="/" className="nav-item" onClick={() => setOpen(false)}>
-              <IconDoc /> <span>{t('Customer View')}</span>
+              <IconDoc /> <span>{t('ဖောက်သည် မြင်ကွင်း')}</span>
             </NavLink>
           </nav>
 

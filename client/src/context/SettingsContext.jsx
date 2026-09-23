@@ -88,7 +88,10 @@ const SETTINGS_CACHE_TTL = 30 * 1000;
 
 // localStorage တွင် မသိမ်းသင့်သော fields — SMTP/mail လျှို့ဝှက်ချက်များ (server ၏ SMTP_PRIVATE_KEYS နှင့် ကိုက်) +
 // logo_data (base64 ဖြင့် ကြီးမားသော DB-fallback ပုံ — client က မသုံး၊ /uploads/brand မှ ကျွေးသည်)
-const SETTINGS_CACHE_STRIP = ['smtp_enabled', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from', 'notify_email', 'mail_api', 'mail_api_key', 'mail_from_email', 'mail_from_name', 'logo_data'];
+// ⚠️ **credential keys (server/src/routes/settings.js → CREDENTIAL_KEYS) ကိုပါ ထည့်ရမည်** —
+// admin session cookie ပါသော request (website ကြည့်နေသည့် admin ပါ) တွင် server သည် secrets ပါ ပြန်သည်။
+// ဤစာရင်းထဲ မပါလျှင် ၎င်းတို့သည် localStorage ထဲ plaintext ရောက်သွားသည် (2026-09-22 တွင် ဤ drift တွေ့ပြီး ဖြည့်သည်)
+const SETTINGS_CACHE_STRIP = ['smtp_enabled', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from', 'notify_email', 'mail_api', 'mail_api_key', 'mail_from_email', 'mail_from_name', 'logo_data', 'tg_token', 'mega_password', 'gemini_api_key', 'google_maps_api_key'];
 
 function sanitizeForCache(s) {
   if (!s) return s;

@@ -25,17 +25,18 @@ function renderDashboard() {
 }
 
 describe('Dashboard — integration', () => {
+  // ⚠️ ခေါင်းစီးကို 2026-09-23 တွင် မြန်မာလို ပြောင်းခဲ့သည် ('ဒက်ရှ်ဘုတ်') — default lang သည် my ဖြစ်သည်။
   it('renders Dashboard heading after auth + data load', async () => {
     renderDashboard();
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'ဒက်ရှ်ဘုတ်' })).toBeTruthy();
     }, { timeout: 5000 });
   });
 
   it('has accessible heading for screen readers', async () => {
     renderDashboard();
     await waitFor(() => {
-      const heading = screen.getByRole('heading', { name: 'Dashboard' });
+      const heading = screen.getByRole('heading', { name: 'ဒက်ရှ်ဘုတ်' });
       expect(heading.tagName).toBe('H1');
     }, { timeout: 5000 });
   });

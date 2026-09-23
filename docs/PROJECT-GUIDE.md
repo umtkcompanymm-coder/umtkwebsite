@@ -210,10 +210,21 @@ Switcher ၃ ခု (mobile menu · footer segmented · admin topbar) အား�
 
 * ဇယားများ: `properties` · `knowledge` · `announcements` · `testimonials` · `chatbot_faqs` · `plans` · `settings` (migration `021_content_i18n`) · `locations` (migration `023_locations_i18n`)
 * **ဘာသာပြန် လွှမ်းခြုံမှု တိုင်းတာရန် — အလွှာ ၂ ခု သီးသန့်:** ① UI → `cd client && npm run i18n:audit` ② **ဒေတာ (DB)** → `cd server && npm run i18n:data` (read-only · `--json` · `--table=…` · `--missing=N` · `--strict`)။
-  လက်ရှိ ဒေတာ အခြေအနေ — မြန်မာစာ ပါသည့် တန်ဖိုး ၁၂၆ ခုအနက် **EN လွတ် ၇၇ · 中文 လွတ် ၇၇** (properties ၅၂ · knowledge ၁៦ · announcements ၆ · plans ၂ · settings `dropdown_options` ၁)။
+  လက်ရှိ ဒေတာ အခြေအနေ — မြန်မာစာ ပါသည့် တန်ဖိုး ၁၂၅ ခုအနက် **EN လွတ် ၀ · 中文 လွတ် ၀** ✓ (2026-09-22 — `npm run i18n:fill` ဖြင့် ဖြည့်ပြီး) (properties ၅၂ · knowledge ၁៦ · announcements ၆ · plans ၂ · settings `dropdown_options` ၁)။
   ⚠️ **EN မရှိသည့် အကွက်** သည် 中文/English နှစ်မျိုးလုံးတွင် **မြန်မာစာ** ပေါ်မည် (`zh → en → မြန်မာ` — ဒေတာ ဖြစ်သဖြင့် `i18n:audit` က မဖမ်းနိုင်)။ ဖြည့်ရန် — Admin ဖောင်၏ 🇲🇲/🇬🇧/🇨🇳 tab သို့မဟုတ် `PUT /api/<resource>/i18n`။
+* **အစုလိုက် ဖြည့်ရန် — `cd server && npm run i18n:fill`** (default = dry-run · `--apply` ဖြင့် တကယ် ရေး · `--table=…` · `--json`)။
+  အဘိဓာန် (`server/data/i18n-translations.json`) ထဲက key သည် **မြန်မာမူရင်း စာသား** ဖြစ်သဖြင့်
+  ဒေတာ မတူသည့် DB (dev → production) တွင်လည်း တူတူ run နိုင် — id မဟုတ်ဘဲ စာသားဖြင့် ကိုက်သည် (space အားလုံး ဖြုတ်၍ လည်း ကိုက်)။
+  · ရှိပြီးသား ဘာသာပြန် ကို **မဖျက်** — လွတ်နေသည့် အကွက်သာ ဖြည့်သည် (ထပ် run လျှင် ဘာမှ မ ပြောင်း)။
+  · မြန်မာမူရင်း ကော်လံများကို **လုံးဝ မ UPDATE** — `i18n` JSONB သာ ရေးသည်။
+  · `--apply` လုပ်လျှင် ရေးမည့် row များ၏ **i18n အဟောင်း တန်ဖိုး** ကို `server/data/i18n-backup-<timestamp>.json` ထဲ အရင် သိမ်းသည်။
+  · glossary ထဲ မရှိသေးသည့် စာသားများကို "unmatched" အဖြစ် ပြသည် — ထို စာသားကို ထည့်ပြီး ပြန် run ပါ။
+  · production တွင် — commit/push အပြီး server ပေါ်၌ `npm run i18n:fill -- --apply` (သို့) Admin ဖောင်မှ တစ်ခုချင်း ဖြည့်နိုင်သည်။
+  · guard — `test/i18n-fill.test.js` (ဖြည့်ခြင်း idempotent ဖြစ်မှု · ရှိပြီးသား ဘာသာပြန် မဖျက်မှု · အဘိဓာန် ဖိုင် မှန်ကန်မှု · ဇယား/ကော်လံ အမည် `TRANSLATABLE` နှင့် ကိုက်မှု)။
   ✅ `locations` (45/45) — နေရာနာမည် en/zh ဖြည့်ပြီး (2026-09-22)။ ပြသရာတွင်သာ ပြောင်းသည် — စစ်ထုတ်သည့် တန်ဖိုး (`?township=တောင်ဒဂုံ`) က မြန်မာမူရင်း အတိုင်းပဲ (`lib/locationNames.js` → `nameLabel()` + `/api/public/location-names`)။
   ⚠️ `settings.dropdown_options` ကို တစ်ခုလုံး ဘာသာပြန် **မလုပ်ရ** — ထို စာရင်းများ၏ တန်ဖိုးသည် ပြသစာသား သာမက **သိမ်းသည့် တန်ဖိုး** လည်း ဖြစ်သည် (`properties.type` …)။ `i18n.value` ဖြည့်လျှင် ဘာသာပြန်စာသား သိမ်းမိပြီး ဒေတာ ကွဲမည် — label/value ခွဲသည့် ဒီဇိုင်း အရင် လိုသည်။
+    · **ဤစည်းမျဉ်းကို audit က ကိုင်ထားပြီ** — `src/lib/i18n.js` ၏ `CANONICAL_SETTINGS` ထဲက key များကို
+      `npm run i18n:data` က ချန် (output တွင် "canonical" ဟု ရှင်းလင်း ပြသည်) · `npm run i18n:fill` ကလည်း မထိ · `test/i18n-fill.test.js` က ကာ။
 * English/中文 ဖြည့်လိုက်ခြင်းက မြန်မာစာ ကို **လုံးဝ မထိ** — ထို့ကြောင့် ဘာသာပြန် ဖျက်ပစ်/ပြင်လိုက်လျှင်ပင် မြန်မာ မူရင်း ရှိနေသည်။
 * ဘာသာပြန် မဖြည့်ထားသော အကွက် → fallback: `zh → en → မြန်မာမူရင်း` (ဘာသာလွဲမှု မဖြစ်စေရန် **အကွက် တစ်ခုချင်းစီ** အလိုက်)
 * Client `api.js` က `/api/public/*` တောင်းခံမှုတိုင်းတွင် `?lang=` ကို အလိုအလျောက် ထည့်သည် (မြန်မာ ဖြစ်လျှင် မထည့်)။
@@ -222,12 +233,21 @@ Switcher ၃ ခု (mobile menu · footer segmented · admin topbar) အား�
   💡 component သည် ဘာသာပြန် အကွက် အောက်တွင် **မြန်မာ မူရင်း စာသား** ကို အမြဲ ပြပေးသည် (ဘာသာပြန်သူ အလွယ်တကူ နှိုင်းယှဉ်ရန်)။
 * ⚠️ **`Accept-Language` ကို မသုံးပါ** — website ၏ ဘာသာစကားက localStorage (`site_lang`) က ဆုံးဖြတ်သည်။ browser ရဲ့ Accept-Language ကို လိုက်လျှင် မြန်မာ website ကြည့်နေသူပါ English data ရမည်။
 
-**ဘာသာပြန် အခြေအနေ တိုင်းတာရန်:** `cd client && npm run i18n:audit` — **ဖတ်ရုံသာ** (ဘာကိုမှ မ run ခြင်း မပြောင်း)။ ၄ ပိုင်း ပြသည် —
-① အဘိဓာန် လွှမ်းခြုံမှု (ratchet baseline နှင့် တိုက်စစ်) ② `t()` အပြင်ဘက် ကျန်နေသည့် မြန်မာစာ (wrap လုပ်နိုင် / ဘာသာပြန် အရင် လိုသည် ဟူ၍ ခွဲ) ③ ဖိုင် အလိုက် အများဆုံး နေရာ ④ `t`/`tr` ကို parameter အမည်အဖြစ် သုံးထားသည့် scope (wrap လုပ်မီ စစ်ရန်)။
+**ဘာသာပြန် အခြေအနေ တိုင်းတာရန်:** `cd client && npm run i18n:audit` — **ဖတ်ရုံသာ** (ဘာကိုမှ မ run ခြင်း မပြောင်း)။ ၅ ပိုင်း ပြသည် —
+① အဘိဓာန် လွှမ်းခြုံမှု (ratchet baseline နှင့် တိုက်စစ်) ② `t()` အပြင်ဘက် ကျန်နေသည့် မြန်မာစာ (wrap လုပ်နိုင် / ဘာသာပြန် အရင် လိုသည် ဟူ၍ ခွဲ) ③ ဖိုင် အလိုက် အများဆုံး နေရာ ④ **မြန်မာ mode တွင် အင်္ဂလိပ် လို ကျန်နေသည့် စာသား** ⑤ `t`/`tr` ကို parameter အမည်အဖြစ် သုံးထားသည့် scope (wrap လုပ်မီ စစ်ရန်)။
+
+⚠️ **④ က ဘာလို့ လိုသလဲ** — `LangContext` ၏ `t()` သည် `lang === 'my'` ဖြစ်လျှင် စာသားကို **အတိုင်း ပြန်** သည် (ဘာသာပြန် အဘိဓာန် မဖွင့်)။ ဤ codebase ၏ key များသည် မြန်မာမူရင်း ဖြစ်သဖြင့် — **key ကိုယ်တိုင် အင်္ဂလိပ် ဖြစ်နေလျှင် မြန်မာ UI တွင်လည်း အင်္ဂလိပ် အတိုင်း** ပေါ်နေမည်။ အဘိဓာန်ထဲ EN/ZH ဖည့်ထားသည့်တိုင် (`'Dashboard': 'Dashboard'` ကဲ့သို့ identity) — my mode က **မဖတ်**သဖြင့် မသက်ရောက်ပါ။ ① ၏ `t()` key coverage စစ်ဆေးမှုသည်လည်း English key များကို **လုံးဝ မဖမ်းနိုင်**ပါ။
+④ ၏ scope သည် `src` တစ်ခုလုံး ဖြစ်သည် (① ② ③ ၏ scope သည် admin/portal သာ) — အကြောင်းမှာ sidebar label များသည် `components/AdminLayout.jsx` တွင် ရှိသဖြင့် admin/portal scope ဖြင့် စစ်လျှင် လွတ်ကျသည်။
+
+လက်ရှိ (2026-09-22) — ဤ အမျိုးအစား **key ၉၉ ခု · နေရာ ၁၇၉** (t() ၄၇ · label/prop ၁၀၃ · attr ၂၉)၊ ထဲမှ **၂၁ ခုက အဘိဓာန် EN တွင် ရှိပြီးသား (identity)** — ဆိုလိုသည်မှာ "ဘာသာပြန်ပြီး" ဟု ထင်ရသော်လည်း မြန်မာ UI တွင် အင်္ဂလိပ်လိုပင် ကျန်သည်။
+ထဲတွင် **ရည်ရွယ်ချက်ဖြင့် အင်္ဂလိပ် ထားသည့် အမည်များ** (platform/brand — Facebook · TikTok · WhatsApp · Telegram · Gemini · MEGA · SMTP · PDF · CRM) နှင့် placeholder နမူနာ (email · `1400px` · API key) များလည် ပါဝင်သည် — ဤအရာများကို ဘာသာပြန်ရန် မလိုပါ။
+**ဘာသာပြန်ရန် လိုသည့် အစစ်** — admin sidebar ၈ ခု (`Dashboard` · `Social Post Import` · `Client CRM` · `Website` · `Chatbot FAQ` · `Administration` · `Backup & Restore` · `Customer View`), portal sidebar ၂ ခု (`📊 Dashboard` · `📥 Social Post Import`), tab/status (BackupPage ၄ · `Auto Backup` · `Log out` · `Email` · Agent/Company/Client · Follow-up · Verified · Last Update · Keywords · Sort · Caption · Pin · Plan …)။
+ပြင်လိုလျှင် — key (`label: '…'`) ကို **မြန်မာလို ပြောင်း**ပြီး `lang-en.js` + `lang-zh.js` ထဲ key အသစ်အတွက် ဘာသာပြန် ၂ ခု ထည့်ပါ (my mode = key · en/zh = အဘိဓာန် တန်ဖိုး)။ ① ၏ ratchet က ထို key အသစ်များကို `missingEn` အဖြစ် ဖမ်းသဖြင့် ဘာသာပြန် မဖည့်ဘဲ ကျန်နိုင်မည် မဟုတ်ပါ။
 
 လက်ရှိ — `t()` key ၂,၅၁၈ ခု (နေရာ ၄,၃၀၅) · **English လွတ် ၀** ✓ · ဖောက်သည် မြင် (strict) လွတ် ၀ ✓ · 中文 လွှမ်းခြုံ ၁,၀၈၀/၂,၅၁၈ (၄၃%)။
 中文 မရှိသေးသည့် key ၁,၄၂၅ ခုကို fallback က English ပြသည် (မြန်မာ ပြန်မပြ) — ဤအကြွေးကို `i18nCoverage.baseline.json` (ratchet) တွင် မှတ်ထားသည်။
-  ✅ Sidebar/NAV (`AdminLayout` NAV ၃၃ label) — en/zh အားလုံး ဖြည့်ပြီး (2026-09-22) — ဘာသာပြောင်းလျှင် sidebar တစ်ခုလုံး ပြောင်းသည်။
+  ✅ Sidebar/NAV (`AdminLayout` NAV ၃၃ label) — en/zh အားလုံး ဖြည့်ပြီး (2026-09-22) — **English/中文 mode** တွင် sidebar တစ်ခုလုံး ပြောင်းသည်။
+  ⚠️ သို့သော် **မြန်မာ mode** တွင် ထို label ၈ ခု (`Dashboard` · `Social Post Import` · `Client CRM` · `Website` · `Chatbot FAQ` · `Administration` · `Backup & Restore` · `Customer View`) သည် **အင်္ဂလိပ်လိုပင် ကျန်** သည် — မြန်မာစာဖြင့် ရေးထားသော ကျန် item များ (`အိမ်ခြံမြေစာရင်း` · `ဈေးကွက် စာရင်းများ` …) နှင့် ရောနေသည်။ အကြောင်းရင်း — `t()` က my mode တွင် key ကို အတိုင်း ပြန်သဖြင့် အင်္ဂလိပ် key = အင်္ဂလိပ် UI (အပေါ် ④ ကြည့်)။
 admin/portal ထဲ `t()` အပြင်ဘက် ကျန်နေသည့် မြန်မာစာ — **၃၇၈ နေရာ** (အဘိဓာန် key ရှိပြီး · `t()` ဖြင့် wrap လုပ်ရုံ) + **၂၁၁ နေရာ** (ဘာသာပြန် အရင် ထည့်ရန်)။
 Help လက်စွဲ content ၂ ဖိုင် (`HelpPage` · `PortalHelpPage`) ကို **ချန်ထားသည်** — ၎င်းသည် admin တည်းဖြတ်၍ PDF ထုတ်သည့် ဒေတာ (UI chrome မဟုတ်) · ထည့်ရန် `--content`။
 အကြွေး ချုံ့ပြီးတိုင်း `npm run i18n:baseline` ဖြင့် baseline ပြန်ထုတ်ပါ — မဟုတ်လျှင် `i18nCoverage.test.js` က CI ကို ကျစေသည်။
@@ -296,8 +316,10 @@ git push origin master
 | Server guards (အမြန်) | `cd server && npm run test:guards` | 13 tests | `wiring-sync` (dead module/mount) · `api-sync` (404 drift) · `logo-resolve` |
 | Help coverage | `cd client && npx vitest run src/lib/helpCoverage.test.js` | 7 tests | admin လမ်းကြောင်း တိုင်း Help အပိုင်း ရှိရမည် · client `HELP_SECTIONS` ↔ server `CHAPTERS` key တူရမည် |
 | Browser a11y | `cd server && npm run test:a11y` | Playwright | public page accessibility |
-| Lighthouse | `npm run lh:mobile` / `lh:desktop` / `lh:ci` | — | perf/SEO |
+| Lighthouse | `npm run lh:mobile` / `lh:desktop` / `lh:ci` | — | perf/SEO — `lh:ci` သည် **public + admin (`/app/**`) · desktop + mobile** ကို စစ်သည် |
+| Lighthouse budget | `cd server && npx node --test test/lh-budget.test.js` | 11 tests | အုပ်စု (public/admin) အလိုက် threshold + audit plan — `server/src/lib/lhBudget.js` |
 | CI | `.github/workflows/ci.yml` | job ၄ | client tests + build · server guards · npm audit (+allowlist) · audit PDF freshness |
+| Lighthouse CI | `.github/workflows/lighthouse.yml` | — | **အနိမ့်ဆုံး ရမှတ် အောက်ရောက်လျှင် job ကျ** — public (perf 0.90) · admin `LH_PERF_MIN_ADMIN=0.60` · mobile preset |
 
 **အရေးကြီး** — Server test များသည် **`realestate_test`** DB တွင် run သည် (`test/helpers.js`) — production `realestate` ကို **ဘယ်တော့မှ မထိ**။
 
@@ -381,6 +403,7 @@ pm2 status                                             # restart ဖြစ်ပ
 | Client test | `cd client && npm test` (တစ်ဖိုင်: `npx vitest run src/lib/langKeys.test.js`) |
 | i18n စစ်ဆေး (UI) | `cd client && npm run i18n:audit` (ဖတ်ရုံ) · `npm run i18n:baseline` (ratchet ချုံ့) |
 | i18n စစ်ဆေး (ဒေတာ) | `cd server && npm run i18n:data` (read-only · DB လိုသည်) |
+| i18n ဖြည့် (ဒေတာ) | `cd server && npm run i18n:fill` (dry-run) → `-- --apply` (တကယ် ရေး · backup ဖိုင် ရေးသည်) |
 | AI ဘာသာပြန် | Admin → Website → **ဘာသာပြန်** → ✨ AI ခလုတ် (Gemini key လိုသည် — Admin → ဆက်တင်) |
 | Build | `cd client && npm run build` |
 | DB setup/seed | `cd server && npm run setup && npm run seed` |

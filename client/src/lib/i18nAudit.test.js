@@ -12,11 +12,14 @@ import {
   bucketOf,
   dictStatus,
   lexSource,
+  scanEnglishFile,
+  scanEnglishLabels,
   scanHardcoded,
   scanHardcodedFile,
   scanLabelReads,
   scanTextRuns,
   shadowingParams,
+  summarizeEnglish,
   summarizeHardcoded,
 } from './i18nAudit.js';
 import { readDictionaries } from './i18nCoverage.js';
@@ -153,5 +156,50 @@ describe('i18n audit — တကယ့် project', () => {
     const code = 'items.map((t) => <option key={t} value={t} />);\nconst f = (tr) => tr;\n';
     const lines = shadowingParams(code).map((s) => s.params);
     expect(lines).toEqual(['t', 'tr']);
+  });
+});
+
+// ------------------------------------------------------------
+//  မြန်မာ mode တွင် အင်္ဂလိပ် ပေါ်နေသည့် စာသား — `t()` သည် my mode တွင် key ကို အတိုင်း ပြန်သဖြင့်
+//  English key = English UI။ ဤ guard က ထို အမျိုးအစားကို audit က လွတ်မကျစေရန် ကာသည်။
+// ------------------------------------------------------------
+describe('i18n audit — အင်္ဂလိပ် key (မြန်မာ mode)', () => {
+  it('t() နှင့် label prop ကို ရှာသည် · မြန်မာ/URL/email/ဒေတာ ကို ချန်သည်', () => {
+    const code = [
+      "const NAV = [{ label: 'Dashboard', name: 'audience' }, { label: 'အိမ်ခြံမြေ' }];",
+      "const el = <h2>{t('Social Post Import')}</h2>;",
+      "const url = 'https://ex.com/path'; const mail = 'a@b.c'; const px = '1400px';",
+      "const q = t('မြန်မာ စာသား');",
+    ].join('\n');
+    const hits = scanEnglishFile('pages/admin/X.jsx', code, dicts);
+    const keys = hits.map((h) => h.key);
+    expect(keys).toContain('Dashboard');
+    expect(keys).toContain('Social Post Import');
+    expect(hits.find((h) => h.key === 'Dashboard').where).toBe('label');
+    expect(hits.find((h) => h.key === 'Social Post Import').where).toBe('t()');
+    expect(keys).not.toContain('https://ex.com/path');
+    expect(keys).not.toContain('a@b.c');
+    expect(keys).not.toContain('မြန်မာ စာသား');
+    expect(keys).not.toContain('audience');
+  });
+
+  it('တကယ့် project — AdminLayout (sidebar) တွင် အင်္ဂလိပ် label မ ကျန်ရ (2026-09-23 တွင် မြန်မာလို ပြောင်းပြီး)', () => {
+    const { hits, files } = scanEnglishLabels();
+    expect(files.length).toBeGreaterThan(100);
+    const nav = hits.filter((h) => h.file === 'components/AdminLayout.jsx').map((h) => h.key);
+    // မြန်မာ mode တွင် `t()` က key ကို အတိုင်း ပြန်သဖြင့် ဤ key များ ပြန်ပေါ်လာလျှင် label များ
+    // တစ်ဖန် အင်္ဂလိပ် ဖြစ်သွားသည် — ဤစာရင်းက ထို regression ကို ဖမ်းသည်။
+    for (const k of ['Dashboard', 'Social Post Import', 'Administration', 'Backup & Restore', 'Customer View']) {
+      expect(nav).not.toContain(k);
+    }
+  });
+
+  it('summarizeEnglish — key/site အရေအတွက် တိုက်စစ်', () => {
+    const { hits } = scanEnglishLabels();
+    const s = summarizeEnglish(hits);
+    expect(s.sites).toBe(hits.length);
+    expect(s.keyCount).toBe(new Set(hits.map((h) => h.key)).size);
+    expect(s.sitesByWhere.wrapped).toBeGreaterThan(0);
+    expect(s.sitesByWhere.props).toBeGreaterThan(0);
   });
 });
