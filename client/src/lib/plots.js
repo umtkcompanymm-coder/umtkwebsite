@@ -47,14 +47,42 @@ const num = (v) => {
 };
 const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
-/** QGIS `var labelFont = "13.0px \'Open Sans\', sans-serif"` → CSS font (garbage မဖြစ်စေရ) */
-export function labelFontCss(font, { max = 18, fallback = 13 } = {}) {
+/**
+ * QGIS `var labelFont = "13.0px \'Open Sans\', sans-serif"` → CSS font။
+ * QGIS သည် label ကို **screen pixel** အဖြစ် (zoom မလိုက်ဘဲ) ဆွဲသဖြင့် CSS px နှင့် တူညီသည် —
+ * ထို့ကြောင့် ကိန်းကို မချုံ့ဘဲ ယူသည် (QGIS နှင့် တစ်ပုံစံတည်း ဖြစ်စေရန်)။ `max` သည်
+ * ဖျက်ဆီးလုနိုင်သည့် တန်ဖိုး (ဥပမာ 5000px) ကို ကာကွယ်ရန်သာ — 200px အထိ အတိုင်းပါသည်။
+ */
+export function labelFontCss(font, { max = 200, fallback = 13 } = {}) {
   const src = str(font);
   if (!src) return `${fallback}px`;
   const size = Number((/([\d.]+)px/.exec(src) || [])[1]);
   const family = src.replace(/^[\d.]+px\s*/, '').replace(/\\'/g, "'").replace(/"/g, '"').trim();
   const px = Number.isFinite(size) ? Math.min(Math.max(size, 8), max) : fallback;
   return family ? `${px}px ${family}` : `${px}px`;
+}
+
+/** `13.0px \'Open Sans\', sans-serif` → QGIS ၏ ကိန်း (13) — label အရွယ် တွက်ရန် */
+export function labelPx(font, { max = 200, fallback = 13 } = {}) {
+  const src = str(font);
+  const size = src ? Number((/([\d.]+)px/.exec(src) || [])[1]) : NaN;
+  return Number.isFinite(size) ? Math.min(Math.max(size, 8), max) : fallback;
+}
+
+/**
+ * Label အရွယ်ကို QGIS ကိန်းအတိုင်း ယူသည် — သို့သော် **feature (polygon) ထက် ကြီးလျှင်**
+ * polygon အတွင်း အံဝင်မည့် အရွယ်သာ ယူသည်။
+ *  (QGIS က label ကို feature ထက် ကြီးလျှင်လည်း အတိုင်း ဆွဲသည် — ဥပမာ Ward label 130px သည်
+ *   zoom 15 တွင် နယ်နိမိတ်ကို လုံးဝ ဖုံးသွားသဖြင့် မြေပုံ မဖတ်နိုင်တော့ပါ)
+ *   → QGIS မှာ ချဲ့ထားသည့် zoom တွင် အတူတူပင်၊ ချုံ့ထားသည့် zoom တွင် အချိုးကျ သေးသွားသည်။
+ */
+export function fitLabelPx({ qgisPx, boxWidthPx, boxHeightPx, min = 10 }) {
+  const base = Number.isFinite(Number(qgisPx)) ? Number(qgisPx) : 13;
+  const w = Number(boxWidthPx);
+  const h = Number(boxHeightPx);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return base;
+  const fit = Math.min(w * 0.26, h * 0.8);
+  return Math.round(Math.min(base, Math.max(min, fit)) * 10) / 10;
 }
 
 /**
@@ -102,6 +130,7 @@ export function parsePlotsIndex(raw) {
         stroke: str(style.stroke),
         weight: num(style.weight) ?? 1,
         labelFont: labelFontCss(style.labelFont),
+        labelPx: labelPx(style.labelFont),
         labelColor: str(style.labelColor),
         haloColor: str(style.haloColor),
         haloWidth: num(style.haloWidth),

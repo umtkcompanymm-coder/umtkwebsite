@@ -7,6 +7,8 @@ import {
   plotsFileUrl,
   normalizeLot,
   labelFontCss,
+  labelPx,
+  fitLabelPx,
   layerVisibleAtZoom,
   visibleSets,
   plotCount,
@@ -95,8 +97,39 @@ describe('labelFontCss (QGIS font → CSS · အလွန်ကြီးသည�
   it("QGIS ၏ escape ပါ font ကို သန့်ရှင်းစေသည် — 13.0px \\'Open Sans\\', sans-serif", () => {
     expect(labelFontCss("13.0px \\'Open Sans\\', sans-serif")).toBe("13px 'Open Sans', sans-serif");
   });
-  it('QGIS ရဲ့ 130px (ward label) ကို 18px အထိသာ ချုံ့သည်', () => {
-    expect(labelFontCss("130.0px \\'Cambria\\', sans-serif")).toBe("18px 'Cambria', sans-serif");
+  it('QGIS ရဲ့ 130px (ward label) ကို **အတိုင်း** ယူသည် — QGIS နှင့် တစ်ပုံစံတည်း', () => {
+    expect(labelFontCss("130.0px \\'Cambria\\', sans-serif")).toBe("130px 'Cambria', sans-serif");
+  });
+  it('ဖျက်ဆီးလုနိုင်သည့် တန်ဖိုး (5000px) ကို 200px တွင်သာ ရပ်တန့်သည်', () => {
+    expect(labelFontCss('5000px Arial')).toBe('200px Arial');
+  });
+});
+
+describe('labelPx · fitLabelPx (feature အတွင်း အံဝင်သည့် label အရွယ်)', () => {
+  it('QGIS ကိန်းကို ထုတ်သည် — 13 / 130', () => {
+    expect(labelPx("13.0px \\'Open Sans\\', sans-serif")).toBe(13);
+    expect(labelPx("130.0px \\'Cambria\\', sans-serif")).toBe(130);
+    expect(labelPx(null)).toBe(13);
+  });
+
+  it('feature ကြီးလျှင် QGIS ကိန်း အတိုင်း (ချုံ့မည် မဟုတ်) — အကွက် cell 60×40px → 13px', () => {
+    expect(fitLabelPx({ qgisPx: 13, boxWidthPx: 60, boxHeightPx: 40 })).toBe(13);
+  });
+
+  it('Ward 130px + polygon 400×360px → 104px (နယ်နိမိတ်အတွင်း အံဝင်စွာ ကြီး)', () => {
+    expect(fitLabelPx({ qgisPx: 130, boxWidthPx: 400, boxHeightPx: 360 })).toBe(104);
+  });
+
+  it('zoom ချုံ့ထားလျှင် (polygon 130×110px) 130px မဟုတ်တော့ဘဲ အချိုးကျ သေး — 33.8px', () => {
+    expect(fitLabelPx({ qgisPx: 130, boxWidthPx: 130, boxHeightPx: 110 })).toBe(33.8);
+  });
+
+  it('အလွန်သေးသည့် feature တွင်လည် ဖတ်နိုင်သည့် အနည်းဆုံး 10px (ပျောက်မသွားစေရ)', () => {
+    expect(fitLabelPx({ qgisPx: 13, boxWidthPx: 8, boxHeightPx: 6 })).toBe(10);
+  });
+
+  it('အရွယ် မသိလျှင် QGIS ကိန်း (မြေပုံ မပျက်စေရ)', () => {
+    expect(fitLabelPx({ qgisPx: 130, boxWidthPx: NaN, boxHeightPx: 0 })).toBe(130);
   });
   it('font မပါလျှင် 13px (မည်သည့် CSS မှ မပျက်စေရ)', () => {
     expect(labelFontCss(null)).toBe('13px');
@@ -124,7 +157,7 @@ describe('parsePlotsIndex', () => {
     expect(parsePlotsIndex({ sets: [{ id: 'a', file: 'a.geojson', hash: 'abc123' }] }).sets[0].hash).toBe('abc123'); // freshness
     expect(parsePlotsIndex({ sets: [{ id: 'a', file: 'a.geojson' }] }).sets[0].hash).toBe(null);
     expect(sets[1]).toMatchObject({ kind: 'area', labelField: 'Ward', minZoom: 3, maxZoom: 16, sampleLabel: '59 Ward' });
-    expect(sets[1].style.labelFont).toBe("18px 'Cambria', sans-serif");
+    expect(sets[1].style.labelFont).toBe("130px 'Cambria', sans-serif"); // QGIS အတိုင်း (မချုံ့)
   });
   it('index ဖိုင် လုံးဝ မရှိ (null) → layer ၀ (ခလုတ် မပြရ)', () => {
     expect(parsePlotsIndex(null).sets).toEqual([]);

@@ -19,7 +19,13 @@ vi.mock('leaflet', () => ({
       addTo(map) { added.push(map); return this; },
     }),
     geoJSON: (gj, opts) => {
-      const layer = { gj, opts, __isGeo: true };
+      const tooltipEl = { style: {} };
+      const children = [{
+        getBounds: () => ({ getSouthWest: () => ({ lat: 16.8, lng: 96.2 }), getNorthEast: () => ({ lat: 16.9, lng: 96.3 }) }),
+        getTooltip: () => ({ getElement: () => tooltipEl }),
+        __child: true,
+      }];
+      const layer = { gj, opts, __isGeo: true, __tooltipEl: tooltipEl, eachLayer: (fn) => children.forEach((c) => fn(c)) };
       geoCalls.push(layer);
       return layer;
     },
@@ -31,6 +37,8 @@ const { default: PlotsLayer } = await import('./PlotsLayer.jsx');
 const fakeMap = {
   getZoom: () => 14,
   setZoom: vi.fn(),
+  // 0.1° = 490px (label အရွယ် တွက်ချက်မှုကို စမ်းရန်)
+  latLngToContainerPoint: (ll) => ({ x: ll.lng * 4900, y: -ll.lat * 4900 }),
   getBounds: () => ({ getSouth: () => 16.7, getWest: () => 96.0, getNorth: () => 17.0, getEast: () => 96.3 }),
   fitBounds: vi.fn(),
   removeLayer: vi.fn(),
@@ -105,6 +113,13 @@ describe('PlotsLayer', () => {
     const plot = geoCalls.find((c) => c.opts.className === 'plot-parcel');
     expect(plot.opts.style.fillColor).toBe('rgba(15,225,0,0.807)');
     expect(plot.opts.style.color).toBe('rgba(27,197,27,1.0)');
+    // label အရွယ်ကို feature အလိုက် ချိန်သည် (Ward 130px သည် နယ်နိမိတ်ထက် မကြီးစေရ)
+    const areaCall = geoCalls.find((c) => c.opts.className === 'plot-area');
+    // zoom 14 တွင် ရပ်ကွက်နယ်နိမိတ် သာ ပေါ်သဖြင့် ထို layer ၏ label အရွယ်သာ ချိန်သည်
+    // (QGIS 130px + 490×490px feature → 127.4px — နယ်နိမိတ်ထက် မကြီးစေရ)
+    expect(areaCall.__tooltipEl.style.fontSize).toBe('127.4px');
+    // အကွက် layer (zoom ≥ 17) ကို မပြသဖြင့် ၎င်း၏ tooltip ကို မချိန်ပါ
+    expect(plot.__tooltipEl.style.fontSize).toBeUndefined();
     const area = geoCalls.find((c) => c.opts.className === 'plot-area');
     expect(area.opts.style.fillColor).toBe('rgba(27,155,255,0.66)');
 

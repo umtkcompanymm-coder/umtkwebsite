@@ -12,6 +12,7 @@ import {
   zoomHintFor,
   unionBbox,
   boundsIntersect,
+  fitLabelPx,
 } from '../lib/plots.js';
 
 // ============================================================
@@ -61,6 +62,16 @@ export default function PlotsLayer({ mapRef }) {
     if (!map || !group) return;
     const z = map.getZoom();
     const show = visibleSets(setsRef.current, z);
+    // zoom ပြောင်းလျှင် label အရွယ်ကို feature အလိုက် ပြန်ချိန် (QGIS ကိန်း ကျော် မကျော်စေရ)
+    for (const set of show) {
+      const layer = layersRef.current.get(set.id);
+      if (!layer || typeof layer.eachLayer !== 'function') continue;
+      layer.eachLayer((fl) => {
+        const tip = fl.getTooltip && fl.getTooltip();
+        const el = tip && tip.getElement && tip.getElement();
+        if (el) styleLabelEl(set, el, fl, map);
+      });
+    }
     const showIds = new Set(show.map((s) => s.id));
     for (const [id, layer] of layersRef.current) {
       const want = showIds.has(id);
@@ -78,6 +89,7 @@ export default function PlotsLayer({ mapRef }) {
     const plots = show.filter((s) => s.kind === 'plot').reduce((n, s) => n + s.count, 0);
     setInfo(plots ? String(plots) : '');
     setZoomHint(plots ? null : zoomHintFor(setsRef.current, z));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // zoom ပြောင်းတိုင်း အလိုက် (mapRef.current သည် မြေပုံ ဖန်တီးပြီးမှ ရှိလာသည် — render တိုင်း စစ်)
@@ -119,11 +131,29 @@ export default function PlotsLayer({ mapRef }) {
     return /plot|lot|ကွက်/i.test(String(set.labelField || '')) ? normalizeLot(raw) : String(raw);
   };
 
-  const styleLabelEl = (set, el) => {
+  /**
+   * Label အရွယ် — QGIS ကိန်း (ဥပမာ Plot_No 13px · Ward 130px) ကို ceiling အဖြစ် ထား၍
+   * ထို feature (polygon) မြေပုံပေါ်တွင် မည်မျှ ကြီးသည်ကို ကြည့်ပြီး အံဝင်သည့် အရွယ် ချိန်သည်
+   * (zoom ပြောင်းတိုင်း ပြန်ချိန် — နယ်နိမိတ် ကျော်လွန်ခြင်း မရှိစေရ)။
+   */
+  const styleLabelEl = (set, el, layer, map) => {
     if (!el) return;
     const s = set.style || {};
     if (s.labelFont) el.style.font = s.labelFont;
     if (s.labelColor) el.style.color = s.labelColor;
+    if (layer && map && layer.getBounds) {
+      try {
+        const b = layer.getBounds();
+        const sw = map.latLngToContainerPoint(b.getSouthWest());
+        const ne = map.latLngToContainerPoint(b.getNorthEast());
+        const px = fitLabelPx({
+          qgisPx: s.labelPx,
+          boxWidthPx: Math.abs(ne.x - sw.x),
+          boxHeightPx: Math.abs(ne.y - sw.y),
+        });
+        el.style.fontSize = `${px}px`;
+      } catch { /* မြေပုံ မရ — QGIS အရွယ်အတိုင်း ထား */ }
+    }
     if (s.haloColor && s.haloWidth) {
       const shadow = `0 0 ${s.haloWidth}px ${s.haloColor}, 0 0 ${s.haloWidth}px ${s.haloColor}`;
       el.style.textShadow = shadow;
@@ -160,7 +190,7 @@ export default function PlotsLayer({ mapRef }) {
               interactive: false,
               className: `plot-label${isPlot ? '' : ' plot-label-area'}`,
             });
-            fl.on('tooltipopen', (e) => styleLabelEl(set, e.tooltip && e.tooltip.getElement && e.tooltip.getElement()));
+            fl.on('tooltipopen', (e) => styleLabelEl(set, e.tooltip && e.tooltip.getElement && e.tooltip.getElement(), fl, map));
           }
           if (isPlot) {
             const parts = [`${t('အကွက်အမှတ်')} ${normalizeLot(raw)}`];
