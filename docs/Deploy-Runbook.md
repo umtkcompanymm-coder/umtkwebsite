@@ -138,6 +138,8 @@ npm run qgis:plots -- apply --apply --src=/path/to/qgis2web_export
 * QGIS/qgis2web export folder ကို server ပေါ် upload လုပ်ပြီးမှ run ပါ (`--src=` မပေးလျှင် `%TEMP%/qgis2web` ထဲက နောက်ဆုံး export ကို ရှာသည် — server ပေါ်တွင် မရှိသဖြင့် `--src=` လိုသည်)။
 * `--apply` သည် polygon ရှိပြီးသား row ကို **မထိ** (`--overwrite` ဖြင့်သာ ထိ) · backup `data/qgis-plot-apply-<ts>.json` → `npm run qgis:plots -- --restore=<file>`။
 
+> **မှတ်ချက် (2026-09-23)** — မြေပုံပေါ် **အကွက် layer ပြခြင်း** အတွက် ဤ CLI **မလိုတော့ပါ** — Admin → မြေပုံ → "QGIS တင်သွင်းရန်" မှ zip တင်ရုံသာ (DB `plot_layers` · auto-update ၆၀ စက္ကန့်) — အသေးစိတ် `PROJECT-GUIDE.md` § (က)။ ဤ §8 CLI သည် စာရင်း row ↔ အကွက် **တွဲချက်** (match) အတွက်သာ ကျန်ရှိသည်။
+
 * မြန်မာမူရင်း ကော်လံများကို **လုံးဝ မ UPDATE** — `i18n` JSONB သာ ရေးသည် (ဘာသာပြန် ဖျက်လျှင်လည် မြန်မာမူရင်း ရှိနေသည်)။
 * `--apply` သည် **idempotent** — ထပ် run လျှင် ဘာမှ မ ပြောင်း (ရှိပြီးသား ဘာသာပြန် မဖျက်)။
 * glossary ထဲ မရှိသေးသည့် စာသားများကို `--apply` မတိုင်မီ (dry-run တွင်) ပြသည် —

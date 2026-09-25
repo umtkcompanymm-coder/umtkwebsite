@@ -11,6 +11,7 @@ import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
 import TableMoreHint from '../../components/TableMoreHint.jsx';
+import InquiryOpsReport from '../../components/InquiryOpsReport.jsx';
 
 const PRESETS = [
   { label: 'ဒီလ', from: startOfMonth(), to: '' },
@@ -27,6 +28,8 @@ const TABS = [
   { key: 'agents', label: '👥 အကျိုးဆောင်', icon: <IconUsers /> },
   { key: 'clients', label: '🤝 Client CRM', icon: <IconUsers /> },
   { key: 'ads', label: '📣 ကြော်ငြာ/ဈေးကွက်', icon: <IconTag /> },
+  // 📊 မေးမြန်းချက် Ops — လမ်းကြောင်း (Company/Agent) volume + ဝန်ထမ်းများ၏ လက်ခံ/ဖြေဆိုချိန်
+  { key: 'inquiry', label: '📨 မေးမြန်းချက် အလုပ်အတွက် အစီရင်ခံစာ', icon: <IconMail /> },
   { key: 'timeline', label: '🕘 Timeline', icon: <IconClock /> },
 ];
 
@@ -408,7 +411,8 @@ export default function Reports() {
           <h1 style={{ marginBottom: 2 }}>{tr('အစီရင်ခံစာ')}</h1>
           <div className="muted text-sm">{tr('အချိန်ကာလအလိုက် ရောင်း/ငှားမှု စာရင်းဇယားများ — အပြည့်အစုံ အစီရင်ခံစာများ')}</div>
         </div>
-        {tab !== 'overview' && exportBar(tab)}
+        {/* 📊 inquiry tab တွင် PDF/Excel export မထောက်ပံ့ရသေး — ခလုတ် ပြပြီး error မဖြစ်စေရ */}
+        {tab !== 'overview' && tab !== 'inquiry' && exportBar(tab)}
       </div>
 
       <div className="tabs mb-4" style={{ padding: '0 4px' }}>
@@ -875,6 +879,8 @@ export default function Reports() {
           </div>
         </>
       ))}
+
+      {tab === 'inquiry' && <InquiryOpsReport />}
 
       {tab === 'timeline' && (tlLoading ? <PageSkeleton variant="table" /> : (() => {
         const props = tlData?.properties || [];

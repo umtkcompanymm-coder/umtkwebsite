@@ -7,9 +7,13 @@
 //    · index.json    — layer စာရင်း + QGIS မှ ယူထားသော **အရောင် · label · zoom အပိုင်းအခြား**
 //
 //  ⚠️ qgis2web ၏ format မှာ machine-generated ဖြစ်သဖြင့် ဖတ်နည်း —
-//    · layers/<name>.js          → data (`var json_<name> = {…};`)
-//    · layers/layers.js          → min/maxResolution (ဘယ် zoom တွင် ပြမလဲ) · label field · နာမည်
-//    · styles/<name>_style.js    → fill/stroke အရောင် · label font/အရောင် · halo (buffer)
+//    OpenLayers export —
+//      · layers/<name>.js        → data (`var json_<name> = {…};`)
+//      · layers/layers.js        → min/maxResolution (ဘယ် zoom တွင် ပြမလဲ) · label field · နာမည်
+//      · styles/<name>_style.js  → fill/stroke အရောင် · label font/အရောင် · halo (buffer)
+//    Leaflet export (qgis2web တွင် "Leaflet" ရွေးထားလျှင်) —
+//      · data/<name>.js          → data (တူတူ)
+//      · index.html              → style · label · zoom အပိုင်းအခြား **အားလုံး** ဤနေရာတွင်သာ
 //  QGIS ၏ resolution (meter/pixel) ကို Leaflet zoom အဖြစ် ပြောင်းသည် (Web Mercator)။
 //
 //  Run: cd client
@@ -148,9 +152,9 @@ function readStyle(file) {
   const mode = grab(/var placement = '(?:point|[^']*)';/) ? null : null;
   void mode;
   return {
-    fill: grab(/fill: new ol\.style\.Fill\(\{color: '([^']+)'\}\)/),
-    stroke: grab(/stroke: new ol\.style\.Stroke\(\{color: '([^']+)'/),
-    weight: num(grab(/stroke[^}]*?width: ([\d.]+)/)),
+    fill: grab(/fill: new ol\.style\.Fill\(\{color: '([^']+)'\}\)/) || grab(/(?:^|[\s{,])fillColor:\s*['"]([^'"]+)['"]/m),
+    stroke: grab(/stroke: new ol\.style\.Stroke\(\{color: '([^']+)'/) || grab(/(?:^|[\s{,])color:\s*['"]([^'"]+)['"]/m),
+    weight: num(grab(/stroke[^}]*?width: ([\d.]+)/)) ?? num(grab(/(?:^|[\s{,])weight:\s*([\d.]+)/m)),
     labelFrom: labelFrom || null,
     labelFont: grab(/var labelFont = "([^"]+)"/),
     labelColor: grab(/var labelFill = "([^"]+)"/),
@@ -218,7 +222,8 @@ function layerFiles(from) {
   const st = fs.existsSync(from) ? fs.statSync(from) : null;
   if (!st) throw new Error(`မတွေ့ပါ: ${from}`);
   if (st.isFile()) return [from];
-  for (const d of [path.join(from, 'layers'), from]) {
+  // `layers/` (OpenLayers) · `data/` (Leaflet) · မူလ folder ကိုယ်တိုင်
+  for (const d of [path.join(from, 'layers'), path.join(from, 'data'), from]) {
     if (!fs.existsSync(d)) continue;
     const files = fs.readdirSync(d)
       .filter((f) => /\.(js|geojson|json)$/i.test(f) && !/^(layers|index|manifest)\./i.test(f))
@@ -231,8 +236,54 @@ function layerFiles(from) {
 const layerNameOf = (file) => path.basename(file).replace(/\.(js|geojson|json)$/i, '').replace(/^json_/, '');
 const originDirOf = (file) => {
   const dir = path.dirname(file);
-  return path.basename(dir) === 'layers' ? path.dirname(dir) : dir;
+  const base = path.basename(dir);
+  return base === 'layers' || base === 'data' ? path.dirname(dir) : dir;
 };
+
+/**
+ * qgis2web ၏ **Leaflet** export သည် အရောင် · label · zoom အပိုင်းအခြားကို 
+ * `styles/`·`layers/` အစား `index.html` ထဲ တိုက်ရိုက် ထည့်သည် (server ၏ lib/qgisExport.js နှင့် တူ)။
+ */
+function readIndexHtml(src) {
+  const out = {};
+  if (!src) return out;
+  const slot = (name) => (out[name] ||= {});
+  for (const m of src.matchAll(/function\s+style_([A-Za-z0-9_]+)_\d+\s*\([^)]*\)\s*\{([\s\S]{0,2000}?)return\s*\{([\s\S]{0,900}?)\}/g)) {
+    const body = m[3];
+    const s = slot(m[1]);
+    const fill = /(?:^|[\s{,])fillColor:\s*['"]([^'"]+)['"]/.exec(body);
+    if (fill && !/(?:^|[\s{,])fill:\s*false/.test(body) && !/(?:^|[\s{,])fillOpacity:\s*0\s*[,}]/.test(body)) s.fill = fill[1];
+    const stroke = /(?:^|[\s{,])color:\s*['"]([^'"]+)['"]/.exec(body);
+    if (stroke && !/(?:^|[\s{,])stroke:\s*false/.test(body)) s.stroke = stroke[1];
+    const weight = /(?:^|[\s{,])weight:\s*([\d.]+)/.exec(body);
+    if (weight) s.weight = Number(weight[1]);
+  }
+  for (const m of src.matchAll(/(?:^|\n)[^\n]*layer_([A-Za-z0-9_]+)\.eachLayer\(function\s*\(layer\)\s*\{([\s\S]{0,1500}?)\n\s*\}\);/g)) {
+    const body = m[2];
+    const s = slot(m[1]);
+    const field = /\.properties\[['"]([^'"]+)['"]\]/.exec(body);
+    if (field) s.labelField = field[1];
+    const color = /(?:^|[\s;"'])color:\s*(#[0-9a-fA-F]{3,8}|rgba?\([^)]*\))/.exec(body);
+    if (color) s.labelColor = color[1];
+    const size = /font-size:\s*([\d.]+)\s*(pt|px)/.exec(body);
+    const fam = /font-family:\s*\\*['"]?([^'";\\]+)/.exec(body);
+    if (size) s.labelFont = `${size[1]}px ${(fam ? fam[1].trim() : 'sans-serif')}, sans-serif`;
+    else if (fam) s.labelFont = `${fam[1].trim()}, sans-serif`;
+  }
+  for (const m of src.matchAll(/\.css_([A-Za-z0-9_]+)\s*\{[^}]*text-shadow:\s*([^;}]+)/g)) {
+    const s = slot(m[1]);
+    const color = /(#[0-9a-fA-F]{3,8}|rgba?\([^)]*\))/.exec(m[2]);
+    const width = /([\d.]+)px/.exec(m[2]);
+    if (color) s.haloColor = color[1];
+    if (width) s.haloWidth = Number(width[1]);
+  }
+  for (const m of src.matchAll(/map\.getZoom\(\)\s*<=\s*(-?[\d.]+)\s*&&\s*map\.getZoom\(\)\s*>=\s*(-?[\d.]+)\s*\)\s*\{\s*map\.addLayer\((?:cluster_|layer_)([A-Za-z0-9_]+)\)/g)) {
+    const s = slot(m[3]);
+    s.maxZoom = Number(m[1]);
+    s.minZoom = Number(m[2]);
+  }
+  return out;
+}
 
 // ---------- index ----------
 function readIndex() {
@@ -290,6 +341,13 @@ function main() {
   const files = layerFiles(from);
   const origin = originDirOf(files[0]);
   const layersJs = readLayersJs(path.join(origin, 'layers', 'layers.js'));
+  // Leaflet export — style · label · zoom အားလုံး index.html ထဲ (မရှိလျှင် ဗလာ)
+  let htmlMeta = {};
+  try {
+    htmlMeta = readIndexHtml(fs.readFileSync(path.join(origin, 'index.html'), 'utf8'));
+  } catch {
+    htmlMeta = {};
+  }
 
   const newSets = [];
   for (const file of files) {
@@ -328,8 +386,10 @@ function main() {
     }
 
     const style = readStyle(path.join(origin, 'styles', `${name}_style.js`)) || {};
-    const labelField = labelFieldOf(meta.fieldLabels) || style.labelFrom || (Object.keys(out[0].properties)[0] ?? null);
+    const html = htmlMeta[name] || {};
     const lotKey = Object.keys(out[0].properties).find((k) => PLOT_KEY_RE.test(String(k).trim())) || null;
+    const labelField = labelFieldOf(meta.fieldLabels) || style.labelFrom || html.labelField
+      || lotKey || (Object.keys(out[0].properties)[0] ?? null);
     const kind = lotKey ? 'plot' : 'area';
     const bbox = bboxOf(out);
     const lat = bbox ? (bbox[0] + bbox[2]) / 2 : 0;
@@ -344,17 +404,17 @@ function main() {
       bbox,
       labelField,
       sampleLabel: labelField ? String(out[0].properties[labelField] ?? '') : '',
-      minZoom: minZoomFor(meta.maxResolution, lat),
-      maxZoom: maxZoomFor(meta.minResolution, lat),
+      minZoom: minZoomFor(meta.maxResolution, lat) ?? html.minZoom ?? null,
+      maxZoom: maxZoomFor(meta.minResolution, lat) ?? html.maxZoom ?? null,
       visible: meta.visible !== false,
       style: {
-        fill: style.fill || null,
-        stroke: style.stroke || null,
-        weight: style.weight ?? 1,
-        labelFont: style.labelFont || null,
-        labelColor: style.labelColor || null,
-        haloColor: style.haloColor || null,
-        haloWidth: style.haloWidth ?? null,
+        fill: style.fill || html.fill || null,
+        stroke: style.stroke || html.stroke || null,
+        weight: style.weight ?? html.weight ?? 1,
+        labelFont: style.labelFont || html.labelFont || null,
+        labelColor: style.labelColor || html.labelColor || null,
+        haloColor: style.haloColor || html.haloColor || null,
+        haloWidth: style.haloWidth ?? html.haloWidth ?? null,
         offsetX: style.offsetX ?? 0,
         offsetY: style.offsetY ?? 0,
         textAlign: style.textAlign || null,

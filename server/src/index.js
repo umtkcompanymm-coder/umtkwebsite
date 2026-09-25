@@ -66,17 +66,27 @@ app.use(helmet({
       'script-src': ["'self'", 'https://challenges.cloudflare.com'], // M-11 — Turnstile widget script
       'frame-src': ["'self'", 'https://challenges.cloudflare.com'], // M-11 — Turnstile widget iframe
       'style-src': ["'self'", "'unsafe-inline'"],
+      // ⚠️ base tile host များ — client/src/lib/mapLayers.js ၏ provider စာရင်းနှင့် ကိုက်ရမည်။
+      // CARTO (basemaps.cartocdn.com) ကို ဖယ်ထားသည် — API key မပါလျှင် "API KEY REQUIRED"
+      // watermark tile ပြန်သဖြင့် ၂၀၂၆-၀၉-၂၅ တွင် လုံးဝ မသုံးတော့ပါ (mapLayers.test.js က ကာထားသည်)
       'img-src': ["'self'", 'data:', 'blob:',
-        'https://*.basemaps.cartocdn.com', 'https://*.tile.openstreetmap.org',
-        'https://tile.openstreetmap.de', 'https://server.arcgisonline.com'],
+        'https://*.tile.openstreetmap.org', 'https://tile.openstreetmap.de',
+        'https://tile.openstreetmap.jp', 'https://server.arcgisonline.com'],
       'font-src': ["'self'", 'data:'],
       'connect-src': ["'self'",
-        'https://*.basemaps.cartocdn.com', 'https://*.tile.openstreetmap.org',
-        'https://tile.openstreetmap.de', 'https://server.arcgisonline.com',
+        'https://*.tile.openstreetmap.org', 'https://tile.openstreetmap.de',
+        'https://tile.openstreetmap.jp', 'https://server.arcgisonline.com',
         'https://nominatim.openstreetmap.org',
         // နယ်နိမိတ်မျဉ်း fallback — static bundle (/api/boundaries) မရှိမှသာ
         // browser မှ Overpass သို့ တိုက်ရိုက် ခေါ်သည် (CORS ရှိ · API key မလို)
-        'https://overpass-api.de'],
+        // ⚠️ mirror သုံးခုလုံး **ထည့်ရမည်** — MapSearchBox က primary မကျလျှင်
+        // kumi.systems → private.coffee သို့ ဆက်စမ်းသည်။ CSP ထဲ မပါလျှင် browser က
+        // တောင်းဆိုမှုကို ဖြတ်ပစ်သဖြင့် **အိမ်အမှတ်/အကွက်အမှတ် ရှာဖွေမှု production တွင်
+        // အမြဲ မအောင်မြင်**ပါ ("ရလဒ် မပေါ်" — ၂၀၂၆-၀၉-၂၄ ပြင်)။
+        // `server/test/csp-geocoder.test.js` က ဤစာရင်းနှင့် client ကုဒ်ကို တိုက်စစ်သည်။
+        'https://overpass-api.de',
+        'https://overpass.kumi.systems',
+        'https://overpass.private.coffee'],
       'media-src': ["'self'", 'blob:', 'data:'],
       'worker-src': ["'self'", 'blob:'],
       'manifest-src': ["'self'"],
@@ -366,6 +376,7 @@ import customerRoutes from './routes/customer.js';
 import helpRoutes from './routes/help.js';
 import mapRoutes from './routes/maps.js';
 import boundariesRoutes from './routes/boundaries.js';
+import plotsAdminRoutes, { serveRoutes as plotsServeRoutes } from './routes/plots.js';
 import aiRoutes from './routes/ai.js';
 import translationRoutes from './routes/translations.js';
 
@@ -398,6 +409,14 @@ app.use('/api/help', helpRoutes);
 app.use('/api/maps', mapRoutes);
 app.use('/api/boundaries', boundariesRoutes);
 app.use('/api/ai', aiRoutes);
+app.use('/api/plots', plotsAdminRoutes);
+// 🗺 QGIS မြေပုံ layer — Admin မှ တင်ထားသည့် data (DB) ကို ဦးစားပေး၊
+// မရှိလျှင် build-time bundle (client/public/plots/) ကို ကျွေးသည် (express.static(CLIENT_DIST)
+// မတိုင်မီ ဤနေရာတွင် — dev server (port 3001) တွင်လည်း တူညီစွာ အလုပ်လုပ်ရန်)
+app.use('/plots', plotsServeRoutes);
+app.use('/plots', express.static(path.join(__dirname, '../../client/public/plots'), {
+  setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache'),
+}));
 app.use('/api/translations', translationRoutes);
 
 app.get('/api/health', (req, res) => res.json({

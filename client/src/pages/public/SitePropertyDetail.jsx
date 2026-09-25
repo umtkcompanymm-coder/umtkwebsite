@@ -1,13 +1,12 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { api, timeAgo, thumbUrl } from '../../api.js';
 import { useToast } from '../../components/Toast.jsx';
-import MapDrawer from '../../components/MapDrawer.jsx';
 import PropCard from '../../components/PropCard.jsx';
 import SocialLinks from '../../components/SocialLinks.jsx';
 import ChatButtons, { intlPhone, chatMessage } from '../../components/ChatButtons.jsx';
 import PropertySocialLinks from '../../components/PropertySocialLinks.jsx';
-import { PageSkeleton } from '../../components/Skeleton.jsx';
+import { PageSkeleton, SkMap } from '../../components/Skeleton.jsx';
 import { TYPE_LABELS, priceText, areaText, perSqftText, docMeta } from '../../components/Labels.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
@@ -17,6 +16,12 @@ import Lightbox from '../../components/Lightbox.jsx';
 import Modal from '../../components/Modal.jsx';
 import ShareMenu from '../../components/ShareMenu.jsx';
 import { useFavorites } from '../../hooks/useFavorites.js';
+
+// 🗺 မြေပုံ (MapDrawer — leaflet + leaflet-draw + turf) ကို lazy ခွဲသည် — ဤစာမျက်နှာ၏ ပထမ paint
+// (ခေါင်းစဉ်/ဓာတ်ပုံ/ဈေးနှုန်း) ကို ထို chunk များ မစောင့်စေရ။ မြေပုံသည် စာမျက်နှာအောက်ပိုင်း
+// (ဖော်ပြချက်/ဓာတ်ပုံ အောက်) တွင် ရှိသဖြင့် အမြင့် 340px ကို placeholder ဖြင့် ကြိုထားသည် —
+// chunk ရောက်လာချိန် layout shift မဖြစ်ပါ။
+const MapDrawer = lazy(() => import('../../components/MapDrawer.jsx'));
 import { useAuth } from '../../context/AuthContext.jsx';
 import { inquirySchema, reportSchema, parseOr400 } from '../../../../shared/schemas.js';
 import { IconBed, IconBath, IconBuilding, IconNav, IconRuler, IconWidth, IconTag, IconDoc, IconMoney, IconSparkle } from '../../components/Icons.jsx';
@@ -429,7 +434,9 @@ export default function SitePropertyDetail() {
             <div className="mb-4">
               <div className="card-title">{t('မြေပုံပေါ်တွင် ကြည့်ရန်')}</div>
               <div className="site-map-card">
-                <MapDrawer polygon={p.polygon} latlng={p.latitude && p.longitude ? [Number(p.latitude), Number(p.longitude)] : null} readOnly showToolbar={false} searchable={false} height={340} priceText={priceText(p)} />
+                <Suspense fallback={<SkMap h={340} />}>
+                  <MapDrawer polygon={p.polygon} latlng={p.latitude && p.longitude ? [Number(p.latitude), Number(p.longitude)] : null} readOnly showToolbar={false} searchable={false} height={340} priceText={priceText(p)} />
+                </Suspense>
               </div>
             </div>
           )}

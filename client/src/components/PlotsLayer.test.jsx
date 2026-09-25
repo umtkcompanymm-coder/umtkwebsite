@@ -3,21 +3,39 @@
 // **QGIS အရောင်/label/class** အတိုင်း ဆွဲသည် · zoom အပိုင်းအခြား (grid zoom≥17) ကို လိုက်နာ ·
 // geojson မရလျှင် ချက်ချင်း ပြန်ပိတ် + သတိပေး
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act } from 'react';
 import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { LangProvider } from '../context/LangContext.jsx';
 
 const added = [];
+const groups = []; // layerGroup instances — zoom အလိုက် ပြ/ဖျောက်မှု (group membership) စစ်ရန်
 const geoCalls = [];
+const tilesAdded = []; // 🚫 tile layer များ .addTo() ပြုလုပ်ခဲ့လျှင် ဤနေရာတွင် ကျန် — base ကို မထိ/အစားမထိုး ကာသည်
 vi.mock('leaflet', () => ({
   default: {
-    layerGroup: () => ({
-      layers: [],
-      addLayer(l) { this.layers.push(l); added.push(l); },
-      hasLayer(l) { return this.layers.includes(l); },
-      removeLayer(l) { this.layers = this.layers.filter((x) => x !== l); },
-      addTo(map) { added.push(map); return this; },
-    }),
+    // ⚡ canvas renderer (perf) — jsdom/mock တွင် အမှန် canvas မလို — အမှတ်အသား သင့်တင့်သော object
+    canvas: () => ({ _isCanvasRenderer: true }),
+    // 🚫 PlotsLayer သည် tile layer တစ်ခုမှ ဖန်တီး/တပ်သင့်သည် မဟုတ် (base-swap ဖျက်ထား) —
+    // ဖန်တီးမိလျှင် tilesAdded ထဲ ကျန်ခဲ့မည် (test က ဖမ်းမည်)
+    tileLayer: (url) => {
+      const tile = {
+        __url: url,
+        addTo: (m) => { if (m && typeof m.addLayer === 'function') m.addLayer(tile); tilesAdded.push(tile); return tile; },
+      };
+      return tile;
+    },
+    layerGroup: () => {
+      const g = {
+        layers: [],
+        addLayer(l) { this.layers.push(l); added.push(l); },
+        hasLayer(l) { return this.layers.includes(l); },
+        removeLayer(l) { this.layers = this.layers.filter((x) => x !== l); },
+        addTo(map) { added.push(map); return g; },
+      };
+      groups.push(g);
+      return g;
+    },
     geoJSON: (gj, opts) => {
       const tooltipEl = { style: {} };
       const children = [{
@@ -34,6 +52,9 @@ vi.mock('leaflet', () => ({
 
 const { default: PlotsLayer } = await import('./PlotsLayer.jsx');
 
+// map.on(...) မှ ချိတ်ထားသည့် event handlers — test များက zoomend/moveend ကို ကိုယ်တိုင် လှုံ့ရန်
+const handlers = {};
+
 const fakeMap = {
   getZoom: () => 14,
   setZoom: vi.fn(),
@@ -42,14 +63,16 @@ const fakeMap = {
   getBounds: () => ({ getSouth: () => 16.7, getWest: () => 96.0, getNorth: () => 17.0, getEast: () => 96.3 }),
   fitBounds: vi.fn(),
   removeLayer: vi.fn(),
-  on: vi.fn(),
+  on: vi.fn((ev, fn) => { handlers[ev] = fn; }),
   off: vi.fn(),
 };
 
-const renderLayer = (map) =>
+// auto=false (default) — QGIS zoom အလိုက် အလိုအလျောက် ဖွင့်ခြင်းကို ပိတ်၍ ခလုတ်၏
+// လက်ဖြင့် အပြုအမူများကို စမ်းသည် (auto ကို စမ်းသည့် test များက `{ auto: true }` ပေးသည်)
+const renderLayer = (map, { auto: autoOn = false, ...props } = {}) =>
   render(
     <LangProvider>
-      <PlotsLayer mapRef={{ current: map }} />
+      <PlotsLayer mapRef={{ current: map }} auto={autoOn} {...props} />
     </LangProvider>,
   );
 
@@ -73,7 +96,10 @@ const qgisIndex = {
 };
 const oneFeature = (props) => ({ ok: true, json: async () => ({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [[[96.2, 16.8], [96.3, 16.8], [96.3, 16.9], [96.2, 16.8]]] } }] }) });
 
-beforeEach(() => { added.length = 0; geoCalls.length = 0; });
+beforeEach(() => {
+  added.length = 0; groups.length = 0; geoCalls.length = 0; tilesAdded.length = 0;
+  for (const k of Object.keys(handlers)) delete handlers[k];
+});
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 describe('PlotsLayer', () => {
@@ -91,54 +117,307 @@ describe('PlotsLayer', () => {
     expect(container.querySelector('.map-plots-wrap')).toBe(null);
   });
 
-  it('ဖွင့်လျှင် QGIS ၏ အရောင်/class/label အတိုင်း layer ဆွဲသည် + legend ပြသည်', async () => {
+  it('🔄 Auto-update — Admin က export အသစ် တင်လျှင် polling က index ပြန်ဆွဲ၍ sets အစားထိုးသည်', async () => {
+    // pollMs=50 — real timers (fake timers သည် testing-library ၏ act timer များနှင့် တိုက်မိသည်)
+    let version = 0;
+    const baseSets = [
+      { id: 'dagon-seikkan', kind: 'plot', label: 'X', file: 'dagon-seikkan.geojson', hash: 'aaaa', count: 1, bbox: [16.8, 96.2, 16.9, 96.3], labelField: 'Plot_No', sampleLabel: '773', minZoom: 17, maxZoom: null, style: {} },
+    ];
+    const newSets = [
+      { ...baseSets[0], hash: 'bbbb', count: 2 },
+      { id: 'wards-area', kind: 'area', label: 'Wards', file: 'wards-area.geojson', hash: 'cccc', count: 1, bbox: [16.8, 96.2, 16.9, 96.3], labelField: 'Ward', sampleLabel: '59 Ward', minZoom: 3, maxZoom: 16, style: {} },
+    ];
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      if (String(url).includes('index.json')) {
+        return { ok: true, json: async () => ({ version: 2, sets: version === 0 ? baseSets : newSets }) };
+      }
+      return oneFeature({ Plot_No: 773 });
+    }));
+    const { container } = render(
+      <LangProvider>
+        <PlotsLayer mapRef={{ current: fakeMap }} pollMs={50} auto={false} />
+      </LangProvider>,
+    );
+    await waitFor(() => expect(container.querySelector('.map-plots-wrap')).not.toBe(null));
+    expect(container.querySelector('.map-plots-hint')?.textContent).toBe('1');
+
+    // Admin က export အသစ် တင် — plot အကွက် ၂ ကွက် (count 2) + area layer အသစ် (plotCount မပါ)
+    version = 1;
+    await waitFor(() => expect(container.querySelector('.map-plots-hint')?.textContent).toBe('2'), { timeout: 3000 });
+    // layer ဖွင့်ထားမသေး၍ geoJSON ခေါ်မှု မရှိ — sets state သာ ပြောင်းသည် (ခလုတ် ကိန်းက ပြောင်းသည်)
+    expect(geoCalls.length).toBe(0);
+  });
+
+  it('ဖွင့်လျှင် QGIS ၏ အရောင်/class/label အတိုင်း layer ဆွဲသည် + legend ပြသည် (⚡ lazy — z17 တွင် အကွက် သာ ဆွဲ)', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url) => {
       if (String(url).includes('index.json')) return qgisIndex;
       return String(url).includes('-area') ? oneFeature({ Ward: '59 Ward' }) : oneFeature({ Plot_No: 773 });
     }));
     const user = userEvent.setup();
-    const { container } = renderLayer(fakeMap);
+    // z17 — အကွက် (min 17) မြင်ရ · နယ်နိမိတ် (max 16) မမြင်ရ → ⚡ lazy build က **အကွက် layer သာ ဆွဲသည်**
+    const map = { ...fakeMap, getZoom: () => 17 };
+    const { container } = renderLayer(map);
     const btn = await screen.findByRole('button', { name: 'အကွက်' });
     expect(container.querySelector('.map-plots-hint')?.textContent).toBe('386'); // မဖွင့်မီ အကြိုပြ
 
     await user.click(btn);
-    await waitFor(() => expect(geoCalls.length).toBe(2));
+    await waitFor(() => expect(geoCalls.length).toBe(1));
 
     // ဖိုင် URL တွင် content hash ပါရမည် — QGIS ပြန်သွင်းတိုင်း browser cache ကို ဖြတ်ရန်
     expect(fetch.mock.calls.map((c) => String(c[0])).some((u) => u.includes('/plots/dagon-seikkan.geojson?v=4fd9c2b4fa'))).toBe(true);
     // index.json ကို no-cache ဖြင့် ဆဲါရမည် (static server က ၇ ရက် cache ပေးထားသဖြင့်)
     expect(fetch.mock.calls.find((c) => String(c[0]).includes('index.json'))?.[1]?.cache).toBe('no-cache');
 
+    // ⚡ lazy — မမြင်ရသည့် နယ်နိမိတ် layer ကို မဆွဲရ (နှိပ်ချက်မှာ အလုပ် မဖြုန်ရ)
+    expect(geoCalls.some((c) => c.opts.className === 'plot-area')).toBe(false);
     // QGIS အရောင် (fill/stroke) — မှန်းဆထားသည့် အရောင် မဟုတ်ဘဲ QGIS မှ လာသည့် တန်ဖိုး
     const plot = geoCalls.find((c) => c.opts.className === 'plot-parcel');
     expect(plot.opts.style.fillColor).toBe('rgba(15,225,0,0.807)');
     expect(plot.opts.style.color).toBe('rgba(27,197,27,1.0)');
-    // label အရွယ်ကို feature အလိုက် ချိန်သည် (Ward 130px သည် နယ်နိမိတ်ထက် မကြီးစေရ)
-    const areaCall = geoCalls.find((c) => c.opts.className === 'plot-area');
-    // zoom 14 တွင် ရပ်ကွက်နယ်နိမိတ် သာ ပေါ်သဖြင့် ထို layer ၏ label အရွယ်သာ ချိန်သည်
-    // (QGIS 130px + 490×490px feature → 127.4px — နယ်နိမိတ်ထက် မကြီးစေရ)
-    expect(areaCall.__tooltipEl.style.fontSize).toBe('127.4px');
-    // အကွက် layer (zoom ≥ 17) ကို မပြသဖြင့် ၎င်း၏ tooltip ကို မချိန်ပါ
-    expect(plot.__tooltipEl.style.fontSize).toBeUndefined();
-    const area = geoCalls.find((c) => c.opts.className === 'plot-area');
-    expect(area.opts.style.fillColor).toBe('rgba(27,155,255,0.66)');
+    // QGIS zoom အပိုင်းအခြား — အကွက် label (13px) အတိုင်း
+    // (QGIS ကိန်း 13px + 490×490px feature → 13px — QGIS အတိုင်း)
+    expect(plot.__tooltipEl.style.fontSize).toBe('13px');
+    // မဆွဲထားသော နယ်နိမိတ် layer — legend တွင် မပါ (ပြနေသည့် layer များသာ)
+    expect(container.textContent).not.toContain('59 Ward');
 
     // label ကော်လံ — Plot_No / Ward (tooltip permanent)
     expect(plot.opts.onEachFeature).toBeTypeOf('function');
 
     // မြေပုံတွင် တကယ် ထည့်သည် + legend (အရောင် အတိုက်အခံ) ပေါ်သည်
-    expect(added.some((x) => x === fakeMap)).toBe(true);
+    expect(added.some((x) => x === map)).toBe(true);
     expect(container.querySelector('.map-plots-legend')).toBeTruthy();
   });
 
-  it('zoom အပိုင်းအခြား — zoom 14 တွင် အကွက် (zoom≥17) မပြ၊ သတိပေး chip ပေါ် + zoom ချိန်', async () => {
-    vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? qgisIndex : oneFeature({ Plot_No: 773 }))));
+  it('🔄 Admin က အရောင်/ဖျော့မှု/label ချိန်လျှင် ဖွင့်ထားသည့် layer ကို အလိုအလျောက် ပြန်ဆွဲသည်', async () => {
+    // ဖွင့်ထားသူသည် refresh မလုပ်ရ — pollMs အတွင်း index.json က fingerprint ပြောင်းလျှင် ပြန်ဆွဲရမည်
+    let version = 0;
+    const setOf = (style, labelFields) => [{
+      id: 'dagon-seikkan', kind: 'plot', label: 'X', file: 'dagon-seikkan.geojson', hash: 'aaaa', count: 1,
+      bbox: [16.8, 96.2, 16.9, 96.3], labelField: 'Plot_No', labelFields, sampleLabel: '773',
+      minZoom: 0, maxZoom: null, style,
+    }];
+    const before = setOf({ fill: 'rgba(15,225,0,0.807)', stroke: '#159615', weight: 1 }, null);
+    const after = setOf({ fill: '#22c55e', stroke: '#15803d', weight: 2, fillOpacity: 0.4 }, ['Plot_No', '__area_sqft']);
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      if (String(url).includes('index.json')) return { ok: true, json: async () => ({ version: 2, sets: version === 0 ? before : after }) };
+      return oneFeature({ Plot_No: 773 });
+    }));
     const user = userEvent.setup();
-    const { container } = renderLayer(fakeMap);
+    render(<LangProvider><PlotsLayer mapRef={{ current: fakeMap }} pollMs={50} auto={false} /></LangProvider>);
     const btn = await screen.findByRole('button', { name: 'အကွက်' });
     await user.click(btn);
-    await waitFor(() => expect(fakeMap.setZoom).toHaveBeenCalledWith(18)); // 17 + 1
-    expect(container.querySelector('.map-plots-hint')?.textContent).toContain('zoom 17+');
+    await waitFor(() => expect(geoCalls.length).toBe(1));
+    expect(geoCalls[0].opts.style.fillOpacity).toBe(1);
+
+    version = 1; // Admin က ချိန်ညှိပြီး
+    await waitFor(() => expect(geoCalls.length).toBe(2), { timeout: 3000 });
+    expect(geoCalls[1].opts.style.fillColor).toBe('#22c55e');
+    expect(geoCalls[1].opts.style.fillOpacity).toBe(0.4);
+    expect(geoCalls[1].opts.style.color).toBe('#15803d');
+  });
+
+  it('🖌 အဖြည့် ပုံစံ — No Brush လျှင် transparent · hatch လျှင် (jsdom) အရောင် ပြန်ကျ (app မကျ)', async () => {
+    // jsdom တွင် canvas မရှိ — "Not implemented: getContext" မထုတ်စေရန် null ကို တိုက်ရိုက် ပြန်ပေးသည်
+    const gc = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const idx = (fillStyle, fill = 'rgba(15,225,0,0.807)') => ({
+      ok: true,
+      json: async () => ({
+        version: 2,
+        sets: [{
+          id: 'dagon-seikkan', kind: 'plot', label: 'X', file: 'dagon-seikkan.geojson', hash: 'bbbb', count: 1,
+          bbox: [16.8, 96.2, 16.9, 96.3], labelField: 'Plot_No', sampleLabel: '773',
+          minZoom: 0, maxZoom: null, style: { fill, stroke: '#159615', weight: 1, fillStyle },
+        }],
+      }),
+    });
+    let current = idx('none');
+    vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? current : oneFeature({ Plot_No: 773 }))));
+    const user = userEvent.setup();
+    render(<LangProvider><PlotsLayer mapRef={{ current: fakeMap }} pollMs={50} auto={false} /></LangProvider>);
+    const btn = await screen.findByRole('button', { name: 'အကွက်' });
+    await user.click(btn);
+    await waitFor(() => expect(geoCalls.length).toBe(1));
+    // QGIS 'No Brush' — အဖြည့် လုံးဝ မပြ (stroke သာ)
+    expect(geoCalls[0].opts.style.fillColor).toBe('transparent');
+
+    // Admin က Horizontal/hatch သို့ ပြောင်း → fingerprint ပြောင်း၍ ပြန်ဆွဲရမည်
+    current = idx('cross');
+    await waitFor(() => expect(geoCalls.length).toBe(2), { timeout: 3000 });
+    // jsdom တွင် canvas မရ — pattern အစား အရောင် ပြန်ကျ (browser တွင် pattern ဆွဲမည်)
+    expect(geoCalls[1].opts.style.fillColor).toBe('rgba(15,225,0,0.807)');
+    gc.mockRestore();
+  });
+
+  it('label စာသား — ရွေးထားသည့် ကော်လံများ (Plot No · Ward · အကျယ်) ကို ဆက်၍ ပြသည်', async () => {
+    const idx = {
+      ok: true,
+      json: async () => ({
+        version: 2,
+        sets: [{
+          id: 'dagon-seikkan', kind: 'plot', label: 'X', file: 'dagon-seikkan.geojson', hash: 'aaaa', count: 1,
+          bbox: [16.8, 96.2, 16.9, 96.3], labelField: 'Plot_No', labelFields: ['Plot_No', 'Ward', '__area_sqft'],
+          sampleLabel: '773', minZoom: 0, maxZoom: null, style: { fill: '#00ff06' },
+        }],
+      }),
+    };
+    vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? idx : oneFeature({ Plot_No: 773 }))));
+    const user = userEvent.setup();
+    renderLayer(fakeMap);
+    await user.click(await screen.findByRole('button', { name: 'အကွက်' }));
+    await waitFor(() => expect(geoCalls.length).toBe(1));
+
+    // 🏷 tooltip ချိတ်ခြင်းကို updateLabels (မြင်ကွင်းအတွင်း) က လုပ်သည် — child မှ ဖမ်းရန်
+    const tooltipEl = { style: {} };
+    const child = {
+      __text: null,
+      bindTooltip: (tx) => { child.__text = tx; },
+      unbindTooltip: () => { child.__text = null; },
+      bindPopup: () => {},
+      on: () => {},
+      getTooltip: () => ({ getElement: () => tooltipEl, setLatLng: (ll) => { child.__latLng = ll; } }),
+      getBounds: () => ({ getSouthWest: () => ({ lat: 16.8, lng: 96.2 }), getNorthEast: () => ({ lat: 16.81, lng: 96.21 }) }),
+    };
+    geoCalls[0].opts.onEachFeature({
+      type: 'Feature',
+      properties: { Plot_No: 773.0, Ward: '59 Ward' },
+      // ~32 m × 110 m ≈ 3,535 m² ≈ 38,050 sq ft
+      geometry: { type: 'Polygon', coordinates: [[[96.2, 16.8], [96.2003, 16.8], [96.2003, 16.801], [96.2, 16.801], [96.2, 16.8]]] },
+    }, child);
+    // 🏷 မြင်ကွင်း (fakeMap.getBounds = 16.7–17.0 / 96.0–96.3) ထဲ ရှိသဖြင့် — pan ပြီးလျှင် ချိတ်မည်
+    await act(async () => { handlers.moveend && handlers.moveend(); });
+    // 773.0 → 773 · Ward · အကျယ် (polygon မှ တွက် — sq ft)
+    expect(child.__text).toMatch(/^773 · 59 Ward · 38,0\d\d sq ft$/);
+    // အတွင်းအမှတ် — polygon အတွင်း (bbox-center မဟုတ်)
+    expect(child.__latLng).toBeTruthy();
+    expect(child.__latLng[0]).toBeGreaterThan(16.8);
+    expect(child.__latLng[0]).toBeLessThan(16.801);
+  });
+
+  it('🔍 QGIS minZoom အောက် (z14) တွင် ဖွင့်လျှင် အကွက် မြင်ရမည့် zoom (17) သို့ ချိန်၍ အကွက် ပြသည်', async () => {
+    // ⚡ lazy — အကွက် မြင်ရမည့် zoom သို့ **အရင်** ချိန်သည် — မြင်ရမည့် layer များသာ ဆွဲသည် (မြန်သည်)
+    let zoom = 14;
+    const map = { ...fakeMap, getZoom: () => zoom, setZoom: (z) => { zoom = z; } };
+    vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? qgisIndex : oneFeature({ Plot_No: 773 }))));
+    const user = userEvent.setup();
+    const { container } = renderLayer(map);
+    const btn = await screen.findByRole('button', { name: 'အကွက်' });
+    await user.click(btn);
+    await waitFor(() => expect(zoom).toBe(17));
+    // အကွက် ပေါ်ပြီး — သတိပေးချက် မလို (ချိန်ထားသော zoom တွင် အကွက် မြင်ရသည်)
+    await waitFor(() => expect(container.querySelector('.map-plots-hint')).toBe(null));
+    expect(container.querySelector('.map-plots-legend')).toBeTruthy();
+  });
+
+  it('🔍 zoom အနိမ့်တွင် အကွက် layer ပိတ်ထားလျှင် ချဲ့ရမည့် zoom (17+) သတိပေးသည်', async () => {
+    // setZoom က zoom ကို မပြောင်းဟန် (ဥပမာ — အသုံးပြုသူက ဖွင့်ပြီးနောက် ချုံ့ထားသည်)
+    const map = { ...fakeMap, setZoom: vi.fn() };
+    vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? qgisIndex : oneFeature({ Plot_No: 773 }))));
+    const user = userEvent.setup();
+    const { container } = renderLayer(map);
+    await user.click(await screen.findByRole('button', { name: 'အကွက်' }));
+    await waitFor(() => expect(container.querySelector('.map-plots-hint')?.textContent).toContain('zoom 17+'));
+  });
+
+  it('🚫 base tile ကို လုံးဝ မထိ — အကွက် ဖွင့်/ပိတ်လျှင်လည်း OSM အတိုင်း ဆက်ရှိ (CARTO watermark fix)', async () => {
+    // ⚠️ ယခင် base-swap (CARTO voyager_nolabels) ကို ဖျက်ထားသည် — CARTO က API key လိုအပ်လာပြီး
+    // key မပါလျှင် "API KEY REQUIRED" watermark tile ပြန်သဖြင့် မြေပုံတစ်ခုလုံး watermark ဖြစ်ခဲ့သည်။
+    // ဤ test က — အကွက် ဖွင့်ချိန် base layer တစ်ခုမှ ဖယ်/အစားထိုး မလုပ်ကြောင်း ကာသည်။
+    vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? qgisIndex : oneFeature({ Plot_No: 773 }))));
+    const user = userEvent.setup();
+    const osm = { __osm: true };
+    const map = {
+      ...fakeMap,
+      layers: [osm],
+      hasLayer: (l) => map.layers.includes(l),
+      addLayer: (l) => map.layers.push(l),
+      removeLayer: (l) => { map.layers = map.layers.filter((x) => x !== l); },
+    };
+    renderLayer(map);
+    await user.click(await screen.findByRole('button', { name: 'အကွက်' }));
+    await waitFor(() => expect(geoCalls.length).toBeGreaterThan(0)); // အကွက် ဖွင့်ပြီး (ဆွဲပြီး)
+    // OSM base မြေပုံပေါ်တွင် ဆက်ရှိဆဲ · tile layer တစ်ခုမှ မဖန်တီး/မတပ်
+    expect(map.layers.includes(osm)).toBe(true);
+    expect(tilesAdded).toHaveLength(0);
+  });
+
+  // 🏠 Ward ဦးစားပေး — Zoom ဝေး Ward (နယ်နိမိတ်) ပေါ်နေစဉ် အကွက်များ မပေါ်ရ ·
+  // zoom ချဲ့၍ Ward ပျောက်မှ အကွက်များ ပြန်ပေါ်ရမည် (တောင်းဆိုချက် 2026-09-25)
+  it('🏠 zoom ဝေး (Ward မြင်ရစဉ်) ဖွင့်လျှင် အကွက် layer မဆွဲ — Ward သာ ပြသည်', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      if (String(url).includes('index.json')) return qgisIndex;
+      return String(url).includes('-area') ? oneFeature({ Ward: '59 Ward' }) : oneFeature({ Plot_No: 773 });
+    }));
+    // z14 — အကွက် minZoom (17) အောက် — ဖွင့်ချက်မှာ z17 သို့ jump လုပ်သည် (getZoom mock က 14 မှာသာ ရှိနေ)
+    // ထို့ကြောင့် syncZoom က z14 (Ward မြင်ရသည့် zoom) အတိုင်း ဆုံးဖြတ်သည် — Ward သာ ဆွဲ · အကွက် မဆွဲ
+    const map = { ...fakeMap, getZoom: () => 14 };
+    const user = userEvent.setup();
+    const { container } = renderLayer(map);
+    const btn = await screen.findByRole('button', { name: 'အကွက်' });
+    await user.click(btn);
+    await waitFor(() => expect(added.some((x) => x === map)).toBe(true));
+    // jump — အကွက် မြင်ရမည့် zoom သို့ ချိန် (လူ နှိပ်သည့် အမှု)
+    expect(map.setZoom).toHaveBeenCalledWith(17, { animate: false });
+    // နယ်နိမိတ် (area) layer သာ ဆွဲ — အကွက် (plot) မဆွဲ
+    const classes = geoCalls.map((c) => c.opts.className);
+    expect(classes).toContain('plot-area');
+    expect(classes).not.toContain('plot-parcel');
+    // legend — Ward အရောင် သာ ပါ · zoom အကြိုပြ (zoom 17+) လည်း ပြ
+    expect(container.querySelector('.map-plots-legend')?.textContent).toContain('59 Ward');
+    expect(container.textContent).toContain('zoom 17+');
+  });
+
+  it('🏠 zoomend — Ward မြင်ရလျှင် အကွက် group မှ ဖြုတ် · Ward ပျောက်လျှင် ပြန်ထည့် (z14 ↔ z17)', async () => {
+    let zoom = 17;
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      if (String(url).includes('index.json')) return qgisIndex;
+      return String(url).includes('-area') ? oneFeature({ Ward: '59 Ward' }) : oneFeature({ Plot_No: 773 });
+    }));
+    const map = { ...fakeMap, getZoom: () => zoom };
+    const user = userEvent.setup();
+    renderLayer(map);
+    const btn = await screen.findByRole('button', { name: 'အကွက်' });
+    await user.click(btn);
+    await waitFor(() => expect(geoCalls.some((c) => c.opts.className === 'plot-parcel')).toBe(true));
+    const group = groups[groups.length - 1];
+    expect(group).toBeTruthy();
+    const parcel = geoCalls.find((c) => c.opts.className === 'plot-parcel');
+    expect(group.hasLayer(parcel)).toBe(true); // z17 — Ward ပျောက် → အကွက် ပေါ်
+
+    // ချုံ့သည် (z14) → Ward (max 16) ပြန်ပေါ် → အကွက် group မှ ဖြုတ် (Ward ဦးစားပေး) ·
+    // Ward layer ကို မဆွဲရသေးလျှင် (z17 ဖွင့်ချိန် lazy ချန်ထား) ဤ zoomend တွင် ဆွဲ၍ ထည့်သည်
+    zoom = 14;
+    await act(async () => { handlers.zoomend && handlers.zoomend(); });
+    await waitFor(() => expect(group.hasLayer(parcel)).toBe(false));
+    const area = geoCalls.find((c) => c.opts.className === 'plot-area'); // z14 ရောက်မှ ဆွဲ (lazy)
+    await waitFor(() => expect(area && group.hasLayer(area)).toBe(true)); // Ward layer ပြန်ပေါ်
+
+    // ပြန်ချဲ့သည် (z17) → Ward ပျောက် → အကွက် ပြန်ထည့်
+    zoom = 17;
+    await act(async () => { handlers.zoomend && handlers.zoomend(); });
+    await waitFor(() => expect(group.hasLayer(parcel)).toBe(true));
+    expect(group.hasLayer(area)).toBe(false);
+  });
+
+  it('⚡ prefetch — index ရောက်ပြီးမှ geojson ဖိုင်များ နောက်ကွယ်မှ ကြိုဆွဲ၍ cache ထားသည် (နှိပ်ချိန် မြန်ရန်)', async () => {
+    // requestIdleCallback မရှိသော jsdom — setTimeout(run, 1500) fallback path ဖြင့် စမ်းသည်
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      if (String(url).includes('index.json')) return qgisIndex;
+      return oneFeature({ Plot_No: 773 });
+    }));
+    const user = userEvent.setup();
+    renderLayer(fakeMap);
+    await screen.findByRole('button', { name: 'အကွက်' });
+    // idle callback (1.5s) ပြီးမှ prefetch စသည် — စောင့်၍ စစ်
+    await act(async () => { await new Promise((r) => setTimeout(r, 1700)); });
+    // geojson ဖိုင်များ (dagon-seikkan + dagon-seikkan-area) ကို နှိပ်စရာ မလိုဘဲ ကြိုဆွဲပြီးသည်
+    const geoUrls = fetch.mock.calls.map((c) => String(c[0])).filter((u) => u.includes('.geojson'));
+    expect(geoUrls.length).toBeGreaterThanOrEqual(2);
+    // နှိပ်လျှင် — cache မှ ဖတ်၍ geoJSON ဆွဲ (geojson အတွက် fetch အသစ် မလို)
+    const fetchCountBefore = fetch.mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'အကွက်' }));
+    await waitFor(() => expect(geoCalls.length).toBeGreaterThanOrEqual(1));
+    const newGeoFetches = fetch.mock.calls.slice(fetchCountBefore).filter((c) => String(c[0]).includes('.geojson'));
+    expect(newGeoFetches).toEqual([]); // cache hit — network မသွား
   });
 
   it('geojson ရယူ၍ မရလျှင် ခလုတ်က ချက်ချင်း ပြန်ပိတ် + သတိပေး (မြေပုံ မပျက်)', async () => {
@@ -158,5 +437,99 @@ describe('PlotsLayer', () => {
     const btn = await screen.findByRole('button', { name: 'အကွက်' });
     await user.click(btn);
     expect(btn.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  // 🏁 QGIS ၏ layer scale visibility ကဲ့သို့ — zoom အပိုင်းအခြား ရောက်သည်နှင့် ခလုတ် မနှိပ်ဘဲ ပေါ်သည်
+  it('🏁 QGIS zoom ရောက်လျှင် (z17) ခလုတ် မနှိပ်ဘဲ အလိုအလျောက် ပေါ်သည် · zoom ကို မချိန်', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      if (String(url).includes('index.json')) return qgisIndex;
+      return String(url).includes('-area') ? oneFeature({ Ward: '59 Ward' }) : oneFeature({ Plot_No: 773 });
+    }));
+    const map = { ...fakeMap, getZoom: () => 17 };
+    const { container } = renderLayer(map, { auto: true });
+    const btn = await screen.findByRole('button', { name: 'အကွက်' });
+
+    await waitFor(() => expect(geoCalls.length).toBe(1));
+    expect(btn.getAttribute('aria-pressed')).toBe('true');
+    // z17 — အကွက် (min 17) သာ မြင်ရ (နယ်နိမိတ် max 16) → lazy build က အကွက် layer သာ ဆွဲ
+    expect(geoCalls[0].opts.className).toBe('plot-parcel');
+    expect(container.querySelector('.map-plots-legend')).toBeTruthy();
+    // အလိုအလျောက် ဖြစ်သဖြင့် မြေပုံ zoom ကို မထိ (QGIS zoom ရောက်ပြီးသား)
+    expect(map.setZoom).not.toHaveBeenCalled();
+    expect(map.fitBounds).not.toHaveBeenCalled();
+  });
+
+  it('🏁 zoomend — QGIS zoom အပိုင်းအခြား ထဲ ရောက်သည်နှင့် အလိုအလျောက် ပေါ်လာသည် (z14 → z17)', async () => {
+    let zoom = 14;
+    const idx = {
+      ok: true,
+      json: async () => ({
+        version: 2,
+        sets: [{
+          id: 'grid', kind: 'plot', label: 'အကွက်များ', file: 'grid.geojson', hash: 'aa', count: 386,
+          bbox: [16.835, 96.252, 16.840, 96.256], labelField: 'Plot_No', sampleLabel: '773',
+          minZoom: 17, maxZoom: null, style: {},
+        }],
+      }),
+    };
+    vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? idx : oneFeature({ Plot_No: 773 }))));
+    const map = { ...fakeMap, getZoom: () => zoom };
+    const { container } = renderLayer(map, { auto: true });
+    const btn = await screen.findByRole('button', { name: 'အကွက်' });
+
+    // z14 — QGIS minZoom (17) မရောက်သေး → ဒေတာ မဆွဲ · ခလုတ် မဖွင့် (အရေအတွက် အကြိုပြ သာ)
+    expect(btn.getAttribute('aria-pressed')).toBe('false');
+    expect(container.querySelector('.map-plots-hint')?.textContent).toBe('386');
+    expect(geoCalls.length).toBe(0);
+
+    // အသုံးပြုသူ zoom ချဲ့သည် → zoomend
+    zoom = 17;
+    await act(async () => { handlers.zoomend && handlers.zoomend(); });
+    await waitFor(() => expect(geoCalls.length).toBe(1));
+    expect(btn.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('🏁 မြင်ကွင်းသည် ဒေတာ နေရာနှင့် မထိကြလျှင် အလိုအလျောက် မဖွင့် (မလိုအပ်သည့် ဖိုင် မဆွဲ)', async () => {
+    const idx = {
+      ok: true,
+      json: async () => ({
+        version: 2,
+        sets: [{
+          id: 'grid', kind: 'plot', label: 'အကွက်များ', file: 'grid.geojson', count: 1,
+          bbox: [16.835, 96.252, 16.840, 96.256], labelField: 'Plot_No', minZoom: 17, maxZoom: null, style: {},
+        }],
+      }),
+    };
+    vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? idx : oneFeature({ Plot_No: 773 }))));
+    // z17 ဖြစ်သော်လည်း မြင်ကွင်းသည် မန္တလေး — အကွက် ဒေတာ မပါ
+    const map = {
+      ...fakeMap,
+      getZoom: () => 17,
+      getBounds: () => ({ getSouth: () => 21.8, getWest: () => 96.0, getNorth: () => 22.0, getEast: () => 96.2 }),
+    };
+    const { container } = renderLayer(map, { auto: true });
+    const btn = await screen.findByRole('button', { name: 'အကွက်' });
+    await waitFor(() => expect(container.querySelector('.map-plots-hint')).toBeTruthy());
+    expect(btn.getAttribute('aria-pressed')).toBe('false');
+    expect(geoCalls.length).toBe(0); // L.geoJSON မဆွဲရ (ဒေတာ မလို)
+  });
+
+  it('🏁 လူကိုယ်တိုင် ခလုတ် နှိပ်ပြီးပါက နောက် zoomend တွင် အလိုအလျောက် ပြန်မဖွင့် (ဆုံးဖြတ်ချက် အတည်)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      if (String(url).includes('index.json')) return qgisIndex;
+      return oneFeature({ Plot_No: 773 });
+    }));
+    const map = { ...fakeMap, getZoom: () => 17 };
+    const user = userEvent.setup();
+    renderLayer(map, { auto: true });
+    const btn = await screen.findByRole('button', { name: 'အကွက်' });
+    await waitFor(() => expect(geoCalls.length).toBe(1)); // အလိုအလျောက် ဖွင့်ပြီး
+
+    await user.click(btn); // လူက ပိတ်သည်
+    expect(btn.getAttribute('aria-pressed')).toBe('false');
+
+    await act(async () => { handlers.zoomend && handlers.zoomend(); });
+    expect(btn.getAttribute('aria-pressed')).toBe('false'); // ပြန်မဖွင့်
+    expect(geoCalls.length).toBe(1);
   });
 });

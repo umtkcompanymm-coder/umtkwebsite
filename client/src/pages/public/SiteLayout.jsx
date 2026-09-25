@@ -9,6 +9,7 @@ import ThemeBar from '../../components/ThemeBar.jsx';
 import AIChatWidget from '../../components/AIChatWidget.jsx';
 import { IconUser, IconMenu, IconX, IconShield, IconPin, IconMoney, IconClock, IconHeart, IconGlobe, IconAgent, IconSettings } from '../../components/Icons.jsx';
 import { useFavorites } from '../../hooks/useFavorites.js';
+import { prefetchOnIdle } from '../../lib/routePrefetch.js';
 import CustomerBell from '../../components/CustomerBell.jsx';
 
 // Website အကြောင်းအရာ အကျယ် — Administration → ဆက်တင်မှ ရွေးနိုင်သည် (site_width)
@@ -44,6 +45,13 @@ export default function SiteLayout() {
   useEffect(() => { setPersonalScope?.(user ? String(user.id) : 'guest'); }, [user?.id]);
   // စာမျက်နှာ ပြောင်းတိုင်း menu ပိတ်သည် (link click ဖြင့် navigate ဖြစ်သောအခါ)
   useEffect(() => { setMenuOpen(false); }, [location.pathname]);
+  // ⚡ တူညီသော route chunk များကို ကြိုဆွဲထားသည် (မြေပုံ — leaflet ~216KB + map.css)။
+  // ဖုန်းတွင် hover မရှိ၍ link intent မရနိုင်သဖြင့် — မူလစာမျက်နှာ (/) တွင် ခဏနေသူသည်
+  // စာရင်းကြည့်ရန် နှိပ်လျှင် ချက်ချင်း ပေါ်သည်။ Data Saver/2G ဖြစ်လျှင် မဆွဲပါ (routePrefetch)
+  useEffect(() => {
+    if (location.pathname !== '/') return undefined;
+    return prefetchOnIdle('/properties', { delay: 4000 });
+  }, [location.pathname]);
   // menu ဖွင့်ထားစဉ် — အပြင်နှိပ်လျှင် / Esc နှိပ်လျှင် ပိတ်သည်
   // ⚠️ touchstart/mousedown မဟုတ်ဘဲ 'click' ကိုသာ သုံးသည် — ဖုန်းတွင် touchstart ဖြင့် menu ကို အရင်ပိတ်လိုက်လျှင်
   // panel ထဲက Language toggle / Admin link ၏ click ပျောက်သွားပြီး နှိပ်လို့မရတော့ပါ (click က element ၏ onClick

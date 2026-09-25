@@ -439,6 +439,9 @@ export default function MapDrawer({
   locateMarker = true,
   gmapLinkInit = '',
   priceText = '',
+  // မိဘ component က မြေပုံ instance ကို ရယူရန် (ဥပမာ — Grid အကွက်များ အကြိုပြရန်)။
+  // မြေပုံ ဖန်တီးပြီးချိန် map · ဖျက်ချိန် null ဖြင့် ခေါ်သည်။
+  onMap = null,
 }) {
   const { t, lang } = useLang();
   const mapRef = useRef(null);
@@ -475,6 +478,9 @@ export default function MapDrawer({
   // ဧရိယာပြ ယူနစ် — dropdown မှ ရွေးသည် · ရွေးလိုက်သည်နှင့် ကျန်တန်ဖိုးများ အလိုအလျောက် ပြန်တွက်သည်
   const [areaUnit, setAreaUnit] = useState('acres');
   const { toast } = useToast();
+  // onMap callback ကို ref ဖြင့် ထား — မိဘ ပြန်-render တိုင်း map effect ပြန်မလည်စေရ
+  const onMapRef = useRef(onMap);
+  useEffect(() => { onMapRef.current = onMap; }, [onMap]);
 
   useEffect(() => {
     polygonRef.current = polygon;
@@ -513,6 +519,7 @@ export default function MapDrawer({
     tileRef.current = base.osm;
     satRef.current = base.sat;
     mapRef.current = map;
+    if (typeof onMapRef.current === 'function') onMapRef.current(map);
     // map ပြန်စတင်လျှင် (readOnly/showToolbar ပြောင်းရင်) လက်ရှိ ရွေးထားသော ပုံစံကို ဆက်ထိန်း
     if (satelliteRef.current) swapBaseLayer(map, base, true);
 
@@ -801,6 +808,7 @@ export default function MapDrawer({
       map.remove();
       if (loupeMapRef.current) { try { loupeMapRef.current.remove(); } catch { /* already removed */ } loupeMapRef.current = null; }
       if (loupeRef.current) { try { loupeRef.current.remove(); } catch { /* already removed */ } loupeRef.current = null; }
+      if (typeof onMapRef.current === 'function') onMapRef.current(null);
       mapRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

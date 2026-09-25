@@ -1,17 +1,48 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import PropCard from '../../components/PropCard.jsx';
-import SiteMap from '../../components/SiteMap.jsx';
 import { EmptyState } from '../../components/EmptyState.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
-import { SkGrid } from '../../components/Skeleton.jsx';
+import { SkGrid, SkMap } from '../../components/Skeleton.jsx';
 import { LAND_TYPE_OPTIONS, DOC_TYPE_OPTIONS, labelOptions } from '../../components/Labels.jsx';
 import { useLocationLabels, nameLabel } from '../../lib/locationNames.js';
 import { alertSchema, parseOr400 } from '../../../../shared/schemas.js';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
+
+// 🗺 မြေပုံ (SiteMap) ကို **lazy** ခွဲထားသည် — SiteMap နှင့်အတူ leaflet (~216KB) + map.css (~28KB) ပါလာသည်။
+// /properties ပထမ load တွင် မြေပုံသည် အောက်ဘက် (ကတ်စာရင်း အောက်) တွင် ရှိသဖြင့် စာမျက်နှာ ပထမ paint
+// (ခေါင်းစဉ်/filter/ကတ်များ) ကို ထို chunk များ စောင့်စရာ မလိုတော့ပါ — မြေပုံနေရာ viewport နီးလာမှ ဆွဲသည်။
+const SiteMap = lazy(() => import('../../components/SiteMap.jsx'));
+
+// မြေပုံ section viewport နီးလာမှ SiteMap ကို **mount** လုပ်သည် (lazy chunk ကြိုဆွဲချိန် စောင့်နေသူ
+// သုည ဖြစ်စေရန် 600px ကြိုတင် စသည်)။ Placeholder က အမြင့်ကို ကြိုထားသဖြင့် layout shift မဖြစ်ပါ။
+function NearViewportSiteMap({ items, height = 400 }) {
+  const hostRef = useRef(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (near) return undefined;
+    const el = hostRef.current;
+    // IO မပါသော browser (crawler/စမ်းသပ်မှု) — ချက်ချင်း စသည် (fallback)
+    if (!el || typeof IntersectionObserver === 'undefined') { setNear(true); return undefined; }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { setNear(true); io.disconnect(); }
+    }, { rootMargin: '600px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [near]);
+  return (
+    <div ref={hostRef} style={{ minHeight: height }}>
+      {near ? (
+        <Suspense fallback={<SkMap h={height} />}>
+          <SiteMap items={items} height={height} />
+        </Suspense>
+      ) : <SkMap h={height} />}
+    </div>
+  );
+}
 
 // ဈေးနှုန်း filter — သိန်းဖြင့် ရိုက်သွင်းသည် (ကတ်ပြမှု နှင့် တူညီ) · server သို့ ကျပ် (×100000) အဖြစ် ပို့ရန်
 const lakhToKyat = (v) => (v === '' || v === null || v === undefined ? '' : String(Math.round(Number(v) * 100000)));
@@ -360,7 +391,7 @@ export default function Listing() {
           <div className="mb-4">
             <div className="card-title">{t('🗺️ မြေပုံပေါ်တွင် ကြည့်ရန်')}</div>
             <div className="site-map-card">
-              <SiteMap items={allMap} height={400} />
+              <NearViewportSiteMap items={allMap} height={400} />
             </div>
           </div>
         )}

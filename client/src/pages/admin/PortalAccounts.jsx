@@ -38,6 +38,8 @@ export default function PortalAccounts() {
   const [editing, setEditing] = useState(null);
   const [resetUser, setResetUser] = useState(null);
   const [planUser, setPlanUser] = useState(null);
+  // 💳 Lead unlock credit — ထည့်/ဖြုတ် modal (delta)
+  const [creditUser, setCreditUser] = useState(null);
   // 💳 Plan များ (Admin-defined) — အကောင့်ဖောင်နှင့် PlanModal တွင် ရွေးရန်
   const [plans, setPlans] = useState([]);
   const [showPlans, setShowPlans] = useState(false);
@@ -196,6 +198,10 @@ export default function PortalAccounts() {
                           ? <span className="badge" style={{ background: '#fecaca', color: '#991b1b' }}>⛔ {t('သက်တမ်းကုန်')}</span>
                           : <span className="badge" style={{ background: '#fee2e2', color: '#b91c1c' }} title={`${String(u.plan_until).slice(0, 10)}`}>⏳ {dl} {t('ရက် ကျန်')}</span>;
                       })()}
+                      {/* 💳 Lead unlock credit — Free agent များ lead ဖွင့်ရန် (0 ဆိုလျှင် မပြ) */}
+                      {Number(u.credit_balance) > 0 && (
+                        <span className="badge" style={{ background: '#ecfdf5', color: '#065f46' }}>💳 {Number(u.credit_balance)}</span>
+                      )}
                     </div>
                   </td>
                   <td className="text-sm">{u.email || '—'}{u.phone ? ` · ${u.phone}` : ''}</td>
@@ -207,6 +213,7 @@ export default function PortalAccounts() {
                   <td>
                     <div className="row" style={{ gap: 5 }}>
                       <button className="btn btn-sm btn-outline" onClick={() => setPlanUser(u)}>💳 Plan</button>
+                      <button className="btn btn-sm btn-outline" onClick={() => setCreditUser(u)} title={t('Lead unlock credit — ထည့်/ဖြုတ် (Free agent များ lead ဖွင့်ရန် သုံးသည်)')}>🪙 Credit</button>
                       <button className="btn btn-sm btn-outline" onClick={() => setResetUser(u)}>{t('စကားဝှက်ပြန်')}</button>
                       {dupIds.has(u.id) && <button className="btn btn-sm btn-outline" style={{ color: '#b45309' }} onClick={() => setMergeUser(u)} title={t('Merge — ထပ်နေသော အကောင့်များကို ပေါင်းရန်')}>🔀 {t('Merge')}</button>}
                       <button className="icon-btn" title={t('ပြင်ရန်')} onClick={() => { setEditing(u); setShowForm(true); }}><IconEdit /></button>
@@ -237,6 +244,7 @@ export default function PortalAccounts() {
 
       <PortalAccountFormModal open={showForm} onClose={() => setShowForm(false)} editing={editing} plans={plans} onSaved={() => { setShowForm(false); load(); }} />
       <ResetModal user={resetUser} onClose={() => setResetUser(null)} />
+      <CreditModal user={creditUser} onClose={() => setCreditUser(null)} onSaved={() => { setCreditUser(null); load(); }} />
       <PlanModal user={planUser} onClose={() => setPlanUser(null)} onSaved={() => { setPlanUser(null); load(); }} />
       <PlansManager open={showPlans} onClose={() => setShowPlans(false)} onChanged={() => { load(); }} />
       {mergeUser && (
@@ -309,6 +317,35 @@ function PortalAccountFormModal({ open, onClose, editing, plans, onSaved }) {
         {t('အကောင့် ဖွင့်ထားရန်')}
       </label>
       <div className="hint" style={{ marginTop: 8 }}>💡 {t('Portal အကောင့်၏ သတ်မှတ်ချက်များကို Plan ပေါ်မူတည်၍ သတ်မှတ်သည် — Free → Company မှတဆင့်သာ ဆက်သွယ် · ⭐ Paid → ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်')}</div>
+    </Modal>
+  );
+}
+
+// 💳 Lead unlock credit ထည့်/ဖြုတ် — delta (အပေါင်း = ထည့် · အနှုတ် = ဖြုတ်)
+// Free agent များ ဤ credit ဖြင့် ကိုယ့်စာရင်းပေါ်က lead (မေးမြန်းချက်) ဖွင့်နိုင်သည်
+function CreditModal({ user, onClose, onSaved }) {
+  const { t } = useLang();
+  const { toast } = useToast();
+  const [delta, setDelta] = useState('10');
+  if (!user) return null;
+  const submit = async () => {
+    const n = parseInt(delta, 10);
+    if (!Number.isFinite(n) || n === 0) { toast(t('ဂဏန်း ထည့်ပါ (အနှုတ်လည်း ရ — ဥပမာ -5)'), 'warning'); return; }
+    try {
+      const r = await api.post(`/api/admin/users/${user.id}/credits`, { delta: n });
+      toast(`${t('Credit ချိန်ညှိပြီးပါပြီ')} — ${t('လက်ကျန်')} ${r.credit_balance}`);
+      onSaved();
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  return (
+    <Modal open onClose={onClose} title={`🪙 ${t('Lead unlock credit')} — ${user.full_name || user.username}`}
+      footer={<div className="row"><button className="btn btn-ghost" onClick={onClose}>{t('ပိတ်မည်')}</button><button className="btn btn-primary" onClick={submit}>{t('သိမ်းမည်')}</button></div>}>
+      <div className="hint" style={{ marginBottom: 10 }}>💡 {t('Free agent များ ဤ credit ဖြင့် ကိုယ့်စာရင်းပေါ်က မေးမြန်းချက် (lead) ၏ ဆက်သွယ်ရန် အချက်အလက်ကို ဖွင့်ယူသည် · လက်ရှိလက်ကျန်')}: <b>{Number(user.credit_balance) || 0}</b></div>
+      <div className="field">
+        <label>{t('ထည့်မည့်/ဖြုတ်မည့် အရေအတွက် (delta)')}</label>
+        <input className="input mono" type="number" value={delta} onChange={(e) => setDelta(e.target.value)} placeholder="10 / -5" />
+        <div className="hint">{t('အပေါင်း = ထည့် · အနှုတ် = ဖြုတ် (0 အောက် မသွားစေရ)')}</div>
+      </div>
     </Modal>
   );
 }

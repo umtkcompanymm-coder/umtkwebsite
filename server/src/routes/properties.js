@@ -140,11 +140,34 @@ export async function applyPolygonAreas(id, polygon) {
 // code သည် auto-generated (PR-0001…) ဖြစ်လို့ code နှင့်သာ ကာကွယ်၍မရ — နေရာဒေသ အချက်အလက်များဖြင့် စစ်သည်:
 //   (၁) အိမ်/အကွက်အမှတ် (lot_no) ရှိလျှင် → တိုင်း + မြို့နယ် + ရပ်ကွက် + lot_no + အကျယ်အဝန်း (ဖြည့်ထားသော field အကုန် တူရမည်)
 //   (၂) lot_no မရှိလျှင် → တိုင်း + မြို့နယ် + ရပ်ကွက် + အကျယ်အဝန်း + လိပ်စာ (အနည်းဆုံး ၂ ခု ရှိမှ စစ်နိုင်သည်)
+//
+// ⚠️ **ဈေးကွဲစာရင်း (2026-09-24)** — နေရာ (တိုင်း/မြို့နယ်/ရပ်ကွက်/လမ်း/အိမ်အမှတ်) တူသော်လည်း
+// **ဈေးနှုန်း မတူ** (သို့) **စာရွက်စာတမ်း အမျိုးအစား မတူ** လျှင် duplicate **မမှတ်ပါ** —
+// ဒေသတူ ဈေးကွဲ (ဥပမာ — နေရာတူ ဈေးအသစ် ပြန်စစ်ချက်) သည် သီးသန့် စာရင်းအသစ် အနေဖြင့် ထည့်ခွင့် ရှိရမည်။
+// · price/doc_type နှစ်ဖက်လုံး ဖြည့်ထားမှ နှိုင်းယှဉ်သည် (ဖြည့်မထားလျှင် အရင်အတိုင်း စစ်သည်)
+// · currency မတူလျှင်လည်း (MMK ↔ USD) ဈေးကွဲဟု မှတ်သည် — ဒေသတူ ဈေးကွဲ
 export async function findDuplicateProperty(f, excludeId = null, ownerOnly = null) {
   const norm = (s) => (s === undefined || s === null ? '' : String(s).trim().toLowerCase());
   const num = (v) => (v === undefined || v === null || v === '' ? null : parseFloat(v));
   const conds = [];
   const params = [];
+  // ဈေးနှုန်း/စာရွက်စာတမ်း မတူလျှင် duplicate မမှတ်ရန် — WHERE ထဲ **ဈေးတူရမည်** ကန့်သတ်ချက် ထည့်သည်
+  // (ဈေးကွဲလျှင် row ရှာမတွေ့ → duplicate မဟုတ် → အသစ်ထည့်ခွင့်)
+  const isRent = norm(f.purpose) === 'rent';
+  const newPrice = isRent ? num(f.rent_price) : num(f.price);
+  const priceCol = isRent ? 'rent_price' : 'price';
+  const newCurrency = norm(f.currency) || 'mmk';
+  if (newPrice !== null && newPrice !== 0) {
+    params.push(newCurrency);
+    conds.push(`LOWER(BTRIM(COALESCE(p.currency, 'mmk'))) = LOWER(BTRIM($${params.length}))`);
+    params.push(newPrice);
+    conds.push(`COALESCE(p.${priceCol}, 0) = $${params.length}::numeric`);
+  }
+  const newDoc = norm(f.doc_type);
+  if (newDoc) {
+    params.push(newDoc);
+    conds.push(`LOWER(BTRIM(COALESCE(p.doc_type, ''))) = LOWER(BTRIM($${params.length}))`);
+  }
   const pushText = (col, v) => {
     const s = norm(v);
     if (!s) return;
@@ -175,6 +198,8 @@ export async function findDuplicateProperty(f, excludeId = null, ownerOnly = nul
           ELSE p.area_value END, 0) - $${params.length}::numeric) < 0.005`);
   };
 
+  // ဒေသ ကိုက်ညီမှု ကန့်သတ်ချက်များ (ဈေး/doc_type မပါ — အောက်တွင် သီးသန့် ရေတွက်သည်)
+  const geoStart = conds.length;
   if (norm(f.lot_no)) {
     // (၁) lot_no ပါ — lot_no + နောက်ထပ် အနည်းဆုံး ၁ ခု (ဥပမာ မြို့နယ်/ဧရိယာ) ရှိမှ စစ်သည်
     pushText('region', f.region);
@@ -182,7 +207,7 @@ export async function findDuplicateProperty(f, excludeId = null, ownerOnly = nul
     pushText('ward_village', f.ward_village);
     pushText('lot_no', f.lot_no);
     pushArea(f.area_value);
-    if (conds.length < 2) return null; // lot_no တစ်ခုတည်း — မြို့နယ်ကွဲချိန် မှားမရှာစေရန်
+    if (conds.length - geoStart < 2) return null; // lot_no တစ်ခုတည်း — မြို့နယ်ကွဲချိန် မှားမရှာစေရန်
   } else {
     // (၂) lot_no မပါ — တိုင်း/မြို့နယ်/ရပ်ကွက်/ဧရိယာ/လိပ်စာ အနည်းဆုံး ၃ ခု ရှိမှ စစ်သည်
     // (မြို့နယ်+တိုင်း ၂ ခုတည်းဖြင့် မစစ် — ထိုမြို့နယ်ရှိ အခြားစာရင်းများကို မှားပိတ်နိုင်သည်)
@@ -191,7 +216,7 @@ export async function findDuplicateProperty(f, excludeId = null, ownerOnly = nul
     pushText('ward_village', f.ward_village);
     pushText('address', f.address);
     pushArea(f.area_value);
-    if (conds.length < 3) return null; // သတ်မှတ်ချက် မလုံလောက် — မစစ်နိုင်
+    if (conds.length - geoStart < 3) return null; // သတ်မှတ်ချက် မလုံလောက် — မစစ်နိုင်
   }
   if (conds.length === 0) return null;
   if (excludeId) { params.push(parseInt(excludeId, 10)); conds.push(`p.id <> $${params.length}`); }

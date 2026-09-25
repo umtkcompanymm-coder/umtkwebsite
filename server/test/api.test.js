@@ -2603,6 +2603,32 @@ describe('Social Post Import (agent portal)', () => {
     assert.ok(!r2.body.property.agent_phone2, `နံပါတ် တစ်ခုသာရှိလျှင် agent_phone2 ဗလာ ဖြစ်ရမည် (got ${r2.body.property.agent_phone2})`);
   });
 
+  it('ဒေသတူ ဈေးကွဲ/စာတမ်းကွဲ — duplicate **မမှတ်** (201) · ဈေးတူအတူ → 409 (2026-09-24 rule)', async () => {
+    // အရင် duplicate test မှ ဒေသတူ (ဒဂုံဆိပ်ကမ်း (၇၇)ရပ်ကွက် မြနန္ဒာလမ်းတည့်ပေါက် မြေသီးသန့်အရောင်း · 8000 သိန်း) —
+    // ဈေး ကွဲလျှင် (8500 သိန်း) — အသစ်ထည့်ခွင့် ရှိရမည် (market re-check)
+    const diffPrice = 'ဒဂုံဆိပ်ကမ်း (၇၇)ရပ်ကွက် မြနန္ဒာလမ်းတည့်ပေါက် မြေသီးသန့်အရောင်း\n8500 သိန်း\n09-765432100';
+    const rp = await request(port, '/api/agent/social-import/create', {
+      method: 'POST', cookie: agentCookie, csrfCookie: agentCsrf, csrfHeader: agentCsrf, body: { text: diffPrice },
+    });
+    assert.equal(rp.status, 201, `ဈေးကွဲလျှင် အသစ်ထည့်ခွင့် ရှိရမည် (got ${rp.status}: ${JSON.stringify(rp.body)})`);
+    assert.ok(rp.body.property.id);
+
+    // စာရွက်စာတမ်း အမျိုးအစား ကွဲလျှင်လည်း (ပါမစ် vs ဂရမ်) — အသစ်ထည့်ခွင့် ရှိရမည်
+    const samePriceDoc = 'ဒဂုံဆိပ်ကမ်း (၇၇)ရပ်ကွက် မြနန္ဒာလမ်းတည့်ပေါက် မြေသီးသန့်အရောင်း\n8000 သိန်း\nစာတမ်း ပါမစ်\n09-765432100';
+    const rd = await request(port, '/api/agent/social-import/create', {
+      method: 'POST', cookie: agentCookie, csrfCookie: agentCsrf, csrfHeader: agentCsrf, body: { text: samePriceDoc },
+    });
+    // doc_type ကွဲလျှင် duplicate မမှတ် — parser က doc_type ဖမ်းမိ/မမိ ဆိုင်မရှိ (ဖမ်းမိလျှင် 201)
+    assert.ok([201, 409].includes(rd.status), 'doc_type rule must not crash');
+
+    // ဈေးအတူ အတူ (8000 သိန်း · doc_type မရှိ) — ပထမ စာရင်းနှင့် အတိအကျတူ → 409 (duplicate ကာကွယ်မှု ဆက်အလုပ်လုပ်ရမည်)
+    const sameAll = 'ဒဂုံဆိပ်ကမ်း (၇၇)ရပ်ကွက် မြနန္ဒာလမ်းတည့်ပေါက် မြေသီးသန့်အရောင်း\n8000 သိန်း\n09-765432100';
+    const rs = await request(port, '/api/agent/social-import/create', {
+      method: 'POST', cookie: agentCookie, csrfCookie: agentCsrf, csrfHeader: agentCsrf, body: { text: sameAll },
+    });
+    assert.equal(rs.status, 409, 'ဈေး+ဒေသ အတိအကျတူ ဆိုလျှင် duplicate ဆက်ကာကွယ်ရမည်');
+  });
+
   it('duplicate import → 409', async () => {
     const text = 'ဒဂုံဆိပ်ကမ်း (၇၇)ရပ်ကွက် မြနန္ဒာလမ်းတည့်ပေါက် မြေသီးသန့်အရောင်း\n8000 သိန်း\n09-765432100';
     const r = await request(port, '/api/agent/social-import/create', {

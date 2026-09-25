@@ -8,6 +8,7 @@ import { LangProvider, useLang } from './context/LangContext.jsx';
 import PasswordConfirm from './components/PasswordConfirm.jsx';
 import { ConfirmProvider } from './components/ConfirmDialog.jsx';
 import { FavoritesProvider } from './hooks/useFavorites.js';
+import { installLinkPrefetch } from './lib/routePrefetch.js';
 // base + site — homepage အားလုံး (ကမ္ဘာလုံး) · admin.css ကို AdminLayout (lazy) မှ,
 // map.css ကို SiteMap/MapDrawer (lazy routes) မှ သီးခြား load — homepage တွင်
 // admin/map CSS (90KB+) မဆွဲတော့ဘဲ payload သေးစေရန်
@@ -61,6 +62,12 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => { /* dev/offline — silent */ });
   });
 }
+
+// ⚡ Route chunk ကြိုဆွဲခြင်း (prefetch) — လင့်ပေါ် mouse/finger တင်လာချိန် (intent)
+// ထို route ၏ chunk ကို နောက်ကွယ်မှ ဆွဲထားသည်။ မြေပုံ ကဲ့သို့ လေးသော စာမျက်နှာများ
+// နှိပ်ပြီးချင်း ပေါ်လာစေသည်။ Delegated listener — လင့်တစ်ခုချင်း ပြင်စရာ မလိုပါ
+// (မည့်သည့် route များ ကြိုဆွဲမည်ကို src/lib/routePrefetch.js တွင် သတ်မှတ်ထားသည်)
+installLinkPrefetch();
 
 // Hero (Burmese) စာသားကို ပထမဆုံး paint တည်းက Pyidaungsu ဖြင့် ပြရန် — font swap ကြောင့် layout shift (CLS) မဖြစ်စေရန်
 // font နှစ်မျိုးလုံးကို preload ထားပြီးဖြစ်၍ network မစောင့်ရပါ — parse/apply သာ စောင့်သည် (ဘေးကင်းရန် 2.5s timeout)

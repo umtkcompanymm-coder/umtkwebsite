@@ -2,6 +2,9 @@
 // index.json မရှိ/format မှား/entry မှား ဖြစ်လျှင်လည်း မြေပုံ UI မကျစေရ —
 // ထို့ကြောင့် index ဖတ်ခြင်းကို သည်းခံစွာ (tolerant) စမ်းထားသည်။
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   parsePlotsIndex,
   plotsFileUrl,
@@ -9,15 +12,42 @@ import {
   labelFontCss,
   labelPx,
   fitLabelPx,
+  labelFitsOnBox,
+  labelPointOf,
+  labelFieldsOf,
+  labelTextOf,
+  polygonAreaSqm,
+  formatSize,
+  splitColor,
+  indexFingerprint,
+  SIZE_KEYS,
   layerVisibleAtZoom,
   visibleSets,
   plotCount,
   areaLabel,
   zoomHintFor,
+  autoShowAtView,
   unionBbox,
   boundsIntersect,
+  paddedView,
   PLOTS_INDEX_URL,
 } from './plots.js';
+
+// ---- label တွင် ပြမည့် ကော်လံများ (Admin ရွေး) ----
+// မြန်မာ ကိုဩဒိနိတ် (လောင်ဂျီတွဒ် ၉၆ · လတ္တီတွဒ် ၁၆.၈) တွင် တကယ့် ဧရိယာ နှင့် တိုက်စစ်ရန်
+// — 20 m × 30 m စတုရန်းပုံ တစ်ကွက် (0.000216° lng ≈ 20 m · 0.000271° lat ≈ 30 m)
+const M_LAT = 110574;
+const mPerLng = (lat) => 111320 * Math.cos((lat * Math.PI) / 180);
+const rectAt = (lat, lng, wM, hM) => {
+  const dw = wM / mPerLng(lat);
+  const dh = hM / M_LAT;
+  return {
+    type: 'Polygon',
+    coordinates: [[
+      [lng, lat], [lng + dw, lat], [lng + dw, lat + dh], [lng, lat + dh], [lng, lat],
+    ]],
+  };
+};
 
 const qgisSet = {
   id: 'dagon-seikkan',
@@ -131,6 +161,27 @@ describe('labelPx · fitLabelPx (feature အတွင်း အံဝင်သ�
   it('အရွယ် မသိလျှင် QGIS ကိန်း (မြေပုံ မပျက်စေရ)', () => {
     expect(fitLabelPx({ qgisPx: 130, boxWidthPx: NaN, boxHeightPx: 0 })).toBe(130);
   });
+
+  // zoom အလိုက် နံပါတ် ပေါ်/ဖျောက် — fitLabelPx က 10px အထိ ဆွဲထားသဖြင့်
+  // ဤစစ်ကောက်မပါလျှင် zoom အဝေးတွင် နံပါတ်ထောင်ချီ တစ်ခုပေါ်တစ်ခု ထပ်နေမည်
+  it('အကွက် အတွင်း နံပါတ် အံဝင်လျှင် ပြသည် (z17 — 20×30m အကွက် 25×17px)', () => {
+    expect(labelFitsOnBox({ boxWidthPx: 25, boxHeightPx: 17 })).toBe(true);
+  });
+
+  it('zoom အဝေး (z16 − 12×9px · z14 − 3×2px) တွင် မပြရ', () => {
+    expect(labelFitsOnBox({ boxWidthPx: 12, boxHeightPx: 9 })).toBe(false);
+    expect(labelFitsOnBox({ boxWidthPx: 3, boxHeightPx: 2 })).toBe(false);
+  });
+
+  it('အကျယ်/အလျား တစ်ခုခု မပြည့်လျှင် မပြရ (သွယ်လွန်းသည့် အကွက်)', () => {
+    expect(labelFitsOnBox({ boxWidthPx: 60, boxHeightPx: 8 })).toBe(false);
+    expect(labelFitsOnBox({ boxWidthPx: 9, boxHeightPx: 60 })).toBe(false);
+  });
+
+  it('အရွယ် မသိလျှင် ပြသည် (မြေပုံ မပျက်စေရ — fitLabelPx နှင့် တူ)', () => {
+    expect(labelFitsOnBox({ boxWidthPx: NaN, boxHeightPx: 0 })).toBe(true);
+    expect(labelFitsOnBox({ boxWidthPx: null, boxHeightPx: undefined })).toBe(true);
+  });
   it('font မပါလျှင် 13px (မည်သည့် CSS မှ မပျက်စေရ)', () => {
     expect(labelFontCss(null)).toBe('13px');
     expect(labelFontCss('')).toBe('13px');
@@ -199,10 +250,70 @@ describe('layerVisibleAtZoom (QGIS min/maxResolution → zoom)', () => {
   it('zoom မသိလျှင် ပြသည် (အန္တရာယ် မဖြစ်စေရ)', () => {
     expect(layerVisibleAtZoom(qgisSet, undefined)).toBe(true);
   });
-  it('visibleSets — zoom 12 တွင် ရပ်ကွက်သာ · zoom 18 တွင် အကွက်သာ', () => {
-    const sets = [qgisSet, wardSet];
-    expect(visibleSets(sets, 12).map((s) => s.id)).toEqual(['dagon-seikkan-area']);
-    expect(visibleSets(sets, 18).map((s) => s.id)).toEqual(['dagon-seikkan']);
+  it('visibleSets — zoom 12 တွင် ရပ်ကွက်သာ (နယ်နိမိတ် သာ တင်ထားလျှင်)', () => {
+    expect(visibleSets([wardSet], 12).map((s) => s.id)).toEqual(['dagon-seikkan-area']);
+  });
+});
+
+// QGIS zoom အပိုင်းအခြား (min/maxZoom) ကို **အမြဲ** လိုက်နာသည် — ယခင် ‟လက်ဆင့်ကမ်း”
+// စည်းမျဉ်း (zoom ≥ 18 တွင် အကွက် ဖျောက်) က zoom ချဲ့လိုက်တိုင်း အကွက် ပျောက်သွားသဖြင့်
+// ဖယ်ရှားပြီ (ပြဿနာ 2026-09-24 — ‟zoom အရမ်းဆွဲလျှင် အကွက်လေးတွေ မပေါ်တော့ဘူး”)။
+describe('visibleSets (QGIS zoom အပိုင်းအခြား အတိအကျ)', () => {
+  const both = [qgisSet, wardSet];
+
+  it('min/maxZoom အတိုင်းသာ ပြသည် — အခြား စည်းမျဉ်း မလုပ်တော့ပါ', () => {
+    // zoom 12 · 14 — နယ်နိမိတ် (3–16) ပေါ် · အကွက် (17+) မပေါ်
+    for (const z of [6, 12, 14, 16]) {
+      expect(visibleSets(both, z).map((s) => s.id)).toEqual(['dagon-seikkan-area']);
+    }
+    // zoom 17 — အကွက် ပေါ် · နယ်နိမိတ် (max 16) မပေါ်
+    expect(visibleSets(both, 17).map((s) => s.id)).toEqual(['dagon-seikkan']);
+  });
+
+  it('zoom 18+ တွင်လည်း အကွက် ပေါ် — ချဲ့လျှင် မပျောက် (QGIS min/max အတိုင်း)', () => {
+    for (const z of [18, 19, 20]) {
+      expect(visibleSets(both, z).map((s) => s.id)).toEqual(['dagon-seikkan']);
+    }
+  });
+
+  it('တစ်ခု visible=false ဖြစ်လျှင် ကျန်သည်လည်း ကိုယ်ပိုင် အပိုင်းအခြား အတိုင်း', () => {
+    // အကွက် ပိတ်ထားလျှင် zoom 18 တွင် နယ်နိမိတ် လည်း (max 16) မပေါ် — ဗလာ
+    expect(visibleSets([{ ...qgisSet, visible: false }, wardSet], 18)).toEqual([]);
+    expect(visibleSets([{ ...qgisSet, visible: false }, wardSet], 10).map((s) => s.id)).toEqual(['dagon-seikkan-area']);
+    // နယ်နိမိတ် ပိတ်ထားလျှင် အကွက် သည် minZoom (17) အတိုင်း
+    expect(visibleSets([qgisSet, { ...wardSet, visible: false }], 18).map((s) => s.id)).toEqual(['dagon-seikkan']);
+  });
+
+  it('zoom မသိလျှင် အားလုံး ပြ (min/max စစ်မရ — မြေပုံ မပျက်စေရ)', () => {
+    expect(visibleSets(both, undefined).map((s) => s.id)).toEqual(['dagon-seikkan', 'dagon-seikkan-area']);
+  });
+
+  // 🏠 Ward ဦးစားပေး — Zoom ဝေး Ward (နယ်နိမိတ်) ပေါ်နေစဉ် အကွက်များ မပေါ်ရ ·
+  // zoom ချဲ့၍ Ward ပျောက်မှ အကွက်များ ပြန်ပေါ်ရမည် (တောင်းဆိုချက် 2026-09-25)
+  it('🏠 Ward မြင်ရသည့် zoom တွင် အကွက် ဖျောက် — Ward ပျောက်မှ ပြန်ပေါ် (ဦးစားပေး)', () => {
+    // z6–16 — Ward (3–16) မြင်ရ → အကွက် (17+) မပါရ (zoom အပိုင်းအခြား ထပ်နေသည့် အခြေအနေမှာပါ)
+    for (const z of [6, 12, 14, 16]) {
+      expect(visibleSets(both, z).map((s) => s.id)).toEqual(['dagon-seikkan-area']);
+    }
+    // z17+ — Ward ပျောက် → အကွက် ပြန်ပေါ်
+    for (const z of [17, 18, 20]) {
+      expect(visibleSets(both, z).map((s) => s.id)).toEqual(['dagon-seikkan']);
+    }
+  });
+
+  it('🏠 Ward ပိတ်ထားလျှင် (visible=false) အကွက် ကိုယ့်ပိုင်းအခြားအတိုင်း ဆက်ပြ', () => {
+    // Ward ပိတ် — ဦးစားပေး စည်းမျဉ်း မအုပ်တော့ · အကွက် minZoom (17) အတိုင်း
+    expect(visibleSets([qgisSet, { ...wardSet, visible: false }], 14).map((s) => s.id)).toEqual([]);
+    expect(visibleSets([qgisSet, { ...wardSet, visible: false }], 18).map((s) => s.id)).toEqual(['dagon-seikkan']);
+    // Ward မရှိသော index — အကွက်သာ ရှိလျှင်လည်း အတိအကျ
+    expect(visibleSets([qgisSet], 14)).toEqual([]);
+    expect(visibleSets([qgisSet], 17).map((s) => s.id)).toEqual(['dagon-seikkan']);
+  });
+
+  it('🏠 area မပါသော layer စာရင်း (အကွက်သာ) — အတိအကျ အတိုင်း', () => {
+    const other = { ...qgisSet, id: 'p2', minZoom: 0, maxZoom: null };
+    expect(visibleSets([other], 5).map((s) => s.id)).toEqual(['p2']);
+    expect(visibleSets([other, wardSet], 5).map((s) => s.id)).toEqual(['dagon-seikkan-area']);
   });
 });
 
@@ -215,12 +326,20 @@ describe('plotCount · areaLabel · zoomHintFor', () => {
     expect(areaLabel([qgisSet, wardSet])).toBe('59 Ward');
     expect(areaLabel([qgisSet])).toBe('');
   });
-  it('zoom 16 တွင် အကွက် မမြင်ရသေးလျှင် လိုအပ်သည့် zoom ကို ပြန်ပေးသည် (သတိပေး chip)', () => {
+  it('QGIS minZoom အောက် ရောက်နေလျှင် ချဲ့ရမည့် zoom ပြန်သည် (z14/z16 → 17)', () => {
+    expect(zoomHintFor([qgisSet, wardSet], 6)).toBe(17);
+    expect(zoomHintFor([qgisSet, wardSet], 14)).toBe(17);
     expect(zoomHintFor([qgisSet, wardSet], 16)).toBe(17);
   });
-  it('zoom 17+ တွင် သတိပေး မလိုပါ', () => {
+  it('minZoom ရောက်ပြီးလျှင် သတိပေးချက် မလို — ချဲ့ထားသည့် zoom တွင်လည်း အကွက် မပျောက်', () => {
     expect(zoomHintFor([qgisSet, wardSet], 17)).toBe(null);
-    expect(zoomHintFor([qgisSet, wardSet], 19)).toBe(null);
+    expect(zoomHintFor([qgisSet, wardSet], 18)).toBe(null);
+    expect(zoomHintFor([qgisSet, wardSet], 20)).toBe(null);
+  });
+  it('နယ်နိမိတ် မရှိလျှင် QGIS minZoom အတိုင်း — zoom 16 တွင် 17 (ချဲ့ရန်)', () => {
+    expect(zoomHintFor([qgisSet], 16)).toBe(17);
+    expect(zoomHintFor([qgisSet], 17)).toBe(null);
+    expect(zoomHintFor([qgisSet], 19)).toBe(null);
   });
 });
 
@@ -242,8 +361,325 @@ describe('unionBbox · boundsIntersect', () => {
   });
 });
 
+describe('paddedView (မြင်ကွင်း ချဲ့ — label ရွေးရန်)', () => {
+  it('view ကို ratio ဆ ချဲ့သည် (25% → တစ်ဘက် 12.5% မဟုတ် — အလုံးစုံ 25%)', () => {
+    // 1° × 1° view ကို 50% ချဲ့ — span ၏ 50% (တစ်ဘက် 0.25°) စီ
+    expect(paddedView([16.0, 96.0, 17.0, 97.0], 0.5)).toEqual([15.5, 95.5, 17.5, 97.5]);
+    // 25% — span ၏ 25% (တစ်ဘက် 0.25°... 1° span → တစ်ဘက် 0.25°) စီ
+    expect(paddedView([16.0, 96.0, 17.0, 97.0], 0.25)).toEqual([15.75, 95.75, 17.25, 97.25]);
+  });
+  it('ratio မပေးလျှင် 0.5 (ပုံမှန်)', () => {
+    expect(paddedView([10.0, 20.0, 12.0, 24.0])).toEqual([9.0, 18.0, 13.0, 26.0]);
+  });
+  it('view မရလျှင် null (ခေါ်သည့် နေရာက ဆုံးဖြတ်)', () => {
+    expect(paddedView(null)).toBe(null);
+    expect(paddedView(null, 0.25)).toBe(null);
+  });
+  it('ချဲ့ထားသည့် view ထဲ စပ်နား feature ပါဝင်သည် (boundsIntersect နှင့် တွဲသုံး)', () => {
+    const view = [16.0, 96.0, 16.01, 96.01]; // မြင်ကွင်း အလွန် သေး
+    const padded = paddedView(view, 0.5);
+    // မြင်ကွင်း အပြင်ဘက် နားနား feature — pad ထဲ ပါ
+    expect(boundsIntersect(padded, [16.015, 96.015, 16.02, 96.02])).toBe(true);
+    expect(boundsIntersect(view, [16.015, 96.015, 16.02, 96.02])).toBe(false);
+  });
+});
+
+// QGIS ၏ layer scale visibility ကဲ့သို့ — zoom အပိုင်းအခြား ရောက်သည်နှင့် ခလုတ် မနှိပ်ဘဲ ပေါ်ရန်
+describe('autoShowAtView (QGIS zoom ရောက်လျှင် အလိုအလျောက် ဖွင့်)', () => {
+  const both = [qgisSet, wardSet];
+  const near = [16.7, 96.0, 17.0, 96.4]; // အကွက် နေရာ ပါသည့် မြင်ကွင်း
+  const far = [21.8, 96.0, 22.0, 96.2]; // မန္တလေး — အကွက် နေရာ မပါ
+
+  it('zoom အပိုင်းအခြား ရောက်ပြီး ဒေတာ မြင်ကွင်းထဲ ပါလျှင် true (အကွက် z17 · ရပ်ကွက် z14)', () => {
+    expect(autoShowAtView(both, 17, near)).toBe(true);
+    expect(autoShowAtView(both, 14, near)).toBe(true);
+  });
+
+  it('zoom အပိုင်းအခြား မရောက်သေးလျှင် false (z2 — ဘယ် layer မှ မမြင်ရ)', () => {
+    expect(autoShowAtView(both, 2, near)).toBe(false);
+    expect(autoShowAtView([qgisSet], 16, near)).toBe(false); // အကွက် min 17
+  });
+
+  it('မြင်ကွင်း မထိကြလျှင် false — အခြား မြို့ကို ကြည့်နေစဉ် ဖိုင်ကြီး မဆွဲရ', () => {
+    expect(autoShowAtView(both, 17, far)).toBe(false);
+  });
+
+  it('bbox/မြင်ကွင်း မရလျှင် zoom အပိုင်းအခြားသာ စစ်သည် (မြေပုံ မပျက်စေရ)', () => {
+    expect(autoShowAtView([{ ...qgisSet, bbox: null }], 17, null)).toBe(true);
+    expect(autoShowAtView([], 17, near)).toBe(false);
+    expect(autoShowAtView(null, 17, near)).toBe(false);
+  });
+});
+
 describe('PLOTS_INDEX_URL', () => {
   it('public/plots/index.json ကို ညွှန်သည် (vite public folder)', () => {
     expect(PLOTS_INDEX_URL).toBe('/plots/index.json');
+  });
+});
+
+describe('labelPointOf (label ကို polygon အတွင်း ထား — QGIS ပုံစံ)', () => {
+  it('rect polygon → centroid (အတွင်း) ပြန်သည် [lat, lng]', () => {
+    // (0,0)-(2,3) rectangle — centroid (1.5, 1)
+    const g = { type: 'Polygon', coordinates: [[[0, 0], [3, 0], [3, 2], [0, 2], [0, 0]]] };
+    expect(labelPointOf(g)).toEqual([1, 1.5]);
+  });
+
+  it('concave (L-ပုံ) → centroid အပြင် ရောက်လျှင် အတွင်းအမှတ် ပြန်သည်', () => {
+    // L-ပုံ — centroid သည် အနားကွက်ထဲ (polygon အပြင်)
+    const g = { type: 'Polygon', coordinates: [
+      [[0, 0], [10, 0], [10, 2], [2, 2], [2, 10], [0, 10], [0, 0]],
+    ] };
+    const p = labelPointOf(g);
+    expect(p).not.toBe(null);
+    const [lat, lng] = p;
+    // ပြန်ရလာသည့် အမှတ်သည် polygon အတွင်း တကယ် ရှိရမည်
+    const inside = (x, y) => {
+      let c = false;
+      const ring = g.coordinates[0];
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        if ((ring[i][1] > y) !== (ring[j][1] > y) && x < ((ring[j][0] - ring[i][0]) * (y - ring[i][1])) / (ring[j][1] - ring[i][1]) + ring[i][0]) c = !c;
+      }
+      return c;
+    };
+    expect(inside(lng, lat)).toBe(true);
+  });
+
+  it('MultiPolygon → အကြီးဆုံး polygon အတွင်းမှ ပြန်သည်', () => {
+    const g = { type: 'MultiPolygon', coordinates: [
+      [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]],
+      [[[10, 10], [14, 10], [14, 14], [10, 14], [10, 10]]],
+    ] };
+    const [lat, lng] = labelPointOf(g);
+    expect(lat).toBeCloseTo(12, 5);
+    expect(lng).toBeCloseTo(12, 5);
+  });
+
+  it('point/line geometry → null (bbox-center ဆက်သုံး)', () => {
+    expect(labelPointOf({ type: 'Point', coordinates: [96, 16] })).toBe(null);
+    expect(labelPointOf({ type: 'LineString', coordinates: [[0, 0], [1, 1]] })).toBe(null);
+    expect(labelPointOf(null)).toBe(null);
+    expect(labelPointOf({ type: 'Polygon', coordinates: [] })).toBe(null);
+  });
+
+  it('degenerate ring (အမှတ် < 3) → null', () => {
+    expect(labelPointOf({ type: 'Polygon', coordinates: [[[0, 0], [1, 1]]] })).toBe(null);
+  });
+});
+
+// ============================================================
+//  ⚠️ ကိုဩဒိနိတ် တိကျမှု — "အကွက်နံပါတ် အကွက်အလယ် မပေါ်" ပြန်မဖြစ်စေရ
+// ------------------------------------------------------------
+//  တကယ် ဖြစ်ခဲ့သည် — မြန်မာ ကိုဩဒိနိတ် (lng ~96 · lat ~16) ကို absolute တန်ဖိုးဖြင့်
+//  shoelace/centroid တွက်လျှင် ~1600 အဆင့် မြှောက်ကိန်းများ ချေဖျက်ခံရပြီး ဧရိယာ (~1e-8)
+//  မြုပ်သွားသည် → centroid သည် အကွက် ၁ ကွက်အတွက် **၁၉ မီတာ** အထိ လွဲခဲ့သည်
+//  (မြေပုံပေါ်တွင် နံပါတ်က အကွက် အလယ်မှာမဟုတ်ဘဲ အနား/အပြင် ရောက်နေသည်)။
+//  ဖြေရှင်း — ရှေးဦး vertex ကို origin ယူ၍ (ကိန်းသေးများဖြင့်) တွက်ပြီးမှ ပြန်ပေါင်းသည်။
+// ============================================================
+describe('labelPointOf — ကိုဩဒိနိတ် တိကျမှု (origin shift မရှိလျှင် မီတာ ဆယ်ဂဏန်း လွဲသည်)', () => {
+  /** မီတာ အကွာအဝေး (မြန်မာ latitude ခန့်မှန်း) */
+  const meters = (a, b) => Math.hypot((a[1] - b[1]) * 110574, (a[0] - b[0]) * 111320 * Math.cos((16.84 * Math.PI) / 180));
+
+  /** Yangon အနီး ~၂၀ မီတာ စတုရန်း (QGIS data ၏ အရွယ်အစားအတိုင်း) */
+  const square = (cx, cy, d = 0.0001) => ({
+    type: 'Polygon',
+    coordinates: [[[cx - d, cy - d], [cx + d, cy - d], [cx + d, cy + d], [cx - d, cy + d], [cx - d, cy - d]]],
+  });
+
+  it('Yangon ကိုဩဒိနိတ်ရှိ အကွက် → label သည် အလယ် (၅ ဆင်တီမီတာ အတွင်း)', () => {
+    const p = labelPointOf(square(96.254638, 16.839241));
+    const err = meters([16.839241, 96.254638], p);
+    expect(err, `label သည် အလယ်မှ ${err.toFixed(2)} မီတာ လွဲနေသည်`).toBeLessThan(0.05);
+  });
+
+  it('တည်နေရာ ရွှေ့လျှင် label လည်း ထိုအတိုင်း ရွှေ့ရမည် (translation invariance)', () => {
+    const a = labelPointOf(square(0.1, 0.1));
+    const b = labelPointOf(square(96.254638, 16.839241));
+    expect(b[0] - a[0]).toBeCloseTo(16.739241, 8);
+    expect(b[1] - a[1]).toBeCloseTo(96.154638, 8);
+  });
+
+  it('တကယ့် QGIS data (၃၈၆ အကွက်) — label တိုင်း ကိုယ့်အကွက် အတွင်း · အလယ်တွင်', () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const gj = JSON.parse(readFileSync(resolve(here, '../../public/plots/dagon-seikkan.geojson'), 'utf8'));
+    const ringOf = (g) => (g.type === 'Polygon' ? g.coordinates[0] : g.coordinates[0][0]);
+    const inside = (pt, ring) => {
+      const [px, py] = pt;
+      let c = false;
+      for (let i = 0, n = ring.length, j = n - 1; i < n; j = i++) {
+        const [xi, yi] = ring[i], [xj, yj] = ring[j];
+        if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) c = !c;
+      }
+      return c;
+    };
+    /** ring ဧရိယာ centroid (ကိုယ်တိုင် — origin shift ဖြင့်) */
+    const centroid = (ring) => {
+      const ox = ring[0][0], oy = ring[0][1];
+      let ar = 0, cx = 0, cy = 0;
+      for (let i = 0, n = ring.length; i < n; i++) {
+        const ax = ring[i][0] - ox, ay = ring[i][1] - oy, bx = ring[(i + 1) % n][0] - ox, by = ring[(i + 1) % n][1] - oy;
+        const f = ax * by - bx * ay;
+        ar += f; cx += (ax + bx) * f; cy += (ay + by) * f;
+      }
+      ar /= 2;
+      return [ox + cx / (6 * ar), oy + cy / (6 * ar)];
+    };
+    let outside = 0, worst = 0;
+    for (const f of gj.features) {
+      const p = labelPointOf(f.geometry);
+      const pt = [p[1], p[0]];
+      const ring = ringOf(f.geometry);
+      if (!inside(pt, ring)) outside += 1;
+      const xs = ring.map((q) => q[0]), ys = ring.map((q) => q[1]);
+      const diag = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+      const c = centroid(ring);
+      worst = Math.max(worst, Math.hypot(pt[0] - c[0], pt[1] - c[1]) / diag);
+    }
+    expect(gj.features.length).toBe(386);
+    expect(outside, 'အကွက် အပြင် ရောက်နေသော label ရှိသည်').toBe(0);
+    expect(worst, `label သည် အကွက် အလယ်မှ ${(worst * 100).toFixed(1)}%% လွဲနေသည်`).toBeLessThan(0.02);
+  });
+});
+
+// ============================================================
+//  label တွင် ပြမည့် ကော်လံ ရွေးချယ်မှု — Plot No · Ward · အကျယ် (Size)
+//  Admin က "နံပါတ်နှင့်အတူ အကျယ်ကိုပါ ပြချင်" ဆိုသည့် တောင်းဆိုချက် — QGIS export ထဲ
+//  အကျယ် ကော်လံ မပါလျှင် polygon ဧရိယာကို ကိုယ်တိုင် တွက်၍ ပြရမည်။
+// ============================================================
+describe('labelFieldsOf', () => {
+  const base = { labelField: 'Plot_No', labelFields: null };
+
+  it('ရွေးမထားလျှင် import ချိန် ကော်လံ တစ်ခုတည်း', () => {
+    expect(labelFieldsOf(base)).toEqual(['Plot_No']);
+    expect(labelFieldsOf({ labelField: null })).toEqual([]);
+    expect(labelFieldsOf(null)).toEqual([]);
+  });
+
+  it('ရွေးထားလျှင် ထို အစီအစဉ်အတိုင်း (ဗလာ/null entries ချန်)', () => {
+    expect(labelFieldsOf({ ...base, labelFields: ['Plot_No', '__area_sqft'] })).toEqual(['Plot_No', '__area_sqft']);
+    expect(labelFieldsOf({ ...base, labelFields: ['Ward', null, '', 'Plot_No'] })).toEqual(['Ward', 'Plot_No']);
+  });
+});
+
+describe('labelTextOf', () => {
+  const set = { kind: 'plot', labelField: 'Plot_No', labelFields: null };
+  const feature = {
+    type: 'Feature',
+    properties: { Plot_No: 773.0, Ward: '59 Ward', lot: '773' },
+    geometry: rectAt(16.8378, 96.2541, 20, 30),
+  };
+
+  it('plot နံပါတ် — normalizeLot (773.0 → 773)', () => {
+    expect(labelTextOf(set, feature)).toBe('773');
+  });
+
+  it('ကော်လံ များ စုထားလျှင် " · " ဖြင့် ဆက် (Plot No · Ward)', () => {
+    const s = { ...set, labelFields: ['Plot_No', 'Ward'] };
+    expect(labelTextOf(s, feature)).toBe('773 · 59 Ward');
+  });
+
+  it('အကျယ် (Size) — polygon မှ တွက်သည် (20 × 30 m = 600 m²)', () => {
+    const s = { ...set, labelFields: ['Plot_No', '__area_sqm'] };
+    expect(labelTextOf(s, feature)).toBe('773 · 600 m²');
+    const sqft = labelTextOf({ ...set, labelFields: ['__area_sqft'] }, feature);
+    expect(sqft).toMatch(/^6,4\d\d sq ft$/); // 600 m² ≈ 6,458 sq ft
+  });
+
+  it('တန်ဖိုး မရှိသည့် ကော်လံ ကျော် · အားလုံး မရလျှင် import ကော်လံသို့ ပြန်', () => {
+    const sparse = { type: 'Feature', properties: { Plot_No: 148 }, geometry: feature.geometry };
+    expect(labelTextOf({ ...set, labelFields: ['Ward', 'Plot_No'] }, sparse)).toBe('148');
+    // ရွေးထားသည့် ကော်လံ လုံးဝ မရ + import ကော်လံရှိ → ထိုစာသား ပြသည် (label မပျောက်စေရ)
+    expect(labelTextOf({ ...set, labelFields: ['Ward'] }, sparse)).toBe('148');
+    expect(labelTextOf({ ...set, labelFields: ['Plot_No', '__area_sqft'] }, sparse)).toBe('148 · 6,458 sq ft');
+    // geometry မရှိ/ပျက်နေလျှင် အကျယ် မထည့် (label မပျက်စေရ)
+    const noGeom = { type: 'Feature', properties: { Plot_No: 148 } };
+    expect(labelTextOf({ ...set, labelFields: ['Plot_No', '__area_sqft'] }, noGeom)).toBe('148');
+    expect(labelTextOf({ ...set, labelFields: ['__area_sqm'] }, noGeom)).toBe('148'); // import ကော်လံသို့ ပြန်
+  });
+
+  it('ကော်လံ ဖြုတ်ထားလျှင် (labelFields = []) import ကော်လံအတိုင်း', () => {
+    expect(labelTextOf({ ...set, labelFields: [] }, feature)).toBe('773');
+  });
+});
+
+describe('polygonAreaSqm', () => {
+  it('ရိုးရိုး စတုရန်းပုံ 20 × 30 m → 600 m² (±1%)', () => {
+    const a = polygonAreaSqm(rectAt(16.8378, 96.2541, 20, 30));
+    expect(a).toBeGreaterThan(594);
+    expect(a).toBeLessThan(606);
+  });
+
+  it('လတ္တီတွဒ် မတူခြင်းကို ထည့်သွင်းတွက် (တရုတ်/မြန်မာ နှစ်ခုလုံးတွင် တူညီ)— origin shift မပါလျှင် ဤစမ်း ကျမည်', () => {
+    for (const lat of [16.8, 47.2, -33.9]) {
+      const a = polygonAreaSqm(rectAt(lat, 96.2, 40, 40));
+      expect(Math.abs(a - 1600) / 1600).toBeLessThan(0.01);
+    }
+  });
+
+  it('MultiPolygon — အကြီးဆုံး အပိုင်း · point/line → null', () => {
+    const multi = {
+      type: 'MultiPolygon',
+      coordinates: [rectAt(16.8378, 96.2541, 10, 10).coordinates, rectAt(16.838, 96.255, 20, 30).coordinates],
+    };
+    expect(Math.round(polygonAreaSqm(multi))).toBe(600);
+    expect(polygonAreaSqm({ type: 'Point', coordinates: [96.2, 16.8] })).toBe(null);
+    expect(polygonAreaSqm(null)).toBe(null);
+  });
+});
+
+describe('splitColor — QGIS rgba → color input (hex) + ဖျော့မှု', () => {
+  it('rgba → hex + alpha (Ward layer ၏ 0.66 ။ မခွဲလျှင် အကွက် တောင်းတင်း ဖြစ်မည်)', () => {
+    expect(splitColor('rgba(27,155,255,0.6666666666666666)')).toEqual({ hex: '#1b9bff', alpha: 0.6666666666666666 });
+    expect(splitColor('rgba(0,255,6,1.0)')).toEqual({ hex: '#00ff06', alpha: 1 });
+    expect(splitColor('rgb(15, 225, 0)')).toEqual({ hex: '#0fe100', alpha: 1 });
+  });
+
+  it('hex (#rrggbb · #rgb) — alpha မသတ်မှတ် (null = မပြောင်း)', () => {
+    expect(splitColor('#22c55e')).toEqual({ hex: '#22c55e', alpha: null });
+    expect(splitColor('#0F0')).toEqual({ hex: '#00ff00', alpha: null });
+    expect(splitColor('')).toEqual({ hex: null, alpha: null });
+    expect(splitColor('javascript:alert(1)')).toEqual({ hex: null, alpha: null });
+  });
+});
+
+describe('formatSize', () => {
+  it('sqft · m² · acre', () => {
+    expect(formatSize('__area_sqm', 600)).toBe('600 m²');
+    expect(formatSize('__area_sqft', 600)).toBe('6,458 sq ft');
+    expect(formatSize('__area_acre', 4046.8564224)).toBe('1.000 acre');
+    expect(formatSize('__area_sqft', 0)).toBe('');
+    expect(formatSize('__area_sqft', null)).toBe('');
+  });
+
+  it('SIZE_KEYS — server နှင့် တူညီရမည် (route/plots.js SIZE_FIELDS)', () => {
+    expect(SIZE_KEYS).toEqual(['__area_sqft', '__area_sqm', '__area_acre']);
+  });
+});
+
+describe('indexFingerprint — Admin ပြောင်းလဲမှု ဖမ်းမိရမည်', () => {
+  const base = [{
+    id: 'p', hash: 'abc', count: 10, visible: true, labelField: 'Plot_No',
+    labelFields: null, minZoom: 16, maxZoom: 19, style: { fill: '#00ff06', fillOpacity: 1 },
+  }];
+
+  it('မပြောင်းလျှင် တူညီ', () => {
+    expect(indexFingerprint(base)).toBe(indexFingerprint([{ ...base[0] }]));
+  });
+
+  it('fill ဖျော့မှု/အရောင် · label ကော်လံ · zoom ပြောင်းလျှင် ကွဲ', () => {
+    const fp = indexFingerprint(base);
+    expect(indexFingerprint([{ ...base[0], style: { fill: '#00ff06', fillOpacity: 0.4 } }])).not.toBe(fp);
+    expect(indexFingerprint([{ ...base[0], style: { fill: '#ff0000', fillOpacity: 1 } }])).not.toBe(fp);
+    expect(indexFingerprint([{ ...base[0], labelFields: ['Plot_No', '__area_sqft'] }])).not.toBe(fp);
+    expect(indexFingerprint([{ ...base[0], minZoom: 15 }])).not.toBe(fp);
+  });
+});
+
+describe('parsePlotsIndex — labelFields (DB index)', () => {
+  it('labelFields ကို ယူသည် · မပါလျှင် null (import ကော်လံ တစ်ခုတည်း)', () => {
+    const withSel = parsePlotsIndex({ sets: [{ id: 'a', file: 'a.geojson', kind: 'plot', labelField: 'Plot_No', labelFields: ['Plot_No', '__area_sqm'] }] });
+    expect(withSel.sets[0].labelFields).toEqual(['Plot_No', '__area_sqm']);
+    const noSel = parsePlotsIndex({ sets: [{ id: 'a', file: 'a.geojson', kind: 'plot', labelField: 'Plot_No' }] });
+    expect(noSel.sets[0].labelFields).toBe(null);
+    expect(labelFieldsOf(noSel.sets[0])).toEqual(['Plot_No']);
   });
 });

@@ -1,0 +1,701 @@
+// ============================================================
+//  🗺 /api/plots — QGIS export upload (Admin) + /plots data routes
+//
+//  စစ်သည့် အချက်များ —
+//   · ခွင့်ပြုချက် — properties.import မရှိလျှင် 403 (staff) · admin သာ တင်သည်
+//   · zip upload (dry=1) — preview သာ · DB ထဲ မရောက်
+//   · zip upload (တကယ်) — DB ထဲ သိမ်း → /plots/index.json + <id>.geojson ကျွေးသည်
+//     (QGIS အရောင်/label/zoom အတိအကျ · client PlotsLayer format)
+//   · folder (loose files) upload — `files` field
+//   · အဟောင်း layer များ — တစ် export လုံး ပြောင်းလျှင် ရှင်း · DELETE :id / DELETE /
+//   · /plots/index.json — DB ဗလာလျှင် build bundle (public/plots/) ဆက်ကျွေး (200)
+// ============================================================
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { ZipWriter, BlobWriter, TextReader } from '@zip.js/zip.js/index-native.js';
+import {
+  setupTestDb, dropTestDb, startTestServer, stopTestServer, login, request,
+} from './helpers.js';
+
+// ---------- test fixtures (parser tests ရှိပြီးသား တန်ဖိုးများနှင့် တူ) ----------
+const PLOT_GEOJSON = {
+  type: 'FeatureCollection',
+  name: 'DagonSeikkangrid_1',
+  features: [{
+    type: 'Feature',
+    properties: { Plot_No: 773 },
+    geometry: { type: 'Polygon', coordinates: [[[96.253913, 16.839554], [96.254096, 16.839554], [96.254096, 16.839805], [96.253913, 16.839805], [96.253913, 16.839554]]] },
+  }],
+};
+const WARD_GEOJSON = {
+  type: 'FeatureCollection',
+  name: 'Wards_2',
+  features: [{
+    type: 'Feature',
+    properties: { Ward: '59 Ward' },
+    geometry: { type: 'Polygon', coordinates: [[[96.2520, 16.8350], [96.2563, 16.8350], [96.2563, 16.8402], [96.2520, 16.8402], [96.2520, 16.8350]]] },
+  }],
+};
+const STYLE_PLOT = `var style_X = {"Polygon": [new ol.style.Style({
+  stroke: new ol.style.Stroke({color: 'rgba(27,197,27,1.0)', width: 0.988}),
+  fill: new ol.style.Fill({color: 'rgba(15,225,0,0.807843137254902)'})
+})]};
+var labelText = String(feature.get("Plot_No"));
+var labelFont = "13.0px \\'Open Sans\\', sans-serif";
+var labelFill = "#323232";
+var bufferColor = "#fafafa";
+var bufferWidth = 3.0;
+var textAlign = 'center';`;
+const STYLE_WARD = `var style_W = {"Polygon": [new ol.style.Style({
+  stroke: new ol.style.Stroke({color: 'rgba(25,25,183,1.0)', width: 0.988}),
+  fill: new ol.style.Fill({color: 'rgba(27,155,255,0.6666666666666667)'})
+})]};
+var labelText = "";
+if (feature.get("Ward") !== null) { labelText = String(feature.get("Ward")); }
+var labelFont = "130.0px \\'Cambria\\', sans-serif";
+var labelFill = "#0091ca";
+var bufferColor = "#ffffff";
+var bufferWidth = 3.0;`;
+const LAYERS_JS = `var lyr_DagonSeikkangrid_1 = new ol.layer.Vector({
+  source: new ol.source.Vector(), style: style_X, visible: true,
+  maxResolution: 1.4002046010330224
+});
+lyr_DagonSeikkangrid_1.set('fieldLabels', {'Plot_No': 'no label'});
+var lyr_Wards_2 = new ol.layer.Vector({
+  source: new ol.source.Vector(), style: style_W, visible: true,
+  minResolution: 1.4002046010330224
+});
+lyr_Wards_2.set('fieldLabels', {'Ward': 'Ward'});`;
+
+const varJs = (name, gj) => `var json_${name} = ${JSON.stringify(gj)};`;
+
+/** QGIS export ဖိုဒါပုံစံ → zip buffer */
+async function qgisZip() {
+  const writer = new ZipWriter(new BlobWriter('application/zip'));
+  await writer.add('export/layers/layers.js', new TextReader(LAYERS_JS));
+  await writer.add('export/layers/DagonSeikkangrid_1.js', new TextReader(varJs('DagonSeikkangrid_1', PLOT_GEOJSON)));
+  await writer.add('export/styles/DagonSeikkangrid_1_style.js', new TextReader(STYLE_PLOT));
+  await writer.add('export/layers/Wards_2.js', new TextReader(varJs('Wards_2', WARD_GEOJSON)));
+  await writer.add('export/styles/Wards_2_style.js', new TextReader(STYLE_WARD));
+  await writer.add('export/images/dummy.png', new TextReader('x')); // ပုံ — parser က ချန်ရမည်
+  const blob = await writer.close();
+  return Buffer.from(await blob.arrayBuffer());
+}
+
+// ---------- qgis2web **Leaflet** export (data/ + index.html — styles/layers ဖိုဒါ မရှိ) ----------
+const LEAFLET_INDEX_HTML = `<!DOCTYPE html><html><head><style>
+.css_DagonSeikkangrid_1 { text-shadow: -3px -3px #fafafa, 3px -3px #fafafa; }
+</style></head><body><div id="map"></div>
+<script src="js/leaflet.js"></script><script src="data/DagonSeikkangrid_1.js"></script>
+<script>
+function style_DagonSeikkangrid_1_0() {
+return {
+pane: 'pane_DagonSeikkangrid_1',
+color: 'rgba(27,197,27,1.0)',
+weight: 0.988,
+fillColor: 'rgba(15,225,0,0.807843137254902)'
+}
+}
+function style_Wards_2_0() {
+return {
+pane: 'pane_Wards_2',
+color: 'rgba(25,25,183,1.0)',
+weight: 0.988,
+fillColor: 'rgba(27,155,255,0.6666666666666667)'
+}
+}
+var layer_DagonSeikkangrid_1 = new L.geoJson(json_DagonSeikkangrid_1, {
+interactive: true,
+dataVar: 'json_DagonSeikkangrid_1',
+layerName: 'layer_DagonSeikkangrid_1',
+style: style_DagonSeikkangrid_1_0,
+});
+map.addLayer(layer_DagonSeikkangrid_1);
+layer_DagonSeikkangrid_1.eachLayer(function(layer) {
+var context = { feature: layer.feature, variables: {} };
+layer.bindTooltip((layer.feature.properties['Plot_No'] !== null?String('<div style="color: #323232; font-size: 10pt; font-family: \\'Open Sans\\', sans-serif;">' + layer.feature.properties['Plot_No'] + '</div>'):''), {permanent: true, offset: [-0, -16], className: 'css_DagonSeikkangrid_1'});
+labels.push(layer);
+totalMarkers += 1;
+layer.added = true;
+addLabel(layer, i);
+i++;
+});
+var layer_Wards_2 = new L.geoJson(json_Wards_2, {
+interactive: true,
+style: style_Wards_2_0,
+});
+map.addLayer(layer_Wards_2);
+layer_Wards_2.eachLayer(function(layer) {
+var context = { feature: layer.feature, variables: {} };
+layer.bindTooltip((layer.feature.properties['Ward'] !== null?String('<div style="color: #0091ca; font-size: 18pt; font-family: \\'Cambria\\', serif;">' + layer.feature.properties['Ward'] + '</div>'):''), {permanent: true, className: 'css_Wards_2'});
+labels.push(layer);
+totalMarkers += 1;
+layer.added = true;
+addLabel(layer, i);
+i++;
+});
+map.on("zoomend", function(e) {
+if (map.getZoom() <= 16 && map.getZoom() >= 0) {
+map.addLayer(layer_Wards_2);
+} else if (map.getZoom() > 16 || map.getZoom() < 0) {
+map.removeLayer(layer_Wards_2);
+}
+if (map.getZoom() <= 19 && map.getZoom() >= 17) {
+map.addLayer(layer_DagonSeikkangrid_1);
+} else if (map.getZoom() > 19 || map.getZoom() < 17) {
+map.removeLayer(layer_DagonSeikkangrid_1);
+}
+});
+</script></body></html>`;
+
+/** `css/qgis2web.css` — label ဘောင် (halo) သည် ဤနေရာတွင်သာ ရှိသည် (index.html မဟုတ်) */
+const QGIS2WEB_CSS = `.css_DagonSeikkangrid_1 { pointer-events: none!important; text-shadow: -2px -2px 0 #fafafa, -2px 0 0 #fafafa; }
+.css_Wards_2 { pointer-events: none!important; text-shadow: -2px -2px 0 #ffffff, -2px 0 0 #ffffff; }`;
+
+/** တကယ့် Leaflet export ထဲက vendored library များ — layer data မဟုတ် (တိတ်ဆိတ်စွာ ကျော်ရမည်) */
+const VENDORED_JS = [
+  'js/leaflet.js', 'js/leaflet.js.map', 'js/Autolinker.min.js', 'js/labelgun.min.js', 'js/labels.js',
+  'js/leaflet-hash.js', 'js/leaflet-heat.js', 'js/leaflet-svg-shape-markers.min.js',
+  'js/leaflet-tilelayer-wmts.js', 'js/leaflet.markercluster.js', 'js/leaflet.pattern.js',
+  'js/leaflet.photon.js', 'js/leaflet.rotatedMarker.js', 'js/Leaflet.VectorGrid.js', 'js/leaflet.wms.js',
+  'js/multi-style-layer.js', 'js/OSMBuildings-Leaflet.js', 'js/qgis2web_expressions.js', 'js/rbush.min.js',
+];
+
+/** Leaflet export ဖိုဒါပုံစံ → zip buffer (vendored js အများ အပါ) */
+async function leafletZip(root = 'qgis2web_2026_09_24-10_00_00') {
+  const noisy = '!function(){var t=typeof ex!=="undefined"?ex:{};t.x=1;}();';
+  const writer = new ZipWriter(new BlobWriter('application/zip'));
+  await writer.add(`${root}/index.html`, new TextReader(LEAFLET_INDEX_HTML));
+  await writer.add(`${root}/data/DagonSeikkangrid_1.js`, new TextReader(varJs('DagonSeikkangrid_1', PLOT_GEOJSON)));
+  await writer.add(`${root}/data/Wards_2.js`, new TextReader(varJs('Wards_2', WARD_GEOJSON)));
+  for (const p of VENDORED_JS) await writer.add(`${root}/${p}`, new TextReader(noisy));
+  await writer.add(`${root}/css/qgis2web.css`, new TextReader(QGIS2WEB_CSS));
+  await writer.add(`${root}/images/marker.png`, new TextReader('x'));
+  const blob = await writer.close();
+  return Buffer.from(await blob.arrayBuffer());
+}
+
+/** multipart FormData — zip */
+function zipForm(buf) {
+  const form = new FormData();
+  form.append('file', new Blob([buf]), 'qgis.zip');
+  return form;
+}
+
+let port, admin, adminCsrf, staff, staffCsrf;
+
+describe('🗺 /api/plots — QGIS export import', () => {
+  before(async () => {
+    await setupTestDb();
+    port = await startTestServer();
+    const [a, s] = await Promise.all([
+      login(port, 'admin', 'admin123'),
+      login(port, 'staff', 'staff123'),
+    ]);
+    admin = a.cookie;
+    adminCsrf = a.csrf;
+    staff = s.cookie;
+    staffCsrf = s.csrf;
+  });
+  after(async () => {
+    await stopTestServer();
+    await dropTestDb();
+  });
+
+  it('staff (properties.import မရှိ) → 403', async () => {
+    const buf = await qgisZip();
+    const r = await request(port, '/api/plots/import', {
+      method: 'POST', cookie: staff, csrfCookie: staffCsrf, csrfHeader: staffCsrf, form: zipForm(buf),
+    });
+    assert.equal(r.status, 403);
+  });
+
+  it('admin + dry=1 — preview သာ · DB မရောက် · /plots/index.json သည် build bundle ဆက်ကျွေး', async () => {
+    const buf = await qgisZip();
+    const form = zipForm(buf);
+    form.append('dry', '1');
+    const r = await request(port, '/api/plots/import', {
+      method: 'POST', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, form,
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.preview, true);
+    assert.equal(r.body.plots, 1);
+    assert.equal(r.body.sets.length, 2);
+    const plot = r.body.sets.find((s) => s.kind === 'plot');
+    assert.equal(plot.style.fill, 'rgba(15,225,0,0.807843137254902)');
+    assert.equal(plot.minZoom, 17);
+
+    const idx = await request(port, '/plots/index.json');
+    assert.equal(idx.status, 200);
+    // DB ဗလာ → build-time bundle (repo ထဲ ရှိပြီးသား — dagon-seikkan)
+    assert.ok(idx.body.sets.length > 0);
+    assert.notEqual(idx.body.source, 'db');
+  });
+
+  it('admin တကယ် သွင်း — DB ထဲ → /plots/index.json (source: db) + geojson ကျွေး', async () => {
+    const buf = await qgisZip();
+    const form = zipForm(buf);
+    form.append('name', 'ဒဂုံဆိပ်ကမ်း');
+    form.append('label', 'ဒဂုံ (၅၉) ရပ်ကွက် အကွက်များ');
+    const r = await request(port, '/api/plots/import', {
+      method: 'POST', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, form,
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.preview, false);
+    assert.equal(r.body.plots, 1);
+
+    const idx = await request(port, '/plots/index.json');
+    assert.equal(idx.status, 200);
+    assert.equal(idx.body.source, 'db');
+    const plot = idx.body.sets.find((s) => s.kind === 'plot');
+    assert.ok(plot, 'plot set must be in index');
+    assert.equal(plot.id, 'ဒဂုံဆိပ်ကမ်း');
+    assert.equal(plot.label, 'ဒဂုံ (၅၉) ရပ်ကွက် အကွက်များ');
+    assert.equal(plot.count, 1);
+    assert.equal(plot.minZoom, 17);
+    assert.equal(plot.style.fill, 'rgba(15,225,0,0.807843137254902)');
+    assert.equal(idx.body.sets.find((s) => s.kind === 'area').sampleLabel, '59 Ward');
+
+    // geojson file — content-type + no-cache + data
+    const gj = await request(port, `/plots/${encodeURIComponent(plot.id)}.geojson`);
+    assert.equal(gj.status, 200);
+    assert.ok(JSON.stringify(gj.body).includes('"lot":"773"'));
+
+    // admin list
+    const list = await request(port, '/api/plots', { cookie: admin });
+    assert.equal(list.status, 200);
+    assert.equal(list.body.sets.length, 2);
+    assert.equal(list.body.sets[0].source.by, 'admin');
+  });
+
+  it('🔎 /plots/search — layer ထဲက Plot_No · Ward ကို ရှာသည် (layer မဖွင့်ထားလည်း ရ)', async () => {
+    // အကွက် နံပါတ် — မြေပုံ ကိုယ်တိုင်၏ ဒေတာ (QGIS import)
+    const plot = await request(port, '/plots/search?q=773');
+    assert.equal(plot.status, 200);
+    const hit = plot.body.results.find((r) => r.setId === 'ဒဂုံဆိပ်ကမ်း');
+    assert.ok(hit, 'Plot_No ရလဒ် ရှိရမည်');
+    assert.equal(hit.field, 'Plot_No');
+    assert.equal(hit.value, '773');
+    assert.equal(hit.count, 1);
+    assert.equal(hit.minZoom, 17);
+    assert.equal(hit.rings.length, 1);
+    // ring များမှ bbox/center — client က ထိုနေရာသို့ ချဲ့ရန်
+    assert.ok(Math.abs(hit.center.lat - 16.8396795) < 1e-5);
+    assert.ok(Math.abs(hit.center.lng - 96.2540045) < 1e-5);
+
+    // ရပ်ကွက် (area layer) — “59 Ward”
+    const ward = await request(port, `/plots/search?q=${encodeURIComponent('59 ward')}`);
+    assert.equal(ward.status, 200);
+    assert.ok(ward.body.results.some((r) => r.field === 'Ward' && r.value === '59 Ward'));
+
+    // မကိုက် / ဗလာ → 200 + results [] (crash မဖြစ်ရ)
+    const none = await request(port, '/plots/search?q=zzzzzz');
+    assert.equal(none.status, 200);
+    assert.deepEqual(none.body.results, []);
+    const empty = await request(port, '/plots/search?q=');
+    assert.equal(empty.status, 200);
+    assert.deepEqual(empty.body.results, []);
+  });
+
+  it('folder upload (files field) — layers.js နှင့် styles ဖိုင်များဖြင့် အလုပ်လုပ်သည်', async () => {
+    const form = new FormData();
+    form.append('files', new Blob([LAYERS_JS]), 'q/layers/layers.js');
+    form.append('files', new Blob([varJs('DagonSeikkangrid_1', PLOT_GEOJSON)]), 'q/layers/DagonSeikkangrid_1.js');
+    form.append('files', new Blob([STYLE_PLOT]), 'q/styles/DagonSeikkangrid_1_style.js');
+    const r = await request(port, '/api/plots/import', {
+      method: 'POST', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, form,
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.plots, 1);
+    // အရင် import (zip — name=`ဒဂုံဆိပ်ကမ်း`) မှ layer နှစ်ခုသည် root ကွဲပြားသဖြင့် မဖျက်ဘဲ ကျန်ရစ်သည်
+    // (folder root `q` + zip root `export`) → စုစုပေါင်း ၃ ခု
+    const list = await request(port, '/api/plots', { cookie: admin });
+    assert.equal(list.body.sets.length, 3);
+  });
+
+  it('layer မရှိသော zip → 400 + သတိပေးချက်', async () => {
+    const writer = new ZipWriter(new BlobWriter('application/zip'));
+    await writer.add('x/index.html', new TextReader('<html></html>'));
+    const buf = Buffer.from(await (await writer.close()).arrayBuffer());
+    const r = await request(port, '/api/plots/import', {
+      method: 'POST', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, form: zipForm(buf),
+    });
+    assert.equal(r.status, 400);
+    assert.ok(r.body.error);
+  });
+
+  it('DELETE /api/plots/:id → ဖျက် · index မှ ပျောက် · DELETE / → အားလုံး', async () => {
+    const del = await request(port, `/api/plots/${encodeURIComponent('ဒဂုံဆိပ်ကမ်း-area')}`, {
+      method: 'DELETE', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+    });
+    assert.equal(del.status, 200);
+    let idx = await request(port, '/plots/index.json');
+    assert.ok(!idx.body.sets.some((s) => s.kind === 'area'));
+
+    const clear = await request(port, '/api/plots', {
+      method: 'DELETE', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+    });
+    assert.equal(clear.status, 200);
+    idx = await request(port, '/plots/index.json');
+    assert.notEqual(idx.body.source, 'db'); // build bundle ပြန်ကျွေး
+  });
+
+  it('ခွင့်မရှိဘဲ anonymous → 401/403', async () => {
+    const r = await request(port, '/api/plots');
+    assert.ok([401, 403].includes(r.status));
+  });
+
+  // ============================================================
+  //  🍃 Leaflet export — အရောင်/label/zoom သည် index.html ထဲ (styles/layers ဖိုဒါ မရှိ)
+  //     · vendored js (leaflet · labelgun …) → သတိပေးချက် တစ်ခုမှ မထုတ်ရ
+  //  ⚠️ ဤ စမ်းသပ်မှုသည် DB ကို ထပ်ဖည့်သဖြင့် နောက်ဆုံးတွင်သာ ထားသည် (အပေါ် test များ၏
+  //     အရေအတွက် ခန့်မှန်းချက် မပျက်စေရန်)
+  // ============================================================
+  it('Leaflet export (data/ + index.html) — dry preview တွင် အရောင်/label/zoom ရပြီး သတိပေးချက် မရှိ', async () => {
+    const form = zipForm(await leafletZip());
+    form.append('dry', '1');
+    const r = await request(port, '/api/plots/import', {
+      method: 'POST', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, form,
+    });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.warnings, []); // vendored js → တိတ်ဆိတ်စွာ ကျော်
+    assert.equal(r.body.sets.length, 2);
+    const plot = r.body.sets.find((s) => s.kind === 'plot');
+    assert.equal(plot.style.fill, 'rgba(15,225,0,0.807843137254902)');
+    assert.equal(plot.style.stroke, 'rgba(27,197,27,1.0)');
+    assert.equal(plot.style.labelColor, '#323232');
+    assert.equal(plot.labelField, 'Plot_No');
+    // `font-size: 10pt` → 13.3px (QGIS အတိုင်း — pt ကို ပြောင်းမှ စာသား အရွယ်တူ)
+    assert.equal(plot.style.labelFont, '13.3px Open Sans, sans-serif');
+    // label ဘောင် — index.html inline rule
+    assert.equal(plot.style.haloColor, '#fafafa');
+    assert.equal(plot.style.haloWidth, 3);
+    assert.equal(plot.minZoom, 17);
+    assert.equal(plot.maxZoom, 19);
+    const area = r.body.sets.find((s) => s.kind === 'area');
+    assert.equal(area.maxZoom, 16);
+    // area ၏ ဘောင်သည် `css/qgis2web.css` မှ (index.html တွင် မရှိ)
+    assert.equal(area.style.haloColor, '#ffffff');
+    assert.equal(area.style.haloWidth, 2);
+  });
+
+  it('admin export ဖိုဒါ တစ်ခုလုံး (vendored js အားလုံး) ပို့လာလျှင်လည်း သတိပေးချက် တစ်ခုမှ မထုတ်', async () => {
+    const root = 'qgis2web_2026_09_24-10_30_00';
+    const form = new FormData();
+    form.append('files', new Blob([LEAFLET_INDEX_HTML]), `${root}/index.html`);
+    form.append('files', new Blob([QGIS2WEB_CSS]), `${root}/css/qgis2web.css`);
+    form.append('files', new Blob([varJs('DagonSeikkangrid_1', PLOT_GEOJSON)]), `${root}/data/DagonSeikkangrid_1.js`);
+    for (const p of VENDORED_JS) form.append('files', new Blob(['!function(){var t=typeof ex!=="undefined"?ex:{};}();']), `${root}/${p}`);
+    form.append('dry', '1');
+    const r = await request(port, '/api/plots/import', {
+      method: 'POST', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, form,
+    });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.warnings, []); // ⚠️ "ဖော်မတ် မမှန်" စာရင်း လုံးဝ မပေါ်ရ
+    assert.equal(r.body.sets.length, 1);
+    assert.equal(r.body.sets[0].labelField, 'Plot_No');
+  });
+
+  it('Leaflet export — တကယ် သွင်းလျှင် မြေပုံပေါ် (index.json) အရောင်/label/zoom အတိုင်း ရောက်သည်', async () => {
+    const r = await request(port, '/api/plots/import', {
+      method: 'POST', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, form: zipForm(await leafletZip()),
+    });
+    assert.equal(r.status, 200);
+
+    const idx = await request(port, '/plots/index.json');
+    assert.equal(idx.status, 200);
+    assert.equal(idx.body.source, 'db');
+    const plot = idx.body.sets.find((s) => s.kind === 'plot' && s.labelField === 'Plot_No');
+    assert.ok(plot, 'Leaflet plot layer must be served from DB');
+    assert.equal(plot.style.fill, 'rgba(15,225,0,0.807843137254902)');
+    assert.equal(plot.minZoom, 17);
+    assert.equal(plot.sampleLabel, '773');
+    const gj = await request(port, `/plots/${encodeURIComponent(plot.id)}.geojson`);
+    assert.equal(gj.status, 200);
+    assert.ok(JSON.stringify(gj.body).includes('"lot":"773"'));
+  });
+
+  // ============================================================
+  //  🎨 PATCH /api/plots/:id/style — Admin ချိန်ညှိချက် (အရောင်/ဖျော့မှု/နံပါတ်/zoom)
+  //     (QGIS အရောင် အပြည့်အစား မှိတ်နေခြင်းကို App ထဲ ဖျော့၍ ပြင်ယူနိုင်ရန်)
+  //  ⚠️ အပေါ် test များတွင် DB အားလုံး ဖျက်ပြီးသား — ဤ block မှ ပြန်သွင်း၍ စစ်သည်
+  // ============================================================
+  it('style patch — fill/fillOpacity/labelPx/zoom ချိန်၍ index.json ပြန်ကျွေး', async () => {
+    // DB ဗလာ (အပေါ် test များက ဖျက်ပြီး) — Leaflet export ပြန်သွင်း
+    const imp = await request(port, '/api/plots/import', {
+      method: 'POST', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, form: zipForm(await leafletZip()),
+    });
+    assert.equal(imp.status, 200);
+    const list = await request(port, '/api/plots', { cookie: admin });
+    const plot = list.body.sets.find((s) => s.kind === 'plot' && s.labelField === 'Plot_No');
+    assert.ok(plot, 'plot layer must exist after re-import');
+
+    const r = await request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { fill: '#22c55e', fillOpacity: 0.45, stroke: '#15803d', weight: 2, labelColor: '#111827', labelPx: 15, minZoom: 16, maxZoom: 20, fillStyle: 'cross' },
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.set.style.fill, '#22c55e');
+    assert.equal(r.body.set.style.fillOpacity, 0.45);
+    assert.equal(r.body.set.style.labelPx, 15);
+    assert.match(r.body.set.style.labelFont, /^15px /); // labelFont ပါ ဆွဲပြင် (parser sync)
+    // 🖌 အဖြည့် ပုံစံ (QGIS Fill style) — DB/index.json ထဲ ရောက်ရမည်
+    assert.equal(r.body.set.style.fillStyle, 'cross');
+    assert.equal(r.body.set.minZoom, 16);
+    assert.equal(r.body.set.maxZoom, 20);
+
+    const idx = await request(port, '/plots/index.json');
+    const served = idx.body.sets.find((s) => s.id === plot.id);
+    assert.equal(served.style.fill, '#22c55e');
+    assert.equal(served.style.fillOpacity, 0.45);
+    assert.equal(served.style.fillStyle, 'cross');
+    assert.equal(served.minZoom, 16);
+
+    // 'solid' (သို့) ဗလာ ပြန်ပို့လျှင် ဖျက် (အရောင် တစ်မျိုးတည်း ပြန်) · မမှန် → 400
+    const back = await request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body: { fillStyle: 'solid' },
+    });
+    assert.equal(back.status, 200);
+    assert.equal(back.body.set.style.fillStyle, undefined);
+    const bad = await request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body: { fillStyle: 'javascript:alert(1)' },
+    });
+    assert.equal(bad.status, 400);
+    // ပြန်လည် — အောက် test များ အတွက် hatch အဖြည့် ပြန်ထား
+    await request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body: { fillStyle: 'cross' },
+    });
+
+    // geojson မထိရ — hash တူရမည် (client cache-bust မလို)
+    const after = (await request(port, '/api/plots', { cookie: admin })).body.sets.find((s) => s.id === plot.id);
+    assert.equal(after.hash, plot.hash);
+  });
+
+  it('🎨 bulk style patch — အကွက် အားလုံး / ရပ်ကွက် အားလုံး / ရွေးထားသူများ ကို တစ်ချက် တည်း ချိန်သည်', async () => {
+    const list = (await request(port, '/api/plots', { cookie: admin })).body.sets;
+    const plot = list.find((s) => s.kind === 'plot');
+    const area = list.find((s) => s.kind === 'area');
+    assert.ok(plot && area, 'plot + area layer နှစ်ခုလုံး ရှိရမည်');
+
+    // ① scope=plot — အကွက် layer များသာ ထိ (ရပ်ကွက် မထိ)
+    const r1 = await request(port, '/api/plots/style', {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { scope: 'plot', fill: '#0ea5e9', fillStyle: 'd3', fillOpacity: 0.6, labelColor: '#0f172a', labelPx: 14 },
+    });
+    assert.equal(r1.status, 200);
+    assert.ok(r1.body.updated >= 1);
+    let idx = await request(port, '/plots/index.json');
+    const p1 = idx.body.sets.find((s) => s.id === plot.id);
+    const a1 = idx.body.sets.find((s) => s.id === area.id);
+    assert.equal(p1.style.fill, '#0ea5e9');
+    assert.equal(p1.style.fillStyle, 'd3');
+    assert.equal(p1.style.fillOpacity, 0.6);
+    assert.equal(p1.style.labelPx, 14);
+    assert.equal(a1.style.fillStyle, undefined); // scope=plot — ရပ်ကွက် မထိ
+
+    // ② scope မပါ — အားလုံး။ zoom/labelFields ကို မထိရ (layer တစ်ခုချင်း၏ သဘောသဘာဝ)
+    const areaMin = a1.minZoom;
+    const r2 = await request(port, '/api/plots/style', {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { fillStyle: 'cross' },
+    });
+    assert.equal(r2.status, 200);
+    idx = await request(port, '/plots/index.json');
+    assert.equal(idx.body.sets.find((s) => s.id === area.id).style.fillStyle, 'cross');
+    assert.equal(idx.body.sets.find((s) => s.id === area.id).minZoom, areaMin);
+
+    // ③ ids — ရွေးထားသူများသာ ('solid' → ဖျက်)
+    const r3 = await request(port, '/api/plots/style', {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { ids: [area.id], fillStyle: 'solid' },
+    });
+    assert.equal(r3.status, 200);
+    idx = await request(port, '/plots/index.json');
+    assert.equal(idx.body.sets.find((s) => s.id === area.id).style.fillStyle, undefined);
+    assert.equal(idx.body.sets.find((s) => s.id === plot.id).style.fillStyle, 'cross'); // ကျန် layer မထိ
+
+    // ④ အမှား → 400 (မမှန်သည့် အရောင် · ဘာမှ မပါ) · ခွင့်မရှိသူ → 403
+    const bad = await request(port, '/api/plots/style', {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { fill: 'javascript:alert(1)' },
+    });
+    assert.equal(bad.status, 400);
+    const none = await request(port, '/api/plots/style', {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body: {},
+    });
+    assert.equal(none.status, 400);
+    const forbidden = await request(port, '/api/plots/style', {
+      method: 'PATCH', cookie: staff, csrfCookie: staffCsrf, csrfHeader: staffCsrf, body: { fill: '#000000' },
+    });
+    assert.ok([401, 403].includes(forbidden.status));
+  });
+
+  it('style patch — အမှား တန်ဖိုးများ → 400 (min>max · အရောင် ပုံစံမမှန် · range ကျော်)', async () => {
+    const list = await request(port, '/api/plots', { cookie: admin });
+    const plot = list.body.sets.find((s) => s.kind === 'plot');
+    const patch = (body) => request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body,
+    });
+    assert.equal((await patch({ minZoom: 20, maxZoom: 16 })).status, 400);
+    assert.equal((await patch({ fill: 'javascript:alert(1)' })).status, 400);
+    assert.equal((await patch({ fillOpacity: 4 })).status, 400);
+    assert.equal((await patch({ labelPx: 500 })).status, 400);
+    assert.equal((await patch({})).status, 400); // ဘာမှ မပါ
+    // staff → 403 (properties.import မရှိ)
+    const r = await request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
+      method: 'PATCH', cookie: staff, csrfCookie: staffCsrf, csrfHeader: staffCsrf, body: { fillOpacity: 0.5 },
+    });
+    assert.equal(r.status, 403);
+  });
+
+  // ============================================================
+  //  ✍️ POST /api/plots/manual — ကွက်တစ်ကွက်ချင်း ဆွဲထားသည့် အကွက်များ
+  //     (leaflet-draw edit + save — QGIS မလိုတော့)
+  // ============================================================
+  it('manual — admin မှ ဆွဲထားသည့် အကွက်များ သိမ်း (dry → သိမ်း → index.json + geojson) · staff → 403', async () => {
+    const parcels = [
+      { lot: 'M-1', polygon: { type: 'Polygon', coordinates: [[[96.2530, 16.8370], [96.2536, 16.8370], [96.2536, 16.8375], [96.2530, 16.8375], [96.2530, 16.8370]]] }, ward: '59' },
+      { lot: 'M-2', polygon: { type: 'Polygon', coordinates: [[[96.2536, 16.8370], [96.2542, 16.8370], [96.2542, 16.8375], [96.2536, 16.8375], [96.2536, 16.8370]]] } },
+    ];
+    const both = (body, who = { cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf }) =>
+      request(port, '/api/plots/manual', { method: 'POST', ...who, body });
+
+    // staff → 403
+    assert.equal((await both({ parcels }, { cookie: staff, csrfCookie: staffCsrf, csrfHeader: staffCsrf })).status, 403);
+
+    // dry — DB မထိ
+    const dry = await both({ parcels, name: 'e2e-manual', dry: 1 });
+    assert.equal(dry.status, 200);
+    assert.equal(dry.body.preview, true);
+    assert.equal(dry.body.count, 2);
+    assert.deepEqual(dry.body.sample, ['M-1']);
+    const before = await request(port, '/api/plots', { cookie: admin });
+    assert.ok(!before.body.sets.some((s) => s.id === 'e2e-manual'), 'dry သည် DB မထိရ');
+
+    // တကယ် သိမ်း
+    const saved = await both({ parcels, name: 'e2e-manual', label: 'ဆွဲထားသည့် ကွက်များ' });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.set.id, 'e2e-manual');
+    assert.equal(saved.body.set.count, 2);
+    assert.equal(saved.body.set.kind, 'plot');
+
+    // index.json + geojson ကျွေးရမည် (PlotsLayer ဖြင့် ပြနိုင်ရန်)
+    const idx = await request(port, '/plots/index.json');
+    const set = idx.body.sets.find((s) => s.id === 'e2e-manual');
+    assert.ok(set, 'manual layer must be served');
+    assert.equal(set.labelField, 'Plot_No');
+    const gj = await request(port, '/plots/e2e-manual.geojson');
+    assert.equal(gj.status, 200);
+    assert.equal(gj.body.features.length, 2);
+    assert.deepEqual(gj.body.features[0].properties, { Plot_No: 'M-1', Ward: '59' });
+    assert.equal(gj.body.features[1].properties.Ward, undefined);
+
+    // နာမည် ထပ်လျှင် `-2` — အဟောင်း မပျောက်
+    const again = await both({ parcels, name: 'e2e-manual' });
+    assert.equal(again.status, 200);
+    assert.equal(again.body.set.id, 'e2e-manual-2');
+
+    // အမှား — နံပါတ် ထပ် · parcels ဗလာ
+    const dup = await both({ parcels: [parcels[0], { ...parcels[1], lot: 'M-1' }], name: 'e2e-manual-dup' });
+    assert.equal(dup.status, 400);
+    assert.match(dup.body.error, /ထပ်နေ/);
+    assert.equal((await both({})).status, 400);
+
+    // ဆာဗာ သန့်ရှင်းရေး
+    for (const id of ['e2e-manual', 'e2e-manual-2']) {
+      await request(port, `/api/plots/${id}`, { method: 'DELETE', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf });
+    }
+  });
+
+  it('style patch — မရှိသော layer → 404', async () => {
+    const r = await request(port, '/api/plots/no-such-layer/style', {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body: { fillOpacity: 0.5 },
+    });
+    assert.equal(r.status, 404);
+  });
+
+  // ============================================================
+  //  🏷 label ကော်လံ ရွေးချယ်ခြင်း — Plot No · Ward · အကျယ် (Size)
+  //     · GET /api/plots က ရွေးနိုင်သည့် ကော်လံ စာရင်း (နမူနာ တန်ဖိုးဖြင့်) ပြန်ရမည်
+  //     · PATCH labelFields → index.json → client ၏ label စာသား
+  // ============================================================
+  it('GET /api/plots — ရွေးနိုင်သည့် ကော်လံ စာရင်း (နမူနာ တန်ဖိုးဖြင့်) ပြန်ပေးသည်', async () => {
+    const list = await request(port, '/api/plots', { cookie: admin });
+    const plot = list.body.sets.find((s) => s.kind === 'plot');
+    assert.ok(Array.isArray(plot.fields), 'fields array must be present');
+    assert.ok(plot.fields.length > 0, 'at least one selectable column');
+    const keys = plot.fields.map((f) => f.key);
+    assert.ok(keys.includes('Plot_No'), `Plot_No must be selectable (got ${keys.join(',')})`);
+    // parser ဖည့်သည့် ကော်လံ တူ (lot) — ကော်လံ အစစ် ရှိလျှင် မပြရ
+    assert.ok(!keys.includes('lot'), 'duplicate lot column must be hidden');
+    assert.equal(keys[0], 'Plot_No'); // အကွက် နံပါတ် ရှေးဆုံး
+    assert.equal(plot.fields[0].sample, '773');
+    assert.equal(plot.labelFields, null); // မရွေးရသေး
+  });
+
+  it('style patch — labelFields (Plot No + အကျယ်) → index.json ထဲ ရောက် · ဖျက်လျှင် ပြန် null', async () => {
+    const list = await request(port, '/api/plots', { cookie: admin });
+    const plot = list.body.sets.find((s) => s.kind === 'plot');
+    const patch = (body) => request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body,
+    });
+
+    const r = await patch({ labelFields: ['Plot_No', '__area_sqft'] });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.set.labelFields, ['Plot_No', '__area_sqft']);
+
+    const idx = await request(port, '/plots/index.json');
+    const served = idx.body.sets.find((s) => s.id === plot.id);
+    assert.deepEqual(served.labelFields, ['Plot_No', '__area_sqft']);
+
+    // labelFields တစ်ခုတည်း ပေးလျှင်လည်း အလုပ်လုပ်ရမည် (style/zoom မထိ)
+    const one = await patch({ labelFields: ['Plot_No'] });
+    assert.deepEqual(one.body.set.labelFields, ['Plot_No']);
+    assert.equal(one.body.set.style.fill, served.style.fill); // style မထိ
+
+    // ဖျက်လျှင် → import ချိန် ကော်လံ တစ်ခုတည်း (null)
+    const cleared = await patch({ labelFields: null });
+    assert.equal(cleared.status, 200);
+    assert.equal(cleared.body.set.labelFields, null);
+    const idx2 = await request(port, '/plots/index.json');
+    assert.equal(idx2.body.sets.find((s) => s.id === plot.id).labelFields, null);
+  });
+
+  it('style patch — QGIS ၏ rgba (alpha `1.0`) ကို ပြန်ပို့လျှင် လက်ခံရမည် (round trip)', async () => {
+    // QGIS/qgis2web က `rgba(0,255,6,1.0)` ဟု ထုတ်သည် — UI/API က ထိုတန်ဖိုးကို ပြန်ပို့ရသည်
+    // (alpha ပုံစံ `1.0` ကို regex က ငြင်းလျှင် Admin "မူလ အရောင်အတိုင်း ပြန်" လုပ်လို့ မရဘဲ 400 တက်သည်)
+    const list = await request(port, '/api/plots', { cookie: admin });
+    const plot = list.body.sets.find((s) => s.kind === 'plot');
+    const r = await request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { fill: 'rgba(0,255,6,1.0)', fillOpacity: 0.6, stroke: 'rgba(21,150,21,1.0)', weight: 1 },
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.set.style.fill, 'rgba(0,255,6,1.0)');
+    assert.equal(r.body.set.style.fillOpacity, 0.6);
+    assert.equal(r.body.set.style.stroke, 'rgba(21,150,21,1.0)');
+    // မှားသည့် alpha (`1.5`) နှင့် အခြား ပုံစံများ ကျန်ရမည်
+    const bad = (fill) => request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body: { fill },
+    });
+    assert.equal((await bad('rgba(0,255,6,1.5)')).status, 400); // alpha > 1
+    assert.equal((await bad('rgb(0,255)')).status, 400); // channel မပြည့်
+    assert.equal((await bad('rgb(0,255,6,0.5,9)')).status, 400); // channel ပို
+    assert.equal((await bad('url(#x)')).status, 400);
+  });
+
+  it('style patch — labelFields အမှား (array မဟုတ် · ပုံစံမမှန် · ၄ ခု ကျော် · ၅ ခု) → 400', async () => {
+    const list = await request(port, '/api/plots', { cookie: admin });
+    const plot = list.body.sets.find((s) => s.kind === 'plot');
+    const patch = (body) => request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body,
+    });
+    assert.equal((await patch({ labelFields: 'Plot_No' })).status, 400);
+    assert.equal((await patch({ labelFields: ['<img src=x onerror=alert(1)>'] })).status, 400);
+    assert.equal((await patch({ labelFields: ['a', 'b', 'c', 'd', 'e'] })).status, 400);
+    assert.equal((await patch({ labelField: '<b>Ward</b>' })).status, 400);
+    // အထက်က အမှား အားလုံး ပြီးလျှင်လည်း layer သည် မူလအတိုင်း ရှိရမည်
+    const after = (await request(port, '/api/plots', { cookie: admin })).body.sets.find((s) => s.id === plot.id);
+    assert.equal(after.labelFields, null);
+  });
+});

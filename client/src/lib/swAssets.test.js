@@ -56,7 +56,7 @@ describe('isStaleAssetBucket', () => {
   });
 
   it('ignores non-asset caches (icons cache etc.)', () => {
-    expect(isStaleAssetBucket('re-app-v5', 're-assets-newhash')).toBe(false);
+    expect(isStaleAssetBucket('re-app-v6', 're-assets-newhash')).toBe(false);
     expect(isStaleAssetBucket('other-cache', 're-assets-newhash')).toBe(false);
   });
 });
@@ -64,12 +64,16 @@ describe('isStaleAssetBucket', () => {
 describe('sw.js keep-in-sync', () => {
   const sw = readFileSync(swPath, 'utf8');
 
-  it('sw.js exists and is the v5 hardened build', () => {
-    expect(sw).toContain('service worker v5');
-    expect(sw).toContain('re-app-v5');
+  it('sw.js exists and is the v6 hardened build', () => {
+    expect(sw).toContain('service worker v6');
+    expect(sw).toContain('re-app-v6');
     // network-only navigation: HTML must never be served from cache
     expect(sw).toContain("request.mode === 'navigate'");
     expect(sw).toContain('OFFLINE_HTML');
+  });
+
+  it('/plots (QGIS layer) ကို SW cache မလုပ်ရ — Admin ချိန်ညှိချက် ချက်ချင်း ရောက်ရန်', () => {
+    expect(sw).toContain("p.startsWith('/plots')");
   });
 
   it('ASSET_PREFIX constant matches swAssets.js', () => {

@@ -325,9 +325,55 @@ npm run props:repair -- --restore=data/props-repair-backup-<ts>.json   # ပြ�
 
 ### ၅.၆ QGIS အကွက် → App မြေပုံပေါ်တွင် ပြခြင်း (qgis2web export)
 
-QGIS တွင် ဆွဲထားသည့် အကွက်များကို **qgis2web** plugin ဖြင့် export (`index.html` + `layers/<name>.js`) → ဖိုင် `index.html` ကို browser တွင် ဖွင့်ရုံဖြင့် ကြည့်နိုင်သည် (server မလိုပါ)။
+QGIS တွင် ဆွဲထားသည့် အကွက်များကို **qgis2web** plugin ဖြင့် export (`index.html` + layer data) → ဖိုင် `index.html` ကို browser တွင် ဖွင့်ရုံဖြင့် ကြည့်နိုင်သည် (server မလိုပါ)။
 
-#### (က) လွယ်ဆုံး — အကွက်နေရာများကို App မြေပုံပေါ်တွင် ပြရန် (DB မလိုပါ)
+qgis2web တွင် renderer **နှစ်မျိုး** ရွေးနိုင်ပြီး ဖိုဒါ ဖွဲ့စည်းပုံ ကွာသည် — **နှစ်မျိုးလုံးကို App က ဖတ်နိုင်သည်**:
+
+| renderer | data | style · label · zoom |
+|---|---|---|
+| **OpenLayers** (မူလ) | `layers/<name>.js` | `styles/<name>_style.js` + `layers/layers.js` |
+| **Leaflet** | `data/<name>.js` | **`index.html` ထဲသာ** (`styles/`·`layers/` ဖိုဒါ လုံးဝ မရှိ) — `function style_X_0()` · `layer_X.eachLayer(…)` · `map.getZoom()` · label ဘောင် (halo) သည် `css/qgis2web.css` ထဲ (ထိုဖိုင် တစ်ဖိုင်သာ ဖတ်သည်) |
+
+export ဖိုဒါ အတွင်းရှိ အခြား `.js` (leaflet · labelgun · labels · rbush · Leaflet.VectorGrid … vendored library) များကို **တိတ်ဆိတ်စွာ ကျော်**သည် — layer data မဟုတ်သဖြင့် "ဖော်မတ် မမှန်/ဖတ်၍ မရပါ" သတိပေးချက် လုံးဝ မထုတ်တော့ပါ။
+zip တင်၍ဖြစ်စေ · ဖိုဒါ တိုက်ရိုက် ရွေး၍ဖြစ်စေ **နှစ်နည်းလုံးတွင်** ထို filter တူတူ အလုပ်လုပ်သည် (client အဟောင်း/cache ရှိသည့် browser တစ်ခုက export ဖိုဒါ တစ်ခုလုံး ပို့လာလျှင်လည်း server က ချန်လှပ်သည်) — `server/test/plots-api.test.js` တွင် ထို အခြေအနေကို ကာထားသည် (၂၀၂၆-၀၉-၂၄ တွင် ပြင်)။
+
+Leaflet export အတွက် QGIS ကိန်းများ အတိအကျ ယူသည် — `fillColor`/`color`/`weight` · label ကော်လံ · label အရောင်/ဖောင့် (**`font-size: 10pt` → 13.3px** ပြောင်း) · halo (`css/qgis2web.css`) · zoom အပိုင်းအခြား · အကွက်နံပါတ်ကို **polygon အတွင်းအမှတ် (interior point)** တွင် ချထားသဖြင့် အကွက် အလယ်တည့်တည့် ပေါ်သည် (Leaflet ၏ bbox-center မဟုတ်)။
+
+**🎨 တင်ပြီးနောက် ချိန်ညှိရန် (2026-09-24) — QGIS ပြန် export မလိုတော့ပါ:** Admin → မြေပုံ → "တင်ထားသည့် QGIS layer များ" ဇယားတွင် layer တစ်ခုချင်းစီအတွက် **"ချိန်ညှိရန်"** —
+
+| ချိန်နိုင်သည့် အချက် | အသေးစိတ် |
+|---|---|
+| **fill အရောင် + ဖျော့မှု** | QGIS က fill ကို အပြည့် (`rgba(…,1.0)`) ထားတတ်သဖြင့် ဂြိုဟ်တု မြေပုံ မမြင်ရ — ဖျော့မှု 0–100% slider ဖြင့် ချိန်သည် (hex fill ဖြစ်လျှင် `fillOpacity` ဖြင့် ဖျော့သည် · QGIS ၏ `rgba` alpha ကို ကနဦး တန်ဖိုးအဖြစ် ဖတ်သည် — မခွဲလျှင် ကော်လံ တစ်ခုတည်း ချိန်ရုံဖြင့် ဖျော့မှု ပျောက်မည်) |
+| **နယ်နိမိတ်** | stroke အရောင် + အထူ (0.5–8) |
+| **🖌 အဖြည့် ပုံစံ (Fill style)** | QGIS ၏ `Solid` · `No Brush` · `Horizontal` · `Vertical` · `Cross` · `BDiagonal` · `FDiagonal` · `Diagonal X` · `Dense 1–7` (၁၅ မျိုး)။ qgis2web က pattern ကို မထုတ်သဖြင့် **app ကိုယ်တိုင် ဆွဲသည်** — `lib/plotPatterns.js` က offscreen canvas ပေါ်တွင် tile ဆွဲ၍ `createPattern` ဖြင့် ပုံစံ အဖြစ် ပြောင်းပြီး Leaflet canvas renderer ၏ `fillColor` အဖြစ် ပေးသည် (SVG/jsdom ကဲ့သို့ မရလျှင် အရောင် တစ်မျိုးတည်း ပြန်ကျ · app မကျ) · `No Brush` = အဖြည့် လုံးဝ မပြ · key စာရင်းကို server (`lib/plotPatterns.js`) နှင့် `constantsSync.test.js` က ညီအောင် ကာ |
+| **နံပါတ် (label) ကော်လံ** | layer ၏ **တကယ့် ကော်လံ များ** (`Plot_No` · `Ward` …) ကို checkbox ဖြင့် ရွေး — တစ်ခုချင်းသော် ၄ ခုအထိ၊ `' · '` ဖြင့် ဆက်ပြသည်။ QGIS export ထဲ "အကျယ်/Size" ကော်လံ မပါလျှင် **အကျယ် (စတုရန်းပေ/မီတာ/ဧက)** ကို **polygon မှ client ကိုယ်တိုင် တွက်၍** ပြနိုင်သည် (`__area_sqft` … အတုအယောက် key · server က လက်ခံ) |
+| **နံပါတ် အရောင်/အရွယ်** | QGIS ၏ label color/font — အရွယ်ကို ၈–၆၄px |
+| **zoom အပိုင်းအခြား** | မည်သည့် zoom တွင် layer ပေါ်မည် (min/max · ဗလာ = အကန့်အသတ်မရှိ) |
+| **သိမ်းခြင်း** | `PATCH /api/plots/:id/style` (perm `properties.import`) — geojson/hash မထိသဖြင့် browser cache မပျက် · **ဖွင့်ထားသူများ ၁ မိနစ်အတွင်း အလိုအလျောက် ပြောင်း** |
+| **export အသစ် ပြန်တင်လျှင်** | ထို layer ၏ ချိန်ညှိချက်/label ကော်လံ ရွေးချယ်မှုကို QGIS အတိုင်း ပြန်ချိန်သည် (export သည် source of truth) |
+| **🎨 အုပ်စု တစ်ပြိုင်နက်** | "အားလုံးကို တစ်နေရာတည်းမှ ချိန်ညှိရန်" ကတ် — **layer အားလုံး / အကွက် layer များ / ရပ်ကွက် layer များ** ကို တစ်ကြိမ်တည်း အရောင် · အဖြည့် ပုံစံ · ဖျော့မှု · stroke · နံပါတ် · halo ချိန်သည် (`PATCH /api/plots/style` · ကော်လံ တစ်ခုချင်း၏ "ထိ" checkbox မထားလျှင် ထို အချက် မပြောင်း)။ ⚠️ `zoom` (အကွက် z17+ · ရပ်ကွက် z3–16) နှင့် `labelFields` ကို **မထိ** — ၎င်းတို့သည် layer တစ်ခုချင်း၏ သဘောသဘာဝ။ validation သည် `lib/plotStylePatch.js` တစ်နေရာတည်းမှ ဖြစ်သဖြင့် layer တစ်ခုချင်း ချိန်သည့် route နှင့် တိတိကျကျ တူသည် |
+
+#### (က) လွယ်ဆုံး — အကွက်နေရာများကို App မြေပုံပေါ်တွင် ပြရန်
+
+**⭐ Admin upload (2026-09-23 — production တွင်ပါ အလုပ်လုပ်သည် · CLI/deploy မလို):**
+
+```
+QGIS → Export → Export to web map (qgis2web) ထုတ်
+→ export ဖိုဒါကို zip လုပ် (ညာဖက်ကလစ် → Send to → Compressed folder)
+→ App → Admin → မြေပုံ → "QGIS တင်သွင်းရန်" → zip တင် → preview စစ် → "မြေပုံပေါ် သွင်းမည်"
+```
+
+| အချက် | အသေးစိတ် |
+|---|---|
+| **လိုအပ်သည့် ဖိုင်** | OpenLayers — `layers/<name>.js` + `layers/layers.js` + `styles/<name>_style.js` · Leaflet — `data/<name>.js` + `index.html` (QGIS က ထုတ်ပေးပြီးသား) — `images/`·webfont/vendored `js/` များ မလို (zip ထဲ ပါလာလျှင်လည်း ကျော်သည်) |
+| **ဖိုဒါ တိုက်ရိုက်** | zip မလုပ်ဘဲ "QGIS export ဖိုဒါ ရွေးရန်" ဖြင့်လည်း ရ (browser က folder upload ခွင့်တောင်းသည်) |
+| **သိမ်းရာ** | server DB `plot_layers` ဇယား (migration 025 · label ကော်လံ ရွေးချယ်မှုက 026) — ဆာဗာ restart လည် မပျောက် |
+| **ကျွေးသည့် route** | `GET /plots/index.json` + `/plots/<id>.geojson` — **DB တွင် ရှိလျှင် ဦးစားပေး** · မရှိလျှင် build-time bundle ဆက်ကျွေး (backward compatible) |
+| **🔄 Auto-update** | Admin တင်ပြီး/ချိန်ညှိပြီးလျှင် မြေပုံ ဖွင့်ထားသော စာမျက်နှာများက **၆၀ စက္ကန့်အတွင်း အလိုအလျောက် ပြန်ဆွဲသည်** (refresh မလုပ်ရ — PlotsLayer က index fingerprint တွင် အရောင် · ဖျော့မှု · label ကော်လံ · zoom များကိုပါ ထည့်စစ်၍ layer များကို ပြန်ဆွဲသည်) · ခလုတ် ပြန်နှိပ်လျှင်လည်း ချက်ချင်း အသစ် ဆွဲသည် |
+| **ခွင့်ပြုချက်** | `properties.import` ရှိသူ (admin) · server ကလည်း ထို perm ဖြင့် ကာထား · zip ≤ 25MB · feature ≤ 100k/layer |
+| **စမ်းသပ်ချက်** | `server/test/qgis-export.test.js` (၄၃ — OL + Leaflet format · `font-size: pt→px` · halo (index.html + css) · label ကော်လံ ရွေးခြင်း · vendored js တိတ်ဆိတ်မှု · zoom/resolution) · `server/test/plots-api.test.js` (၂၀ — upload/delete/auth · 🖌 fillStyle patch · 🎨 bulk (`scope`/`ids`) · `/plots/search` · Leaflet zip end-to-end · vendored js အားလုံး ပါလာလျှင်လည်း သတိပေးချက် ၀ · `labelFields` patch နှင့် ကော်လံ စာရင်း) · `client/src/components/PlotsLayer.test.jsx` (၁၇ — auto-update · **QGIS zoom အလိုအလျောက် ပေါ်/ပျောက် (auto)** · label စာသား · 🖌 အဖြည့် ပုံစံ အပါ) · `client/src/components/QgisImportPanel.test.jsx` (၁၁ — label ကော်လံ · 🎨 အုပ်စု ချိန်ညှိမှု `buildBulkBody` + UI → `PATCH /api/plots/style`) · `client/src/lib/plotPatterns.test.js` (၁၄ — QGIS Fill style ၁၅ မျိုး · tile ဆွဲမှု · canvas မရလျှင် အရောင် ပြန်ကျ) |
+
+**CLI နည်း (programmer သုံးရန် — dev စက်တွင်သာ အလွယ်):**
 
 ```
 cd client
@@ -341,10 +387,10 @@ npm run plots:import -- --remove=dagon           # ဖျက်
 | အချက် | အသေးစိတ် |
 |---|---|
 | **ထွက်ရှိသည့် ဖိုင်** | `client/public/plots/<id>.geojson` + `index.json` — layer တစ်ခုချင်း၏ **QGIS style** (fill/stroke အရောင် · weight · label font/အရောင်/halo · offset) · label field · **zoom အပိုင်းအခြား** · content hash တို့ ပါသည် |
-| **မြေပုံပေါ်တွင် (QGIS အတိုင်း)** | Admin → မြေပုံ · Website → မြေပုံ — ညာဘက်အောက် **"အကွက်"** ခလုတ် → ဖွင့်/ပိတ်။ QGIS web map နှင့် တူညီစွာ — ① **အရောင်** (fill + stroke မူရင်း) ② **label** (`Plot_No` = အကွက်နံပါတ် · `Ward` = ရပ်ကွက်) အမြဲ မြင်ရ + halo ③ **zoom အပိုင်းအခြား** (QGIS `min/maxResolution` မှ ပြောင်း — ဥပမာ အကွက် grid က zoom ≥ 17 · ရပ်ကွက်နယ်နိမိတ်က zoom ≤ 16) ④ အကွက်ပေါ် click → popup (အကွက်အမှတ် + ရပ်ကွက်) ⑤ legend တွင် အရောင် အတိုက်အခံ |
+| **မြေပုံပေါ်တွင် (QGIS အတိုင်း)** | Admin → မြေပုံ · Website → မြေပုံ — **zoom ရောက်သည်နှင့် အလိုအလျောက် ပေါ်/ပျောက်** (QGIS layer scale visibility ကဲ့သို့ — ခလုတ် မနှိပ်ရ; ဒေတာ နေရာ မြင်ကွင်းထဲ ရောက်မှ ဖိုင်ဆွဲသည်) · ညာဘက်အောက် **"အကွက်"** ခလုတ်ဖြင့် လက်ဖြင့် ဖွင့်/ပိတ်လည် ရ (နှိပ်ပြီးလျှင် လူ၏ ဆုံးဖြတ်ချက်သာ အတည်) · `auto={false}` prop ဖြင့် အလိုအလျောက် ပိတ်နိုင်။ QGIS web map နှင့် တူညီစွာ — ① **အရောင်** (fill + stroke မူရင်း) ② **label** (`Plot_No` = အကွက်နံပါတ် · `Ward` = ရပ်ကွက်) အမြဲ မြင်ရ + halo ③ **zoom အပိုင်းအခြား** (QGIS `min/maxResolution` မှ ပြောင်း — ဥပမာ အကွက် grid က zoom ≥ 17 · ရပ်ကွက်နယ်နိမိတ်က zoom ≤ 16) ④ အကွက်ပေါ် click → popup (အကွက်အမှတ် + ရပ်ကွက်) ⑤ legend တွင် အရောင် အတိုက်အခံ |
 | **မသွင်းရသေးလျှင်** | ခလုတ် **လုံးဝ မပေါ်** (မြေပုံ UI မပျက်) · `index.json` format မှား/geojson မရလျှင် ချက်ချင်း ပြန်ပိတ် + သတိပေး |
-| **stale cache (ဖြစ်ခဲ့သည်)** | static server က data ဖိုင်များကို ၇ ရက် cache ပေးထားသဖြင့် ပြန်သွင်းပြီးလျှင်လည်း browser က အဟောင်း အကွက် ဆက်ပြခဲ့သည် ⇒ ① geojson URL တွင် `?v=<content hash>` ② `index.json` ကို `cache: 'no-cache'` ဖြင့် ဆဲါ ③ server က `/plots/` ဖိုင်များကို `no-cache` (`static-cache-policy.test.js` က ကာ) |
-| **ကာထားသည်** | `src/lib/plots.test.js` (၃၁) · `src/components/PlotsLayer.test.jsx` (၆) · `server/test/static-cache-policy.test.js` (`/plots` no-cache) |
+| **stale cache (၂ ကြိမ် ဖြစ်ခဲ့သည်)** | ① static server က data ဖိုင်များကို ၇ ရက် cache ပေးထားသဖြင့် ပြန်သွင်းပြီးလျှင်လည်း browser က အဟောင်း အကွက် ဆက်ပြခဲ့သည် ⇒ geojson URL တွင် `?v=<content hash>` + `index.json` ကို `cache: 'no-cache'` + server က `/plots/` ကို no-cache (`static-cache-policy.test.js` က ကာ)။ ② (2026-09-24) **service worker** က `/plots` အပါ GET အားလုံးကို stale-while-revalidate ဖြင့် cache လုပ်သဖြင့် — Admin ချိန်ညှိချက် ပြီးနောက် စာမျက်နှာ ပထမဆုံး ဖွင့်ချက်တွင် **အဟောင်း အရောင်/နံပါတ်** ပြခဲ့သည် (server ၏ no-cache ကို SW cache က လွှမ်းမိုးသည်) ⇒ `sw.js v6` မှ `/plots` ဖိုင်များကို cache မလုပ်တော့ (guard — `static-cache-policy.test.js` + `swAssets.test.js`)။ |
+| **ကာထားသည်** | `src/lib/plots.test.js` (၇၆ — label ကော်လံ ရွေးချယ်မှု · ဧရိယာ တွက်ချက် · fingerprint · `autoShowAtView` အပါ) · `src/components/PlotsLayer.test.jsx` (၁၆) · `server/test/static-cache-policy.test.js` (`/plots` no-cache) |
 | **deploy** | `client/public/` သည် `vite build` တွင် `dist/plots/` သို့ အလိုအလျောက် ကူး ⇒ **`plots:import` ပြီးတိုင်း `npm run build` ပြန် run ရမည်** (မဟုတ်လျှင် dist ထဲ အဟောင်း data ဆက်ပါနေမည်) |
 | **အမျိုးအစား ခွဲခြားမှု** | plot နံပါတ် ကော်လံ (`Plot_No`/`Lot`/`Plot`) ပါသော layer = **plot** (ခလုတ်၏ အရေအတွက်/ခလုတ် စာသား) · မပါသော layer (ဥပမာ `Wards`) = **area** — ချန်လှပ်ခြင်း မဟုတ်တော့ဘဲ နယ်နိမိတ်အဖြစ် QGIS အရောင်/label ဖြင့် ပြသည် |
 
@@ -370,6 +416,36 @@ npm run qgis:plots -- inspect --src=C:/path/to/export             # export folde
 | **လုံခြုံရေး** | default dry-run · `--apply` ဖြင့်သာ ရေး · `--overwrite` မပေးလျှင် polygon ရှိပြီးသား row ကို မထိ · backup `data/qgis-plot-apply-<ts>.json` → `--restore=` |
 
 ⚠️ **ဧရိယာ bug (2026-09-23)** — `area.js` သည် x/y လွဲ၍ တွက်ခဲ့သဖြင့် `polygon_area_acres/sqft/sqm` **~၉ ဆ သေး** ခဲ့သည် (မြေပုံ popup က client turf ဖြစ်၍ မှန် — စာရင်း/MarketWatch/PDF က မှား)။ ပြင်ပြီး — `test/area.test.js` ဖြင့် ကာ။ **ဟောင်း row များ ပြန်တွက်ရန်** `cd server && npm run polygon:areas` (dry-run) → `-- --apply` (backup/restore ရှိ)။
+
+### ၅.၇ မြေပုံ ရှာဖွေရေး box (`MapSearchBox`) — ဖုန်း layout + CSP (2026-09-24)
+
+မြေပုံပေါ်ရှိ နေရာရှာ box (`components/MapSearchBox.jsx`) ၏ ဖြစ်ခဲ့သည့် ပြဿနာ ၂ ခု —
+
+| ပြဿနာ | အကြောင်းရင်း | ဖြေရှင်းချက် |
+|---|---|---|
+| **ဖုန်းပေါ်တွင် box အလွန်ကျယ်၍ ရိုက်လို့မရ** | `width: min(320px, 100% - 24px)` — မြေပုံ ၃၄၄px တွင် box ၃၂၀px ဖြစ်၍ ညာဘက်အပေါင်ထောင့် ခလုတ်များ (မြေပုံ/ဂြိုဟ်တု · fullscreen) အောက် ရောက်ပြီး ထိုခလုတ်များက box ကို ဖုံး | `@media (max-width: 900px)` တွင် ဘယ်ဘက်ကပ် + `width: min(320px, 100% - 150px)` (ညာဘက်ခလုတ်များအတွက် နေရာ ချန်) · ၉၀၀px အထက် အလယ်တည့်တည့် အတိုင်း |
+| **ဂဏန်း (အိမ်အမှတ်/အကွက်အမှတ်) ရှာလျှင် ရလဒ် မပေါ်** | Overpass mirror ၃ ခုထဲက primary (`overpass-api.de`) သာ CSP `connect-src` တွင်ပါ — mirror နှစ်ခုကို browser က CSP ဖြင့် ဖြတ်သဖြင့် (production တွင်) အမြဲ ကျ | CSP တွင် mirror ၃ ခုလုံး ထည့် · mirror များကို **တစ်ပြိုင်နက်** ခေါ် (`Promise.any` — အမြန်ဆုံး အောင်သည့်က ယူ; အရင် ၈ စက္ကန့် × ၃ အစဉ်လိုက်) · `csp-geocoder.test.js` ဖြင့် ကာ |
+
+* ဖုန်း/ကျဉ်း layout — `styles/map.css` (`@media (max-width: 900px)` ၏ `.map-search` + `.map-ward-filter-chip`)
+* စမ်းသပ်ချက် — `components/MapSearchBox.test.jsx` (mirror fallback · mirror အားလုံးကျလျှင် သတိပေးချက် · Nominatim) · `server/test/csp-geocoder.test.js` (source တိုက်စစ်)
+
+### ၅.၈ မြေပုံ ရှာစကွင်း — QGIS layer ဒေတာ (Ward · Plot_No) ရှာဖွေမှု
+
+ရှာစကွင်းသည် OSM (နေရာအမည် · လမ်း · အိမ်အမှတ်) အပြင် **မြေပုံ ကိုယ်တိုင်၏ ဒေတာ** — Admin တင်ထားသည့်
+QGIS layer ထဲက အကွက် နံပါတ် (`Plot_No`) · ရပ်ကွက် (`Ward`) စသည့် property မည်သည့် တန်ဖိုးမဆို — ကို ပါ ရှာသည်။
+
+* **Server** — `GET /plots/search?q=…&limit=` (`routes/plots.js` → `lib/plotSearch.js`)။
+  layer များကို `packLayer` ဖြင့် ပေါ့ပါးသည့် အညွှန်း အဖြစ် ၃၀ စက္ကန့် cache လုပ်ထားသည် (layer မဖွင့်ထားလည် ရ)။
+  DB ဗလာလျှင် build-time bundle (`client/public/plots/`) မှ ဖတ်သည် — `index.json` ကျွေးသည့် ယုတ္တိ အတိုင်း။
+* **တန်ဖိုး နှိုင်းယှဉ်မှု** — မြန်မာဂဏန်း ↔ အာရပ် (`၃၉၅` = `395`) · စာလုံးအကြီး/အသေး · ပိုလျှံ ကွက်လပ်။
+  `fid` မပါ · `lot` မိတ္တူ (Plot_No ရှိလျှင်) မထပ်။
+* **အုပ်စုဖွဲ့မှု** — တူညီသည့် တန်ဖိုး (ဥပမာ ရပ်ကွက် တစ်ခုထဲက အကွက် ၃၀၀) ကို အုပ်စု တစ်ခုတည်း ပြ၍
+  `count` + ပေါင်းစပ် bbox + ring များ ပြန်သည် → ရွေးလျှင် ထို အကွက်(များ)ကို dashed ဘောင်ခတ်၍
+  QGIS ၏ zoom အပိုင်းအခြား (`minZoom…maxZoom`) အတွင်းသို့ ချဲ့သည်။
+* **အမြန် ပေါ်မှု** — မြေပုံ ဒေတာ (local) နှင့် OSM ကို တစ်ပြိုင်နက် ခေါ်ပြီး local ရလဒ်သည် ချက်ချင်း ပေါ်သည်
+  (OSM ၏ ၉–၁၂ စက္ကန့် timeout ကို စောင့်နေစရာ မလို) · seq guard ဖြင့် ရလဒ် အဟောင်း မလွှမ်းစေရ။
+* **စမ်းသပ်ချက်** — `server/test/plot-search.test.js` (pure) · `server/test/plots-api.test.js` (`/plots/search` API) ·
+  `client/src/components/MapSearchBox.test.jsx` (🗺 ရလဒ် ပြ + ရွေးလျှင် ချဲ့မှု)
 
 ---
 
@@ -414,7 +490,7 @@ git push origin master
 | Server (အားလုံး) | `cd server && npm test` | **442 tests / 86 suite** (postgres လိုသည်) | DB · API · guard အားလုံး |
 | Client unit/UI | `cd client && npm test` | **349 tests / 51 ဖိုင်** | component + CSS placement + parity + guard (`constantsSync` — client↔server ကိန်း · `deployFreshness` — build output ထဲ fix ရောက်မှု · `swAssets` — SW bucket) |
 | Server API/security | `cd server && npm test` | **384 tests / ၇၀ suite** | Auth · Permission · CRUD · Upload magic-byte · CSRF · Excel · Backup · Views · Knowledge · env-override · broadcast |
-| Server guards (အမြန်) | `cd server && npm run test:guards` | 90 tests | `wiring-sync` (dead module/mount) · `api-sync` (404 drift) · `logo-resolve` · `import-money` · `property-price-repair` · `static-cache-policy` (immutable/no-cache/SW) · `area` (ဧရိယာ formula) · `qgis-plots` (QGIS → polygon) |
+| Server guards (အမြန်) | `cd server && npm run test:guards` | 137 tests | `wiring-sync` (dead module/mount) · `api-sync` (404 drift) · `logo-resolve` · `import-money` · `property-price-repair` · `static-cache-policy` (immutable/no-cache/SW) · `area` (ဧရိယာ formula) · `qgis-plots` (QGIS → polygon) · `qgis-export` (qgis2web parser — OL + Leaflet) · `csp-geocoder` (CSP ↔ ရှာဖွေရေး host) |
 | Help coverage | `cd client && npx vitest run src/lib/helpCoverage.test.js` | 7 tests | admin လမ်းကြောင်း တိုင်း Help အပိုင်း ရှိရမည် · client `HELP_SECTIONS` ↔ server `CHAPTERS` key တူရမည် |
 | Browser a11y | `cd server && npm run test:a11y` | Playwright | public page accessibility |
 | Lighthouse | `npm run lh:mobile` / `lh:desktop` / `lh:ci` | — | perf/SEO — `lh:ci` သည် **public + admin (`/app/**`) · desktop + mobile** ကို စစ်သည် |

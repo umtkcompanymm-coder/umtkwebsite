@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -8,11 +8,10 @@ import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import ChatButtons from '../../components/ChatButtons.jsx';
 import PropertySocialLinks from '../../components/PropertySocialLinks.jsx';
 import SocialContentModal from '../../components/SocialContentModal.jsx';
-import { PageSkeleton } from '../../components/Skeleton.jsx';
+import { PageSkeleton, SkMap } from '../../components/Skeleton.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import Modal from '../../components/Modal.jsx';
 import MediaUploader from '../../components/MediaUploader.jsx';
-import MapDrawer from '../../components/MapDrawer.jsx';
 import { TYPE_LABELS, STATUS_LABELS, PURPOSE_LABELS, UNIT_LABELS, areaText, priceText, fmtNum, perSqftText, CLIENT_TYPE_LABELS, docMeta } from '../../components/Labels.jsx';
 import { fmtDate, fmtDateTime, timeAgo, toYmd } from '../../api.js';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
@@ -26,6 +25,10 @@ import {
 } from '../../components/Icons.jsx';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import TableMoreHint from '../../components/TableMoreHint.jsx';
+
+// 🗺 မြေပုံသည် 'မြေပုံ' tab ထဲမှသာ လိုအပ်သည် — static import ဖြစ်နေလျှင် leaflet-draw + turf ပါသော
+// MapDrawer chunk သည် စာမျက်နှာ ဖွင့်ချိန်တွင် (tab မနှိပ်သေးသည့်တိုင်) ဆွဲနေမည်။ lazy ဖြစ်၍ tab နှိပ်ချိန်မှ ဆွဲသည်။
+const MapDrawer = lazy(() => import('../../components/MapDrawer.jsx'));
 
 const fileUrl = (m) => m?.url || (m?.kind && m?.filename ? `/uploads/${m.kind}/${m.filename}` : '');
 
@@ -515,7 +518,9 @@ export default function PropertyDetail() {
 
       {tab === 'map' && (
         <div style={{ position: 'relative' }}>
-          <MapDrawer polygon={p.polygon} latlng={p.latitude && p.longitude ? [Number(p.latitude), Number(p.longitude)] : null} readOnly height={520} showToolbar={false} searchable={false} priceText={priceText(p)} />
+          <Suspense fallback={<SkMap h={520} />}>
+            <MapDrawer polygon={p.polygon} latlng={p.latitude && p.longitude ? [Number(p.latitude), Number(p.longitude)] : null} readOnly height={520} showToolbar={false} searchable={false} priceText={priceText(p)} />
+          </Suspense>
           {!(p.polygon || (p.latitude && p.longitude)) && (
             <div className="map-empty-hint">
               <div className="bold">{t('🗺️ ဤအိမ်ခြံမြေအတွက် မြေပုံဒေတာ မထည့်ရသေးပါ')}</div>

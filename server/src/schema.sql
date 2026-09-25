@@ -460,9 +460,21 @@ CREATE TABLE IF NOT EXISTS inquiries (
   message TEXT DEFAULT '',
   status TEXT NOT NULL DEFAULT 'new',        -- new | contacted | closed
   routed_to TEXT NOT NULL DEFAULT 'company', -- 'company' (UMTK မှတဆင့်) | 'agent' (portal agent inbox) — inquiry ဖန်တီးချိန်တွင် ပိုင်ရှင်၏ plan ပေါ်မူတည်၍ သတ်မှတ်
+  assigned_to INTEGER REFERENCES users(id) ON DELETE SET NULL,  -- 027 — တာဝန်ယူဖြေရှင်းမည့် Staff/Admin (ဝန်ထမ်း ခွဲဝေခြင်း)
+  assigned_at TIMESTAMPTZ,                   -- 027 — ခွဲဝေချိန် (🔔 အသိပေးချက် အစီအစဉ်ကွက် · unassign လျှင် ရှင်း)
+  assigned_by INTEGER REFERENCES users(id) ON DELETE SET NULL, -- 028 — ခွဲဝေပေးလိုက်သူ (Admin/Manager)
+  accepted_at TIMESTAMPTZ,                   -- 028 — တာဝန်ခံ ကိုယ်တိုင် “လက်ခံပြီး” အတည်ပြုချိန် (NULL = မလက်ခံရသေး)
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_inquiries_created ON inquiries (created_at DESC);
+-- 027 — တာဝန်ခံအလိုက် စစ်ထုတ်/စာရင်းယူရန် (assigned_to · NULL = မခွဲရသေး)
+ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS assigned_to INTEGER REFERENCES users(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_inquiries_assigned ON inquiries (assigned_to, status);
+ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS assigned_at TIMESTAMPTZ;
+-- 028 — ခွဲပေးသူ + လက်ခံအတည်ပြုချက် (မလက်ခံရသေးသူများကို ရှာရန် index ပါ)
+ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS assigned_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS accepted_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_inquiries_accepted ON inquiries (assigned_to, accepted_at);
 -- idempotent for databases created before this column existed
 ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL;
 -- Track C1 — inquiry history: logged-in customer မှ ပို့သော မေးမြန်းချက်ကို user နှင့် ချိတ် (/account တွင် ပြန်ကြည့်နိုင်)
@@ -844,3 +856,49 @@ ALTER TABLE settings ADD COLUMN IF NOT EXISTS i18n JSONB NOT NULL DEFAULT '{}'::
 -- မူရင်း region/township/ward ကော်လံများ မထိ — ဘာသာပြန် = i18n JSONB
 -- (server/src/lib/i18n.js — TRANSLATABLE.locations · migration 023_locations_i18n)
 ALTER TABLE locations ADD COLUMN IF NOT EXISTS i18n JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+-- ============================================================
+-- 025 — QGIS မြေပုံ layer များ (Admin upload → App မြေပုံ)
+-- (migration 025_plot_layers — အသေးစိတ် ရှင်းလင်းချက်ကို migration up.sql တွင်)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS plot_layers (
+  id            SERIAL PRIMARY KEY,
+  set_id        TEXT NOT NULL UNIQUE,
+  kind          TEXT NOT NULL DEFAULT 'plot',
+  label         TEXT NOT NULL DEFAULT '',
+  label_field   TEXT,
+  sample_label  TEXT NOT NULL DEFAULT '',
+  min_zoom      INTEGER,
+  max_zoom      INTEGER,
+  visible       BOOLEAN NOT NULL DEFAULT TRUE,
+  style         JSONB NOT NULL DEFAULT '{}'::jsonb,
+  bbox          JSONB,
+  feature_count INTEGER NOT NULL DEFAULT 0,
+  content_hash  TEXT NOT NULL DEFAULT '',
+  source        JSONB NOT NULL DEFAULT '{}'::jsonb,
+  geojson       JSONB NOT NULL,
+  -- label တွင် ပြမည့် ကော်လံ စာရင်း (migration 026 — အစီအစဉ်လိုက် · '{}'·NULL = label_field တစ်ခုတည်း)
+  label_fields  JSONB,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_plot_layers_kind ON plot_layers(kind);
+
+-- ============================================================
+-- 029 — 💳 Lead unlock (Free agent အကောင့်များအတွက် credit ဖြင့် ဆက်သွယ်ရန်
+--        အချက်အလက် ဖွင့်ခြင်း — Admin က credit ထည့်ပေး · agent က မေးမြန်းချက်
+--        (lead) တစ်ခုချင်းစီကို credit ဖြင့် ဖွင့်သည်)
+-- ============================================================
+-- credit balance — agent အကောင့်တစ်ခုချင်းစီ (Admin မှ ထည့်/ချိန်ညှိ)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS credit_balance INTEGER NOT NULL DEFAULT 0;
+-- unlock မှတ်တမ်း — inquiry တစ်ခုကို မည်သည့် agent က မည်သည့် credit ဖြင့် ဖွင့်ခဲ့သည်
+-- (UNIQUE (inquiry_id, agent_id) — နှစ်ကြိမ် ကုန်ကျခြင်း မရှိစေရ; inquiry ဖျက်လျှင် CASCADE)
+CREATE TABLE IF NOT EXISTS lead_unlocks (
+  id SERIAL PRIMARY KEY,
+  inquiry_id INTEGER NOT NULL REFERENCES inquiries(id) ON DELETE CASCADE,
+  agent_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  cost INTEGER NOT NULL DEFAULT 1,               -- ဖွင့်ချိန် ကုန်ကျသည့် credit (settings — lead_unlock_cost)
+  unlocked_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_lead_unlocks_pair ON lead_unlocks (inquiry_id, agent_id);
+CREATE INDEX IF NOT EXISTS idx_lead_unlocks_agent ON lead_unlocks (agent_id, unlocked_at DESC);

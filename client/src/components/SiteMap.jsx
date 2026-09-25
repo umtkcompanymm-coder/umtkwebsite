@@ -9,6 +9,7 @@ import MapBoundaryToggle from './MapBoundaryToggle.jsx';
 import PlotsLayer from './PlotsLayer.jsx';
 import { createGuardedMap, createBaseLayers, swapBaseLayer } from '../lib/mapLayers.js';
 import { priceText } from './Labels.jsx';
+import { IconExpand, IconShrink } from './Icons.jsx';
 import { thumbUrl } from '../api.js';
 import { getPurposeColors, purposeMarkerIcon, MapLegend, addLocateDot } from '../lib/mapMarkers.jsx';
 import { useSettings } from '../context/SettingsContext.jsx';
@@ -31,6 +32,8 @@ export default function SiteMap({ items, height = 420 }) {
   // မြင်ရအောင် ပြန်ချဲ့ရန် (filter ပြောင်းတိုင်း မြေပုံ မရွှေ့စေရန် ယခင် နယ်မြေနှင့် သာ နှိုင်းယှဉ်သည်)
   const lastWardRef = useRef(null);
   const [satellite, setSatellite] = useState(false);
+  // 🖥 မျက်နှာပြင် အပြည့် (fullscreen) — မြေပုံကို viewport တစ်ခုလုံး ဖုံးပြ၍ ကြည့်ရန် (Admin မြေပုံနှင့် တူညီ)
+  const [full, setFull] = useState(false);
   // 🔍 Lighthouse perf — မြေပုံသည် စာရင်းစာမျက်နှာ၏ အောက်ပိုင်း (below the fold) တွင် ရှိသဖြင့်
   // viewport နီးကပ်မှသာ Leaflet စတင်သည် — မလိုအပ်သော OSM tile requests (~45 ခု · 1.5MB+) ကို
   // LCP window ပြင်ပသို့ ရွှေ့ပြီး /properties performance score ကို မြှင့်သည်
@@ -76,6 +79,17 @@ export default function SiteMap({ items, height = 420 }) {
     setMapReady((n) => n + 1); // မြေပုံ အသင့်ဖြစ်ပြီ — ကလေးများ re-render ဖြစ်အောင်
     return () => { map.remove(); mapRef.current = null; markersRef.current = null; fittedRef.current = false; lastWardRef.current = null; };
   }, [inView]);
+
+  // 🖥 မျက်နှာပြင် အပြည့် ဖွင့်/ပိတ်ချိန် — စာမျက်နှာ (နောက်ခံ) scroll ပိတ် + မြေပုံ အရွယ် ပြန်တွက်
+  // (fixed overlay ဖြစ်သွားသဖြင့် container အရွယ် ပြောင်းသည် — invalidateSize မခေါ်လျှင် tile များ မပြည့်)
+  // + Esc ဖြင့် ပိတ်နိုင် (Admin မြေပုံနှင့် တူညီသော အပြုအမူ)
+  useEffect(() => {
+    document.body.style.overflow = full ? 'hidden' : '';
+    const timer = setTimeout(() => mapRef.current && mapRef.current.invalidateSize(), 60);
+    const onKey = (e) => { if (e.key === 'Escape') setFull(false); };
+    window.addEventListener('keydown', onKey);
+    return () => { clearTimeout(timer); window.removeEventListener('keydown', onKey); document.body.style.overflow = ''; };
+  }, [full]);
 
   // item / filter / ရပ်ကွက်-နယ်မြေ ပြောင်းလျှင် marker များသာ ပြန်ဆွဲသည် (မြေပုံအနေအထား မပြောင်း)
   useEffect(() => {
@@ -168,7 +182,7 @@ export default function SiteMap({ items, height = 420 }) {
     setSatellite(sat);
   };
 
-  return (      <div className={`map-box${satellite ? '' : ' map-street'}`} style={{ height, position: 'relative' }}>
+  return (      <div className={`map-box${satellite ? '' : ' map-street'}${full ? ' full' : ''}`} style={full ? undefined : { height, position: 'relative' }}>
       <div ref={containerRef} style={{ height: '100%', width: '100%' }} />
       {inView && (
         <>
@@ -181,6 +195,17 @@ export default function SiteMap({ items, height = 420 }) {
           )}
           <MapLayerToggle satellite={satellite} onChange={setLayer} />
           <MapBoundaryToggle mapRef={mapRef} />
+          {/* 🖥 မျက်နှာပြင် အပြည့် ကြည့်ရန် — မြေပုံကို viewport တစ်ခုလုံး ဖုံးပြသည် (Esc / ခလုတ်ဖြင့် ပိတ်) */}
+          <button
+            type="button"
+            className={`map-full-btn${full ? ' on' : ''}`}
+            onClick={() => setFull((f) => !f)}
+            title={full ? t('မြေပုံအပြည့် ပိတ်ရန် (Esc)') : t('မျက်နှာပြင်အပြည့် ကြည့်ရန်')}
+            aria-label={full ? t('မြေပုံအပြည့် ပိတ်ရန်') : t('မျက်နှာပြင်အပြည့် ကြည့်ရန်')}
+            aria-pressed={full}
+          >
+            {full ? <IconShrink /> : <IconExpand />}
+          </button>
           {/* QGIS မှ သွင်းထားသော အကွက် (plot) များ — မရှိလျှင် ခလုတ် မပေါ်ပါ */}
           <PlotsLayer mapRef={mapRef} />
           <MapLegend colors={colors} />

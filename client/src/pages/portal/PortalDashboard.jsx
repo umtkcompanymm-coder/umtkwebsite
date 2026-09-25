@@ -35,6 +35,8 @@ export default function PortalDashboard() {
     { label: t('စုစုပေါင်း ကြည့်ရှုမှု'), value: s.views ?? 0, icon: '👁️', to: '/portal/properties' },
     { label: t('အသစ် မေးမြန်းချက်'), value: s.new_inquiries ?? 0, icon: '📩', to: '/portal/inquiries' },
   ];
+  // 💳 Lead unlock credit — Free agent များ lead ဖွင့်ရန် (0 ဆိုလျှင်လည်း ပြ — top-up လိုကြောင်း သိရန်)
+  const hasCredit = me && (me.credit_balance ?? 0) > 0 && !me.direct_contact;
 
   return (
     <div>
@@ -52,6 +54,15 @@ export default function PortalDashboard() {
           </Link>
         ))}
       </div>
+
+      {hasCredit && (
+        <div className="chart-card mb-4" style={{ borderColor: '#10b981', background: '#ecfdf5' }}>
+          <div className="row-between">
+            <div className="card-title">🪙 {t('Credit လက်ကျန်')}: {me.credit_balance} — <Link to="/portal/inquiries">🧲 {t('Leads (unlock)')}</Link></div>
+            <span className="muted text-sm">{t('ကိုယ့်စာရင်းများပေါ်က မေးမြန်းချက်များ — unlock လုပ်မှ ဖုန်း/အီးမေးလ် ပြမည်')}</span>
+          </div>
+        </div>
+      )}
 
       {me && (
         <div className="chart-card mb-4" style={{ borderColor: 'var(--success, #16a34a)', background: 'var(--success-50, #f0fdf4)' }}>

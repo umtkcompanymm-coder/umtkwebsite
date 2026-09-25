@@ -17,6 +17,7 @@ import {
   IconWanted, IconFlag, IconDownload, IconChevronDown, IconBuilding, IconSparkle, IconUser, IconSend,
 } from './Icons.jsx';
 import { api } from '../api.js';
+import { prefetchOnIdle } from '../lib/routePrefetch.js';
 
 // ============================================================
 // Sidebar — Business Module အလိုက် စနစ်တကျ ခွဲထားသည် (ChatGPT အကြံပြုပုံစံ)
@@ -202,6 +203,12 @@ export default function AdminLayout() {
   // (mount တိုင်း လည်း သတ်မှတ် — website မှ ပြန်ဝင်လျှင် guest scope မှ user scope သို့ ပြန်ပြောင်းရန်)
   useEffect(() => { setPersonalScope(user ? String(user.id) : 'guest'); }, [user?.id]);
   useEffect(() => { setPersonalScope(user ? String(user.id) : 'guest'); }, []);
+  // ⚡ မြေပုံ ခွင့်ရှိသူဖြစ်လျှင် admin app တည်ငြိမ်ပြီးနောက် မြေပုံ chunk (leaflet + PlotsLayer) ကို
+  // ကြိုဆွဲထားသည် — sidebar တွင် "မြေပုံကြည့်ရန်" နှိပ်ချိန် (ဖုန်းတွင် hover မရှိ) ချက်ချင်း ပေါ်လာရန်
+  useEffect(() => {
+    if (!can(user?.permissions, 'map.view')) return undefined;
+    return prefetchOnIdle('/app/map', { delay: 3000 });
+  }, [user]);
   const navigate = useNavigate();
   const location = useLocation();
   const [open, setOpen] = useState(false);

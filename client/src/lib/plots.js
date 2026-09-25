@@ -86,6 +86,267 @@ export function fitLabelPx({ qgisPx, boxWidthPx, boxHeightPx, min = 10 }) {
 }
 
 /**
+ * Label ကို **ဤ zoom တွင် ပြသင့်/မသင့်** — feature (polygon) ၏ မြေပုံပေါ် အရွယ် (px) သည်
+ * နံပါတ် တစ်လုံးစာ မထည့်နိုင်လောက်အောင် သေးလျှင် `false` (= label ကို ဖျောက်ရမည်)။
+ *
+ * ⚠️ `fitLabelPx` သည် အနိမ့်ဆုံး 10px ဖြင့် ချုပ်ထားသဖြင့် zoom အဝေးတွင် feature က ၃–၉px သာ
+ *    ကျန်သော်လည်း နံပါတ်များ 10px အတိုင်း ဆက်ပေါ်နေသည် (ဥပမာ 20×30m အကွက် ၃၈၆ ကွက် —
+ *    z14 တွင် ၃၈၆ လုံး တစ်ခုပေါ်တစ်ခု ထပ်၍ မြေပုံ တစ်ခုလုံး ဖုံးသွားသည်)။ ဤ function က
+ *    "အကွက် အတွင်း အံဝင်မှသာ ပြမည်" ဆိုသည့် QGIS ၏ သဘောကို ဖြည့်ပေးသည် — zoom
+ *    ပြန်နီးလာသည်နှင့် အလိုအလျောက် ပြန်ပေါ်သည် (config ချိန်စရာ မလို)။
+ *
+ * @param {{boxWidthPx:number, boxHeightPx:number, minWidthPx?:number, minHeightPx?:number}} p
+ *   minWidthPx — ဂဏန်း ၂–၃ လုံးစာ အကျယ် (14px) · minHeightPx — စာလုံး အမြင့် (10px font + line-height = 12px)
+ * @returns {boolean} true = ပြရမည်
+ */
+export function labelFitsOnBox({ boxWidthPx, boxHeightPx, minWidthPx = 14, minHeightPx = 12 }) {
+  const w = Number(boxWidthPx);
+  const h = Number(boxHeightPx);
+  // အရွယ် မတွက်နိုင် (မြေပုံ မရ) — ပြသည် (fitLabelPx နှင့် တူညီသော သည်းခံမှု)
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return true;
+  return w >= minWidthPx && h >= minHeightPx;
+}
+
+// ---------------- label နေရာ — polygon အတွင်း ----------------
+// Leaflet က vector tooltip ကို **bbox အလယ်** မှာ ထားသည် — အနားစပ် ကွဲနေသော/
+// စပ်နေသော အကွက်များတွင် နံပါတ်က အကွက်အပြင် (လမ်းပေါ်) ရောက်သည်။
+// QGIS က label ကို polygon အတွင်းမှာသာ ထားသဖြင့် — အတွင်းသော့ (interior point)
+// ကိုယ့်ဘက်မှာ တွက်ပြီး tooltip ကို ထိုနေရာမှာ ချထားသည် (pure — test ရလွယ်)။// ⚠️ **ဒေသကို ဖြတ်၍ တွက်ရမည် (origin shift)** — မြန်မာ ကိုဩဒိနိတ်သည် lng ~96 · lat ~16
+// ဖြစ်သဖြင့် `x1*y2` ကဲ့သို့ absolute မြှောက်ကိန်းသည် ~1600 အဆင့် ဖြစ်ပြီး အကွက် (၂၀ မီတာ)
+// ၏ ဧရိယာ (~1e-8) ကို ထို ကိန်းကြီးများ၏ ချေဖျက်မှုအောက်တွင် မြုပ်သွားစေသည် → centroid
+// သည် မီတာ ဆယ်ဂဏန်း အထိ လွဲသည် (ဥပမာ အကွက် ၇၆၆ → ၁၉ မီတာ)။
+// ရှေးဦး vertex ကို origin ယူ၍ (ကိန်းသေးများဖြင့်) တွက်ပြီးမှ ပြန်ပေါင်းသည်။
+/** ring ၏ origin (ပထမဆုံး တရားဝင် vertex) — ကိန်း ချေဖျက်မှု ရှောင်ရန် */
+function ringOrigin(ring) {
+  for (const c of ring) {
+    if (Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1])) return [c[0], c[1]];
+  }
+  return [0, 0];
+}
+
+/** ring ဧရိယာ (shoelace · လက်တွေ့ တန်ဖိုး မလို — အကြီးဆုံး ring ရွေးရုံ) */
+function ringArea(ring) {
+  const [ox, oy] = ringOrigin(ring);
+  let a = 0;
+  for (let i = 0, n = ring.length; i < n; i++) {
+    const [x1, y1] = ring[i];
+    const [x2, y2] = ring[(i + 1) % n];
+    if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2)) continue;
+    a += (x1 - ox) * (y2 - oy) - (x2 - ox) * (y1 - oy);
+  }
+  return a / 2;
+}
+
+/** ring ၏ centroid ([x, y] = [lng, lat]) — concave ဖြစ်လျှင် အပြင်ရောက်နိုင်သည် */
+function ringCentroid(ring) {
+  const [ox, oy] = ringOrigin(ring);
+  let a = 0, cx = 0, cy = 0;
+  for (let i = 0, n = ring.length; i < n; i++) {
+    const [x1, y1] = ring[i];
+    const [x2, y2] = ring[(i + 1) % n];
+    if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2)) continue;
+    const ax = x1 - ox, ay = y1 - oy, bx = x2 - ox, by = y2 - oy;
+    const f = ax * by - bx * ay;
+    a += f; cx += (ax + bx) * f; cy += (ay + by) * f;
+  }
+  a /= 2;
+  if (!a) { // degenerate — ပျမ်းမျှ ယူ
+    let sx = 0, sy = 0, k = 0;
+    for (const [x, y] of ring) {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      sx += x - ox; sy += y - oy; k += 1;
+    }
+    if (!k) return [ox, oy];
+    return [ox + sx / k, oy + sy / k];
+  }
+  return [ox + cx / (6 * a), oy + cy / (6 * a)];
+}
+
+/** pt ([x, y]) သည် ring အတွင်းလား (ray casting · ring ပိတ်ထားရမည် မဟုတ်ရလည်း ရ) */
+function pointInRing(pt, ring) {
+  const [px, py] = pt;
+  let inside = false;
+  for (let i = 0, n = ring.length, j = n - 1; i < n; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** pt မှ ring အတွင်း အနီးဆုံး အနားမျဉ်းအတိုင်း အကွာအဝေး² */
+function distToRingSq(pt, ring) {
+  const [px, py] = pt;
+  let best = Infinity;
+  for (let i = 0, n = ring.length, j = n - 1; i < n; j = i++) {
+    const [x1, y1] = ring[j];
+    const [x2, y2] = ring[i];
+    const dx = x2 - x1, dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    let t = lenSq ? ((px - x1) * dx + (py - y1) * dy) / lenSq : 0;
+    t = Math.max(0, Math.min(1, t));
+    const ex = px - (x1 + t * dx), ey = py - (y1 + t * dy);
+    const d = ex * ex + ey * ey;
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/**
+ * feature geometry → polygon အတွင်း နေရာချထားရန် အမှတ် [lat, lng]။
+ *  · အကြီးဆုံး ring ၏ centroid — အတွင်းမှာ ရှိလျှင် အဲဒီအတိုင်း (အကွက် အများစုမှာ ဒီနေရာ)
+ *  · concave/multipart ဖြစ်ပြီး centroid အပြင် ရောက်နေလျှင် — grid sample ဖြင့်
+ *    နယ်နိမိတ်နှင့် အဝေးဆုံး အတွင်းအမှတ် ရွေး (QGIS ၏ pole of inaccessibility လျှော့ချပုံ)
+ *  · မရနိုင်လျှင် null — ခေါ်သည့် ဘက်က bbox-center ဆက်သုံးလို့ ရသည်
+ */
+export function labelPointOf(geometry) {
+  const g = geometry || {};
+  const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+  let rings = null, bestA = 0;
+  for (const p of polys) {
+    if (!Array.isArray(p) || !Array.isArray(p[0])) continue;
+    const a = Math.abs(ringArea(p[0]));
+    if (a > bestA) { bestA = a; rings = p; }
+  }
+  if (!rings) return null;
+  const ring = rings[0].filter((c) => Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1]));
+  if (ring.length < 3) return null;
+  const c = ringCentroid(ring);
+  if (pointInRing(c, ring)) return [c[1], c[0]];
+  // fallback — bbox grid (24×24) ထဲက အတွင်းအမှတ်များသာ — နယ်နိမိတ်မှ အဝေးဆုံး ရွေး
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const [x, y] of ring) { if (x < minX) minX = x; if (y < minY) minY = y; if (x > maxX) maxX = x; if (y > maxY) maxY = y; }
+  const N = 24;
+  let bestPt = null, bestD = -1;
+  for (let i = 1; i < N; i++) {
+    for (let j = 1; j < N; j++) {
+      const pt = [minX + ((maxX - minX) * i) / N, minY + ((maxY - minY) * j) / N];
+      if (!pointInRing(pt, ring)) continue;
+      const d = distToRingSq(pt, ring);
+      if (d > bestD) { bestD = d; bestPt = pt; }
+    }
+  }
+  return bestPt ? [bestPt[1], bestPt[0]] : null;
+}
+
+// ---------------- label တွင် ပြမည့် ကော်လံများ (Admin ရွေး) ----------------
+//  QGIS export တွင် "အကျယ်/Size" ကော်လံ မပါလျှင် Admin က ဧရိယာကို polygon မှ တွက်၍
+//  ပြနိုင်ရန် `__area_*` အတုအယောက် key များ — server ကလည်း ဤ key များကို လက်ခံသည်
+//  (route/plots.js · SIZE_FIELDS)။
+export const SIZE_KEYS = ['__area_sqft', '__area_sqm', '__area_acre'];
+const M2_PER_SQFT = 1 / 10.763910416709722;
+const M2_PER_ACRE = 4046.8564224;
+const M_PER_DEG_LAT = 110574; // WGS84 — တစ်ဒီဂရီ လတ္တီတွဒ် (မီတာ · ခန့်မှန်း)
+/** တစ်ဒီဂရီ လောင်ဂျီတွဒ် (မီတာ) — လတ္တီတွဒ်အလိုက် ကျဉ်းသွားသည် */
+const mPerDegLng = (lat) => 111320 * Math.cos((lat * Math.PI) / 180);
+
+/** ကော်လံ နာမည်သည် အကွက် နံပါတ် လား (Plot_No · lot · ကွက်) — normalizeLot သုံးရန် */
+export const isPlotKey = (k) => /plot|lot|ကွက်/i.test(String(k || ''));
+
+/**
+ * polygon ဧရိယာ (စတုရန်းမီတာ) — အကြီးဆုံး ring ကို ဒေသခံ မီတာ ကိုဩဒိနိတ်သို့ ပြောင်းမှ တွက်သည်။
+ * ⚠️ ဒီဂရီ ပမာဏကို တိုက်ရိုက် shoelace လုပ်လျှင် မြန်မာ ကိုဩဒိနိတ် (lng 96 · lat 16) တွင်
+ * ကိန်း ချေဖျက်မှုကြောင့် လွဲသဖြင့် — origin shift (ပထမ vertex) လုပ်ပြီးမှ တွက်သည်။
+ * ပုံစံမမှန်/point/line ဖြစ်လျှင် null။
+ */
+export function polygonAreaSqm(geometry) {
+  const g = geometry || {};
+  const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+  let rings = null, bestA = 0;
+  for (const p of polys) {
+    if (!Array.isArray(p) || !Array.isArray(p[0])) continue;
+    const a = Math.abs(ringArea(p[0]));
+    if (a > bestA) { bestA = a; rings = p; }
+  }
+  if (!rings) return null;
+  const ring = rings[0].filter((c) => Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1]));
+  if (ring.length < 4) return null;
+  const [ox, oy] = ringOrigin(ring);
+  const kx = mPerDegLng(oy);
+  const ky = M_PER_DEG_LAT;
+  let a = 0;
+  for (let i = 0, n = ring.length; i < n; i++) {
+    const x1 = (ring[i][0] - ox) * kx, y1 = (ring[i][1] - oy) * ky;
+    const x2 = (ring[(i + 1) % n][0] - ox) * kx, y2 = (ring[(i + 1) % n][1] - oy) * ky;
+    a += x1 * y2 - x2 * y1;
+  }
+  const sqm = Math.abs(a / 2);
+  return sqm > 0 ? sqm : null;
+}
+
+/**
+ * အရောင် စာသားကို ခွဲထုတ်သည် — `<input type="color">` သည် hex ၆ လုံးသာ လက်ခံသဖြင့်
+ * QGIS ၏ `rgba(0,255,6,0.66)` ကို hex + alpha အဖြစ် ခွဲရမည်။ မခွဲလျှင် Admin က
+ * ကော်လံ တစ်ခုတည်း ချိန်ရန်လျှင်ပင် fillOpacity သည် default 1 ဖြစ်သွား၍
+ * မူလ ဖျော့မှု (0.66) ပျောက်သဖြင့် အရောင် တောင်းတင်း ဖြစ်သွားမည်။
+ * @returns {{ hex: string|null, alpha: number|null }} — hex = ၆ လုံး (`#rrggbb`) သို့ null
+ */
+export function splitColor(color) {
+  const raw = typeof color === 'string' ? color.trim() : '';
+  if (!raw) return { hex: null, alpha: null };
+  const m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/i.exec(raw);
+  if (m) {
+    const to2 = (n) => Math.max(0, Math.min(255, Math.round(Number(n)))).toString(16).padStart(2, '0');
+    const hex = `#${to2(m[1])}${to2(m[2])}${to2(m[3])}`;
+    const a = m[4] == null || m[4] === '' ? 1 : Number(m[4]);
+    return { hex, alpha: Number.isFinite(a) ? Math.max(0, Math.min(1, a)) : 1 };
+  }
+  if (/^#[0-9a-f]{6}$/i.test(raw)) return { hex: raw.toLowerCase(), alpha: null };
+  if (/^#[0-9a-f]{3}$/i.test(raw)) {
+    const c = raw.slice(1).toLowerCase();
+    return { hex: `#${c[0]}${c[0]}${c[1]}${c[1]}${c[2]}${c[2]}`, alpha: null };
+  }
+  return { hex: null, alpha: null };
+}
+
+/** ဧရိယာ → ပြစာသား (`__area_sqft` / `__area_sqm` / `__area_acre`) */
+export function formatSize(key, sqm) {
+  const v = Number(sqm);
+  if (!Number.isFinite(v) || v <= 0) return '';
+  const n = (x, d = 0) => x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  if (key === '__area_sqm') return `${n(v)} m²`;
+  if (key === '__area_acre') return `${n(v / M2_PER_ACRE, 3)} acre`;
+  return `${n(v / M2_PER_SQFT)} sq ft`;
+}
+
+/** layer တွင် label အတွက် ပြမည့် ကော်လံ key များ (Admin ရွေးမထားလျှင် import ချိန် ကော်လံ တစ်ခုတည်း) */
+export function labelFieldsOf(set) {
+  const sel = set && Array.isArray(set.labelFields) ? set.labelFields.filter((k) => typeof k === 'string' && k.trim()) : [];
+  if (sel.length) return sel;
+  return set && set.labelField ? [set.labelField] : [];
+}
+
+/**
+ * feature တစ်ခု၏ label စာသား — ရွေးထားသည့် ကော်လံများကို `' · '` ဖြင့် ဆက်သည်။
+ *  · အကွက် နံပါတ် ကော်လံ → normalizeLot (773.0 → '773')
+ *  · `__area_*` → polygon ဧရိယာ (geometry မှ တွက်)
+ *  · တန်ဖိုး မရှိသည့် ကော်လံ ကျော် · အားလုံး ဗလာ ဖြစ်လျှင် '' (label မပြသင့်)
+ */
+export function labelTextOf(set, feature) {
+  const keys = labelFieldsOf(set);
+  const props = (feature && feature.properties) || {};
+  const sqm = keys.some((k) => SIZE_KEYS.includes(k)) ? polygonAreaSqm(feature && feature.geometry) : null;
+  const parts = [];
+  for (const k of keys) {
+    if (SIZE_KEYS.includes(k)) {
+      const s = formatSize(k, sqm);
+      if (s) parts.push(s);
+      continue;
+    }
+    const raw = props[k];
+    if (raw == null || raw === '') continue;
+    const s = isPlotKey(k) ? normalizeLot(raw) : String(raw).trim();
+    if (s) parts.push(s);
+  }
+  // ရွေးထားသည့် ကော်လံ တန်ဖိုး လုံးဝ မရလျှင် — import ချိန် ကော်လံသို့ ပြန် (label လုံးဝ မပျောက်စေရ)
+  if (!parts.length && set && set.labelField && !keys.includes(set.labelField)) {
+    const raw = props[set.labelField];
+    if (raw != null && raw !== '') return isPlotKey(set.labelField) ? normalizeLot(raw) : String(raw).trim();
+  }
+  return parts.join(' · ');
+}
+
+/**
  * index.json ကို သည်းခံစွာ ဖတ်သည် — ဖိုင်မရှိ/format မှား/entry မှား ဖြစ်လျှင်
  * layer ၀ ခု ပြန်ပေးသည် (မြေပုံ ခလုတ်ကို ချက်ချင်း မပြစေရ — UI မကျစေရ)။
  * QGIS မှ လာသည့် အရောင်/label/zoom အားလုံးကို ဘေးကင်းသော default ဖြင့် ယူသည်။
@@ -121,6 +382,8 @@ export function parsePlotsIndex(raw) {
       bbox: isBbox(s.bbox) ? s.bbox.map(Number) : null,
       hash: str(s.hash),
       labelField,
+      // Admin ရွေးထားသည့် ကော်လံများ (အစီအစဉ်လိုက်) — null = import ချိန် ကော်လံ တစ်ခုတည်း
+      labelFields: Array.isArray(s.labelFields) ? s.labelFields.filter((k) => typeof k === 'string' && k.trim()) : null,
       sampleLabel: str(s.sampleLabel) || '',
       minZoom: int(s.minZoom),
       maxZoom: int(s.maxZoom),
@@ -129,6 +392,10 @@ export function parsePlotsIndex(raw) {
         fill: str(style.fill),
         stroke: str(style.stroke),
         weight: num(style.weight) ?? 1,
+        // Admin ချိန်ညှိချက် — fill ဖျော့မှု (0..1 · မပါလျှင် 1 = QGIS အတိုင်း)
+        fillOpacity: num(style.fillOpacity) ?? 1,
+        // 🖌 အဖြည့် ပုံစံ (QGIS Fill style — h/v/cross/d1…d7 · 'none' = အဖြည့် မလို)
+        fillStyle: str(style.fillStyle),
         labelFont: labelFontCss(style.labelFont),
         labelPx: labelPx(style.labelFont),
         labelColor: str(style.labelColor),
@@ -143,7 +410,13 @@ export function parsePlotsIndex(raw) {
   return { sets };
 }
 
-/** ထို zoom တွင် ပြရမည့် layer လား (QGIS ၏ min/maxResolution မှ ပြောင်းထားသည်) */
+/**
+ * ထို zoom တွင် ပြရမည့် layer လား (QGIS ၏ min/maxResolution မှ ပြောင်းထားသည်)။
+ * ⚠️ အကွက် (plot) သည် zoom မည်မျှ ချဲ့ချုံ့လျှင်မဆို **QGIS အပိုင်းအခြားအတိုင်းသာ**
+ * ပေါ်/ပျောက်သည် — ချဲ့လျှင်လည်း မဖျောက် (အကွက် ဖတ်ရန် ချဲ့တတ်သဖြင့် — ပြဿနာ
+ * 2026-09-24) · ချုံ့လျှင်လည်း QGIS minZoom အတိုင်း (အဝေးတွင် အကွက် ၃–၉px လေးများ
+ * အလိုအလျောက် ဖျောက်ထားသည်က QGIS ၏ မူလ ဒီဇိုင်း)။
+ */
 export function layerVisibleAtZoom(set, zoom) {
   if (!set || set.visible === false) return false;
   const z = Number(zoom);
@@ -153,9 +426,26 @@ export function layerVisibleAtZoom(set, zoom) {
   return true;
 }
 
-/** လက်ရှိ zoom တွင် ပြနေသည့် layer များ */
+/**
+ * လက်ရှိ zoom တွင် ပြနေသည့် layer များ — QGIS zoom အပိုင်းအခြား (min/maxZoom)
+ * အတိအကျ အတိုင်း + 🏠 **Ward ဦးစားပေး စည်းမျဉ်း** (တောင်းဆိုချက် 2026-09-25 —
+ * ‟Zoom ဝေး Ward ပေါ်လာရင် အတွင်းက Plot တွေ မပေါ်ချင်တော့ဘူး · Ward ပျောက်မှ Plot ပေါ်ရမည်”)။
+ *
+ *  · ရပ်ကွက်/နယ်နိမိတ် (kind='area') layer သည် ဤ zoom တွင် မြင်ရနေလျှင် — အကွက်
+ *    (kind='plot') အားလုံး ဖျောက်သည် (zoom အပိုင်းအခြား ထပ်နေသည့် အခြေအနေမှာပါ)။
+ *    zoom ချဲ့၍ Ward ပျောက်သွားမှ (ဥပမာ Ward max 16 · အကွက် min 17) အကွက်များ ပြန်ပေါ်သည်။
+ *    ⚠️ ယခင် ‟လက်ဆင့်ကမ်း“ စည်းမျဉ်း (zoom ≥ 18 တွင် အကွက် ဖျောက်) နှင့် မတူ —
+ *    အဲဒီက zoom **ချဲ့**လိုက်တိုင်း အကွက် ပျောက်သဖြင့် ပြဿနာ ဖြစ်ခဲ့သည် (2026-09-24);
+ *    ဤစည်းမျဉ်းကမူ **ချုံ့**ထားစဉ် (Ward မြင်ရစဉ်) သာ အကွက် ဖျောက်သည် — ချဲ့လျှင်
+ *    Ward ပျောက်၍ အကွက် အလိုအလျောက် ပြန်ပေါ်သည်။
+ *  · zoom မသိ (undefined/NaN) လျှင် စည်းမျဉ်း မအုပ် — မြင်ရသည့် အားလုံး ပြန်ပေး (မြေပုံ မပျက်စေရ)။
+ */
 export function visibleSets(sets, zoom) {
-  return (Array.isArray(sets) ? sets : []).filter((s) => layerVisibleAtZoom(s, zoom));
+  const list = Array.isArray(sets) ? sets : [];
+  const shown = list.filter((s) => layerVisibleAtZoom(s, zoom));
+  if (!Number.isFinite(Number(zoom))) return shown; // zoom မသိ — စည်းမျဉ်း မအုပ်
+  if (!shown.some((s) => s && s.kind === 'area')) return shown; // Ward မမြင်ရ — အတိအကျ
+  return shown.filter((s) => s && s.kind !== 'plot'); // Ward ဦးစားပေး — အကွက် ဖျောက်
 }
 
 /** အကွက် အရေအတွက် (kind = plot သာ) — ခလုတ်/အကြိုပြ အတွက် */
@@ -171,15 +461,60 @@ export function areaLabel(sets) {
   return hit ? hit.sampleLabel : '';
 }
 
-/** အကွက် layer များ ဖွင့်ထားသော်လည်း လက်ရှိ zoom တွင် မမြင်ရလျှင် လိုအပ်သည့် အနည်းဆုံး zoom */
+/**
+ * အကွက် layer များ ဖွင့်ထားသော်လည်း လက်ရှိ zoom တွင် မမြင်ရလျှင် **ချိန်ရမည့် zoom**
+ * (ချုံ့၍ အကွက် ၏ minZoom အောက် ရောက်နေလျှင် — ချဲ့ရမည့် zoom ပြန်သည်။)
+ * @returns {number|null}
+ */
 export function zoomHintFor(sets, zoom) {
   const z = Number(zoom);
-  const plots = (Array.isArray(sets) ? sets : []).filter((s) => s && s.kind === 'plot' && s.visible !== false);
+  const list = Array.isArray(sets) ? sets : [];
+  const plots = list.filter((s) => s && s.kind === 'plot' && s.visible !== false);
   if (!plots.length || !Number.isFinite(z)) return null;
   const mins = plots.map((s) => s.minZoom).filter((m) => m != null);
   if (!mins.length) return null;
   const need = Math.max(...mins);
   return z < need ? need : null;
+}
+
+/**
+ * QGIS ၏ layer scale visibility ကဲ့သို့ — **zoom အပိုင်းအခြား ရောက်သည်နှင့် အလိုအလျောက်**
+ * layer များကို ပြသင့်/မသင့် (pure · ခလုတ် မနှိပ်ရဘဲ QGIS မြေပုံနှင့် တူညီစေရန်)။
+ *
+ *  · လက်ရှိ zoom တွင် မြင်ရမည့် layer (min/maxZoom အတွင်း) မရှိလျှင် — false
+ *    (ဥပမာ အကွက် z≥17 · ရပ်ကွက် z3–16 — z14 တွင် ရပ်ကွက် ရှိသဖြင့် true)
+ *  · မြေပုံ မြင်ကွင်းသည် ဒေတာ နေရာ (bbox) နှင့် မထိကြလျှင် — false (အခြား မြို့ကို
+ *    ကြည့်နေစဉ် ဖိုင်ကြီး မဆွဲရ — admin က zoom ချဲ့ထားသည့် စာမျက်နှာများတွင်လည်း မဆွယ်ရ)
+ *
+ * @param {Array} sets index.json မှ layer များ
+ * @param {number} zoom လက်ရှိ zoom
+ * @param {number[]|null} view လက်ရှိ မြင်ကွင်း [s, w, n, e] (မရလျှင် null — မြင်ကွင်း စစ်ခြင်း ကျော်)
+ * @returns {boolean} true = အလိုအလျောက် ဖွင့်ရမည်
+ */
+export function autoShowAtView(sets, zoom, view) {
+  const list = Array.isArray(sets) ? sets : [];
+  if (!list.length) return false;
+  if (!visibleSets(list, zoom).length) return false; // zoom မရောက်သေး — ဘာမှ မဆွဲရ
+  return boundsIntersect(view, unionBbox(list)); // မြင်ကွင်းနှင့် ဒေတာ ထိကြလား
+}
+
+/**
+ * index တစ်ခုလုံး၏ fingerprint — layer id + hash + count များကို ပေါင်း၍ နှိုင်းယှဉ်ရန် စာသား။
+ * QGIS export အသစ် ပြန်တင်လိုက်လျှင် (Admin) hash များ ပြောင်းသဖြင့် ဤတန်းဖိုးလည်း ပြောင်းသည် —
+ * PlotsLayer က အချိန်အတိုင်းအတာတစ်ခုချင်း စစ်ပြီး ပြောင်းလျှင် မြေပုံပေါ်ရှိ layer များကို
+ * **အလိုအလျောက် ပြန်ဆွဲ** သည် (စာမျက်နှာ refresh မလုပ်ရ)။
+ */
+export function indexFingerprint(sets) {
+  return (Array.isArray(sets) ? sets : [])
+    .map((s) => [
+      s.id, s.hash || '', s.count ?? 0, s.visible === false ? '0' : '1',
+      // Admin က အရောင်/label/zoom ချိန်လိုက်ချိန်တွင်လည်း fingerprint ပြောင်းရမည် —
+      // မဟုတ်လျှင် ဖွင့်ထားသူများတွင် ပြန်ဆွဲရန် အကြောင်း မပေါ်ဘဲ အဟောင်း ဆက်မြင်နေမည်
+      s.labelField || '', Array.isArray(s.labelFields) ? s.labelFields.join(',') : '',
+      s.minZoom ?? '', s.maxZoom ?? '', JSON.stringify(s.style || {}),
+    ].join(':'))
+    .sort()
+    .join('|');
 }
 
 /** layer အားလုံး၏ bbox ပေါင်းစု [s,w,n,e] — မြေပုံ fitBounds အတွက် (မရှိလျှင် null) */
@@ -202,4 +537,19 @@ export function boundsIntersect(view, box) {
   const [vs, vw, vn, ve] = view;
   const [bs, bw, bn, be] = box;
   return !(bn < vs || bs > vn || be < vw || bw > ve);
+}
+
+/**
+ * မြင်ကွင်း (view [s,w,n,e]) ကို မြေပုံ အချိုးအစား (ratio ဆ) ဖြင့် ချဲ့ထားသည့် view —
+ * ဘယ် feature များ ‟မြင်ကွင်း အနီးအနား” ဟု သတ်မှတ်ရန်။ ချဲ့ခြင်း အကြောင်းရင်း —
+ * label များကို မြင်ကွင်းအတွင်းသာ ချိတ်သည့် စနစ်တွင် မြင်ကွင်း စပ်နားမှ features များ
+ * (မြင်ကွင်း အနည်းငယ်သာ ထိသည့်) ကိုလည်း ယူရမည် — pan လုပ်လျှင် ချက်ချက် ပေါ်ရန်။
+ * view မရ (null) လျှင် null ပြန် — ခေါ်သည့် နေရာက ဆုံးဖြတ်သည် (ပုံမှန် အားလုံး ယူ)။
+ */
+export function paddedView(view, ratio = 0.5) {
+  if (!view) return null;
+  const [s, w, n, e] = view;
+  const dLat = (n - s) * ratio;
+  const dLng = (e - w) * ratio;
+  return [s - dLat, w - dLng, n + dLat, e + dLng];
 }

@@ -69,6 +69,8 @@ router.get('/me', async (req, res) => {
     },
     paid: await isEffectivelyPaid(me, mcfg),
     direct_contact: await isEffectivelyPaid(me, mcfg),
+    // 💳 Lead unlock credit balance (Free agent များ — lead ဖွင့်ရန်) · 0 = default (မရှိသေး)
+    credit_balance: me.credit_balance ?? 0,
     // 💳 Plan — feature entitlements (tier · label · direct_contact · listing_limit · featured_limit)
     plan: feats,
     // 💳 Quota — စာရင်း limit ၏ လက်ရှိအသုံးပြုမှု (UI မှာ upgrade CTA ပြရန်)
@@ -367,6 +369,112 @@ router.get('/inquiries', async (req, res) => {
     [req.user.id]
   );
   res.json({ items: rows.rows });
+});
+
+// ---------------- 💳 Leads (Free agent များ — credit ဖြင့် ဆက်သွယ်ရန် အချက်အလက် ဖွင့်) ----------------
+// Free agent ၏ စာရင်းများပေါ်က မေးမြန်းချက်များသည် Company inbox (routed_to='company') သို့ ရောက်သည် —
+// သို့သော် agent က ကိုယ့်စာရင်းအတွက် ဝင်လာသည့် lead ကို မြင်လိုပါက ဤနေရာမှ ဖွင့်ယူသည်:
+//   · GET  /api/agent/leads              — ကိုယ့်စာရင်းများပေါ်က lead များ (ဆက်သွယ်ရန် အချက်အလက် masked)
+//   · POST /api/agent/leads/:id/unlock  — credit ဖြင့် ဖွင့် (settings: lead_unlock_cost, default 1)
+//     · unlock ပြီးသား lead ကို ပြန်ဖွင့်လျှင် အခမဲ့ (UNIQUE constraint — နှစ်ကြိမ် ပေးချေမိစေရန် မဟုတ်)
+//     · credit မလုံလောက်လျှင် 402 — client က top-up တောင်းခံစာ ပြသည်
+const leadCost = async () => {
+  const row = await q1("SELECT value FROM settings WHERE key = 'lead_unlock_cost'");
+  const n = parseInt(row?.value, 10);
+  return Number.isFinite(n) && n >= 0 ? n : 1;
+};
+
+/** ဖုန်း/အီးမေးလ် masked — 09xxxxxxxxx → 09••••••789 (နောက် ၃ လုံးသာ) · a@b.com → a•••@•••.com */
+function maskContact(phone, email) {
+  const digits = String(phone || '').trim();
+  const maskedPhone = digits
+    ? (digits.length > 4 ? `${digits.slice(0, 2)}${'•'.repeat(Math.max(3, digits.length - 5))}${digits.slice(-3)}` : '••••')
+    : '';
+  const em = String(email || '').trim();
+  const at = em.indexOf('@');
+  const maskedEmail = at > 0
+    ? `${em.slice(0, 1)}${'•'.repeat(3)}${'•'.repeat(3)}${em.slice(at)}`
+    : '';
+  return { phone: maskedPhone, email: maskedEmail };
+}
+
+router.get('/leads', async (req, res) => {
+  const cost = await leadCost();
+  const rows = await query(
+    `SELECT i.id, i.property_id, i.name, i.message, i.status, i.created_at,
+            i.phone AS phone_raw, i.email AS email_raw,
+            (lu.id IS NOT NULL) AS unlocked,
+            lu.cost AS unlock_cost, lu.unlocked_at,
+            p.code, p.title, p.township, p.region
+     FROM inquiries i
+     JOIN properties p ON p.id = i.property_id AND p.owner_user_id = $1
+     LEFT JOIN lead_unlocks lu ON lu.inquiry_id = i.id AND lu.agent_id = $1
+     ORDER BY i.created_at DESC
+     LIMIT 200`,
+    [req.user.id]
+  );
+  const me = await q1('SELECT credit_balance FROM users WHERE id = $1', [req.user.id]);
+  const items = rows.rows.map((r) => {
+    const { phone, email } = r.unlocked
+      ? { phone: r.phone_raw || '', email: r.email_raw || '' }
+      : maskContact(r.phone_raw, r.email_raw);
+    return {
+      id: r.id,
+      property_id: r.property_id,
+      property: { code: r.code, title: r.title, township: r.township, region: r.region },
+      name: r.name,
+      message: r.message,
+      status: r.status,
+      created_at: r.created_at,
+      phone, email,
+      unlocked: !!r.unlocked,
+      unlock_cost: r.unlock_cost ?? cost,
+      unlocked_at: r.unlocked_at || null,
+    };
+  });
+  res.json({ items, cost, credit_balance: me?.credit_balance ?? 0 });
+});
+
+router.post('/leads/:id/unlock', async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid lead id' });
+  // lead — ကိုယ့်စာရင်းပေါ်က မေးမြန်းချက်သာ (owner check — အခြားသူ့ lead မဖွင့်နိုင်)
+  const lead = await q1(
+    `SELECT i.id FROM inquiries i JOIN properties p ON p.id = i.property_id
+     WHERE i.id = $1 AND p.owner_user_id = $2`,
+    [id, req.user.id]
+  );
+  if (!lead) return res.status(404).json({ error: 'Lead not found' });
+  // unlock ပြီးသား — အခမဲ့ ပြန်ပေး (UNIQUE (inquiry_id, agent_id) — နှစ်ကြိမ် ပေးချေမိစေရန် မဟုတ်)
+  const existing = await q1('SELECT id FROM lead_unlocks WHERE inquiry_id = $1 AND agent_id = $2', [id, req.user.id]);
+  if (existing) {
+    const bal = await q1('SELECT credit_balance FROM users WHERE id = $1', [req.user.id]);
+    return res.json({ ok: true, already: true, credit_balance: bal?.credit_balance ?? 0 });
+  }
+  const cost = await leadCost();
+  if (cost > 0) {
+    // 💳 atomic deduct — balance လုံလောက်မှသာ (ပြိုင်နက် unlock မှာ အနှုတ် မသွားစေရ)
+    const upd = await q1(
+      `UPDATE users SET credit_balance = credit_balance - $1
+       WHERE id = $2 AND credit_balance >= $1 RETURNING credit_balance`,
+      [cost, req.user.id]
+    );
+    if (!upd) return res.status(402).json({ error: `Credit မလုံလောက်ပါ — ဤ lead ကို ဖွင့်ရန် ${cost} credit လိုအပ်သည်`, cost });
+  }
+  try {
+    await q1('INSERT INTO lead_unlocks (inquiry_id, agent_id, cost) VALUES ($1,$2,$3)', [id, req.user.id, cost]);
+  } catch (e) {
+    if (e.code === '23505') { // UNIQUE (inquiry_id, agent_id) — ပြိုင်နက် နှစ်ကြိမ် ဖွင့်မိ → credit ပြန်ထည့်
+      if (cost > 0) await q1('UPDATE users SET credit_balance = credit_balance + $1 WHERE id = $2', [cost, req.user.id]);
+      const bal = await q1('SELECT credit_balance FROM users WHERE id = $1', [req.user.id]);
+      return res.json({ ok: true, already: true, credit_balance: bal?.credit_balance ?? 0 });
+    }
+    // အခြား အမှား — credit ပြန်ထည့်၍ အမှား ပြန်ပို့
+    if (cost > 0) await q1('UPDATE users SET credit_balance = credit_balance + $1 WHERE id = $2', [cost, req.user.id]);
+    throw e;
+  }
+  await logActivity(req.user, 'lead_unlock', 'inquiry', id, { cost });
+  res.json({ ok: true, already: false, cost, credit_balance: (await q1('SELECT credit_balance FROM users WHERE id = $1', [req.user.id]))?.credit_balance ?? 0 });
 });
 
 router.patch('/inquiries/:id', async (req, res) => {

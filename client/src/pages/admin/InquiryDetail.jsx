@@ -2,16 +2,19 @@ import { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { api, fmtDateTime } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
 import { IconMail, IconTrash, IconPhone, IconAt, IconDoc, IconUser, IconArrowLeft } from '../../components/Icons.jsx';
+import SearchableSelect from '../../components/SearchableSelect.jsx';
 
 // Website မှ လာသော မေးမြန်းချက် တစ်ခုချင်းစီ၏ အသေးစိတ် — NotificationsBell (🔔) မှ နှိပ်လျှင် /app/inquiries/:id သို့ ရောက်သည်
 export default function InquiryDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { t } = useLang();
+  const { user } = useAuth();
   const { toast } = useToast();
   const confirm = useConfirm();
   const [data, setData] = useState(null);
@@ -21,6 +24,26 @@ export default function InquiryDetail() {
   const [viaEmail, setViaEmail] = useState(true);
   const [viaSms, setViaSms] = useState(false);
   const [sending, setSending] = useState(false);
+  // 👤 တာဝန်ခံ (assign) — active user စာရင်း + ခွဲဝေခြင်း
+  const [assignees, setAssignees] = useState([]);
+  useEffect(() => { api.get('/api/admin/inquiries/assignees').then((r) => setAssignees(r.items || [])).catch(() => {}); }, []);
+
+  const assignTo = async (v) => {
+    try {
+      await api.patch(`/api/admin/inquiries/${id}/assign`, { assigned_to: v || null });
+      toast(t('တာဝန်ခံ ပြောင်းပြီးပါပြီ'));
+      load();
+    } catch (e) { toast(e.message, 'error'); }
+  };
+
+  // ✅ လက်ခံပြီး — ခွဲဝေခံရသူ ကိုယ်တိုင် အတည်ပြုခြင်း (server ကလည်း တာဝန်ခံကိုယ်တိုင်သာ ခွင့်ပြုသည်)
+  const acceptInquiry = async () => {
+    try {
+      await api.post(`/api/admin/inquiries/${id}/accept`, {});
+      toast(`✅ ${t('လက်ခံပြီးပါပြီ')}`);
+      load();
+    } catch (e) { toast(e.message, 'error'); }
+  };
 
   const load = async () => {
     try {
@@ -197,6 +220,45 @@ export default function InquiryDetail() {
               </Link>
             ) : (
               <div className="text-sm muted">{t('(ယေဘုယျ မေးမြန်းချက် — အိမ်ခြံမြေနှင့် မချိတ်ဆက်ထားပါ)')}</div>
+            )}
+          </div>
+
+          <div className="card card-pad">
+            <div className="card-title">👤 {t('တာဝန်ခံ')}</div>
+            <SearchableSelect
+              options={[
+                ...(i.assigned_to ? [{ value: String(i.assigned_to), label: `👤 ${i.assigned_name || '#' + i.assigned_to}` }] : []),
+                ...assignees.filter((u) => u.id !== i.assigned_to).map((u) => ({ value: String(u.id), label: u.full_name || u.username })),
+              ]}
+              value={i.assigned_to ? String(i.assigned_to) : ''}
+              onChange={assignTo}
+              placeholder={t('— မခွဲရသေး —')}
+              emptyLabel={t('— မခွဲရသေး —')}
+              style={{ width: '100%' }}
+            />
+            {i.assigned_to ? (
+              <>
+                <div className="text-xs muted" style={{ marginTop: 6 }}>
+                  {t('တာဝန်ယူသူ')}: <span className="bold">{i.assigned_name || `#${i.assigned_to}`}</span>{i.assigned_email ? ` · ${i.assigned_email}` : ''}
+                </div>
+                {/* 🧑‍💼 ခွဲပေးလိုက်သူ + ✅/⏳ လက်ခံ အခြေအနေ (028) */}
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
+                  {i.assigned_by_name && (
+                    <span className="text-xs muted">{t('ခွဲပေးသူ')}: <span className="bold">{i.assigned_by_name}</span></span>
+                  )}
+                  {i.accepted_at
+                    ? <span className="badge" style={{ background: 'rgba(22,163,74,0.15)', color: '#16a34a' }}>✅ {t('လက်ခံပြီး')} · {fmtDateTime(i.accepted_at)}</span>
+                    : <span className="badge badge-pending">⏳ {t('မလက်ခံရသေး')}</span>}
+                </div>
+                {/* ✅ တာဝန်ခံ ကိုယ်တိုင်ဖြစ်မှသာ (သို့) မလက်ခံရသေးမှသာ — အတည်ပြုခလုတ် ပြသည် */}
+                {i.accepted_at == null && Number(i.assigned_to) === Number(user?.id) && (
+                  <button className="btn btn-primary" style={{ marginTop: 8 }} onClick={acceptInquiry}>
+                    ✅ {t('လက်ခံပြီး အတည်ပြုမည်')}
+                  </button>
+                )}
+              </>
+            ) : (
+              <div className="text-xs muted" style={{ marginTop: 6 }}>{t('ဝန်ထမ်း/Admin တစ်ဦးကို ရွေး၍ ဖြေရှင်းရန် လွှဲပြောင်းနိုင်သည်')}</div>
             )}
           </div>
 

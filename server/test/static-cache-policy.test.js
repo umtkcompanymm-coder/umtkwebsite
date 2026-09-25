@@ -72,6 +72,14 @@ describe('sw.js — service worker policy (stale shell မဖြစ်ရ)', () 
     assert.match(sw, /p\.startsWith\('\/uploads'\)/);
   });
 
+  // ဖြစ်ခဲ့သည် (2026-09-24) — Admin က QGIS layer ၏ အရောင်/နံပါတ်/zoom ချိန်လိုက်သော်လည်း
+  // SW ၏ stale-while-revalidate က `/plots/index.json` ကို ကြားဖြတ်၍ အဟောင်း ကျွေးသဖြင့်
+  // စာမျက်နှာ ပထမဆုံး ဖွင့်ချက်တွင် အဟောင်း အရောင် ပြခဲ့သည် (server ၏ `no-cache` လည်း
+  // မသက်ရောက် — SW cache က HTTP cache directive ကို မလိုက်နာ)။
+  it('/plots (QGIS layer index/data) — SW cache မလုပ်ရ (Admin ချိန်ညှိချက် ချက်ချင်း ရောက်ရန်)', () => {
+    assert.match(sw, /p\.startsWith\('\/plots'\)/);
+  });
+
   it('offline fallback HTML ပါရမည် (network မအောင်လျှင် ဗလာ မဖြစ်ရ)', () => {
     assert.match(sw, /OFFLINE_HTML/);
   });

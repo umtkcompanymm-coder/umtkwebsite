@@ -13,6 +13,8 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:3001',
       '/uploads': 'http://localhost:3001',
+      // 🗺 QGIS အကွက် data — Admin မှ တင်ထားသည့် (DB) layer များကို dev တွင်ပါ တူတူ မြင်ရန်
+      '/plots': 'http://localhost:3001',
       '/robots.txt': 'http://localhost:3001',
       '/sitemap.xml': 'http://localhost:3001',
       '/favicon.ico': 'http://localhost:3001',

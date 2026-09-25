@@ -14,7 +14,9 @@ export const MYANMAR_MIN_ZOOM = 6;
 //
 // ⚠️ Zoom limit နှင့် ပတ်သက်၍ အရေးကြီးသည့် အချက် — မြန်မာနိုင်ငံအတွက် **true z20 tiles ရှိသော
 // key-မလို provider မရှိပါ** (2026-09 စမ်းသပ်ချက်): OSM standard က z19 အထိသာ (z20 → 404) ·
-// CARTO voyager က z20 ရှိသော်လည်း အခမဲ့သုံးလျှင် "API key required" ဆိုသော watermark/blank tile ပြန်သည် ·
+// CARTO basemap (`*.basemaps.cartocdn.com`) သည် API key မဖြစ်မနေ လိုအပ်လာပြီ — key မပါလျှင် HTTP 200 ဖြင့်
+// "API KEY REQUIRED" watermark ရိုက်ထားသော tile ပြန်သည် (2026-09-25 တွင် တကယ် စမ်းတွေ့ — ထို့ကြောင့်
+// CARTO ကို လုံးဝ မသုံးတော့ပါ · keyless OSM mirror များသာ) ·
 // Esri World_Street/Topo/Imagery တို့က z20 မှာ HTTP 200 ပြန်သော်လည်း content က
 // "Map data not yet available" placeholder (မြန်မာနိုင်ငံအတွက် z19 တွင် ပင် placeholder)။
 // ထို့ကြောင့် မြေပုံကို zoom **20** အထိ ခွင့်ပြုထားသော်လည်း tile layer များကို
@@ -28,16 +30,26 @@ const STREET_PROVIDERS = [
     options: { maxZoom: 20, maxNativeZoom: 19, attribution: '&copy; OpenStreetMap contributors' },
   },
   {
-    name: 'carto-voyager',
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    options: { maxZoom: 20, subdomains: 'abcd', attribution: '&copy; OpenStreetMap contributors &copy; CARTO' },
-  },
-  {
+    // keyless OSM mirror (ဂျာမနီ) — watermark/CAPTCHA မရှိ · z17+ အထိ tile အစစ် ရသည် (စမ်းပြီး)
     name: 'osm-de',
     url: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
     options: { maxZoom: 20, maxNativeZoom: 19, attribution: '&copy; OpenStreetMap contributors' },
   },
+  {
+    // keyless OSM mirror (ဂျပန်) — တတိယ အဆင့် fallback (စမ်းပြီး — z17 tile 200)
+    name: 'osm-jp',
+    url: 'https://tile.openstreetmap.jp/{z}/{x}/{y}.png',
+    options: { maxZoom: 20, maxNativeZoom: 19, attribution: '&copy; OpenStreetMap contributors' },
+  },
 ];
+
+// ⛔ (ဖျက်ပြီး) createNoLabelsTile / NOLABELS_TILE — အကွက် layer ဖွင့်ထားချိန် base ကို CARTO
+// Voyager **no-labels** ဖြင့် အစားထိုးသည့် fix သည် ယခု အလုပ်မလုပ်တော့ပါ: CARTO သည် basemap
+// များအတွက် API key မဖြစ်မနေ လိုအပ်လာပြီး key မပါလျှင် HTTP 200 + "API KEY REQUIRED"
+// watermark tile ပြန်သဖြင့် မြေပုံတစ်ခုလုံး watermark ဖြစ်သွားသည် (2026-09-25)။
+// ✅ ယခု မူဝါဒ (သုံးစွဲသူ ဆုံးဖြတ်ချက်) — base ကို **လုံးဝ မလဲလှယ်တော့ပါ**; OSM အတိုင်း ဆက်သုံးသည်။
+// OSM tile ထဲ ပါသော အိမ်/အကွက် နံပါတ်များကို QGIS အကွက် fill (အနည်းငယ် ဖောက်ထွင်းမြင်နိုင်သော
+// အရောင်) က လွှမ်းထားသဖြင့် လက်တွေ့တွင် အတော်အသင့် ဖျော့နေသည် — provider အပိုမလိုတော့ပါ။
 
 const SAT_PROVIDERS = [
   {
@@ -62,8 +74,10 @@ export function createGuardedMap(container, options = {}) {
   // maxBounds + minZoom ကို default ထား (လိုအပ်လျှင် options ဖြင့် override နိုင်သည်)
   const map = L.map(container, {
     ...options,
-    // သာမန် wheel scroll က စာမျက်နှာ scroll ဖြစ်စေရန် scrollWheelZoom ကို ပိတ်ထားသည် —
-    // zoom လိုလျှင် Ctrl/⌘ + Scroll (အောက်တွင် ကိုယ်တိုင် handler ချိတ်ထားသည်) သို့မဟုတ် +/- ခလုတ်
+    // 🖱 Wheel zoom — default တွင် ပိတ်ထားသည် (သာမန် scroll က စာမျက်နှာ scroll ဖြစ်ရန်)၊ ဒါပေမယ့်
+    // မြေပုံကို **နှိပ်/တည်**လိုက်ချိန်မှ ဖွင့်ပေးသည် (အောက်တွင် setWheelZoom ကို ကြည့်ပါ)။
+    // အကြောင်းရင်း — ဒက်စတော့/တပ်ပ်တွင် လူအများစုက wheel (သို့) trackpad ဖြင့် ချဲ့တတ်သဖြင့်
+    // လုံးဝပိတ်ထားလျှင် "မြေပုံ ချဲ့လို့မရ" ဟု ထင်ကြသည် (2026-09-25 ညည်းညူမှု)။
     scrollWheelZoom: false,
     closePopupOnClick: false,
     maxBounds: options.maxBounds !== undefined ? options.maxBounds : MYANMAR_BOUNDS,
@@ -73,10 +87,37 @@ export function createGuardedMap(container, options = {}) {
     // z20 တွင် ချဲ့ပြသည်) — option ဖြင့် override လိုလျှင် ရသည်
     maxZoom: options.maxZoom !== undefined ? options.maxZoom : 20,
   });
-  // Ctrl/⌘ + Scroll — modifier key ကိုင်ပြီး scroll လုပ်မှသာ map zoom (cursor နေရာကို ဗဟိုပြု)
-  // သာမန် scroll က map ကို မထိ — စာမျက်နှာ scroll သာ (scrollWheelZoom: false နှင့် တွဲထား)
+  // 🖱 မြေပုံကို နှိပ်/တည်လိုက်လျှင် wheel zoom ကို ဖွင့် — pointer မြေပုံမှ ထွက်သွားလျှင် ပြန်ပိတ်။
+  // (embedded map စံနည်းလမ်း) ဤနည်းဖြင့် — မြေပုံပေါ် ဖြတ်ဆွဲသွားရုံဖြင့် စာမျက်နှာ scroll ကို
+  // မြေပုံက မကိုင်ယူတော့ပါ၊ ဒါပေမယ့် မြေပုံကို နှိပ်ပြီးနောက် wheel ဖြင့် ချဲ့/ချုံ့ လို့ရသည်
+  // (လူအများစု "နှိပ်ပြီး scroll" လုပ်တတ်သဖြင့် ဖုံးကွယ်ထားသလို မဖြစ်)။
+  let wheelZoomOn = false;
+  const setWheelZoom = (on) => {
+    if (on === wheelZoomOn) return;
+    wheelZoomOn = on;
+    try {
+      if (on) map.scrollWheelZoom.enable();
+      else map.scrollWheelZoom.disable();
+    } catch { /* map ဖျက်ပြီးသား — မလုပ်တော့ */ }
+  };
+  const wheelContainer = map.getContainer();
+  const onPointerDown = () => setWheelZoom(true);
+  const onPointerLeave = () => setWheelZoom(false);
+  wheelContainer.addEventListener('pointerdown', onPointerDown);
+  wheelContainer.addEventListener('pointerleave', onPointerLeave);
+  map.on('remove', () => {
+    wheelContainer.removeEventListener('pointerdown', onPointerDown);
+    wheelContainer.removeEventListener('pointerleave', onPointerLeave);
+  });
+
+  // Ctrl/⌘ + Scroll — modifier key ကိုင်ပြီး scroll လုပ်လျှင်လည်း zoom (cursor နေရာကို ဗဟိုပြု)။
+  // မြေပုံ မနှိပ်ရသေးလျှင်လည်း အလုပ်လုပ်သည် (တစ်ခုတည်းသော "ချက်ချင်း ချဲ့နည်း" — သာမန် scroll
+  // က စာမျက်နှာ scroll သာ ဖြစ်သည်)။
   const ctrlWheelZoom = (e) => {
     if (!e.ctrlKey && !e.metaKey) return;
+    // မြေပုံကို နှိပ်ထားပြီး (Leaflet ၏ ကိုယ်ပိုင် wheel handler ဖွင့်ထားပြီး) ဖြစ်လျှင် ထို handler က
+    // ctrl+wheel ကို ကိုင်ပြီးသား — ဤနေရာတွင် ထပ်လုပ်လျှင် ချဲ့တာ နှစ်ဆ ဖြစ်မည် (ထို့ကြောင့် ချန်)
+    if (wheelZoomOn) { e.preventDefault(); return; }
     e.preventDefault(); // browser ၏ page zoom (Ctrl+wheel) မဖြစ်စေရန်
     // map အနေအထား မပြည့်စုံချိန် (pane position မရှိသေး — container ဝှက်/အရွယ်မရှိ သို့မဟုတ်
     // map အသစ်ဖန်တီးနေ/ဖျက်နေချိန်) မှာ zoom မလုပ်ဘဲ ရပ်ထားသည် — error မတက်စေရန်
@@ -112,9 +153,8 @@ export function createGuardedMap(container, options = {}) {
       }
     }
   };
-  const ctrlContainer = map.getContainer();
-  ctrlContainer.addEventListener('wheel', ctrlWheelZoom, { passive: false });
-  map.on('remove', () => ctrlContainer.removeEventListener('wheel', ctrlWheelZoom));
+  wheelContainer.addEventListener('wheel', ctrlWheelZoom, { passive: false });
+  map.on('remove', () => wheelContainer.removeEventListener('wheel', ctrlWheelZoom));
   let dragJustEnded = false;
   let moveJustEnded = false;
   let popupJustOpened = false;
@@ -202,7 +242,7 @@ export function createBaseLayers(map) {
     }, 1500);
   };
 
-  activate(0); // OSM — ဦးစားပေး · မကျလျှင် CARTO Voyager → OSM-DE သို့ အလိုအလျောက် ပြောင်း
+  activate(0); // OSM — ဦးစားပေး · မကျလျှင် OSM-DE → OSM-JP (keyless mirror နှစ်ခု) သို့ အလိုအလျောက် ပြောင်း
   const sat = L.tileLayer(SAT_PROVIDERS[0].url, SAT_PROVIDERS[0].options);
 
   return { osm: street, sat, _streetCount: STREET_PROVIDERS.length };

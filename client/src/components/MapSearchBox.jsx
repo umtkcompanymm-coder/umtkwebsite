@@ -5,6 +5,13 @@ import { useLang } from '../context/LangContext.jsx';
 // Google Maps ပုံစံ နေရာရှာဖွေရေး — မြေပုံအပေါ်တွင် ရှာစကားဝင်း + ရလဒ်စာရင်း dropdown
 // "မရမ်းကုန်း" စသည့် မြို့နယ်/နေရာ အမည်ကို ရိုက်လျှင် Nominatim (OpenStreetMap — အခမဲ့၊ API key မလို) မှ
 // ကိုဩဒိနိတ် ရှာ၍ မြေပုံကို ထိုနေရာဆီ ရွှေ့ပေးသည် (450ms debounce — ရိုက်နေရင်း ရှာသည်)။
+//
+// 🗺 ရလဒ် ၂ မျိုး —
+//   ① မြေပုံ ကိုယ်တိုင်၏ ဒေတာ (`/plots/search`) — Admin တင်ထားသည့် QGIS layer ထဲက
+//      အကွက် နံပါတ် (Plot_No) · ရပ်ကွက် (Ward) စသည့် property မည်သည့် တန်ဖိုးမဆို။
+//      layer ကို မြေပုံပေါ် ဖွင့်မထားလည် ရသည် · ရလဒ်တွင် polygon (ring) များ ပါသဖြင့်
+//      ရွေးလျှင် ထို အကွက်(များ)ကို ဘောင်ခတ်၍ ချဲ့ပြသည် (OSM နှင့် မရောနှော — အပေါ်ပိုင်းတွင် သီးခြား ပြသည်)။
+//   ② OSM/Nominatim — နေရာအမည် · လမ်း · အိမ်အမှတ် (အရင် အတိုင်း)။
 // mapRef — Leaflet map instance ရှိသော ref (SiteMap / MapPage စသည်မှ ပေးသည်)
 // onPick — ပေးလျှင် ကိုယ့် brand pin မချဘဲ ရွေးထားသော နေရာကို callback ပြန်ပေးသည်
 //          (MapDrawer — setLocation ဖြင့် ကိုယ်ပိုင် marker ချရန်)
@@ -19,12 +26,14 @@ import { useLang } from '../context/LangContext.jsx';
 export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder, onPick, onPickBoundary, resolve }, ref) {
   const { t } = useLang();
   const [q, setQ] = useState('');
-  const [results, setResults] = useState(null); // null = မရှာရသေးသည် · [] = ရှာမတွေ့
+  const [results, setResults] = useState(null); // OSM ရလဒ် — null = မရှာရသေးသည် · [] = ရှာမတွေ့
+  const [local, setLocal] = useState([]); // 🗺 မြေပုံ ဒေတာ (QGIS layer) ရလဒ်
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const boxRef = useRef(null);
   const debRef = useRef(null);
+  const seqRef = useRef(0); // ရှာဖွေမှု အစဉ် နံပါတ် (ရလဒ် အဟောင်း မလွှမ်းစေရ)
   const pinRef = useRef(null);
   const boundaryRef = useRef(null);
 
@@ -53,12 +62,17 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
   const MY_DIGITS = '၀၁၂၃၄၅၆၇၈၉';
   const toWestern = (s) => s.replace(/[၀-၉]/g, (d) => String(MY_DIGITS.indexOf(d)));
 
-  // Overpass mirrors — တစ်ခုခု နှေး/မကျလျှင် နောက်တစ်ခုသို့ ပြောင်းသည် (rate limit/timeout ခံနိုင်)
+  // Overpass mirrors — **တစ်ပြိုင်နက်** စမ်းသည် (အမြန်ဆုံး အောင်မြင်သည့် တစ်ခုကို ယူ)
+  // ⚠️ ဤ host များအားလုံး server ၏ CSP `connect-src` ထဲ **ပါရမည်** —
+  //    မပါလျှင် browser က ဖြတ်ပစ်သဖြင့် အိမ်အမှတ်/အကွက်အမှတ် ရှာဖွေမှု production တွင်
+  //    အမြဲ မအောင်မြင် (server/test/csp-geocoder.test.js က ကာထားသည်)။
   const OVERPASS_MIRRORS = [
     'https://overpass-api.de/api/interpreter',
     'https://overpass.kumi.systems/api/interpreter',
     'https://overpass.private.coffee/api/interpreter',
   ];
+  /** mirror တစ်ခုချင်းစီ၏ အများဆုံး စောင့်ချိန် — တစ်ခုချင်း အစဉ်လိုက် မစောင့်တော့ပါ (အပြိုင်) */
+  const OVERPASS_TIMEOUT_MS = 9000;
 
   // အိမ်အမှတ် ရှာဖွေမှု — OSM (Overpass) မှ မြင်ကွင်းအနီးရှိ ကိုက်ညီသော addr:housenumber ကို ရှာသည်။
   // ဂဏန်းပုံစံ မဟုတ်လျှင် null ပြန်သည် (Nominatim ဆက်ရှာရန်) · မတွေ့လျှင် [] ပြန်သည်
@@ -79,11 +93,12 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
     // အတိအကျ ကိုက်ညီမှု (case-insensitive) — "18" ရိုက်လျှင် "18A" မပါ (အတိအကျ သာ)
     const rx = `^${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
     const query = `[out:json][timeout:18];(node["addr:housenumber"~"${rx}",i](${bbox});way["addr:housenumber"~"${rx}",i](${bbox}););out tags center 100;`;
-    // mirror တစ်ခုချင်းစီ — client-side 12s timeout (AbortController) · အကုန် မကျလျှင် error
-    let lastErr = null;
-    for (const url of OVERPASS_MIRRORS) {
+    // mirror အားလုံးကို တစ်ပြိုင်နက် တောင်းသည် — ပထမဆုံး အောင်မြင်သည့် အဖြေကို ယူသည်
+    // (အရင်က တစ်ခုချင်း ၈ စက္ကန့် စောင့်သဖြင့် mirror များ နှေးလျှင် ၂၄ စက္ကန့်အထိ ကြာ +
+    //  CSP ကြောင့် fallback များ ပိတ်ထားခံရလျှင် "ရလဒ် မပေါ်" ဖြစ်ခဲ့သည်)
+    const ask = async (url) => {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 8000);
+      const timer = setTimeout(() => ctrl.abort(), OVERPASS_TIMEOUT_MS);
       try {
         const res = await fetch(url, {
           method: 'POST',
@@ -91,7 +106,6 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
           body: `data=${encodeURIComponent(query)}`,
           signal: ctrl.signal,
         });
-        clearTimeout(timer);
         if (!res.ok) throw new Error(`Overpass ${res.status}`);
         const data = await res.json();
         return (data.elements || [])
@@ -110,18 +124,65 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
             };
           })
           .filter((x) => x.lat != null && x.lon != null && x.hn);
-      } catch (e) {
+      } finally {
         clearTimeout(timer);
-        lastErr = e;
-        // abort/error — နောက် mirror သို့ ဆက်စမ်းသည်
       }
+    };
+    try {
+      // အလွတ် စာရင်း [] လည် တရားဝင် အဖြေ (ထိုဧရိယာတွင် အိမ်အမှတ် မတွေ့) — ပထမ ပြီးသည့်က အောင်သည်
+      return await Promise.any(OVERPASS_MIRRORS.map(ask));
+    } catch {
+      throw new Error('Overpass unreachable');
     }
-    throw lastErr || new Error('Overpass unreachable');
+  };
+
+  /**
+   * 🗺 မြေပုံ ကိုယ်တိုင်၏ ဒေတာ ရှာဖွေမှု — Admin တင်ထားသည့် QGIS layer (အကွက် · ရပ်ကွက်) ထဲက
+   * property မည်သည့် တန်ဖိုးမဆို (`Plot_No` / `Ward` …) ကို server မှ ရှာသည်။
+   * layer ကို မြေပုံပေါ် ဖွင့်မထားလည် ရသည် · ကျလျှင်/မရလျှင် [] (OSM ရလဒ် ဆက်ပြရန်)။
+   * (server bundle မရှိ — dev အဟောင်း — လည်း 404 → [] ဖြစ်သဖြင့် app မကျ)
+   */
+  const searchQGisData = async (value) => {
+    const res = await fetch(`/plots/search?q=${encodeURIComponent(value)}&limit=8`, {
+      cache: 'no-cache',
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return [];
+    const data = await res.json().catch(() => null);
+    return Array.isArray(data && data.results) ? data.results : [];
+  };
+
+  /**
+   * OSM ရှာဖွေမှု (အိမ်အမှတ် → Overpass · ကျန် → Nominatim) — state မထိ။
+   * @returns {Promise<{list:Array, hn:boolean}|null>} null = ကျ/မရ (caller က သတိပေး)
+   */
+  const searchRemote = async (qq) => {
+    // အိမ်/အကွက်အမှတ် (18 / 18B / ၁၈) — Nominatim (နယ်နိမိတ်/နေရာ) မဟုတ်ဘဲ OSM house number ရှာသည်
+    const hn = await searchHouseNumbers(qq);
+    if (hn !== null) return { list: hn, hn: true };
+    // accept-language=my,en — မြန်မာနာမည်နှင့် ရှာလျှင် မြန်မာလို ရလဒ် ဦးစားပေး
+    // polygon_geojson=1 — ရလဒ် (ရပ်ကွက်/မြို့နယ် စသည်) ၏ နယ်နိမိတ် polygon ကို ပါ ယူသည် —
+    // ရွေးလျှင် Google Maps ကဲ့သို့ နယ်နိမိတ် မျဉ်းကြောင်း ဆွဲပြရန် (ရလဒ် မရှိလျှင် pin သာ)
+    // Nominatim — 12s timeout (မရလျှင် ချက်ချင်း အတိအကျ သတိပေး — spinner အဆုံးမရှိ လည်နေခြင်း မဖြစ်စေရ)
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
+    let j;
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=6&accept-language=my,en&polygon_geojson=1&q=${encodeURIComponent(qq)}`,
+        { signal: ctrl.signal }
+      );
+      if (!res.ok) throw new Error(`Nominatim ${res.status}`);
+      j = await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
+    return { list: Array.isArray(j) ? j : [], hn: false };
   };
 
   const runSearch = async (value) => {
     const qq = (value == null ? q : value).trim();
-    if (!qq) { setResults(null); setOpen(false); return; }
+    if (!qq) { setResults(null); setLocal([]); setOpen(false); return; }
     // ကိုဩဒိနိတ်/Plus Code ကဲ့သို့ Nominatim မလိုသော input — resolve ဖြင့် တိုက်ရိုက် ဖြေရှင်း
     if (resolve) {
       const c = resolve(qq);
@@ -132,38 +193,39 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
     }
     setLoading(true);
     setError('');
-    let isHnQuery = HN_RE.test(toWestern(qq.trim())); // error message အတွက် — house-number ရှာဖွေမှုလား
-    try {
-      // အိမ်/အကွက်အမှတ် (18 / 18B / ၁၈) — Nominatim (နယ်နိမိတ်/နေရာ) မဟုတ်ဘဲ OSM house number ရှာသည်
-      const hn = await searchHouseNumbers(qq);
-      if (hn !== null) {
-        if (hn.length === 0) setError(t('ဤဧရိယာအတွင်း အိမ်အမှတ် မတွေ့ပါ — ဇုမ်းချဲ့/နီးရာသို့ ရွှေ့ပြီး ထပ်ကြည့်ပါ'));
-        setResults(hn);
-        setOpen(true);
-        return;
+    const isHnQuery = HN_RE.test(toWestern(qq.trim())); // error message အတွက် — house-number ရှာဖွေမှုလား
+    const seq = ++seqRef.current; // ⚡ အမြန် ရိုက်နေစဉ် ရလဒ် အဟောင်း မလွှမ်းစေရ
+    // နှစ်ခု **တစ်ပြိုင်နက်** — မြေပုံ ဒေတာ (အကွက်/ရပ်ကွက်) နှင့် OSM (နေရာ/လိပ်စာ)
+    // (အစဉ်လိုက် ဆိုလျှင် မြေပုံ ဒေတာ ရလဒ်သည် OSM ၏ ၁၂ စက္ကန့် timeout ကို စောင့်ရမည်)
+    // ⚡ မြေပုံ ဒေတာ (local) သည် server မှ ချက်ချင်း ရသဖြင့် သူ့အလိုလို ပေါ်စေသည် —
+    //    OSM (မြန်လျှင် ၉–၁၂ စက္ကန့်) ကို စောင့်နေစရာ မလိုပါ
+    const localPromise = searchQGisData(qq)
+      .catch(() => [])
+      .then((hits) => {
+        if (seqRef.current === seq) { setLocal(hits); setOpen(true); }
+        return hits;
+      });
+    const remote = await searchRemote(qq).catch(() => null);
+    if (seqRef.current !== seq) return; // ဤ ရလဒ် ခေတ်မမီတော့ — ချန်
+    const localHits = await localPromise;
+    setLocal(localHits);
+    setResults(remote ? remote.list : []);
+    // သတိပေးချက် — မြေပုံ ဒေတာ ရလဒ် ရှိလျှင် OSM မတွေ့သည့် စာသား မလို (အကွက်ကို ပြီးပြီ)
+    if (!localHits.length) {
+      if (!remote) {
+        setError(isHnQuery ? t('အိမ်အမှတ် ရှာဖွေမှု မအောင်မြင်ပါ — OSM ဆာဗာ နှေးနေသည်၊ ခဏစောင့်ပြီး ထပ်ကြည့်ပါ') : t('ရှာဖွေရန် မအောင်မြင်ပါ — အင်တာနက်ကို စစ်ပါ'));
+      } else if (remote.hn && remote.list.length === 0) {
+        setError(t('ဤဧရိယာအတွင်း အိမ်အမှတ် မတွေ့ပါ — ဇုမ်းချဲ့/နီးရာသို့ ရွှေ့ပြီး ထပ်ကြည့်ပါ'));
       }
-      // accept-language=my,en — မြန်မာနာမည်နှင့် ရှာလျှင် မြန်မာလို ရလဒ် ဦးစားပေး
-      // polygon_geojson=1 — ရလဒ် (ရပ်ကွက်/မြို့နယ် စသည်) ၏ နယ်နိမိတ် polygon ကို ပါ ယူသည် —
-      // ရွေးလျှင် Google Maps ကဲ့သို့ နယ်နိမိတ် မျဉ်းကြောင်း ဆွဲပြရန် (ရလဒ် မရှိလျှင် pin သာ)
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&limit=6&accept-language=my,en&polygon_geojson=1&q=${encodeURIComponent(qq)}`
-      );
-      const j = await res.json();
-      setResults(Array.isArray(j) ? j : []);
-      setOpen(true);
-    } catch {
-      setError(isHnQuery ? t('အိမ်အမှတ် ရှာဖွေမှု မအောင်မြင်ပါ — OSM ဆာဗာ နှေးနေသည်၊ ခဏစောင့်ပြီး ထပ်ကြည့်ပါ') : t('ရှာဖွေရန် မအောင်မြင်ပါ — အင်တာနက်ကို စစ်ပါ'));
-      setResults([]);
-      setOpen(true);
-    } finally {
-      setLoading(false);
     }
+    setOpen(true);
+    setLoading(false);
   };
 
   const onChange = (v) => {
     setQ(v);
     if (debRef.current) clearTimeout(debRef.current);
-    if (!v.trim()) { setResults(null); setOpen(false); return; }
+    if (!v.trim()) { setResults(null); setLocal([]); setOpen(false); return; }
     setOpen(true);
     debRef.current = setTimeout(() => runSearch(v), 450);
   };
@@ -206,7 +268,7 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
     return maxLat - minLat <= 4 && maxLng - minLng <= 4;
   };
 
-  // ရလဒ် ရွေးလျှင် — မြေပုံကို ထိုနေရာဆီ ရွှေ့ + brand အရောင် pin ချ။
+  // ရလဒ် ရွေးလျှင် (OSM နေရာ/လိပ်စာ) — မြေပုံကို ထိုနေရာဆီ ရွှေ့ + brand အရောင် pin ချ။
   // ရလဒ်တွင် နယ်နိမိတ် polygon ပါလျှင် (ဥပမာ ရပ်ကွက်) — pin အစား Google Maps ကဲ့သို့
   // dashed နယ်နိမိတ် မျဉ်းကြောင်း ဆွဲပြီး ထိုနယ်မြေ တစ်ခုလုံး မြင်ရအောင် ချဲ့ပေးသည်။
   // (onPick ပေးထားလျှင် pin/boundary မချဘဲ ပိုင်ရှင် callback ကို ခေါ်သည် — MapDrawer ၏ setLocation ကဲ့သို့)
@@ -241,6 +303,45 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
         pinRef.current.openPopup();
       }
       setQ([r.hn, r.street].filter(Boolean).join(' — ') || q);
+      setOpen(false);
+      return;
+    }
+    // 🗺 မြေပုံ ကိုယ်တိုင်၏ ဒေတာ (QGIS အကွက် · ရပ်ကွက်) — ထို အကွက်(များ)ကို
+    // dashed ဘောင်ခတ်၍ (ရွေးထားသည့် နယ်မြေ ပုံစံ အတိုင်း) ၎င်းတို့ အားလုံး မြင်ရသည့် zoom သို့ ချဲ့သည်။
+    // zoom သည် layer ၏ QGIS အပိုင်းအခြား (minZoom…maxZoom) ထဲ ရောက်စေရ —
+    // မဟုတ်လျှင် ချဲ့ပြီးချိန် အကွက်သည် ပျောက်နေမည် (QGIS က ထို zoom မှ ဖွင့်သည်)
+    if (r.kind === 'plot') {
+      if (pinRef.current) { try { pinRef.current.remove(); } catch { /* ဖယ်ပြီးသား */ } pinRef.current = null; }
+      if (boundaryRef.current) { try { boundaryRef.current.remove(); } catch { /* ဖယ်ပြီးသား */ } boundaryRef.current = null; }
+      const map = mapRef.current;
+      const rings = Array.isArray(r.rings) ? r.rings : [];
+      const zMin = r.minZoom == null ? 17 : Number(r.minZoom);
+      const zMax = r.maxZoom == null ? 20 : Number(r.maxZoom);
+      if (map) {
+        if (rings.length) {
+          const group = L.featureGroup().addTo(map);
+          for (const ring of rings) {
+            // GeoJSON [lng,lat] → Leaflet [lat,lng]
+            L.polygon(ring.map(([lng, lat]) => [lat, lng]), {
+              color: '#ea4335',
+              weight: 3,
+              dashArray: '6 4',
+              fillColor: r.fill || '#ea4335',
+              fillOpacity: 0.22,
+              interactive: false,
+              className: 'map-search-boundary',
+            }).addTo(group);
+          }
+          boundaryRef.current = group;
+          const b = group.getBounds();
+          // အကွက် တစ်ကွက် တည်း ဖြစ်လျှင် အနီးကပ် (zMax အထိ) · အုပ်စု ဖြစ်လျှင် အလိုအလျောက်
+          const cap = Math.min(zMax, Math.max(zMin, 19));
+          if (b.isValid()) map.flyToBounds(b, { padding: [70, 70], maxZoom: cap });
+        } else if (r.center) {
+          map.flyTo([r.center.lat, r.center.lng], Math.max(map.getZoom(), zMin));
+        }
+      }
+      setQ(r.value);
       setOpen(false);
       return;
     }
@@ -301,8 +402,10 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
   };
 
   const clear = () => {
+    seqRef.current += 1; // လည်နေသည့် ရှာဖွေမှု ရှိလျှင် အလကား ဖြစ်စေ (ရလဒ် ပြန်မလာ)
     setQ('');
     setResults(null);
+    setLocal([]);
     setOpen(false);
     if (pinRef.current) { try { pinRef.current.remove(); } catch { /* ဖယ်ပြီးသား */ } pinRef.current = null; }
     if (boundaryRef.current) { try { boundaryRef.current.remove(); } catch { /* ဖယ်ပြီးသား */ } boundaryRef.current = null; }
@@ -338,8 +441,33 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
       </div>
       {open && (
         <div className="map-search-results">
+          {/* ရှာနေစဉ် — စာသား ပြသည် (spinner တစ်ခုတည်း ဖြစ်လျှင် "မလုပ်တော့ဘူးလား" ထင်ရသည်) */}
+          {!error && loading && !results && !local.length && <div className="map-search-msg">{t('ရှာနေသည်…')}</div>}
           {error && <div className="map-search-msg">{error}</div>}
-          {!error && results && results.length === 0 && <div className="map-search-msg">{t('ရှာမတွေ့ပါ')}</div>}
+          {!error && !loading && results && results.length === 0 && !local.length && <div className="map-search-msg">{t('ရှာမတွေ့ပါ')}</div>}
+          {/* 🗺 မြေပုံ ကိုယ်တိုင်၏ ဒေတာ (QGIS layer) — OSM ရလဒ် အပေါ်တွင် သီးခြား စု */}
+          {local.length > 0 && <div className="map-search-head">{t('မြေပုံ ဒေတာ (အကွက် · ရပ်ကွက်)')}</div>}
+          {local.map((r, i) => (
+            <button
+              key={`q-${r.setId}-${r.field}-${r.value}-${i}`}
+              type="button"
+              className="map-search-item"
+              onClick={() => pick(r)}
+            >
+              <span className="msi-pin" aria-hidden="true">🗺</span>
+              <span className="msi-text">
+                <span className="msi-main">{r.value}</span>
+                <span className="msi-sub">
+                  {[
+                    r.field,
+                    r.setLabel,
+                    r.count > 1 ? `${r.count} ${t('အကွက်')}` : null,
+                  ].filter(Boolean).join(' · ')}
+                </span>
+              </span>
+            </button>
+          ))}
+          {local.length > 0 && results && results.length > 0 && <div className="map-search-head">{t('နေရာ · လိပ်စာ')}</div>}
           {!error && results && results.length > 0 && results.map((r, i) => {
             const parts = (r.display_name || '').split(',').map((s) => s.trim()).filter(Boolean);
             const main = parts[0] || '';

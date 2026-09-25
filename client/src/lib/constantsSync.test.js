@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { KYAT_PER_LAKH as LABELS_LAKH } from '../components/Labels.jsx';
 import { KYAT_PER_LAKH as HINTS_LAKH } from './importHints.js';
 import { DOC_APPROVER_ROLES, DOC_SOFT_LIMIT_BYTES } from './largeFileConfirm.js';
+import { FILL_PATTERN_KEYS } from './plotPatterns.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel) => readFileSync(resolve(here, rel), 'utf8');
@@ -63,5 +64,17 @@ describe('Upload policy — server ↔ client (role / size gate)', () => {
     expect(DOC_SOFT_LIMIT_BYTES).toBe(100 * 1024 * 1024);
     const src = read('../../../server/src/middleware/upload.js');
     expect(src).toMatch(/const OVERSIZE_DOC_MB = 100;/);
+  });
+});
+
+describe('🖌 Fill pattern keys — client ↔ server (Admin ရွေးသည့် အဖြည့် ပုံစံ)', () => {
+  it('server `plotPatterns.js` ၏ FILL_PATTERN_KEYS သည် client နှင့် တိတိကျကျ တူရမည်', () => {
+    const src = read('../../../server/src/lib/plotPatterns.js');
+    const m = src.match(/export const FILL_PATTERN_KEYS = \[([\s\S]*?)\];/);
+    expect(m, 'server တွင် FILL_PATTERN_KEYS export ရှိရမည်').not.toBeNull();
+    const serverKeys = m[1].split(',').map((s) => s.trim().replace(/['"]/g, '')).filter(Boolean);
+    // မတူလျှင် — Admin ရွေးလို့ ရသည့် ပုံစံ တစ်ခုကို server က 400 ဖြင့် ငြင်းမည် (သို့)
+    // မြေပုံပေါ်တွင် မဆွဲတတ်သည့် အမည် ဖြစ်နေမည်
+    expect(serverKeys).toEqual(FILL_PATTERN_KEYS);
   });
 });

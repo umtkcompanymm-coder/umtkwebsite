@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import L from 'leaflet';
+// 🗺 map.css — ဤစာမျက်နှာတွင် **ကိုယ်တိုင်** import သည်။ ယခင်က map.css သည် MapDrawer (static import) မှ တဆင့်
+// ရောက်လာသည် — ယခု MapDrawer ကို lazy ခွဲထားသဖြင့် (စာရင်းကြည့်ရန် tab တွင် မလိုအပ်) view mode မှာ
+// map.css မပါတော့ဘဲ map-full-btn / map-ward-filter-chip / အကွက် overlay စသည့် ပုံစံများ ပျက်မည်။
+import '../../styles/map.css';
 import { api, thumbUrl } from '../../api.js';
-import MapDrawer from '../../components/MapDrawer.jsx';
 import MapLayerToggle from '../../components/MapLayerToggle.jsx';
 import LocateButton from '../../components/LocateButton.jsx';
 import MapSearchBox, { pointInGeoJSON, geoJSONBounds } from '../../components/MapSearchBox.jsx';
 import MapBoundaryToggle from '../../components/MapBoundaryToggle.jsx';
-import HouseNumberLayer from '../../components/HouseNumberLayer.jsx';
 import PlotsLayer from '../../components/PlotsLayer.jsx';
 import Skeleton from '../../components/Skeleton.jsx';
 import { IconExpand, IconShrink } from '../../components/Icons.jsx';
@@ -17,9 +19,22 @@ import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { getPurposeColors, purposeMarkerIcon, MapLegend, addLocateDot } from '../../lib/mapMarkers.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { can } from '../../lib/permissions.js';
+
+// ⚡ tab အလိုက် panel များကို lazy ခွဲသည် — ပုံသေ 'view' (စာရင်းကြည့်ရန်) tab ဖွင့်ချိန်တွင် ဤ chunk များ
+// မဆွဲတော့ဘဲ မြေပုံ ပေါ်ချိန် မြန်သည် (tab နှိပ်ချိန်မှ အလိုအလျောက် ဆွဲသည်):
+//   MapDrawer — leaflet-draw + turf (ဧရိယာတွက်) — လေးသည်
+//   QGIS တင်သွင်းရန် panel · ParcelDrawEditor — သကြားဆိုင်ရာ tab များတွင်သာ
+const MapDrawer = lazy(() => import('../../components/MapDrawer.jsx'));
+const ParcelDrawEditor = lazy(() => import('../../components/ParcelDrawEditor.jsx'));
+const QgisImportPanel = lazy(() => import('../../components/QgisImportPanel.jsx'));
 
 export default function MapPage() {
   const { t } = useLang();
+  const { user } = useAuth();
+  // 🗺 QGIS export တင်သွင်းခွင့် — `properties.import` (server ကလည်း ထို perm ဖြင့် ကာထားသည်)
+  const canImport = can(user?.permissions, 'properties.import');
   const [mode, setMode] = useState('view');
   // မျက်နှာပြင်အပြည့် (fullscreen) — စာရင်းကြည့်ရန် မြေပုံအတွက်
   const [full, setFull] = useState(false);
@@ -27,6 +42,8 @@ export default function MapPage() {
   // ဧရိယာတွက်စက်တွင် ဆွဲထားသော ခြံကွက် — mode ပြောင်းတိုင်း မပျောက်အောင် ဤနေရာတွင် သိမ်းသည်
   // ({ polygon: GeoJSON, areas, latlng } — MapDrawer ၏ onChange မှ ရသည်)
   const [drawn, setDrawn] = useState(null);
+  // ဧရိယာတွက်စက်၏ မြေပုံ instance — Grid အကွက်များ အကြိုပြရန် (MapDrawer က onMap ဖြင့် ပေးသည်)
+  const [calcMap, setCalcMap] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   // filter များကို URL params ထဲ သိမ်းသည် — link share/back လုပ်လို့ရရန် (Listing page နှင့် တသမတ်တည်း)
@@ -132,6 +149,9 @@ export default function MapPage() {
         <div className="row">
           <button className={`btn ${mode === 'view' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setMode('view')}>{t('စာရင်းကြည့်ရန်')}</button>
           <button className={`btn ${mode === 'calc' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setMode('calc')}>{t('ဧရိယာတွက်ရန်')}</button>
+          {canImport && (
+            <button className={`btn ${mode === 'qgis' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setMode('qgis')}>{t('QGIS တင်သွင်းရန်')}</button>
+          )}
         </div>
       </div>
 
@@ -143,10 +163,13 @@ export default function MapPage() {
                 <button key={v} className={`btn btn-sm ${fPurpose === v ? 'btn-primary' : 'btn-outline'}`} onClick={() => setParam('purpose', v)}>{label}</button>
               ))}
             </div>
-            <SearchableSelect style={{ minWidth: 120, flex: '1 1 120px' }} options={Object.entries(TYPE_LABELS).map(([k, v]) => ({ value: k, label: v }))} value={fType} onChange={(v) => setParam('type', v)} emptyLabel={t("အမျိုးအစားအားလုံး")} placeholder={t("အမျိုးအစား")} />
-            <SearchableSelect style={{ minWidth: 130, flex: '1 1 130px' }} options={LAND_TYPE_OPTIONS} value={fLand} onChange={(v) => setParam('land_type', v)} emptyLabel={t("မြေအမျိုးအစားအားလုံး")} placeholder={t("မြေအမျိုးအစား")} />
-            <SearchableSelect style={{ minWidth: 130, flex: '1 1 130px' }} options={DOC_TYPE_OPTIONS} value={fDoc} onChange={(v) => setParam('doc_type', v)} emptyLabel={t("စာရွက်စာတမ်းအားလုံး")} placeholder={t("စာရွက်စာတမ်း")} />
-            <SearchableSelect style={{ minWidth: 140, flex: '1 1 140px' }} options={locs.regions.map((x) => ({ value: x, label: x }))} value={fRegion} onChange={(r) => {
+            {/* ⚠️ flex ၏ grow ကို **မသုံးရ** — တစ်ကြိမ်လျှင် wrap ဖြစ်ပြီးနောက် ကျန် select တစ်ခုတည်းသည်
+                ကျန်နေသည့် တစ်တန်းလုံး အကျယ် (ဖုန်း/window ကျဉ်းလျှင် ~၉၀၀px) ကို ယူ၍
+                အကျယ်ကြီး ဖြစ်သွားသည် (grow မပါလျှင် အရွယ်တူ ငြိမ်ငြိမ် နေသည်)။ */}
+            <SearchableSelect style={{ width: 120, flex: '0 1 120px' }} options={Object.entries(TYPE_LABELS).map(([k, v]) => ({ value: k, label: v }))} value={fType} onChange={(v) => setParam('type', v)} emptyLabel={t("အမျိုးအစားအားလုံး")} placeholder={t("အမျိုးအစား")} />
+            <SearchableSelect style={{ width: 130, flex: '0 1 130px' }} options={LAND_TYPE_OPTIONS} value={fLand} onChange={(v) => setParam('land_type', v)} emptyLabel={t("မြေအမျိုးအစားအားလုံး")} placeholder={t("မြေအမျိုးအစား")} />
+            <SearchableSelect style={{ width: 130, flex: '0 1 130px' }} options={DOC_TYPE_OPTIONS} value={fDoc} onChange={(v) => setParam('doc_type', v)} emptyLabel={t("စာရွက်စာတမ်းအားလုံး")} placeholder={t("စာရွက်စာတမ်း")} />
+            <SearchableSelect style={{ width: 140, flex: '0 1 140px' }} options={locs.regions.map((x) => ({ value: x, label: x }))} value={fRegion} onChange={(r) => {
               const p = new URLSearchParams(params);
               if (r) p.set('region', r); else p.delete('region');
               // တိုင်းပြောင်းလျှင် ထိုဒေသစာရင်းထဲ မပါတော့သော မြို့နယ်/ရပ်ကွက်ဟောင်းကို ရှင်းသည် (cascade)
@@ -154,7 +177,7 @@ export default function MapPage() {
               if (fTownship && !ts.includes(fTownship)) { p.delete('township'); p.delete('ward'); }
               setParams(p, { replace: true });
             }} emptyLabel={t('တိုင်း/ပြည်နယ်အားလုံး')} placeholder={t('တိုင်း/ပြည်နယ်')} />
-            <SearchableSelect style={{ minWidth: 140, flex: '1 1 140px' }} options={townshipOptions.map((x) => ({ value: x, label: x }))} value={fTownship} onChange={(tv) => {
+            <SearchableSelect style={{ width: 140, flex: '0 1 140px' }} options={townshipOptions.map((x) => ({ value: x, label: x }))} value={fTownship} onChange={(tv) => {
               const p = new URLSearchParams(params);
               if (tv) p.set('township', tv); else p.delete('township');
               // မြို့နယ်ပြောင်းလျှင် ထိုမြို့နယ်၏ ရပ်ကွက်စာရင်းထဲ မပါတော့သော ရပ်ကွက်ဟောင်းကို ရှင်းသည်
@@ -162,19 +185,39 @@ export default function MapPage() {
               if (fWard && !newWards.includes(fWard)) p.delete('ward');
               setParams(p, { replace: true });
             }} emptyLabel={t('မြို့နယ်အားလုံး')} placeholder={t('မြို့နယ်')} />
-            <SearchableSelect style={{ minWidth: 140, flex: '1 1 140px' }} options={wardOptions.map((x) => ({ value: x, label: x }))} value={fWard} onChange={(v) => setParam('ward', v)} emptyLabel={t('ရပ်ကွက်အားလုံး')} placeholder={t('ရပ်ကွက်/ကျေးရွာ')} />
+            <SearchableSelect style={{ width: 140, flex: '0 1 140px' }} options={wardOptions.map((x) => ({ value: x, label: x }))} value={fWard} onChange={(v) => setParam('ward', v)} emptyLabel={t('ရပ်ကွက်အားလုံး')} placeholder={t('ရပ်ကွက်/ကျေးရွာ')} />
             <div className="muted text-sm" style={{ whiteSpace: 'nowrap', alignSelf: 'center' }}>
               {activeCount} / {properties.length} {t('ခု')}
               {hasFilter && <button className="btn btn-ghost btn-sm" onClick={clearFilters} style={{ marginLeft: 8 }}>{t('✕ ရှင်းရန်')}</button>}
             </div>
           </div>
           <div className={`map-box${full ? ' full' : ''}`} style={full ? undefined : { height: '70vh' }}>
-            {loading ? <Skeleton h="100%" r={12} /> : error ? (
+            {error ? (
               <div className="row-center" style={{ height: '100%', flexDirection: 'column', gap: 10, padding: 20, textAlign: 'center' }}>
                 <div className="muted">{t('အိမ်ခြံမြေ စာရင်း ရယူ၍ မရပါ — အင်တာနက်/ဆာဗာကို စစ်ပါ')}</div>
                 <button className="btn btn-primary" onClick={loadProperties}>{t('ပြန်စမ်းရန်')}</button>
               </div>
-            ) : <AllPropertiesMap properties={filtered} initialView={initialView} onViewChange={onViewChange} full={full} onExitFull={() => setFull(false)} />}
+            ) : (
+              <>
+                {/* ⚡ မြေပုံကို ချက်ချင်း mount လုပ်သည် — /api/properties အဖြေ မရောက်သေးချိန်တွင်ပါ
+                    leaflet/tile များ ကြိုဆွဲနိုင်သည် (ယခင်: skeleton ပြပြီး data ရောက်မှ မြေပုံ စတင် →
+                    အချိန် နှစ်ဆ ကြာသည်)။ marker များက စာရင်း ရောက်လာချိန် အလိုအလျောက် ပေါ်လာသည်။
+                    data မရောက်သေးချိန် overlay spinner သာ ပြသည် */}
+                <AllPropertiesMap properties={filtered} initialView={initialView} onViewChange={onViewChange} full={full} onExitFull={() => setFull(false)} />
+                {loading && (
+                  // z-index 1200 — Leaflet ၏ ထိန်းချုပ်မှုများ (z-index ~1000) ကို ဖုံးရန် · pointerEvents: none
+                  // — မြေပုံကို ချက်ချင်း ရွှေ့/ချုံ့ လို့ရန် (စောင့်နေရချင်း မလိုပါ)
+                  <div
+                    style={{
+                      position: 'absolute', inset: 0, zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      background: 'color-mix(in srgb, var(--surface) 45%, transparent)', pointerEvents: 'none',
+                    }}
+                  >
+                    <div className="spinner" />
+                  </div>
+                )}
+              </>
+            )}
             <button
               type="button"
               className={`map-full-btn${full ? ' on' : ''}`}
@@ -199,16 +242,23 @@ export default function MapPage() {
             {/* locateMarker=false — Current Location နှိပ်လျှင် မြေပုံရွှေ့ + blue dot သာ ပြသည်၊ permanent point marker မချ (ဖောင်မဟုတ်ဘဲ ဧရိယာတွက်ရန် သုံးလို့) */}
             {/* initialView/onViewChange — စာရင်းကြည့်ရန် ↔ ဧရိယာတွက်ရန် ပြောင်းတိုင်း မြေပုံအနေအထား မပျောက်စေရန် (URL zoom/lat/lng နှင့် ချိတ်)
                 polygon/onChange — ဆွဲထားသော ခြံကွက်ကို MapPage state တွင် သိမ်း၍ ပြန်ပြောင်းတိုင်း ဆက်ရှိစေရန် */}
-            <MapDrawer
-              height={520}
-              locateMarker={false}
-              initialView={initialView}
-              onViewChange={onViewChange}
-              polygon={drawn ? drawn.polygon : null}
-              onChange={(d) => setDrawn(d)}
-              onArea={(a) => setDrawn((prev) => ({ ...(prev || {}), areas: a }))}
-            />
+            <Suspense fallback={<Skeleton h={520} r={12} />}>
+              <MapDrawer
+                height={520}
+                locateMarker={false}
+                initialView={initialView}
+                onViewChange={onViewChange}
+                polygon={drawn ? drawn.polygon : null}
+                onChange={(d) => setDrawn(d)}
+                onArea={(a) => setDrawn((prev) => ({ ...(prev || {}), areas: a }))}
+                onMap={setCalcMap}
+              />
+            </Suspense>
           </div>
+          {/* ✍️ ကွက်တစ်ကွက်ချင်း ကိုယ့်ဘာသာ ဆွဲ/ရွှေ့/ညှိ၍ နံပါတ် ထည့်သည့် editor */}
+          <Suspense fallback={<Skeleton h={160} r={12} />}>
+            <ParcelDrawEditor map={calcMap} />
+          </Suspense>
           <div className="card card-pad">
             <div className="card-title">{t('မြေပုံပါ အိမ်ခြံမြေစာရင်း')}</div>
             <div className="grid grid-auto">
@@ -219,6 +269,19 @@ export default function MapPage() {
                   <div className="bold" style={{ color: 'var(--brand-600)' }}>{priceText(p)}</div>
                 </Link>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {mode === 'qgis' && canImport && (
+        <div>
+          <Suspense fallback={<Skeleton h={320} r={12} />}>
+            <QgisImportPanel />
+          </Suspense>
+          <div className="card card-pad" style={{ marginTop: 16 }}>
+            <div className="text-sm muted">
+              {t('တင်သွင်းပြီးလျှင် စာရင်းကြည့်ရန် သို့ ပြန်သွား၍ ညာဘက်အောက်ရှိ အကွက် ခလုတ်ကို နှိပ်ပါ — QGIS ၏ အရောင်/နံပါတ် အတိုင်း ပေါ်လာမည်')}
             </div>
           </div>
         </div>
@@ -387,7 +450,6 @@ function AllPropertiesMap({ properties, initialView, onViewChange, full, onExitF
       )}
       <MapLayerToggle satellite={satellite} onChange={setLayer} />
       <MapBoundaryToggle mapRef={mapRef} />
-      <HouseNumberLayer mapRef={mapRef} />
       {/* QGIS မှ သွင်းထားသော အကွက် (plot) များ — client/public/plots/ (npm run plots:import) */}
       <PlotsLayer mapRef={mapRef} />
       <LocateButton

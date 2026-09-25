@@ -1019,6 +1019,7 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
   .filter-bar .search-box { flex: 1 1 100% !important; }
   /* Map page compact filter bar — dropdown များ ညီညာစွာ ၂ ကော်လံ */
   .map-filter-bar .select { flex: 1 1 45% !important; min-width: 0; }
+  .map-filter-bar .searchable-select { flex: 1 1 45% !important; width: auto !important; min-width: 0; }
 }
 
 /* ============================================================
@@ -1734,6 +1735,40 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
   border-bottom: 1px solid var(--border);
 }
 
+/* 🔊🖥️ ခွဲဝေခံရချိန် အသိပေးချက် ဆက်တင် strip (အသံ · Desktop) — body ၏ ထိပ်ဆုံး မှာ ကပ်နေသည်
+   (scroll လုပ်လျှင် section ခေါင်းစီးများ အောက်တွင် ပျောက်သွားသော်လည်း ဆက်တင်ကို ရှာရလွယ်စေရန်
+   body ၏ padding/section များနှင့် မရောစေရန် border အစိုင်အခဲ + tint band ဖြင့် ခွဲထားသည်) */
+.noti-alert-prefs {
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+  font-size: calc(12px * var(--font-scale));
+  color: var(--text-2);
+}
+.noti-alert-prefs-title {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* ခလုတ်သည် emoji သက်သက်ဖြစ်သဖြင့် ဖွင့်/ပိတ် အခြေအနေကို အရောင် + grayscale ဖြင့် ခွဲပြသည်
+   (စာသား မပါသောကြောင့် aria-pressed/aria-label ဖြင့် ဖတ်နိုင်စေရန် သတ်မှတ်ထားသည်) */
+.noti-pref-btn {
+  width: 26px; height: 26px; flex-shrink: 0;
+  display: grid; place-items: center;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  font-size: 14px; line-height: 1;
+  cursor: pointer;
+  filter: grayscale(1); opacity: 0.6;
+  transition: border-color 0.15s ease, opacity 0.15s ease, background 0.15s ease;
+}
+.noti-pref-btn.on { filter: none; opacity: 1; border-color: var(--brand); background: var(--brand-50); }
+.noti-pref-btn:hover { border-color: var(--brand); opacity: 1; }
+
 /* Inquiries — compact status pills (dropdown ကြီးအစား) */
 .status-pills { display: inline-flex; gap: 3px; flex-wrap: nowrap; }
 .status-pill {
@@ -2257,4 +2292,37 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
     inset 0 1px 0 rgba(255, 255, 255, 0.06),
     0 22px 48px -36px rgba(0, 0, 0, 0.7);
 }
+
+/* ---- QGIS import — drag & drop zone ----
+   🖱 ဖိုဒါ/zip ကို ဒီမှာ ဆွဲထည့်လျှင် OS/browser file permission dialog မပေါ်ပါ —
+   (webkitdirectory picker ကသာ "Upload 54 files to this site?" မေးတတ်သည်) */
+.qgis-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 22px 16px;
+  text-align: center;
+  border: 2px dashed color-mix(in srgb, var(--brand) 45%, var(--border-2));
+  border-radius: 14px;
+  background:
+    radial-gradient(420px 120px at 50% 0%, color-mix(in srgb, var(--brand) 8%, transparent), transparent 70%),
+    color-mix(in srgb, var(--brand-50, transparent) 40%, transparent);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+.qgis-dropzone:hover { border-color: var(--brand); }
+.qgis-dropzone:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.qgis-dropzone.dragging {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 14%, transparent);
+  transform: scale(1.01);
+  box-shadow: 0 10px 30px -18px rgba(0, 122, 45, 0.65);
+}
+.qgis-dropzone-icon { font-size: 28px; line-height: 1; }
+.qgis-dropzone-main { font-weight: 700; font-size: 15px; }
+.qgis-dropzone-sub { font-size: 12px; opacity: 0.65; }
 
