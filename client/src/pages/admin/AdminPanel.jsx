@@ -11,7 +11,7 @@ import { can, PERMISSION_GROUPS, PERM_LABELS } from '../../lib/permissions.js';
 import { extractColorsFromImage, loadImage, PRESET_THEMES, DEFAULT_THEME, isHex, applyThemeVars, deriveShades } from '../../lib/theme.js';
 import { FONT_STACKS, useSettings } from '../../context/SettingsContext.jsx';
 import { mergeDropdowns } from '../../components/Labels.jsx';
-import { IconPlus, IconEdit, IconTrash, IconShield, IconMail, IconGlobe, IconPin, IconUsers, IconPalette, IconBackup, IconClock } from '../../components/Icons.jsx';
+import { IconPlus, IconEdit, IconTrash, IconShield, IconGlobe, IconPin, IconUsers, IconPalette, IconBackup, IconClock } from '../../components/Icons.jsx';
 import ListEditor from '../../components/ListEditor.jsx';
 import SocialLinks from '../../components/SocialLinks.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
@@ -35,7 +35,6 @@ const isFullSettings = (s) => !!s && typeof s === 'object' && ('smtp_enabled' in
 const ADMIN_TABS = [
   { key: 'users', label: 'User များ', icon: <IconShield />, perm: 'users.manage' },
   { key: 'groups', label: 'User အဖွဲ့များ', icon: <IconUsers />, perm: 'groups.manage' },
-  { key: 'email', label: 'အီးမေးလ် အသိပေးချက်', icon: <IconMail />, perm: 'settings.manage' },
   { key: 'units', label: 'Unit စာရင်းများ', icon: '📋', perm: 'settings.manage' },
   { key: 'locations', label: 'နေရာစာရင်းများ', icon: <IconPin />, perm: 'locations.manage' },
   { key: 'testimonials', label: 'ဖောက်သည်ချီးကျူးစာများ', icon: '⭐', perm: 'testimonials.manage' },
@@ -47,14 +46,14 @@ export default function AdminPanel() {
   const { user } = useAuth();
   const perms = user?.permissions || [];
   const tabs = ADMIN_TABS.filter((t) => !t.perm || can(perms, t.perm));
-  // ?tab=email ကဲ့သို့ deep link (API Keys hub မှ ညွှန်သည်) — ခွင့်မရှိသော/မမှန်သော tab ဖြစ်လျှင် ပထမ tab
+  // ?tab=units ကဲ့သို့ deep link — ခွင့်မရှိသော/မမှန်သော (သို့) ဖျက်လိုက်ပြီးသား tab ဖြစ်လျှင် ပထမ tab
   const [searchParams, setSearchParams] = useSearchParams();
   const [tab, setTab] = useState(() => {
     const w = searchParams.get('tab');
     return tabs.some((x) => x.key === w) ? w : (tabs[0]?.key || 'users');
   });
   // tab ပြောင်းတိုင်း ?tab= ကို အမှန်အတိုင်း ထားသည် — refresh လုပ်လျှင် မှန်သော tab ပြန်ရောက်ရန်
-  // (deep link /app/admin?tab=email ကဲ့သို့ လင့်များ အလုပ်လုပ်သည်)
+  // (deep link /app/admin?tab=units ကဲ့သို့ လင့်များ အလုပ်လုပ်သည်)
   const pickTab = (k) => {
     setTab(k);
     const n = new URLSearchParams(searchParams);
@@ -66,7 +65,7 @@ export default function AdminPanel() {
       <div className="row-between mb-4">
         <div>
           <h1 style={{ marginBottom: 2 }}>{tr('စနစ် စီမံခန့်ခွဲမှု')}</h1>
-          <div className="muted text-sm">{tr('User များ / User အဖွဲ့များ ခွင့်ပြုချက် သတ်မှတ်မှု · Email အသိပေးချက် · Unit စာရင်းများ · နေရာစာရင်း')}</div>
+          <div className="muted text-sm">{tr('User များ / User အဖွဲ့များ ခွင့်ပြုချက် သတ်မှတ်မှု · Unit စာရင်းများ · နေရာစာရင်း')}</div>
         </div>
       </div>
       <div className="tabs">
@@ -76,7 +75,6 @@ export default function AdminPanel() {
       </div>
       {tab === 'users' && <UsersTab />}
       {tab === 'groups' && <GroupsTab />}
-      {tab === 'email' && <EmailSettingsTab />}
       {tab === 'units' && <UnitSettingsTab />}
       {tab === 'locations' && <LocationsTab />}
       {tab === 'testimonials' && <TestimonialsTab />}
@@ -89,14 +87,16 @@ export default function AdminPanel() {
 function AlertsTab() {
   const { t } = useLang();
   const { toast } = useToast();
-  const { confirm } = useConfirm();
+  const confirm = useConfirm(); // ⚠️ destructure ({ confirm }) မလုပ်ရ — context value သည် function ဖြစ်သည်
   const [items, setItems] = useState(null);
   const load = useCallback(async () => {
     try { setItems((await api.get('/api/admin/alerts')).items || []); } catch { setItems([]); }
   }, []);
   useEffect(() => { load(); }, [load]);
   const del = async (id) => {
-    if (!(await confirm(t('ဖျက်မည်လား?'), t('ဤအကြောင်းကြားချက် စာရင်းသွင်းမှုကို ဖျက်မည်လား?')))) return;
+    // in-app ConfirmDialog သည် object တစ်ခုသာ လက်ခံသည် (positional string မဟုတ်) — မှားပေးလျှင်
+    // dialog တွင် ခေါင်းစီး/စာ လုံးဝ မပေါ်ဘဲ မူလစာများ ကျန်ခဲ့သည (2026-09-29 ပြင်ပြီး)
+    if (!(await confirm({ title: t('ဖျက်မည်လား?'), message: t('ဤအကြောင်းကြားချက် စာရင်းသွင်းမှုကို ဖျက်မည်လား?'), danger: true, okText: t('ဖျက်မည်') }))) return;
     await api.delete(`/api/admin/alerts/${id}`);
     toast(t('ဖျက်ပြီးပါပြီ'));
     load();
@@ -635,6 +635,38 @@ function OtpChannelWarning({ enabled }) {
             </tbody>
           </table>
         </div>
+      )}
+    </div>
+  );
+}
+
+// 📝 Signup OTP (register_otp_enabled) — Admin သတိပေးချက်
+// ဖွင့်ထားပြီး code ပို့နိုင်သော လမ်း (Email/SMS) မရှိလျှင် အကောင့်အသစ် ဖွင့်ခြင်းကို fail-closed ပိတ်ထားသည် —
+// deploy လုပ်ပြီးချင်း ထိုအခြေအနေကို checkbox အောက်တွင် ချက်ချင်း မြင်ရန်
+function RegisterOtpWarning({ enabled }) {
+  const { t } = useLang();
+  const [info, setInfo] = useState(null);
+  useEffect(() => {
+    if (!enabled) { setInfo(null); return; }
+    let alive = true;
+    api.get('/api/admin/otp-channel-audit')
+      .then((d) => { if (alive) setInfo(d); })
+      .catch(() => { if (alive) setInfo(null); });
+    return () => { alive = false; };
+  }, [enabled]);
+  if (!enabled || !info) return null;
+  const ch = info.channels || {};
+  // Email လမ်း ရှိလျှင် code ပို့နိုင်သည် (registrant က email ထည့်ရန် လိုသည်) · SMS လမ်း ရှိလျှင် ဖုန်းဖြင့် ရ
+  const ok = Boolean(ch.email || ch.sms);
+  return (
+    <div style={{ marginTop: 8, background: ok ? '#ecfdf5' : '#fef2f2', color: ok ? '#065f46' : '#991b1b', border: `1px solid ${ok ? '#a7f3d0' : '#fecaca'}`, borderRadius: 10, padding: '8px 12px', fontSize: 13 }}>
+      {ok ? (
+        <>✅ {t('OTP ဖွင့်ထားသည် — code ပို့နိုင်သော လမ်း')}: Email {ch.email ? '✅' : '✕'} · SMS {ch.sms ? '✅' : '✕'}</>
+      ) : (
+        <>
+          <b>⚠️ {t('code ပို့နိုင်သော လမ်း မရှိပါ — အကောင့်အသစ် ဖွင့်ခြင်း ရပ်တန့်နေမည်')}</b>
+          <div style={{ marginTop: 4 }}>{t('Email (SMTP/Mail API) သို့မဟုတ် SMS ဆက်တင် အရင် ဖွင့်ပါ — မဟုတ်လျှင် အကောင့်ဖွင့်သူများ ငြင်းခံရမည်')}</div>
+        </>
       )}
     </div>
   );
@@ -1533,6 +1565,7 @@ export function SettingsTab() {
                 <b>{t('📝 အကောင့်အသစ်ဖွင့်ချိန် OTP (Email Code)')}</b>
               </label>
               <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — အကောင့်အသစ် **၂ မျိုးလုံး** (ကုမ္ပဏီ/အကျိုးဆောင် · ဝယ်သူ/ငှားသူ) ဖွင့်လိုက်လျှင် SMS (သို့) email သို့ ပို့ပေးသော 6 လုံးကုဒ် အတည်ပြုပြီးမှသာ session ရမည်။ ⚠️ code ပို့ရန် နည်းလမ်း (SMS/Email) မရှိလျှင် အကောင့်ဖွင့်ခွင့် လုံးဝ မပြုတော့ပါ — အီးမေးလ်/SMS ဆက်တင် အရင် ဖွင့်ထားရန် လိုသည် (မဟုတ်လျှင် ဖုန်းသီးသန့် အကောင့်ဖွင့်သူများ ငြင်းခံရမည်)')}</div>
+              <RegisterOtpWarning enabled={form.register_otp_enabled === '1'} />
             </div>
             {form.otp_enabled === '1' && (
               <div className="field" style={{ gridColumn: '1 / -1' }}>
@@ -1668,6 +1701,7 @@ const HUB_CLEAR = '__CLEAR__';
 export function ApiKeysTab() {
   const { t } = useLang();
   const { toast } = useToast();
+  const confirm = useConfirm();
   const navigate = useNavigate();
   const { settings, refresh } = useSettings();
   // ⚠️ server ကဲ့သို့ — secret များကို admin (role='admin') ကိုသာ ပြန်ပေးသည်။
@@ -1709,7 +1743,7 @@ export function ApiKeysTab() {
 
   // သိမ်းထားပြီးသား secret ကို ရှင်းခြင်း (__CLEAR__ sentinel) — ဗလာ ပို့ခြင်းနှင့် မတူ
   const clearSecret = async (g, f) => {
-    if (!window.confirm(t('သိမ်းထားပြီးသား တန်ဖိုးကို ရှင်းမည်လား?') + '\n' + f.label)) return;
+    if (!(await confirm({ title: t('သိမ်းထားပြီးသား တန်ဖိုးကို ရှင်းမည်လား?'), message: `${f.label}\n${t('ဖျက်ပြီးလျှင် ဤဆက်တင်ကို ပြန်သတ်မှတ်ရမည်')}`, danger: true, okText: t('ရှင်းမည်') }))) return;
     setBusy('save:' + g.key);
     try {
       await api.put('/api/settings', { [f.k]: HUB_CLEAR }, { skipGuard: true });
@@ -1725,7 +1759,7 @@ export function ApiKeysTab() {
     const body = groupBody(g);
     const hasSecret = Object.keys(body).some((k) => HUB_SECRETS.includes(k));
     if (!Object.keys(body).length) { toast(t('ပြောင်းလဲမှု မရှိပါ — တန်ဖိုး ရိုက်ပြီးမှ သိမ်းပါ'), 'warning'); return; }
-    if (hasSecret && !window.confirm(t('Secret (key/password) ပြောင်းလဲမှုကို သိမ်းမည်လား?'))) return;
+    if (hasSecret && !(await confirm({ title: t('Secret (key/password) ပြောင်းလဲမှုကို သိမ်းမည်လား?'), message: t('သိမ်းပြီးလျှင် ချက်ချင်း သက်ရောက်သည် — မှန်ကန်ကြောင်း အတည်ပြုပါ'), okText: t('သိမ်းမည်') }))) return;
     setBusy('save:' + g.key);
     try {
       const res = await api.put('/api/settings', body, { skipGuard: true });
@@ -1789,7 +1823,10 @@ export function ApiKeysTab() {
   // Row တစ်ခုချင်း — ဖွင့်လျှင် အကွက်များ + စမ်း/သိမ်း/အပြည့်အစုံ link
   const row = (g) => {
     const isOpen = open === g.key;
-    const ready = !!stored(g.secretKey);
+    // badge — integration အလိုက် "သတ်မှတ်ပြီး/မသတ်မှတ်ရသေး"။ အချို့ group (ဥပမာ Email) သည်
+    // secret တစ်ခုတည်း မဟုတ်ဘဲ ရွေးထားသည့် ပို့ပေးနည်း (SMTP ⇄ Mail API) အလိုက် တွက်ရသည်
+    // (2026-09-29 ပြဿနာ: Gmail/SMTP သာ ထည့်ထားသူကို `mail_api_key` ဗလာဖြင့် "မသတ်မှတ်ရသေး" ဟု မှားပြခဲ့သည်)
+    const ready = typeof g.ready === 'function' ? g.ready(stored) : !!stored(g.secretKey);
     const TestIcon = { gemini: '🤖', telegram: '💬', email: '📧', mega: '☁️' }[g.test] || '🔌';
     return (
       <div key={g.key} style={{ border: '1px solid var(--border)', borderRadius: 10, overflow: 'hidden' }}>
@@ -1810,6 +1847,20 @@ export function ApiKeysTab() {
         {isOpen && (
           <div style={{ padding: '4px 12px 12px', borderTop: '1px solid var(--border)' }}>
             {g.note && <div className="text-xs" style={{ margin: '10px 0', padding: '8px 10px', border: '1px dashed var(--border-2)', borderRadius: 8, background: 'var(--surface)' }}>{g.note}</div>}
+            {/* 🔧 အင်္ဂါရပ် ဖွင့်/ပိတ် — checkbox ဖြင့် ချက်ချင်း သိမ်း (PUT တစ်ခုချင်း) */}
+            {g.toggles && (
+              <div className="col" style={{ gap: 6, marginTop: 10 }}>
+                <div className="text-xs muted">🔧 {t('အင်္ဂါရပ်များ ဖွင့်/ပိတ် — tick ဖြုတ်/ထည့်လျှင် ချက်ချင်း သက်ရောက်သည်')}</div>
+                {g.toggles.map((tg) => (
+                  <label key={tg.k} className="row" style={{ gap: 8, alignItems: 'center', cursor: 'pointer', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', background: 'var(--surface-2)' }}>
+                    <input type="checkbox" checked={stored(tg.k) === '1'} disabled={busy === 'tgl:' + tg.k}
+                      onChange={(e) => tgl(g, tg, e.target.checked)} style={{ width: 16, height: 16, accentColor: 'var(--brand)', cursor: 'pointer', flexShrink: 0 }} />
+                    <span className="text-sm" style={{ flex: 1, minWidth: 0 }}><b>{t(tg.label)}</b>{tg.hint ? <span className="text-xs muted"> — {t(tg.hint)}</span> : null}</span>
+                    {busy === 'tgl:' + tg.k && <span className="text-xs muted">{t('သိမ်းနေသည်…')}</span>}
+                  </label>
+                ))}
+              </div>
+            )}
             <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', marginTop: 10 }}>
               {g.fields.map((f) => (
                 <div className="field" key={f.k}>
@@ -1844,6 +1895,17 @@ export function ApiKeysTab() {
     );
   };
 
+  // အင်္ဂါရပ် ဖွင့်/ပိတ် — checkbox တစ်ခုချင်း ချက်ချင်း သိမ်း (integration တစ်ခုစီ အတွက် ခလုတ် သပ်သပ် မနှိပ်ရတော့ပါ)
+  const tgl = async (g, tg, on) => {
+    setBusy('tgl:' + tg.k);
+    try {
+      await api.put('/api/settings', { [tg.k]: on ? '1' : '0' }, { skipGuard: true });
+      toast(`${t('✅ သိမ်းပြီးပါပြီ — restart မလိုဘဲ ချက်ချင်း သက်ရောက်သည်')}`);
+      refresh();
+    } catch (e) { toast(e.message, 'error'); }
+    finally { setBusy(''); }
+  };
+
   // အနည်းဆုံး တစ်ကွက် ပြောင်းထားမှ သိမ်း/ဖျက် ခလုတ် အလုပ်လုပ်စေရန်
   function typedSecretAny(g) {
     return g.fields.some((f) => (f.secret ? typed[f.k] : String(val(f)) !== stored(f.k)));
@@ -1860,16 +1922,23 @@ export function ApiKeysTab() {
     },
     {
       key: 'telegram', icon: '💬', name: t('Telegram Bot'), secretKey: 'tg_token', test: 'telegram',
-      use: t('OTP code · မေးမြန်းချက် အသိပေးချက် · Cloud Backup ကို Telegram သို့ ပို့ရန်'),
+      use: t('OTP code · မေးမြန်းချက် အကြောင်းကြားချက် · Cloud Backup — တစ်နေရာတည်းမှ ဖွင့်/ပိတ်'),
       fields: [
         { k: 'tg_token', label: t('Bot Token'), secret: true, placeholder: '123456789:AA…', hint: t('@BotFather → /newbot · သိမ်းလိုက်သည်နှင့် webhook + bot အမည် အလိုအလျောက် မှတ်ပုံတင်ပေးမည်') },
-        { k: 'tg_chat_id', label: 'Chat ID', placeholder: '-1001234567890', hint: t('OTP/အသိပေးချက် ရမည့် chat သို့ channel အမှတ် — မသိလျှင် @userinfobot သို့ /start ပို့ပါ') },
+        { k: 'tg_chat_id', label: t('Backup Chat ID (Cloud)'), placeholder: '-1001234567890', hint: t('Backup ပို့မည့် channel — Cloud Backup ကိုသာ သုံးသည်') },
+        { k: 'notify_telegram_chat', label: t('အကြောင်းကြားချက် Chat ID'), placeholder: '123456789', hint: t('မေးမြန်းချက်အသစ် အကြောင်းကြားချက် ရမည့် chat — bot ကို chat ထဲ အဒမင်ထည့်ထားရမည်') },
       ],
-      link: { to: '/app/admin?tab=email', label: t('အီးမေးလ် tab → Telegram အပိုင်း') },
+      toggles: [
+        { k: 'tg_enabled', label: 'Cloud Backup (Telegram)', hint: 'backup ဖိုင်ကို အထက်က Backup Chat ID သို့ အလိုအလျောက် ပို့မည်' },
+        { k: 'notify_telegram_enabled', label: 'အကြောင်းကြားချက် (မေးမြန်းချက်အသစ်)', hint: 'မေးမြန်းချက်အသစ်ဝင်တိုင်း အထက်က အကြောင်းကြားချက် Chat ID သို့ ပို့မည်' },
+        { k: 'otp_method_enabled', label: 'OTP (Telegram)', hint: 'ဝန်ထမ်း/အကျိုးဆောင် အကောင့်ဝင် code ကို Telegram ဖြင့် ပို့နိုင်သည် — user က otp_method=telegram ရွေးထားရမည် (Chat ID က users table တွင် /start ဖြင့် ချိတ်သည်)' },
+      ],
     },
     {
-      key: 'email', icon: '📧', name: t('Email (SMTP / Mail API)'), secretKey: 'mail_api_key', test: 'email',
-      use: t('Customer မေးမြန်းချက်အသစ် email အသိပေးချက် · OTP'),
+      key: 'email', icon: '📧', name: t('Email (SMTP / Mail API)'), test: 'email',
+      // Mail API ရွေးထားလျှင် mail_api_key လိုသည် · Gmail/SMTP ဖြစ်လျှင် App Password + SMTP user လိုသည်
+      ready: (s) => (s('mail_api') ? !!s('mail_api_key') : Boolean(s('smtp_pass') && s('smtp_user'))),
+      use: t('Customer မေးမြန်းချက် အကြောင်းကြားချက် · OTP · စကားဝှက်မေ့ ပြန်ရယူရန် — တစ်နေရာတည်း'),
       fields: [
         { k: 'mail_api', label: t('ပို့ပေးနည်း'), select: [{ value: '', label: 'Gmail/SMTP (smtp.gmail.com)' }, { value: 'brevo', label: 'Brevo API ⭐ (SMTP ပိတ်ထားသော hosting အတွက် — အခမဲ့ 300 စောင်/နေ့)' }, { value: 'sendgrid', label: 'SendGrid API' }, { value: 'resend', label: 'Resend API' }], hint: t('Mail API ရွေးလျှင် HTTPS ဖြင့် ပို့သည် (SMTP ထက် ဦးစားပေး)') },
         { k: 'mail_api_key', label: 'Mail API Key', secret: true, placeholder: 'API key…', hint: t('Brevo → SMTP & API → API Keys · SendGrid/Resend → API Keys') },
@@ -1877,9 +1946,12 @@ export function ApiKeysTab() {
         { k: 'smtp_host', label: 'SMTP Host', placeholder: 'smtp.gmail.com' },
         { k: 'smtp_port', label: 'SMTP Port', placeholder: '587' },
         { k: 'smtp_user', label: t('ပို့မည့် လိပ်စာ (SMTP User)'), placeholder: 'umtk.realestate@gmail.com' },
-        { k: 'smtp_pass', label: t('SMTP App Password'), secret: true, placeholder: 'abcd efgh ijkl mnop', hint: t('Gmail → App Password (space ပါလျှင်လည်း အလိုအလျောက် ဖြုတ်ပေးသည်) · အသိပေးချက် ဖွင့်/ပိတ်နှင့် လက်ခံမည့် email ကို ဤ tab တွင် သတ်မှတ်သည်') },
+        { k: 'smtp_pass', label: t('SMTP App Password'), secret: true, placeholder: 'abcd efgh ijkl mnop', hint: t('Gmail → App Password (space ပါလျှင်လည်း အလိုအလျောက် ဖြုတ်ပေးသည်) · အကြောင်းကြားချက် ဖွင့်/ပိတ်နှင့် လက်ခံမည့် email ကို အောက်တွင် ဖွင့်/ပိတ်နိုင်သည်') },
+        { k: 'notify_email', label: t('မေးမြန်းချက်ရောက်မည့် လိပ်စာ (Notify Email)'), placeholder: 'owner@gmail.com', hint: t('ဗလာထားလျှင် smtp_user သို့ ရောက်မည်') },
       ],
-      link: { to: '/app/admin?tab=email', label: t('အပြည့်အစုံ (ဖွင့်/ပိတ် · လက်ခံမည့် email)') },
+      toggles: [
+        { k: 'smtp_enabled', label: 'Email အကြောင်းကြားချက် ဖွင့်မည်', hint: 'မေးမြန်းချက်အသစ်ဝင်လျှင် Notify Email သို့ ပို့မည် — OTP/စကားဝှက်မေ့မှုများသည် ဤ toggle နှင့် မဆိုင် (credential ရှိလျှင် အလိုအလျောက် အလုပ်လုပ်သည်)' },
+      ],
     },
     {
       key: 'mega', icon: '☁️', name: 'MEGA (Cloud Backup)', secretKey: 'mega_password', test: 'mega',
@@ -1887,8 +1959,12 @@ export function ApiKeysTab() {
       fields: [
         { k: 'mega_email', label: 'MEGA Email', placeholder: 'name@example.com' },
         { k: 'mega_password', label: 'MEGA Password', secret: true, placeholder: '••••••••' },
+        { k: 'mega_folder', label: t('Folder (MEGA ထဲမှာ)'), placeholder: 'umtk-backups' },
       ],
-      note: t('MEGA အပိုင်း အပြည့်အစုံ (ဖွင့်/ပိတ် · folder · အလိုအလျောက် backup အချိန်) ကို "Backup & Restore" စာမျက်နှာတွင် ဆက်လက် သတ်မှတ်နိုင်သည် — key များမှာ တူညီသည်'),
+      toggles: [
+        { k: 'mega_enabled', label: 'MEGA Backup ဖွင့်မည်', hint: 'backup ဖန်တီးတိုင်း ဤ account ထဲ အလိုအလျောက် တင်မည်' },
+      ],
+      note: t('⏰ အလိုအလျောက် backup အချိန် (နာရီ) နှင့် အချိန်မတီး ပို့မှုကို "Backup & Restore" စာမျက်နှာတွင် ဆက်လက် သတ်မှတ်နိုင်သည်'),
       link: { to: '/app/backup', label: t('Backup & Restore →') },
     },
     {
@@ -1918,136 +1994,6 @@ export function ApiKeysTab() {
         💡 {t('key မရှိလျှင်လည်း AI/အီးမေးလ်/backup မဟုတ်သော အင်္ဂါရပ်အားလုံး ပုံမှန် အလုပ်လုပ်သည်')}
       </div>
     </div>
-  );
-}
-
-/* ---------------- Email အသိပေးချက် (Administration → email tab) — စနစ် (SettingsTab) မှ ရွေ့လာသည် ---------------- */
-function EmailSettingsTab() {
-  const { t } = useLang();
-  const h = useBrandForm();
-  const { settings, form, set, save, testEmail } = h;
-  if (!isFullSettings(settings)) return <PageSkeleton variant="form" />;
-  return (
-      <div className="col" style={{ gap: 22 }}>
-      <section>
-        <div className="section-title"><span className="s-icon">📧</span> {t('အီးမေးလ် အသိပေးချက်')}
-          <span className="section-sub">{t('Customer မေးမြန်းချက်အသစ်ဝင်တိုင်း သင့် email သို့ ပို့ပေးမည်')}</span>
-        </div>
-        <div className="card card-pad">
-          <label className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'center', marginBottom: 12 }}>
-            <input type="checkbox" checked={form.smtp_enabled === '1'} onChange={(e) => set('smtp_enabled', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
-            <b>{t('အီးမေးလ်အသိပေးချက် ဖွင့်မည်')}</b>
-            <span className="text-xs muted">{t('— မေးမြန်းချက်အသစ်ဝင်လျှင် အောက်ပါ လိပ်စာသို့ email ရောက်မည်')}</span>
-          </label>
-          <div className="field" style={{ maxWidth: 520, marginBottom: 12 }}>
-            <label>{t('ပို့ပေးနည်း')}</label>
-            <SearchableSelect options={[{ value: '', label: 'Gmail/SMTP (smtp.gmail.com)' }, { value: 'brevo', label: t('Brevo API — Render ကဲ့သို့ SMTP ပိတ်ထားသော hosting အတွက် ⭐ (အခမဲ့ 300 စောင်/နေ့)') }, { value: 'sendgrid', label: 'SendGrid API' }, { value: 'resend', label: 'Resend API' }]} value={form.mail_api || ''} onChange={(v) => set('mail_api', v)} placeholder={t("ပို့ပေးနည်း")} />
-            <div className="hint">{t('Render ပေါ်တွင် Gmail SMTP က ပိတ်ထားတတ်သည် — ရွေးပြီး API Key ထည့်လျှင် HTTPS ဖြင့် ပို့သည် (SMTP ထက် ဦးစားပေး)')}</div>
-          </div>
-          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
-            {(form.mail_api || '') !== '' && (<>
-              <div className="field">
-                <label>Mail API Key</label>
-                <input type="password" className="input mono" value={form.mail_api_key || ''} onChange={(e) => set('mail_api_key', e.target.value)} placeholder="API key…" autoComplete="new-password" />
-                <div className="hint">{t('Brevo → SMTP & API → API Keys · SendGrid → API Keys · Resend → API Keys (မပြောင်းလိုပါက ဗလာထားပါ)')}</div>
-              </div>
-              <div className="field">
-                <label>{t('ပို့မည့် လိပ်စာ (From Email)')}</label>
-                <input className="input" value={form.mail_from_email || ''} onChange={(e) => set('mail_from_email', e.target.value)} placeholder="info@company.com" />
-                <div className="hint">{t('API provider တွင် အတည်ပြုထားသော လိပ်စာ ဖြစ်ရန် လိုသည် — ဗလာလျှင် SMTP User သုံး')}</div>
-              </div>
-              <div className="field">
-                <label>{t('ပို့မည့် အမည် (From Name)')}</label>
-                <input className="input" value={form.mail_from_name || ''} onChange={(e) => set('mail_from_name', e.target.value)} placeholder="UMTK Real Estate" />
-                <div className="hint">{t('ဗလာလျှင် Sender အမည် သုံး')}</div>
-              </div>
-            </>)}
-            <div className="field">
-              <label>SMTP Host</label>
-              <input className="input mono" value={form.smtp_host || ''} onChange={(e) => set('smtp_host', e.target.value)} placeholder="smtp.gmail.com" />
-              <div className="hint">{t('Gmail အတွက် smtp.gmail.com (SMTP mode အတွက်သာ — အခြားဆာဗာများ မူလအတိုင်း ထားနိုင်သည်)')}</div>
-            </div>
-            <div className="field">
-              <label>SMTP Port</label>
-              <input className="input mono" value={form.smtp_port || ''} onChange={(e) => set('smtp_port', e.target.value)} placeholder="587" />
-              <div className="hint">{t('Gmail: 587 (သို့မဟုတ် SSL ဆိုလျှင် 465)')}</div>
-            </div>
-            <div className="field">
-              <label>{t('ပို့မည့် Gmail လိပ်စာ (SMTP User)')}</label>
-              <input className="input" value={form.smtp_user || ''} onChange={(e) => set('smtp_user', e.target.value)} placeholder="umtk.realestate@gmail.com" />
-              <div className="hint">{t('ပို့မည့် Gmail အကောင့် အပြည့်အစုံ')}</div>
-            </div>
-            <div className="field">
-              <label>App Password</label>
-              <input type="password" className="input mono" value={form.smtp_pass || ''} onChange={(e) => set('smtp_pass', e.target.value)} placeholder="••••••••••••••••" autoComplete="new-password" />
-              <div className="hint">{t('Gmail စကားဝှက် မဟုတ်ပါ — App Password (16 လုံး) သာ။ မပြောင်းလိုပါက ဗလာထားပါ')}</div>
-            </div>
-            <div className="field">
-              <label>{t('Sender အမည်/လိပ်စာ (Optional)')}</label>
-              <input className="input" value={form.smtp_from || ''} onChange={(e) => set('smtp_from', e.target.value)} placeholder="UMTK Real Estate" />
-              <div className="hint">{t('ဗလာထားလျှင် smtp_user ကိုပင် သုံးမည်')}</div>
-            </div>
-            <div className="field">
-              <label>{t('မေးမြန်းချက်ရောက်မည့် လိပ်စာ (Notify Email)')}</label>
-              <input className="input" value={form.notify_email || ''} onChange={(e) => set('notify_email', e.target.value)} placeholder="owner@gmail.com" />
-              <div className="hint">{t('ဗလာထားလျှင် smtp_user သို့ ရောက်မည်')}</div>
-            </div>
-          </div>
-
-          <div style={{ marginTop: 18, borderTop: '1px solid var(--border-2)', paddingTop: 14 }}>
-            <div className="section-title" style={{ marginBottom: 8 }}><span className="s-icon">💬</span> {t('Telegram အသိပေးချက်')}
-              <span className="section-sub">{t('မေးမြန်းချက်အသစ်ဝင်တိုင်း သင့် Telegram ဖုန်းထဲသို့ တိုက်ရိုက် ရောက်မည် (အမြန်ဆုံး)')}</span>
-            </div>
-            <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
-              <div className="field">
-                <label>{t('Bot Token (Telegram)')}</label>
-                <input type="password" className="input mono" value={form.tg_token || ''} onChange={(e) => set('tg_token', e.target.value)} placeholder="123456:ABC-DEF…" autoComplete="new-password" />
-                <div className="hint">{t('BotFather (@BotFather) မှ bot အသစ်ဆောက်ပြီး token ယူပါ — OTP/Backup နှင့် အတူ သုံးမည်')}</div>
-              </div>
-              <div className="field">
-                <label>{t('Telegram Chat ID')}</label>
-                <input className="input mono" value={form.notify_telegram_chat || ''} onChange={(e) => set('notify_telegram_chat', e.target.value)} placeholder="-1001234567890 (သို့) 123456789" />
-                <div className="hint">{t('ဖုန်းထဲ ရောက်စေမည့် chat — ဘယ်လိုရှာမလဲ? အောက်ပါ အဆင့်များ ကြည့်ပါ')}</div>
-              </div>
-            </div>
-            <details style={{ marginTop: 8, border: '1px solid var(--border)', borderRadius: 10, padding: '10px 14px', background: 'var(--surface-2)' }}>
-              <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '.92em' }}>{t('🤖 Telegram Chat ID ဘယ်လိုရှာမလဲ? (အဆင့် ၅ ခု)')}</summary>
-              <ol style={{ margin: '10px 0 4px', paddingLeft: 20, fontSize: '.88em', lineHeight: 1.9 }}>
-                <li><b>Telegram</b>{t(' အက်ပ်ထဲ ဝင်ပြီး')} <b>@BotFather</b>{t('ကို ရှာပါ →')} <b>/newbot</b>{t('နှိပ်ပြီး bot နာမည် ပေးပါ →')} <b>token</b>{t('ရပါမည် — အပေါ်က Bot Token ထဲ ထည့်ပါ')}</li>
-                <li>{t('သင့် bot အသစ်ကို ဖွင့်ပြီး')} <b>Start</b>{t('နှိပ်ပါ (message တစ်ခု ပို့ပေးပါ)')}</li>
-                <li>Browser မှာ <b>https://api.telegram.org/bot&lt;TOKEN&gt;/getUpdates</b>{t(' ဖွင့်ပါ (TOKEN နေရာမှာ သင့် token ထည့်)')}</li>
-                <li>{t('အဖြေထဲက')} <b>{'"chat": { "id": -1001234567890 }'}</b>{t(' ကို ရှာပါ — ထို')} <b>id</b>{t('က သင့် Chat ID ပါ')}</li>
-                <li>{t('ထို')} <b>Chat ID</b>{t('ကို အပေါ်က အကွက်ထဲ ထည့်ပြီး သိမ်းပါ — စမ်းရန် "သိမ်းမည်" နှိပ်ပြီး စုံစမ်းမှု တစ်ခု ပို့ကြည့်ပါ')}</li>
-              </ol>
-            </details>
-          </div>
-
-          <details style={{ marginTop: 10, border: '1px solid var(--border)', borderRadius: 10, padding: '10px 14px', background: 'var(--surface-2)' }}>
-            <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '.92em' }}>{t('🔑 Gmail App Password ဘယ်လိုထုတ်မလဲ? (အဆင့် ၆ ခု)')}</summary>
-            <ol style={{ margin: '10px 0 4px', paddingLeft: 20, fontSize: '.88em', lineHeight: 1.9 }}>
-              <li><b>myaccount.google.com</b>{t('ကို browser မှာ ဖွင့်ပြီး ပို့မည့် Gmail နဲ့ ဝင်ပါ')}</li>
-              <li>{t('ဘယ်ဘက် menu မှ')}<b>{t('Security (လုံခြုံရေး)')}</b>{t('ကို နှိပ်ပါ')}</li>
-              <li><b>{t('2-Step Verification (အဆင့် ၂ ဆင့် အတည်ပြုခြင်း)')}</b>{t('ကို')}<b>{t('အရင်ဖွင့်ထားရပါမည်')}</b>{t('— App Password ထုတ်လို့ရဖို့ မဖြစ်မနေ လိုအပ်သည်')}</li>
-              <li>{t('ထိုစာမျက်နှာထဲမှာ')}<b>App passwords</b>{t('ဆိုတာကို ရှာပြီး ဝင်ပါ')}</li>
-              <li>App: <b>Mail</b>{t('ရွေးပါ · Device:')}<b>Other</b>{t('ရွေးပြီး "UMTK" လို နာမည်ထည့်ပါ →')}<b>Generate</b>{t('နှိပ်ပါ')}</li>
-              <li>{t('ရလာတဲ့')}<b>{t('16 လုံး (စာလုံး ၄ အုပ်စု)')}</b>{t('ကို ကော်ပီကူးပြီး အပေါ်က')}<b>App Password</b>{t('အကွက်ထဲ ထည့်ပါ')}</li>
-            </ol>
-            <div className="text-xs muted" style={{ marginTop: 6 }}>{t('💡 သတိ — App Password ကို တစ်ခါပဲ ပြပါသည်။ ပျောက်သွားလျှင် အသစ်ထုတ်လို့ရပါသည်။')}</div>
-          </details>
-
-          <div className="text-xs muted" style={{ marginTop: 10, lineHeight: 1.8, padding: '8px 12px', border: '1px dashed var(--border-2)', borderRadius: 8, background: 'var(--surface)' }}>
-            ⚠️ <b>{t('Test email မှာ timeout / ဆိုင်းနေလျှင်:')}</b> Render (နှင့် cloud hosting အများစု) မှ SMTP port များ (587/465) ကို ပိတ်ထားသည် — Gmail ဖြစ်ဖြစ် ဘယ် SMTP ဖြစ်ဖြစ် မရနိုင်ပါ။
-            ✅ ဖြေရှင်းနည်း: အပေါ်က <b>{t('ပို့ပေးနည်း → Brevo API')}</b>{t('ရွေးပါ —')}<b>brevo.com</b>{t('တွင် အခမဲ့ အကောင့်ဖွင့်ပြီး')}<b>SMTP & API → API Keys</b> မှ key ယူကာ အပေါ်မှာ ထည့်ပါ (၁ မိနစ်ခန့်) — HTTPS ဖြင့် ပို့သောကြောင့် Render ပေါ်တွင် အလုပ်လုပ်သည် (နေ့စဉ် ၃၀၀ စောင် အခမဲ့၊ ကဒ်မလို)
-          </div>
-          <div className="row" style={{ gap: 10, justifyContent: 'space-between', flexWrap: 'wrap', marginTop: 12 }}>              <div className="text-sm muted">{t('ဖြည့်ပြီးပါက အရင် "Test email စမ်းပို့ပါ" ဖြင့် စစ်ပါ — ပြီးမှ "သိမ်းမည်" နှိပ်ပါ')}</div>
-            <div className="row email-actions" style={{ gap: 8 }}>
-              <button className="btn btn-outline" onClick={testEmail}><IconMail />{t('Test email စမ်းပို့ပါ')}</button>
-              <button className="btn btn-primary" onClick={save}>{t('💾 အီးမေးလ်ဆက်တင်များ သိမ်းမည်')}</button>
-            </div>
-          </div>
-        </div>
-      </section>
-      </div>
   );
 }
 

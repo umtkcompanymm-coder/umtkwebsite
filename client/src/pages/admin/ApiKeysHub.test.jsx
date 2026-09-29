@@ -19,6 +19,12 @@ const post = vi.fn(async () => ({ message: '✅ ok' }));
 const STORED = {
   smtp_enabled: '1',
   notify_email: 'owner@example.com',
+  notify_telegram_chat: '',
+  notify_telegram_enabled: '1',
+  otp_method_enabled: '1',
+  tg_enabled: '0',
+  mega_enabled: '0',
+  mega_folder: 'umtk-backups',
   company_name: 'UMTK',
   gemini_api_key: 'STORED-GEMINI-KEY',
   gemini_model: 'gemini-2.5-flash',
@@ -53,6 +59,7 @@ import { SettingsProvider } from '../../context/SettingsContext.jsx';
 import { LangProvider } from '../../context/LangContext.jsx';
 import { ToastProvider } from '../../components/Toast.jsx';
 import { AuthProvider } from '../../context/AuthContext.jsx';
+import { ConfirmProvider } from '../../components/ConfirmDialog.jsx';
 
 function renderHub() {
   return render(
@@ -61,7 +68,9 @@ function renderHub() {
         <ToastProvider>
           <AuthProvider>
             <SettingsProvider>
-              <ApiKeysTab />
+              <ConfirmProvider>
+                <ApiKeysTab />
+              </ConfirmProvider>
             </SettingsProvider>
           </AuthProvider>
         </ToastProvider>
@@ -85,7 +94,7 @@ describe('API Keys Hub — တစ်နေရာတည်းမှ ထည့်/
     get.mockReset();
     put.mockClear();
     post.mockClear();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    // in-app ConfirmDialog ကို အသုံးပြုသည် — window.confirm ကို မထိတော့ပါ (native popup လုံးဝ မကျန်ရ)
     get.mockImplementation(async (path) => {
       if (path === '/api/auth/me') {
         return { user: { id: 1, full_name: 'Admin', role: 'admin', permissions: ['settings.manage'] } };
@@ -127,12 +136,17 @@ describe('API Keys Hub — တစ်နေရာတည်းမှ ထည့်/
     expect(screen.getByDisplayValue('-100123')).toBeTruthy();
   });
 
-  it('💾 ရိုက်ပြီးမှ သိမ်း — ရိုက်ထားသော secret + non-secret တန်ဖိုးများသာ ပို့သည် (မရိုက်သော key မပါ)', async () => {
+  it('💾 ရိုက်ပြီးမှ သိမ်း — in-app dialog အတည်ပြုပြီးမှ ရိုက်ထားသော secret + non-secret တန်ဖိုးများသာ ပို့သည် (မရိုက်သော key မပါ)', async () => {
     renderHub();
     await openRow(/Telegram Bot/);
     const input = document.querySelector('input[type=password]');
     fireEvent.change(input, { target: { value: '123456:NEW-TOKEN' } });
     fireEvent.click(screen.getByRole('button', { name: /သိမ်းမည်/ }));
+
+    // in-app ConfirmDialog (native confirm မဟုတ်တော့ပါ) — dialog ထဲက "သိမ်းမည်" (exact) ကို နှိပ်မှ ပို့သည်
+    // (card ခလုတ်၏ name သည် "💾 သိမ်းမည်" ဖြစ်သဖြင့် exact match ဖြင့် ခွဲခြားသည်)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'သိမ်းမည်' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'သိမ်းမည်' }));
 
     await waitFor(() => expect(put).toHaveBeenCalled());
     const [path, body] = put.mock.calls[0];
@@ -152,11 +166,14 @@ describe('API Keys Hub — တစ်နေရာတည်းမှ ထည့်/
     expect(put).not.toHaveBeenCalled();
   });
 
-  it('🗑 ဖျက်မည် — __CLEAR__ sentinel ဖြင့်သာ ရှင်းသည် (ဗလာနှင့် မတူ)', async () => {
+  it('🗑 ဖျက်မည် — in-app dialog အတည်ပြုပြီးမှ __CLEAR__ sentinel ဖြင့်သာ ရှင်းသည် (ဗလာနှင့် မတူ)', async () => {
     renderHub();
     await openRow(/MEGA \(Cloud Backup\)/);
     const trash = screen.getByTitle(/တန်ဖိုးကို ရှင်းမည်/);
     fireEvent.click(trash);
+    // in-app ConfirmDialog — "ရှင်းမည်" နှိပ်မှ ပို့သည်
+    await waitFor(() => expect(screen.getByRole('button', { name: 'ရှင်းမည်' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'ရှင်းမည်' }));
     await waitFor(() => expect(put).toHaveBeenCalled());
     expect(put.mock.calls[0][1]).toEqual({ mega_password: '__CLEAR__' });
   });
@@ -179,6 +196,59 @@ describe('API Keys Hub — တစ်နေရာတည်းမှ ထည့်/
     // "မသတ်မှတ်ရသေး" ဟု လုံးဝ မပြရ — မဟုတ်လျှင် key ရှိပါလျက် ပြန်ရိုက်မိနိုင်
     expect(screen.queryByText('⚠️ မသတ်မှတ်ရသေး')).toBeNull();
     expect(screen.getAllByText('🔒 Admin သာ မြင်ရ').length).toBe(5);
+  });
+
+  it('📧 Email badge — Gmail/SMTP သာ ထည့်ထားလျှင် (Mail API key ဗလာ) "သတ်မှတ်ပြီး" ဖြစ်ရသည်', async () => {
+    // 2026-09-29 ပြဿနာ — SMTP App Password + SMTP user ရှိပါလျက် `mail_api_key` ဗလာဖြစ်သဖြင့်
+    // "မသတ်မှတ်ရသေး" ဟု မှားပြခဲ့သည် (SMTP-only setup သည် အလုပ်လုပ်နေသည်)
+    get.mockImplementation(async (path) => {
+      if (path === '/api/auth/me') return { user: { id: 1, role: 'admin', permissions: ['settings.manage'] } };
+      if (path === '/api/settings') {
+        return {
+          settings: {
+            smtp_enabled: '1',
+            mail_api: '',
+            mail_api_key: '',
+            smtp_host: 'smtp.gmail.com',
+            smtp_port: '587',
+            smtp_user: 'umtkrealestate@gmail.com',
+            smtp_pass: 'STORED-SMTP-PASS',
+          },
+        };
+      }
+      return {};
+    });
+    renderHub();
+    await waitFor(() => expect(screen.getByText(/Email \(SMTP \/ Mail API\)/)).toBeTruthy());
+    expect(screen.getAllByText('✅ သတ်မှတ်ပြီး').length).toBe(1); // Email သာ
+    expect(screen.getAllByText('⚠️ မသတ်မှတ်ရသေး').length).toBe(4);
+  });
+
+  it('📧 Email badge — Mail API ရွေးထားလျှင် Mail API Key မရှိသေးပါက "မသတ်မှတ်ရသေး"', async () => {
+    get.mockImplementation(async (path) => {
+      if (path === '/api/auth/me') return { user: { id: 1, role: 'admin', permissions: ['settings.manage'] } };
+      if (path === '/api/settings') {
+        // SMTP credential ရှိသော်လည်း ပို့ပေးနည်းက brevo — key မရှိလျှင် ပို့လို့ မရပါ
+        // (ဤ key နှစ်ခုသည် full payload ဖြစ်ကြောင်း ပြရန်လည်း လိုသည် — isFullSettings)
+        return { settings: { smtp_enabled: '1', mail_api: 'brevo', mail_api_key: '', smtp_user: 'a@b.com', smtp_pass: 'STORED-SMTP-PASS' } };
+      }
+      return {};
+    });
+    renderHub();
+    await waitFor(() => expect(screen.getByText(/Email \(SMTP \/ Mail API\)/)).toBeTruthy());
+    expect(screen.queryAllByText('✅ သတ်မှတ်ပြီး').length).toBe(0);
+    expect(screen.getAllByText('⚠️ မသတ်မှတ်ရသေး').length).toBe(5);
+  });
+
+  it('🔧 Telegram card — tick များသည် server ဖတ်သည့် key အမည်အတိုင်း သိမ်းရသည် (OTP → otp_method_enabled)', async () => {
+    renderHub();
+    await openRow(/Telegram Bot/);
+    // "OTP (Telegram)" tick ကို ဖြုတ်လိုက်သည် → server ၏ isTelegramOtpEnabled() ဖတ်သည့် key ဖြင့် PUT ဖြစ်ရမည်
+    const otpBox = screen.getByRole('checkbox', { name: /OTP \(Telegram\)/ });
+    fireEvent.click(otpBox);
+    await waitFor(() => expect(put).toHaveBeenCalled());
+    expect(put.mock.calls[0][0]).toBe('/api/settings');
+    expect(put.mock.calls[0][1]).toEqual({ otp_method_enabled: '0' });
   });
 
   it('🔌 စမ်းသပ်မည် — row တိုင်း သက်ဆိုင်ရာ endpoint ကို ခေါ်သည်', async () => {

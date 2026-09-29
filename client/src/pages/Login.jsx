@@ -106,8 +106,10 @@ export default function Login() {
   // 🎭 customer ဝင်ထားလျှင် /account (public site) · agent → /portal · staff/admin → /app
   if (!loading && user) return <Navigate to={user.role === 'agent' ? '/portal' : user.role === 'customer' ? '/account' : '/app'} replace />;
 
-  // 📱 phone-first register — email optional (server မှ username ကို ဖုန်းမှ ဖန်တီးသည်)
+  // 🏪 ကုမ္ပဏီ/အကျိုးဆောင် (agent) — **Email နှင့် ဖုန်းနံပါတ် နှစ်ခုလုံး** လိုသည် (email = OTP/ဝင်ရန်)
+  // (customer — email (သို့) ဖုန်း တစ်ခု)
   const emailValid = !reg.email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim());
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim());
   // Customer — ရွေးထားသော contact mode အတိုင်း validate (email mode = email · phone mode = ဖုန်း)
   const phoneValid = !reg.phone.trim() || !!myanmarPhoneOk(reg.phone);
   const custValid = !!(reg.full_name.trim()
@@ -116,7 +118,7 @@ export default function Login() {
       : myanmarPhoneOk(reg.phone))
     && reg.password.length >= 8);
   const step1Valid = !!(reg.full_name.trim()
-    && emailValid
+    && emailOk
     && myanmarPhoneOk(reg.phone)
     && reg.password.length >= 8);
   const set = (fn) => (k) => (e) => fn((f) => ({ ...f, [k]: e.target.value }));
@@ -216,7 +218,14 @@ export default function Login() {
       const u = await refreshUser();
       // 🎭 customer → /account (bell + saved searches) · agent → /portal (listing back-office)
       navigate(u?.role === 'customer' ? '/account' : '/portal');
-    } catch (err) { applyErr(err); }
+    } catch (err) {
+      applyErr(err);
+      // 📝 Server က "Email ထည့်ပါ" ဟု ပြန်လာလျှင် (signup OTP ဖွင့်ထားပြီး SMS လမ်း မရှိသောအခါ) —
+      // Email ဖြည့်နိုင်သော နေရာသို့ ချက်ချင်း ပို့သည် (customer = Email mode · agent = step 1)
+      if (err?.data?.field === 'email') {
+        if (regType === 'customer') setCustContact('email'); else setRegStep(1);
+      }
+    }
     finally { setBusy(false); }
   };
   const setOtpStepUser = (u) => setOtpUser(u);
@@ -499,9 +508,10 @@ export default function Login() {
                       <FIELD icon={I.user} id="pl-r-name" className="input" value={reg.full_name} onChange={set(setReg)('full_name')} autoFocus autoComplete="name" placeholder={t('ဦးမောင်မောင်')} />
                     </div>
                     <div className="field">
-                      <label htmlFor="pl-r-email">{t('Email')} <span className="muted text-xs">({t('မလိုအပ် — ဖုန်းနံပါတ်ဖြင့်လည်း အကောင့်ဖွင့်နိုင်သည်')})</span></label>
+                      <label htmlFor="pl-r-email">Email *</label>
                       <FIELD icon={I.mail} id="pl-r-email" className="input" type="email" value={reg.email} onChange={set(setReg)('email')} autoComplete="email" placeholder="you@company.com" />
                       {reg.email && !emailValid && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('Email မှန်ကန်စွာ ထည့်ပါ')}</div>}
+                      <div className="hint text-xs muted" style={{ marginTop: 4 }}>{t('အတည်ပြုကုဒ် (OTP) နှင့် အကောင့်ဝင်ရန် Email လိုအပ်သည် — ဖုန်းနံပါတ်လည်း ထည့်ရမည်')}</div>
                     </div>
                     <div className="field">
                       <label htmlFor="pl-r-phone">{t('ဖုန်းနံပါတ်')} *</label>

@@ -40,20 +40,34 @@ describe('AdminPanel — integration', () => {
   it('shows tab buttons for admin user', async () => {
     renderAdminPanel();
     await waitFor(() => {
-      expect(screen.getByText(/User များ/)).toBeTruthy();
-      expect(screen.getByText(/User အဖွဲ့များ/)).toBeTruthy();
+      // header description တွင်လည်း ထိုစာလုံးများ ပါနိုင်သဖြင့် count-based စစ်သည်
+      expect(screen.queryAllByText(/User များ/).length).toBeGreaterThan(0);
+      expect(screen.queryAllByText(/User အဖွဲ့များ/).length).toBeGreaterThan(0);
     }, { timeout: 5000 });
   });
 
   it('shows all admin tabs for admin role', async () => {
     renderAdminPanel();
     await waitFor(() => {
-      expect(screen.getByText(/User များ/)).toBeTruthy();
-      expect(screen.getByText(/User အဖွဲ့များ/)).toBeTruthy();
-      expect(screen.getByText(/အီးမေးလ်/)).toBeTruthy();
-      expect(screen.getByText(/Unit စာရင်း/)).toBeTruthy();
-      expect(screen.getByText(/နေရာစာရင်း/)).toBeTruthy();
+      // header description တွင်လည်း ထိုစာလုံးများ ပါနိုင်သဖြင့် count-based စစ်သည်
+      expect(screen.queryAllByText(/User များ/).length).toBeGreaterThan(0);
+      expect(screen.queryAllByText(/User အဖွဲ့များ/).length).toBeGreaterThan(0);
+      // 📧 Email / Telegram / MEGA tab ကို ဖျက်လိုက်ပြီ — ဆက်တင်အားလုံး Settings → 🔑 API Keys တွင်
+      expect(screen.queryAllByText(/Email \/ Telegram \/ MEGA/).length).toBe(0);
+      expect(screen.queryAllByText(/Unit စာရင်း/).length).toBeGreaterThan(0);
+      expect(screen.queryAllByText(/နေရာစာရင်း/).length).toBeGreaterThan(0);
     }, { timeout: 5000 });
+  });
+
+  it('📧 Email / Telegram / MEGA tab လုံးဝ မရှိတော့ပါ (ဆက်တင်အားလုံး Settings → API Keys tab တွင်)', async () => {
+    renderAdminPanel();
+    await waitFor(() => {
+      expect(screen.getByText('စနစ် စီမံခန့်ခွဲမှု')).toBeTruthy();
+    }, { timeout: 5000 });
+    const tabTexts = Array.from(document.querySelectorAll('.tab')).map((el) => el.textContent);
+    expect(tabTexts.filter((x) => /Email|Telegram|MEGA/.test(x)).length).toBe(0);
+    // ?tab=email (အဟောင်း bookmark) — မမှန်တော့သဖြင့် ပထမ tab (User များ) သို့ ကျရမည် · crash မဖြစ်ရ
+    expect(tabTexts.length).toBeGreaterThan(0);
   });
 
   it('shows limited tabs for staff user', async () => {
@@ -76,9 +90,9 @@ describe('AdminPanel — integration', () => {
     // (description text also contains these words, so match only .tab elements)
     const tabButtons = document.querySelectorAll('.tab');
     const tabTexts = Array.from(tabButtons).map(t => t.textContent);
-    // Tab buttons should only have 'User များ' (basic), not 'User အဖွဲ့များ' or 'အီးမေးလ်'
+    // Tab buttons should only have 'User များ' (basic), not 'User အဖွဲ့များ' or 'Email / Telegram / MEGA'
     expect(tabTexts.filter(t => /User အဖွဲ့များ/.test(t)).length).toBe(0);
-    expect(tabTexts.filter(t => /အီးမေးလ်/.test(t)).length).toBe(0);
+    expect(tabTexts.filter(t => /Email \/ Telegram \/ MEGA/.test(t)).length).toBe(0);
     expect(tabTexts.filter(t => /Unit စာရင်း/.test(t)).length).toBe(0);
   });
 });

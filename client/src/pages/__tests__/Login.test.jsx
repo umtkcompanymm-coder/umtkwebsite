@@ -162,8 +162,9 @@ describe('Login page — integration', () => {
 
     // 🎭 unified register — Agent type (default = agent · ဦးစားပေး) — customer သို့ မပြောင်းဘဲ ဆက်
 
-    // Step 1 — name + phone (+password) · email optional (phone-first)
+    // Step 1 — name + Email + phone (+password) · 🏪 agent အကောင့်တွင် email + ဖုန်း နှစ်ခုလုံး လို
     await user.type(screen.getByLabelText(/အမည် \(အပြည့်အစုံ\)/i), 'မောင်မောင်');
+    await user.type(screen.getByLabelText(/^Email/), 'gateoff.agent@example.com');
     await user.type(screen.getByLabelText(/^ဖုန်းနံပါတ်/), '09775541222'); // login identifier label ('Email · ဖုန်းနံပါတ် · Username') နှင့် မရှောင်ကွဲစေရ
     await user.type(screen.getByLabelText(/စကားဝှက် \(အနည်းဆုံး 8 လုံး\)/i), 'regpass123');
     await user.click(screen.getByRole('button', { name: /ဆက်မည်/i }));
@@ -173,6 +174,7 @@ describe('Login page — integration', () => {
 
     await waitFor(() => expect(capturedBody).toBeTruthy());
     expect(capturedBody.full_name).toBe('မောင်မောင်');
+    expect(capturedBody.email).toBe('gateoff.agent@example.com');
     expect(capturedBody.phone).toBe('09775541222');
     // gate off — widget မရှိ၊ token field မပါ (undefined — server က မစစ်တော့)
     expect(capturedBody['cf-turnstile-response']).toBeUndefined();
