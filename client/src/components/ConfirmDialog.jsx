@@ -4,9 +4,11 @@ import Modal from './Modal.jsx';
 
 const ConfirmContext = createContext(null);
 
-// In-app confirmation dialog — browser window.confirm() ၏ အစားထိုး (Browser Popup မရှိ)
+// In-app confirmation dialog — browser window.confirm() / alert() ၏ အစားထိုး (Browser Popup မရှိ)
 // သုံးပုံ: const confirm = useConfirm();
 //       if (!(await confirm({ title, message, okText, danger }))) return;
+//   · alert: true ပေးလျှင် "မလုပ်တော့ပါ" ခလုတ် မပြဘဲ "သိပါပြီ" ပုံစံ တစ်ခလုတ်တည်း (window.alert အစားထိုး)
+//     — လက်ရှိ call site မရှိသေးပါ (toast ဖြင့် အစားထိုးထားသည်) · နောင်လိုအပ်လျှင် သုံးရန် ထားသည်
 export function ConfirmProvider({ children }) {
   const { t } = useLang();
   const [state, setState] = useState(null); // { title, message, okText, cancelText, danger, resolve }
@@ -20,6 +22,7 @@ export function ConfirmProvider({ children }) {
       okText: opts.okText || t('ဟုတ်ကဲ့'),
       cancelText: opts.cancelText || t('မလုပ်တော့ပါ'),
       danger: !!opts.danger,
+      alert: !!opts.alert,
       resolve,
     });
   }), []);
@@ -38,9 +41,11 @@ export function ConfirmProvider({ children }) {
         <Modal open onClose={() => close(false)} title={state.title} size="sm">
           <p className="text-sm" style={{ whiteSpace: 'pre-line', margin: '0 0 16px', lineHeight: 1.7 }}>{state.message}</p>
           <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
-            <button type="button" className="btn btn-ghost" onClick={() => close(false)} autoFocus>
-              {state.cancelText}
-            </button>
+            {!state.alert && (
+              <button type="button" className="btn btn-ghost" onClick={() => close(false)} autoFocus>
+                {state.cancelText}
+              </button>
+            )}
             <button
               type="button"
               className={`btn ${state.danger ? 'btn-danger' : 'btn-primary'}`}
