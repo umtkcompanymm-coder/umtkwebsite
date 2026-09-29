@@ -382,7 +382,22 @@ npm run plots:import -- --from="D:/export"        # folder (သို့) .js/.g
 npm run plots:import -- --from=... --name=dagon --label="ဒဂုံ အကွက်များ"
 npm run plots:import -- --list                   # လက်ရှိ အကွက်အစုများ ကြည့်
 npm run plots:import -- --remove=dagon           # ဖျက်
+
+# 🔍 zoom ပေါ်/ပျောက် စစ်ဆေးမှု — layer တိုင်းအတွက် zoom 3–20 ကို တစ်လှမ်းချင်း လျှောက်ကြည့်သည်
+npm run plots:zoom-audit                          # build-time bundle (client/public/plots/index.json)
+npm run plots:zoom-audit -- --url http://localhost:3001/plots/index.json   # လက်ရှိ dev DB
+npm run plots:zoom-audit -- --url https://umtkrealestate.com/plots/index.json  # ထုတ်လုပ်မှု ဒေတာ
+npm run plots:zoom-audit -- --url https://umtkrealestate.com/plots/index.json --legacy  # မတိုင်မီ စည်းမျဉ်း (အဟောင်း အပြုအမူ)
+npm run plots:zoom-audit -- --from 15 --to 22 --json    # zoom အပိုင်းအခြား ရွေး · JSON ထုတ်
 ```
+
+| အချက် | အသေးစိတ် |
+|---|---|
+| **ဘာပြသည်** | layer တစ်ခုချင်း × zoom တစ်ခုချင်း ဇယား (`●` မြင်ရ · `·` မမြင်ရ) + ပေါ်သည့်/ပျောက်သည့် zoom အပိုင်းအခြား + သတိပေးချက်များ |
+| **🚫 အကွက် (plot) စည်းမျဉ်း** | အကွက် layer သည် **zoom ချဲ့လာစဉ် ပြန်မပျောက်ရ** — ချိုးဖောက်လျှင် `✖` ပြ၍ **exit 1** (CI/check အဖြစ် သုံးနိုင်)။ အကွက် ဖတ်ရန် ချဲ့တတ်သဖြင့် QGIS ၏ `minResolution` → `maxZoom` ကို အကွက် အတွက် **မလိုက်နာတော့ပါ** (2026-09-29 · ထုတ်လုပ်မှုတွင် DagonSeikkan_0 z ≤ 17 ဖြစ်၍ z18 တွင် အကွက် ၃၈၆ ကွက် လုံးဝ ပျောက်ခဲ့သည်) |
+| **🏠 Ward ဦးစားပေး ပါ တွက်သည်** | စစ်ဆေးမှုသည် `visibleSets` အတိုင်း — ရပ်ကွက်/နယ်နိမိတ် မြင်ရစဉ် အကွက် ဖျောက်သည် (ချုံ့ထားစဉ် တကယ် မပေါ်သည်ကို ပေါ်သည့်ဟန် မပြရ) |
+| **အစစ်အမှန် ဒေတာ** | `--url` ဖြင့် မည်သည့် index.json (dev API · ထုတ်လုပ်မှု) ကိုမဆို စစ်နိုင် — deploy မလုပ်မီ ထုတ်လုပ်မှု ဒေတာကို `--legacy` ဖြင့် စစ်၍ "ဟောင်း build တွင် ဘယ် zoom မှာ ပျောက်မည်" ကို ကြိုမြင်နိုင် |
+| **စမ်းသပ်ချက်** | `client/src/lib/zoomAudit.test.js` (၉ — bundle ဒေတာ · ထုတ်လုပ်မှု ပုံစံ (max 17 / max 0) · စည်းမျဉ်း အဟောင်း ဖမ်းမိကြောင်း · `visible=false` · `--from/--to`) · helper `client/src/lib/zoomAudit.js` (pure) |
 
 | အချက် | အသေးစိတ် |
 |---|---|
