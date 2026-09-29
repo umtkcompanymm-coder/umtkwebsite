@@ -13,7 +13,7 @@
 //  စည်းမျဉ်း ကွဲ (drift) မဖြစ်စေရန်။
 // ============================================================
 import { isSmsEnabled } from './sms.js';
-import { isTelegramEnabled } from './telegram.js';
+import { isTelegramOtpEnabled } from './telegram.js';
 import { getSmtpConfig } from './mail.js';
 
 // 🏪 Company/အကျိုးဆောင် (agent) နှင့် ဝယ်သူ/ငှားသူ (customer) — website မှ ဝင်သော ပြင်ပ အကောင့်များ
@@ -30,8 +30,8 @@ export async function otpSkipReason(user) {
   // ကိုယ်တိုင် Authenticator (TOTP) ဖွင့်ထားသူ — role မခွဲဘဲ အမြဲ မေးသည် (user ရွေးချယ်မှု)
   if (user.otp_method === 'authenticator' && user.totp_enabled && user.totp_secret) return null;
   if (OTP_EXEMPT_ROLES.has(String(user.role || ''))) return `role:${user.role}`;
-  // Telegram — bot ဖွင့်ထားပြီး chat ချိတ်ထားလျှင် ပို့နိုင်သည်
-  if (user.otp_method === 'telegram' && user.telegram_chat_id && (await isTelegramEnabled())) return null;
+  // Telegram — bot ဖွင့်ထားပြီး chat ချိတ်ထားလျှင် ပို့နိုင်သည် (🔧 API Keys tab — "OTP (Telegram)" tick ဖြင့် ဖွင့်/ပိတ်)
+  if (user.otp_method === 'telegram' && user.telegram_chat_id && (await isTelegramOtpEnabled())) return null;
   // SMS — ဖုန်းနံပါတ် + SMS ဆက်တင် ရှိလျှင် ပို့နိုင်သည်
   if (user.otp_method !== 'telegram' && user.phone && (await isSmsEnabled())) return null;
   // Email — email ရှိပြီး SMTP (သို့) HTTP Mail API ဖွင့်ထားလျှင် ပို့နိုင်သည်
@@ -59,7 +59,7 @@ export function otpSkipExplanation(reason) {
 // (Admin → OTP status သတိပေးချက်/စာရင်းတွင် ပြရန် · users list ကို one pass ဖြင့် စစ်သည်)
 export async function auditOtpChannels(users) {
   const smsOn = await isSmsEnabled();
-  const tgOn = await isTelegramEnabled();
+  const tgOn = await isTelegramOtpEnabled();
   const mailOn = Boolean(await getSmtpConfig());
   const devMail = process.env.MAIL_DEV_CONSOLE === '1';
   const atRisk = [];

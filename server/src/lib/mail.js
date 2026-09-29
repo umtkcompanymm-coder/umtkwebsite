@@ -247,6 +247,9 @@ export async function sendInquiryEmail(inquiry, property) {
 // notify_telegram_chat ဆက်တင် (Admin → ဆက်တင်) သို့မဟုတ် TELEGRAM_NOTIFY_CHAT env မှ ရယူသည်
 export async function sendInquiryTelegram(inquiry, property) {
   if (!(await isTelegramEnabled())) return false;
+  // 🔧 API Keys tab (Telegram card → "အကြောင်းကြားချက်" tick) — Admin က ပိတ်ထားလျှင် မပို့
+  const tgRows = await query(`SELECT key, value FROM settings WHERE key = 'notify_telegram_enabled'`);
+  if (tgRows.rows[0] && String(tgRows.rows[0].value ?? '1').trim() === '0') return false;
   const rows = await query(`SELECT key, value FROM settings WHERE key = 'notify_telegram_chat' OR key = 'company_name'`);
   const s = {};
   for (const r of rows.rows) s[r.key] = r.value;

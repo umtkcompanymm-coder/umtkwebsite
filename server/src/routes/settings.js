@@ -98,6 +98,8 @@ const DEFAULTS = {
   smtp_from: '',
   notify_email: '',  // မေးမြန်းချက်အသစ်ရောက်လျှင် ပို့မည့်လိပ်စာ
   notify_telegram_chat: '',  // မေးမြန်းချက်အသစ်ရောက်လျှင် ပို့မည့် Telegram chat ID (ပိုင်ရှင် ဖုန်း)
+  notify_telegram_enabled: '1',  // မေးမြန်းချက် Telegram အကြောင်းကြားချက် ဖွင့်/ပိတ် (API Keys tab — Telegram card မှ tick) — chat ID ရှိမှသာ ပို့မည်
+  otp_method_enabled: '1',  // OTP ပို့ရန် Telegram လမ်းကြောင်း ဖွင့်/ပိတ် (API Keys tab — Telegram card မှ tick) — user က otp_method=telegram ရွေးထားမှသာ သက်ရောက်
   // HTTP Mail API — SMTP ပိတ်ထားသော hosting အတွက် (brevo / sendgrid / resend)
   // mail_api ရွေးထားလျှင် ဤ API က SMTP ထက် ဦးစားပေးသုံးသည်
   mail_api: '',

@@ -3111,10 +3111,11 @@ describe('OTP switch SMS⇄Email (SMS dev console)', () => {
 
 // ============================================================
 // 📱 အဆင့် ၄ — ဖုန်းနံပါတ်ဖြင့် အကောင့်ဖွင့်ခြင်း (phone registration)
-// — email optional · username ကို ဖုန်းမှ ဖန်တီး · SMS OTP verify → phone_verified_at
+// — 🏪 ကုမ္ပဏီ/အကျိုးဆောင်: **Email + ဖုန်း နှစ်ခုလုံး လိုသည်** (2026-09-29) · ဝယ်သူ/ငှားသူ: ဖုန်းသီးသန့် ရ
+// — ဖုန်းသီးသန့် customer: username ကို ဖုန်းမှ ဖန်တီး · SMS OTP verify → phone_verified_at
 // — ဖုန်း dup → 409 · ဖုန်း မမှန် → 400 (unique index + register dup check)
 // ============================================================
-describe('Phone registration (email optional + phone unique)', () => {
+describe('Phone registration (agent needs email + phone · customer phone-only)', () => {
   const PH = '09777000999';
 
   before(async () => {
@@ -3139,10 +3140,20 @@ describe('Phone registration (email optional + phone unique)', () => {
     return u.rows[0]?.otp_code || '';
   }
 
-  it('register without email → 202 SMS OTP (username generated from phone)', async () => {
+  it('ကုမ္ပဏီ/အကျိုးဆောင် — Email မပါလျှင် 400 (Email + ဖုန်း နှစ်ခုလုံး လိုသည်)', async () => {
     const r = await request(port, '/api/auth/register', {
       method: 'POST',
-      body: { full_name: 'Phone Only Agent', phone: PH, password: 'phonepass123', agency_name: 'Phone Co' },
+      body: { full_name: 'No Email Agent', phone: '09777000111', password: 'noemailpass123', agency_name: 'No Mail Co' },
+    });
+    assert.equal(r.status, 400, `agent without email must be rejected: ${JSON.stringify(r.body)}`);
+    assert.match(String(r.body.error), /Email ထည့်ပါ/, `error mentions the missing email: ${r.body.error}`);
+    assert.equal(r.body.field, 'email');
+  });
+
+  it('customer phone-only → 202 SMS OTP (username generated from phone)', async () => {
+    const r = await request(port, '/api/auth/register', {
+      method: 'POST',
+      body: { full_name: 'Phone Only Customer', phone: PH, password: 'phonepass123', account_type: 'customer' },
     });
     assert.equal(r.status, 202);
     assert.equal(r.body.otp_required, true);
@@ -3174,7 +3185,7 @@ describe('Phone registration (email optional + phone unique)', () => {
   it('duplicate phone → 409 (unique, friendly error before index violation)', async () => {
     const r = await request(port, '/api/auth/register', {
       method: 'POST',
-      body: { full_name: 'Dup Phone', phone: PH, password: 'dupphone12345', agency_name: 'Dup Co' },
+      body: { full_name: 'Dup Phone', phone: PH, password: 'dupphone12345', account_type: 'customer' },
     });
     assert.equal(r.status, 409);
     assert.ok(String(r.body.error || '').includes('ရှိပြီးသား'), `error mentions existing account: ${r.body.error}`);
@@ -3183,7 +3194,7 @@ describe('Phone registration (email optional + phone unique)', () => {
   it('invalid phone → 400 (strict normalize at register)', async () => {
     const r = await request(port, '/api/auth/register', {
       method: 'POST',
-      body: { full_name: 'Bad Phone', phone: '12345', password: 'badphone12345', agency_name: 'Bad Co' },
+      body: { full_name: 'Bad Phone', phone: '12345', password: 'badphone12345', account_type: 'customer' },
     });
     assert.equal(r.status, 400);
     assert.ok(String(r.body.error || '').includes('ဖုန်း'), `error mentions phone: ${r.body.error}`);

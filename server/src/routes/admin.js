@@ -206,6 +206,9 @@ router.get('/otp-channel-audit', requirePerm('users.manage', 'settings.manage'),
   const { sms_enabled, telegram_enabled, mail_enabled, at_risk } = await auditOtpChannels(rows.rows);
   res.json({
     otp_enabled: (await q1("SELECT value FROM settings WHERE key = 'otp_enabled'"))?.value === '1',
+    // 📝 အကောင့်အသစ်ဖွင့်ချိန် OTP — Admin ကို "ဖွင့်ထားပြီး code ပို့နိုင်သေးလား" ကို ချက်ချင်း မြင်စေရ
+    // (ဖွင့်ထားပြီး Email/SMS လမ်း မရှိလျှင် အကောင့်ဖွင့်ခြင်း fail-closed ပိတ်နေမည် — AdminPanel က သတိပေးသည်)
+    register_otp_enabled: (await q1("SELECT value FROM settings WHERE key = 'register_otp_enabled'"))?.value === '1',
     channels: { email: mail_enabled, sms: sms_enabled, telegram: telegram_enabled },
     total: rows.rows.length,
     at_risk_count: at_risk.length,

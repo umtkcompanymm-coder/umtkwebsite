@@ -64,6 +64,21 @@ export async function isTelegramEnabled() {
 }
 
 /**
+ * OTP ပို့ရန် Telegram လမ်းကြောင်း ဖွင့်/ပိတ် — API Keys tab (Telegram card → "OTP (Telegram)" tick) မှ
+ * otp_method_enabled ဆက်တင် ('0' = ပိတ်)။ မရှိလျှင် (test/env-only setups) ဖွင့်ထားသည် ဟု ယူသည် —
+ * သိမ်းထားသော token ရှိရုံသည် OTP လမ်းကြောင်းကို မဆုံးဖြတ်ရ — Admin က tick ဖြုတ်ထားလျှင် code မပို့ရ။
+ * @returns {Promise<boolean>}
+ */
+export async function isTelegramOtpEnabled() {
+  if (!(await isTelegramEnabled())) return false;
+  try {
+    const { rows } = await query(`SELECT value FROM settings WHERE key = 'otp_method_enabled'`);
+    if (rows[0] && String(rows[0].value ?? '1').trim() === '0') return false;
+  } catch { /* DB မရသေးချိန် — token ရှိလျှင် ဖွင့်ထားသည် ဟု ယူ */ }
+  return true;
+}
+
+/**
  * Telegram Bot webhook မှတ်ပုံတင်ခြင်း — user က /start link နှိပ်လျှင် server သို့
  * message ပြန်ရောက်ရန် bot ကို webhook URL နှင့် ချိတ်သည် (setWebhook)
  * ဤမရှိလျှင် Telegram က update များကို server သို့ မပို့ဘဲ link ချိတ်လို့ မရပါ။
