@@ -15,6 +15,7 @@ import {
   IconDashboard, IconHome, IconMap, IconChart, IconUsers, IconHistory, IconShield,
   IconBackup, IconMenu, IconLogout, IconSettings, IconDoc, IconHelp, IconGlobe, IconMail, IconAgent, IconTag, IconTrend, IconPie, IconTrendUp, IconBulb,
   IconWanted, IconFlag, IconDownload, IconChevronDown, IconBuilding, IconSparkle, IconUser, IconSend,
+  IconStar, IconBell,
 } from './Icons.jsx';
 import { api } from '../api.js';
 import { prefetchOnIdle } from '../lib/routePrefetch.js';
@@ -61,6 +62,7 @@ const NAV = [
     id: 'web', icon: <IconGlobe />, label: 'Website',
     items: [
       { to: '/app/announcements', icon: <IconTag />, label: 'ကြော်ငြာများ', perm: 'announcements.manage' },
+      { to: '/app/testimonials', icon: <IconStar />, label: 'ဖောက်သည်ချီးကျူးစာများ', perm: 'testimonials.manage' },
       { to: '/app/translations', icon: <IconGlobe />, label: 'ဘာသာပြန် (English/中文)', perm: ['properties.edit', 'announcements.manage', 'knowledge.manage', 'chatbot.manage', 'testimonials.manage', 'locations.manage', 'settings.manage', 'users.manage'] },
       { to: '/app/knowledge', icon: <IconDoc />, label: 'အသိပညာ', perm: 'knowledge.manage' },
       { to: '/app/about-page', icon: <IconGlobe />, label: 'About စာမျက်နှာ', perm: 'settings.manage' },
@@ -71,6 +73,7 @@ const NAV = [
     items: [
       { to: '/app/inquiries', icon: <IconMail />, label: 'Website မေးမြန်းချက်များ', perm: 'inquiries.manage', badge: 'inquiries' },
       { to: '/app/broadcasts', icon: <IconSend />, label: 'ဝယ်သူ အသိပေးချက်များ', perm: 'announcements.manage' },
+      { to: '/app/alert-subscribers', icon: <IconBell />, label: 'စာရင်းအသစ် အကြောင်းကြားချက်', perm: 'settings.manage' },
       { to: '/app/ads', icon: <IconTag />, label: 'ကြော်ငြာ မှတ်တမ်း', perm: 'properties.view' },
       { to: '/app/chatbot', icon: <IconBulb />, label: 'Chatbot FAQ', perm: 'chatbot.manage' },
     ],
@@ -110,7 +113,9 @@ function helpKeyForPath(pathname) {
   if (p.startsWith('/ai')) return 'ai';
   if (p.startsWith('/ads')) return 'market';
   if (p.startsWith('/announcements')) return 'announcements';
+  if (p.startsWith('/testimonials')) return 'testimonials';
   if (p.startsWith('/broadcasts')) return 'broadcasts';
+  if (p.startsWith('/alert-subscribers')) return 'alert-subscribers';
   if (p.startsWith('/about-page')) return 'about-page';
   if (p.startsWith('/translations')) return 'translations';
   if (p.startsWith('/knowledge')) return 'knowledge';

@@ -168,7 +168,7 @@ export default function AboutPageAdmin() {
         <div className="col" style={{ gap: 16 }}>
           <div className="card card-pad">
             <div className="card-title"><span className="s-icon">⭐</span>{t('ဖောက်သည်ချီးကျူးစာများ')}</div>
-            <p className="text-sm muted">{t('About စာမျက်နှာ၏ \"ဖောက်သည်များ၏ ချီးကျူးစာများ\" ကဏ္ဍကို Administration → ⭐ ဖောက်သည်ချီးကျူးစာများ tab တွင် စီမံသည် (ထည့်/ပြင်/ဖျက် + အတည်ပြု approve)')}</p>
+            <p className="text-sm muted">{t('About စာမျက်နှာ၏ \"ဖောက်သည်များ၏ ချီးကျူးစာများ\" ကဏ္ဍကို sidebar → Website → ⭐ ဖောက်သည်ချီးကျူးစာများ စာမျက်နှာ တွင် စီမံသည် (ထည့်/ပြင်/ဖျက် + အတည်ပြု approve)')}</p>
             <Link to="/app/admin" className="btn btn-outline btn-sm"><IconPlus /> {t('ဖောက်သည်ချီးကျူးစာများ စီမံရန်')}</Link>
           </div>
 

@@ -49,6 +49,10 @@ const Knowledge = lazy(() => import('./pages/admin/Knowledge.jsx'));
 const Translations = lazy(() => import('./pages/admin/Translations.jsx'));
 const ChatbotFaqs = lazy(() => import('./pages/admin/ChatbotFaqs.jsx'));
 const Announcements = lazy(() => import('./pages/admin/Announcements.jsx'));
+// ⭐ ဖောက်သည်ချီးကျူးစာများ (ယခင် Administration tab) — sidebar → Website
+const Testimonials = lazy(() => import('./pages/admin/Testimonials.jsx'));
+// 🔔 စာရင်းအသစ် အကြောင်းကြားချက် စာရင်းသွင်းသူများ (ယခင် Administration tab) — sidebar → ဆက်သွယ်ရေး
+const AlertSubscribers = lazy(() => import('./pages/admin/AlertSubscribers.jsx'));
 // 📣 ဝယ်သူ/ငှားသူ များထံ ကြေညာချက် ပို့ခြင်း (website ခေါင်းလောင်းထဲ ရောက်သည်)
 const CustomerBroadcasts = lazy(() => import('./pages/admin/CustomerBroadcasts.jsx'));
 const Listing = lazy(() => import('./pages/public/Listing.jsx'));
@@ -250,6 +254,8 @@ export default function App() {
         <Route path="knowledge" element={<RequirePerm perm="knowledge.manage"><Page variant="table"><Knowledge /></Page></RequirePerm>} />
         <Route path="chatbot" element={<RequirePerm perm="chatbot.manage"><Page variant="table"><ChatbotFaqs /></Page></RequirePerm>} />
         <Route path="announcements" element={<RequirePerm perm="announcements.manage"><Page variant="table"><Announcements /></Page></RequirePerm>} />
+        <Route path="testimonials" element={<RequirePerm perm="testimonials.manage"><Page variant="table"><Testimonials /></Page></RequirePerm>} />
+        <Route path="alert-subscribers" element={<RequirePerm perm="settings.manage"><Page variant="table"><AlertSubscribers /></Page></RequirePerm>} />
         <Route path="translations" element={<RequirePerm perm={['properties.edit', 'announcements.manage', 'knowledge.manage', 'chatbot.manage', 'testimonials.manage', 'locations.manage', 'settings.manage', 'users.manage']}><Page variant="form"><Translations /></Page></RequirePerm>} />
         <Route path="broadcasts" element={<RequirePerm perm="announcements.manage"><Page variant="form"><CustomerBroadcasts /></Page></RequirePerm>} />
         <Route path="property-reports" element={<RequirePerm perm="properties.edit"><Page variant="table"><PropertyReportsPage /></Page></RequirePerm>} />
