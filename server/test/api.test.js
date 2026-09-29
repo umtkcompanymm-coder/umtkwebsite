@@ -376,6 +376,80 @@ describe('Properties — CRUD', () => {
 });
 
 // ============================================================
+// 🔐 H-1 — public property payload တွင် PII (ဖုန်း · စနစ်တွင်းသူ) မပါရ
+// ============================================================
+// နောက်ခံ — `GET /api/public/properties/:id` သည် `SELECT p.*` ဖြင့် ဆွဲခဲ့သဖြင့် ဝန်ထမ်းထည့်ထားသော
+// owner_phone / agent_phone / agent_phone2 နှင့် စနစ်တွင်းသူ (created_by/updated_by · last_editor_name)
+// သည် login မလိုသော အခြေအနေတွင် ယိုထွက်ခဲ့သည် — paid-plan direct-contact gate (:847) ကိုပါ ကျော်သွားသည်။
+// ယခု public.js က ကော်လံ allow-list (PUBLIC_PROPERTY_COLUMNS) သုံးပြီးသား — ပြန်မရောက်စေရန် ဤ guard။
+describe('Public property payload — PII guard (H-1)', () => {
+  const OWNER_PHONE = '09990001111';
+  const AGENT_PHONE = '09990002222';
+  const AGENT_PHONE2 = '09990003333';
+  const PHONES = [OWNER_PHONE, AGENT_PHONE, AGENT_PHONE2];
+  // top-level key များထဲ `phone` ပါသော key (owner_phone · agent_phone · agent_phone2 …)
+  const phoneKeys = (obj) => Object.keys(obj || {}).filter((k) => /phone/i.test(k));
+  let propId;
+
+  before(async () => {
+    const created = await request(port, '/api/properties', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: {
+        title: 'PII guard test listing', type: 'land', purpose: 'sale',
+        owner_name: 'ပိုင်ရှင် စမ်းသပ်', owner_phone: OWNER_PHONE,
+        agent_name: 'အကျိုးဆောင် စမ်းသပ်', agent_phone: AGENT_PHONE, agent_phone2: AGENT_PHONE2,
+      },
+    });
+    assert.ok(created.body.property?.id, `test property ဖန်တီးနိုင်ရမည်: ${JSON.stringify(created.body)}`);
+    // ဝန်ထမ်းထည့်ထားသော ဖုန်းများ DB ထဲ အမှန် ရောက်မရောက်ကို admin ဘက်မှ စစ် (မရောက်လျှင် ဤ guard က
+    // အလွတ် အောင်နေမည် — ထို့ကြောင့် ဤစစ်ချက် မဖြစ်မနေ လိုသည်)
+    const adminView = await request(port, `/api/properties/${created.body.property.id}`, { cookie: adminCookie });
+    assert.equal(adminView.body.property.agent_phone, AGENT_PHONE, 'admin ဘက် payload ဖုန်း ဆက်ပါရမည် (public တွင်သာ ဖျောက်သည်)');
+    propId = created.body.property.id;
+  });
+
+  it('detail — ဖုန်း key/value တစ်ခုမှ public payload ထဲ မပါရ', async () => {
+    const r = await request(port, `/api/public/properties/${propId}`);
+    assert.equal(r.status, 200);
+    assert.deepEqual(phoneKeys(r.body.property), [], 'public detail တွင် *_phone key မရှိရ');
+    // တန်ဖိုးဖြင့် စစ် — nested (related/media/owner) တွင်ပါ မပါရ (key ဖျောက်ပြီး တန်ဖိုး ကျန်ခြင်း မဖြစ်ရ)
+    const json = JSON.stringify(r.body);
+    for (const ph of PHONES) assert.ok(!json.includes(ph), `ဖုန်းနံပါတ် ${ph} public response ထဲ ယိုထွက်နေသည်`);
+  });
+
+  it('detail — စနစ်တွင်းသူ/ဝန်ထမ်းထည့် အမည်များ မပါရ', async () => {
+    const r = await request(port, `/api/public/properties/${propId}`);
+    for (const k of ['created_by', 'updated_by', 'last_editor_name', 'owner_name', 'agent_name']) {
+      assert.equal(r.body.property[k], undefined, `${k} public detail ထဲ မပါရ`);
+    }
+  });
+
+  it('list — ဖုန်း key နှင့် last_editor_name မပါရ (M-1)', async () => {
+    const r = await request(port, '/api/public/properties?limit=5');
+    assert.equal(r.status, 200);
+    assert.ok(r.body.items.length > 0, 'public list တွင် item ရှိရမည်');
+    for (const it of r.body.items) {
+      assert.deepEqual(phoneKeys(it), [], `list item ${it.id} တွင် *_phone key ရှိနေသည်`);
+      for (const k of ['last_editor_name', 'created_by', 'updated_by']) {
+        assert.equal(it[k], undefined, `list item ${it.id} တွင် ${k} ရှိနေသည်`);
+      }
+    }
+  });
+
+  it('detail — UI လိုအပ်သော အကွက်များ ဆက်ပေးရမည် (allow-list လွန်ကဲခြင်း မဖြစ်ရ)', async () => {
+    const r = await request(port, `/api/public/properties/${propId}`);
+    // SitePropertyDetail.jsx / areaText() / locLine() ဖတ်သော အကွက်များ — ကျန်ရမည်
+    const need = ['id', 'code', 'title', 'type', 'purpose', 'price', 'currency', 'area_value', 'area_unit',
+      'area_computed', 'description', 'address', 'township', 'region', 'ward_village', 'street',
+      'latitude', 'longitude', 'polygon', 'polygon_area_acres', 'bedrooms', 'bathrooms', 'floors', 'facing',
+      'land_type', 'doc_type', 'dim_length', 'dim_width', 'frontage_ft', 'price_per_sqft', 'tags', 'features',
+      'views', 'created_at', 'updated_at', 'project_status', 'payment_plan'];
+    for (const k of need) assert.ok(k in r.body.property, `public detail တွင် ${k} ပါရမည်`);
+    assert.equal(r.body.property.title, 'PII guard test listing');
+  });
+});
+
+// ============================================================
 // 🔐 Security — upload magic-byte (file content) verification
 // ============================================================
 const PNG_1PX = Buffer.from(

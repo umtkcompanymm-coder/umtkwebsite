@@ -195,7 +195,6 @@ router.get('/properties', async (req, res) => {
          p.description, p.bedrooms, p.bathrooms, p.floors, p.facing, p.latitude, p.longitude, p.polygon,
          p.polygon_area_acres, p.polygon_area_sqft,         p.tags, p.views, p.updated_at, p.created_at, p.project_status, p.payment_plan,
          p.featured_until, p.i18n,
-         COALESCE((SELECT full_name FROM users WHERE id = p.updated_by), (SELECT full_name FROM users WHERE id = p.created_by), '') AS last_editor_name,
          (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
          ${COVER_POS_COL()} AS cover_pos, ${COVER_ZOOM_COL()} AS cover_zoom
        FROM properties p WHERE ${where.join(' AND ')}
@@ -816,16 +815,35 @@ router.post('/properties/:id/report', reportLimit, async (req, res) => {
   res.status(201).json({ ok: true, message: 'သတင်းပို့ပြီးပါပြီ — စီမံခန့်ခွဲသူအဖွဲ့က စစ်ဆေးပါမည်' });
 });
 
-// ---------------- PUBLIC PROPERTY DETAIL ----------------
 // ============================================================
 //  PUBLIC PROPERTY DETAIL — view counting (unique visitor)
 // ============================================================
+// 🔐 H-1 — public property payload အတွက် ကော်လံ allow-list (SELECT p.* မသုံး)
+// `SELECT p.*` ဖြင့် ဆွဲလျှင် ဝန်ထမ်းထည့်ထားသော ဆက်သွယ်ရန် (owner_phone/agent_phone/
+// agent_phone2) နှင့် စနစ်တွင်းသူ (created_by/updated_by, last_editor_name) သည် login
+// မလိုသော endpoint မှတဆင့် ယိုထွက်ပြီး paid-plan contact gate (:847) ကိုပါ ကျော်သည်။
+// ဤစာရင်းထဲ မပါသော ကော်လံ = public မပေါ် (ကော်လံ အသစ် ထည့်လျှင် ကိုယ်တိုင် ဤစာရင်းသို့
+// ထည့်မှ ပေါ်မည် · default က မပေါ်ခြင်း ဖြစ်သည်)။ ဆက်သွယ်ရန်ကို gated `owner` object ဖြင့်သာ ပေးသည်။
+const PUBLIC_PROPERTY_COLUMNS = [
+  'id', 'code', 'title', 'type', 'status', 'purpose', 'price', 'rent_price', 'currency',
+  'area_value', 'area_unit', 'area_computed', 'area_computed_unit', 'description',
+  'address', 'township', 'region', 'latitude', 'longitude', 'google_map_url',
+  'polygon', 'polygon_area_acres', 'polygon_area_sqft', 'polygon_area_sqm',
+  'bedrooms', 'bathrooms', 'floors', 'facing', 'building_name', 'ward_village', 'street',
+  'lot_no', 'parcel_no', 'land_type', 'doc_type', 'owner_status',
+  'dim_length', 'dim_width', 'frontage_ft', 'price_per_sqft',
+  'tags', 'features', 'entry_date',
+  'fb_url', 'tiktok_url', 'youtube_url', 'instagram_url', 'linkedin_url', 'x_url',
+  'views', 'is_active', 'created_at', 'updated_at',
+  'owner_user_id', 'featured_until', 'project_status', 'payment_plan', 'i18n',
+];
+const PUBLIC_PROPERTY_SELECT = PUBLIC_PROPERTY_COLUMNS.map((c) => `p.${c}`).join(', ');
+
 router.get('/properties/:id', async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const propLang = langOf(req);
   const rawRow = await q1(
-    `SELECT p.*,
-       COALESCE((SELECT full_name FROM users WHERE id = p.updated_by), (SELECT full_name FROM users WHERE id = p.created_by), '') AS last_editor_name
+    `SELECT ${PUBLIC_PROPERTY_SELECT}
      FROM properties p WHERE p.id = $1 AND p.is_active = true`, [id]);
   if (!rawRow) return res.status(404).json({ error: 'Property not found' });
   // 🌐 ?lang=en|zh — ခေါင်းစဉ်/ဖော်ပြချက်/လိပ်စာ/မြို့နယ် ဘာသာပြန်
