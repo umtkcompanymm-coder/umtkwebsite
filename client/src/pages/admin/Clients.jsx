@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import useDraftCommit from '../../lib/useDraftCommit.js';
-import { api, fmtDate, fmtDateTime, downloadWithAuth, thumbUrl } from '../../api.js';
+import { api, fmtDate, fmtDateTime, downloadWithAuth, thumbUrl, getDocUrl } from '../../api.js';
 import { useToast } from '../../components/Toast.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import Modal from '../../components/Modal.jsx';
@@ -20,6 +20,8 @@ export const STATUS_COLORS = { new: 'var(--accent-readable)', interested: 'var(-
 const NOTE_KINDS = { note: '📝', call: '📞', whatsapp: '🟢', email: '✉️' };
 
 const fileUrl = (m) => m?.url || (m?.kind && m?.filename ? `/uploads/${m.kind}/${m.filename}` : '');
+// 🔐 F-07 — document များကို signed URL (၅ မိနစ် သက်တမ်း — login+ownership စစ်ပြီးမှ ရ) ဖြင့် ဖွင့်/ဒေါင်းလုဒ်
+// (async — နှိပ်တိုင်း sign endpoint ကို ခေါ်ပြီးမှ window.open)
 
 export default function Clients() {
   const { t } = useLang();
@@ -633,7 +635,7 @@ function ClientDetailModal({ detail, onClose, onChanged }) {
                 {m.kind === 'photo' ? (
                   <ImgFallback src={fileUrl(m)} alt={m.original_name} imgStyle={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)' }} fallback="📄" fallbackStyle={{ width: 64, height: 64, background: 'var(--bg)', borderRadius: 8, border: '1px solid var(--border)', fontSize: 28 }} />
                 ) : (
-                  <a className="row" style={{ gap: 4, border: '1px solid var(--border)', borderRadius: 8, padding: '6px 10px', maxWidth: 150, fontSize: 12 }} href={fileUrl(m)} target="_blank" rel="noreferrer">
+                  <a className="row" style={{ gap: 4, border: '1px solid var(--border)', borderRadius: 8, padding: '6px 10px', maxWidth: 150, fontSize: 12 }} onClick={(e) => { if (m.kind === 'document') { e.preventDefault(); getDocUrl('client_media', m.id).then((u) => u && window.open(u, '_blank')); } }} href={m.kind === 'document' ? '#' : fileUrl(m)} target="_blank" rel="noreferrer">
                     <IconDoc /> {m.original_name || m.filename}
                   </a>
                 )}

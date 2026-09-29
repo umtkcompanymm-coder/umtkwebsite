@@ -1469,6 +1469,12 @@ export function SettingsTab() {
                 onChange={(e) => set('price_alert_pct', e.target.value)} />
               <div className="hint">{t('ကြော်ငြာမှတ်တမ်း (Market Watch) တွင် — ယခင်ကြော်ငြာဈေးနှင့် နှိုင်းယှဉ်၍ ဤ % ထက် ကျော်လွန်ပြောင်းလဲပါက')}<b>{t('▲/▼ သတိပေးချက်')}</b>{t('ပြမည်။ ဥပမာ 10 ထားလျှင် ±10% ပြောင်းလဲမှုကို အလံပြမည်')}</div>
             </div>
+            <div className="field">
+              <label>💳 {t('Lead unlock cost — lead တစ်ခု ဖွင့်ရန် credit')}</label>
+              <input className="input" type="number" min="0" max="100" step="1" value={form.lead_unlock_cost ?? '1'}
+                onChange={(e) => set('lead_unlock_cost', e.target.value)} />
+              <div className="hint">{t('Free agent က customer ဆက်သွယ်ရန် အချက်အလက် (lead) ဖွင့်ချိန် ကုန်ကျမည့် credit — 0 ထားလျှင်')}<b>{t('အခမဲ့')}</b>{t('ဖြစ်သည် (default 1)။ credit ချိန်ညှိရန် — အကျိုးဆောင်/Portal → Portal အကောင့်များ တွင် 🪙 ခလုတ် သုံးပါ')}</div>
+            </div>
             <div className="field" style={{ gridColumn: '1 / -1' }}>
               <label>💰 {t('ငွေလဲနှုန်း (1 ယူနစ် = ကျပ်) — Exchange Rates')}</label>
               <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>

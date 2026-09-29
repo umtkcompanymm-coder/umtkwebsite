@@ -587,13 +587,20 @@
   position: sticky; bottom: 0; z-index: 3;
   display: flex; align-items: center; justify-content: center; gap: 6px;
   pointer-events: none;
-  padding: 4px 10px 5px;
+  /* ⚠️ အရင်က ဇယား အလုံးစုံ အနံ လေးထောင့် gradient ဖုံး၍ အောက်ဆုံး လိုင်းရှိ ခလုတ်များ
+     (ချိန်ညှိရန်/ဖျက်ရန်) မှိန်ပုံစာ ထင်စေသည် — ယခု စာသား အနံလောက်သာ ရှိသည့် pill
+     တစ်ခု အလယ်တည်း ကပ်သည် (ခလုတ်များ ဖုံးမှု မရှိ) */
+  width: fit-content;
+  margin: 0 auto;
+  padding: 3px 12px 4px;
   font-size: calc(11.5px * var(--font-scale));
   font-weight: 700; letter-spacing: 0.01em;
   color: var(--text-2);
-  /* အောက်က လိုင်းများ ဖျော့ဖျော့ ဖျောက်ပေးသည် — "ဒီမှာ မကုန်သေး" ဟု ခံစားရစေရန် */
-  background: linear-gradient(to top, var(--surface) 46%, color-mix(in srgb, var(--surface) 78%, transparent) 76%, transparent);
-  border-top: 1px dashed color-mix(in srgb, var(--border) 75%, transparent);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: 10px 10px 0 0;
+  box-shadow: 0 -4px 10px rgba(15, 23, 42, 0.08);
 }
 .table-more.is-empty { display: none; }
 .table-more-ico { display: inline-block; animation: tableMoreNudge 1.5s ease-in-out infinite; }
@@ -601,7 +608,7 @@
 @media (prefers-reduced-motion: reduce) { .table-more-ico { animation: none; } }
 .dark-mode .table-more {
   color: var(--text-2);
-  border-top-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 -4px 10px rgba(0, 0, 0, 0.35);
 }
 .dark-mode .table-scroll { scrollbar-color: rgba(255, 255, 255, 0.32) var(--surface-2); }
 .dark-mode .table-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.32); border: 3px solid transparent; background-clip: padding-box; }
@@ -1368,6 +1375,10 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
   display: block;
   width: 100%;
   aspect-ratio: 16 / 7;
+  /* Cover reframe — cover_pos (object-position) + cover_zoom (scale) တွဲသုံး */
+  transform: scale(var(--cz, 1));
+  transform-origin: var(--cz-origin, 50% 50%);
+  transition: transform .12s ease-out;
   object-fit: cover;
   pointer-events: none;
 }
@@ -1393,6 +1404,29 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
   background: rgba(255,255,255,0.25);
   border: 2.5px solid #fff;
   box-shadow: 0 0 0 2px rgba(0,0,0,0.45), 0 2px 10px rgba(0,0,0,0.4);
+}
+.cover-pos-box:focus-visible { outline: 2px solid var(--brand-600, #2563eb); outline-offset: 2px; }
+/* Cover reframe editor — ဘောင်ညာ/အောက်တွင် ချဲ့ကိရိယာ + Website preview များ */
+.cover-frame-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+@media (min-width: 900px) { .cover-frame-wrap { grid-template-columns: minmax(0, 1.7fr) minmax(220px, 1fr); } }
+.cover-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cover-zoom-row { display: flex; align-items: center; gap: 8px; }
+.cover-zoom-btn { width: 34px; padding: 4px 0; font-size: 17px; line-height: 1; text-align: center; }
+.cover-zoom-range { flex: 1; min-width: 90px; accent-color: var(--brand-600, #2563eb); }
+.cover-zoom-val { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; }
+.cover-prev-title { font-size: 12px; font-weight: 700; letter-spacing: .02em; opacity: .75; margin-top: 2px; }
+.cover-prev {
+  position: relative; overflow: hidden; border-radius: 10px;
+  border: 1px solid var(--line, #e2e8f0); background: #0b1220;
+}
+.cover-prev img {
+  display: block; width: 100%; height: 100%; object-fit: cover;
+  transform: scale(var(--cz, 1)); transform-origin: var(--cz-origin, 50% 50%);
+}
+.cover-prev-tag {
+  position: absolute; left: 6px; bottom: 6px; z-index: 2;
+  background: rgba(2, 6, 23, 0.72); color: #fff;
+  font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 20px;
 }
 
 /* ---- Placement ရွေးစရာများ (Announcements) ---- */
@@ -1727,6 +1761,22 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 .noti-panel .followup-item .row-between > :last-child { margin-left: auto; flex-shrink: 0; }
 .noti-sec-head svg { width: 15px; height: 15px; color: var(--brand-700); }
 .noti-sec-head .noti-more { font-weight: 600; font-size: 12px; white-space: nowrap; }
+/* 📭 Section လွတ်နေလျှင် ရိုးရိုး muted စာတစ်ကြောင်းသာ ဖြစ်သဖြင့် panel အရောင်နှင့် ရောပြီး
+   ဖတ်ရခက် (dark တွင် --text-3 #8494a8 သည် overlay ပေါ် ~3:1 သာ) → dashed အကွက် +
+   --text-2 (light 7.6:1 · dark 10:1) + font-weight 600 ဖြင့် "အလွတ်" ဟု ရှင်းလင်းစွာ မြင်ရစေသည် */
+.noti-empty {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 11px;
+  border: 1px dashed var(--border-2);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: calc(12.5px * var(--font-scale));
+  font-weight: 600;
+  line-height: 1.45;
+}
+.noti-empty-ico { font-size: 14px; line-height: 1; flex-shrink: 0; }
+.dark-mode .noti-empty { background: rgba(255, 255, 255, 0.04); }
 /* အမျိုးအစား filter tab (NotiTabs component) — tab ကိုယ်တိုင်၏ ပုံစံသည် base.css တွင် တစ်နေရာတည်း
    (website ခေါင်းလောင်း CustomerBell နှင့် မျှဝေ)။ ဤနေရာတွင်မူ ဤ panel အတွက် **နေရာချထားမှု** သာ —
    ခေါင်းစီးနှင့် body အကြား bar အဖြစ် (body အပြင်တွင်ရှိသဖြင့် scroll လုပ်လည်း မလွင့်) */
@@ -2325,4 +2375,27 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 .qgis-dropzone-icon { font-size: 28px; line-height: 1; }
 .qgis-dropzone-main { font-weight: 700; font-size: 15px; }
 .qgis-dropzone-sub { font-size: 12px; opacity: 0.65; }
+
+/* ✏️ layer တစ်ခုချင်း ချိန်ညှိမှု ဖောင် — နှိပ်လိုက်သည့် layer ၏ **အောက်တွင် တိုက်ရိုက်**
+   ပေါ်သည် (ဇယား အတွင်း inline row)။ မူလက သီးသန့် ကတ် ဖြစ်သဖြင့် စာမျက်နှာ အောက်တွင် ပေါ်၍
+   မည်သည့် layer ကို ချိန်နေသည်ကို ရှာရသည်။ ဘယ်ဘက် အစိမ်းလိုင်းဖြင့် ထို layer နှင့် ဆက်စပ်မှု ပြ */
+.qgis-edit-inline {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--brand);
+  border-radius: 9px;
+  background: var(--surface-2);
+  min-width: 320px;
+}
+.qgis-edit-inline .card-title { margin-bottom: 2px; }
+.dark-mode .qgis-edit-inline { background: rgba(255, 255, 255, 0.045); }
+/* ⚠️ admin.css ရဲ့ `.data-table tbody tr td:last-child .row { opacity: 0.35 }` (hover မှ ခလုတ်
+   ပေါ်လာသည့် rule) သည် icon-only ခလုတ်များ အတွက် ဖြစ်သည်။ QGIS layer ဇယား၏ လုပ်ဆောင်ချက်
+   ကော်လံတွင်မူ "ချိန်ညှိရန် · ဖျက်ရန်" စာသား ခလုတ်များ ဖြစ်သဖြင့် 0.35 opacity က
+   **disabled ခလုတ် သလို** ထင်ရသည် (hover မလုပ်လျှင် မှိန် · Wards_2 တစ်ခုတည်း လင်းနေသည်ဟု ထင်ရ)။ */
+.data-table tbody tr.qgis-layer-row td:last-child .row { opacity: 1; transform: none; }
+
+/* ချိန်နေသည့် layer ၏ row ကို မှတ်သားပြ (ဇယား ရှည်လျှင် ဘယ်ဟာ ချိန်နေသည်ကို သိရန်) */
+.data-table tbody tr.qgis-row-editing > td { background: var(--brand-50); }
+.data-table tbody tr.qgis-edit-row > td { padding: 0 12px 12px; }
 

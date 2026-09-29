@@ -473,7 +473,7 @@ export default function KnowledgeTab() {
                 <td>
                   <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
                     {(filesMap[a.id] || []).slice(0, 3).map((f) => (
-                      <a key={f.id} href={`/uploads/${f.kind}/${f.filename}`} download={f.original_name} target="_blank" rel="noreferrer"
+                      <a key={f.id} href={`/uploads/${f.kind}/${f.filename}`} download={f.original_name} target="_blank" rel="noreferrer" data-f07-note="knowledge_files သည် public article ဖိုင်များသာ — public static ဆက်သုံး"
                         title={`${f.original_name} — ${f.kind}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', borderRadius: 8, background: 'var(--surface-2)', border: '1px solid var(--border)', fontSize: 12, color: 'var(--text-2)', textDecoration: 'none' }}
                         onClick={(e) => e.stopPropagation()}>
                         {f.kind === 'photo' ? '🖼️' : f.kind === 'video' ? '🎬' : '📄'} {f.original_name?.slice(0, 12)}{f.original_name?.length > 12 ? '…' : ''}

@@ -8,7 +8,7 @@ import { recordPropertyChanges } from '../lib/history.js';
 import { computePolygonAreas, formatArea } from '../lib/area.js';
 import { getCodePrefix, formatPropertyCode } from '../lib/codegen.js';
 import { buildBrandedPdf } from '../lib/pdf.js';
-import { withUrlAll, PHOTOS_COL, COVER_POS_COL } from '../lib/media.js';
+import { withUrlAll, PHOTOS_COL, COVER_POS_COL, COVER_ZOOM_COL } from '../lib/media.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
 import { readSheet, isBlankCell, xlsxBuffer } from '../lib/excel.js';
 import { verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
@@ -294,7 +294,7 @@ router.get('/', requirePerm('properties.view'), async (req, res) => {
        COALESCE((SELECT full_name FROM users WHERE id = p.updated_by), (SELECT full_name FROM users WHERE id = p.created_by), '') AS last_editor_name,
        (SELECT COUNT(*)::int FROM transactions t WHERE t.property_id = p.id) AS transaction_count,
        (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
-       ${COVER_POS_COL()} AS cover_pos
+       ${COVER_POS_COL()} AS cover_pos, ${COVER_ZOOM_COL()} AS cover_zoom
      FROM properties p
      LEFT JOIN users u ON u.id = p.created_by
      WHERE ${whereSql}
@@ -443,7 +443,7 @@ router.get('/compare', requirePerm('properties.view'), async (req, res) => {
        COALESCE((SELECT full_name FROM users WHERE id = p.updated_by), (SELECT full_name FROM users WHERE id = p.created_by), '') AS last_editor_name,
        (SELECT COUNT(*)::int FROM transactions t WHERE t.property_id = p.id) AS transaction_count,
        (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
-       ${COVER_POS_COL()} AS cover_pos
+       ${COVER_POS_COL()} AS cover_pos, ${COVER_ZOOM_COL()} AS cover_zoom
      FROM properties p WHERE p.id = ANY($1::int[])`,
     [ids]
   );

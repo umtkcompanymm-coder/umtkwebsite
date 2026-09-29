@@ -180,21 +180,38 @@ app.use('/uploads', (req, res, next) => {
 // နာမည်တူနှင့် in-place ပြန်ရေးနိုင်သည် (ပုံ/ဗီဒီယို ပြန်လည်ကြည့်ရှုမှု မြန်စေရန်)
 // → immutable မသုံးဘဲ ၇ ရက် cache ထားသည် — reload လုပ်တိုင်း browser က
 // ပြန်စစ်ပြီး (revalidate) ပြောင်းထားသော ဖိုင်ကို ချက်ချင်းမြင်ရသည်
-// 🔐 Sensitive document guard (H-2 fix) — /uploads/document/* ကို auth မလိုဘဲ ဒေါင်းလုဒ်လို့မရအောင်:
-//  · property_media (website property docs) + knowledge_files (public knowledge articles) → public အတိုင်း
+// 🔐 Sensitive document guard (H-2 fix + F-07) — /uploads/document/* ကို auth မလိုဘဲ ဒေါင်းလုဒ်လို့မရအောင်:
+//  · knowledge_files (public knowledge articles) → public အတိုင်း (website ဆောင်းပါး ပူးတွဲဖိုင်)
+//  · property_media (ပိုင်ရှင်/ID/စာချုပ်) → F-07 အရ public မဟုတ်တော့ပါ —
+//    staff (properties.view) သို့မဟုတ် ပိုင်ရှင် agent (properties.owner_user_id)
 //  · client_media (ID card / စာချုပ်) → staff (clients.view) သို့မဟုတ် ပိုင်ရှင် agent (clients.assigned_to)
 //  · transaction_media (contracts) → staff (transactions.view) သို့မဟုတ် ပိုင်ရှင် agent (t.created_by / client.assigned_to)
 //  · unknown file → 404 (filename မသိ၍ guess လုပ်လို့မရ — timestamp+random)
-// photo/video များကို public အတိုင်း ထား (website ပေါ်တွင် လိုအပ်) — audit H-2 အတိုင်း
+//  · protected ဖိုင်အားလုံး — Cache-Control: private, no-store (shared cache/proxy မှ မသိမ်းစေရန်)
+// photo/video များကို public အတိုင်း ထား (website ပေါ်တွင် လိုအပ်)
 // ⚠️ express.static မတိုင်မီ မှတ်ပုံတင်ရမည် (static က ဖိုင်ရှိလျှင် guard ကို မရောက်ဘဲ ကျွေးသည်)
 app.use('/uploads/document', async (req, res, next) => {
   const raw = String(req.path || '').replace(/^\/+/, '');
   const file = raw.replace(/[^A-Za-z0-9._-]/g, ''); // path traversal guard (photo thumb နှင့် တူညီသော policy)
   if (!file || file !== raw) return res.status(404).json({ error: 'Not found' });
   try {
-    // public by design — website ပေါ်မှာ တင်ပြသော property docs + knowledge attachments
-    if (await q1('SELECT 1 FROM property_media WHERE filename = $1 AND kind = $2 LIMIT 1', [file, 'document'])) return next();
+    // public by design — knowledge attachments (ဆောင်းပါး ပူးတွဲဖိုင်)
     if (await q1('SELECT 1 FROM knowledge_files WHERE filename = $1 LIMIT 1', [file])) return next();
+    // 🔐 F-07 — property documents: staff (properties.view) သို့မဟုတ် ပိုင်ရှင် agent (owner_user_id)
+    const pm = await q1(
+      `SELECT p.owner_user_id FROM property_media m
+       JOIN properties p ON p.id = m.property_id
+       WHERE m.filename = $1 AND m.kind = $2 LIMIT 1`, [file, 'document']
+    );
+    if (pm) {
+      // requireAuth က req.user ကို ဖြည့်ပေးသည် (uploads path မှာ global auth မရှိ)
+      return requireAuth(req, res, async (err) => {
+        if (err) return next(err);
+        res.setHeader('Cache-Control', 'private, no-store');
+        if (req.user.role === 'agent' && pm.owner_user_id === req.user.id) return next();
+        return requirePerm('properties.view')(req, res, () => next());
+      });
+    }
     // protected — client documents: staff (clients.view) သို့မဟုတ် ပိုင်ရှင် agent (assigned_to)
     const cm = await q1(
       `SELECT c.assigned_to FROM client_media cm
@@ -205,6 +222,7 @@ app.use('/uploads/document', async (req, res, next) => {
       // requireAuth က req.user ကို ဖြည့်ပေးသည် (uploads path မှာ global auth မရှိ)
       return requireAuth(req, res, async (err) => {
         if (err) return next(err);
+        res.setHeader('Cache-Control', 'private, no-store');
         if (req.user.role === 'agent' && cm.assigned_to === req.user.id) return next();
         return requirePerm('clients.view')(req, res, () => next());
       });
@@ -219,6 +237,7 @@ app.use('/uploads/document', async (req, res, next) => {
     if (tm) {
       return requireAuth(req, res, async (err) => {
         if (err) return next(err);
+        res.setHeader('Cache-Control', 'private, no-store');
         if (req.user.role === 'agent' && (tm.created_by === req.user.id || tm.assigned_to === req.user.id)) return next();
         return requirePerm('transactions.view')(req, res, () => next());
       });
@@ -668,14 +687,14 @@ if (!PORT || PORT <= 0 || PORT > 65535) {
 }
 // test-only — SKIP_RATE_LIMITS=1 ဖြင့် rate limit / brute-force lock အားလုံး ကျော်သည်
 if (process.env.SKIP_RATE_LIMITS === '1') {
-  globalThis.__skipRateLimits = true;
-  // 🔐 M-2 — ဤ flag သည် test အတွက်သာ — production တွင် မှားဖွင့်မိပါက rate-limit / brute-force
-  // lock အားလုံး ပိတ်သွားသည် → boot ချိန်တွင် သိသာစွာ သတိပေးသည်
+  // 🔐 M-2/F-04 — ဤ flag သည် test အတွက်သာ — production တွင် မှားဖွင့်မိပါက rate-limit /
+  // brute-force lock အားလုံး ပိတ်သွားမည် → **fail-fast: server မစတင်ပါ**
   if (process.env.NODE_ENV === 'production') {
-    console.warn('🚨🔴 [SECURITY] SKIP_RATE_LIMITS=1 ကို PRODUCTION တွင် ဖွင့်ထားသည် — rate limit / brute-force lock အားလုံး ပိတ်နေသည်! server/.env မှ ချက်ချင်း ဖယ်ပါ။');
-  } else {
-    console.warn('⚠️ [SECURITY] SKIP_RATE_LIMITS=1 ဖွင့်ထားသည် — rate limits ပိတ်နေသည် (test-only). Production တွင် ဘယ်တော့မှ မဖွင့်ပါနှင့်။');
+    console.error('🚨🔴 [SECURITY] SKIP_RATE_LIMITS=1 ကို PRODUCTION တွင် ဖွင့်ထားသည် — rate limit / brute-force lock အားလုံး ပိတ်မည်။ server/.env မှ ဖယ်ပြီး ပြန်စပါ။ (F-04 fail-fast)');
+    process.exit(1);
   }
+  globalThis.__skipRateLimits = true;
+  console.warn('⚠️ [SECURITY] SKIP_RATE_LIMITS=1 ဖွင့်ထားသည် — rate limits ပိတ်နေသည် (test-only). Production တွင် ဘယ်တော့မှ မဖွင့်ပါနှင့်။');
 }
 // 🔐 M-5 — settings-table secrets encryption-at-rest (lib/secretCrypto.js) —
 // key မချိတ်ရသေးလျှင် ရပ်မနေပါ (backward compatible) — plaintext ဆက်သိမ်းပြီး သတိပေးသည်။
@@ -698,10 +717,11 @@ async function start() {
   // AUTO_SETUP=true (Render / GitHub Actions Lighthouse စသည့် fresh DB) — boot ချိန်တွင်
   // schema + admin + defaults ကို idempotent လုပ်ပေးသည် (CI: lighthouse.yml က empty postgres ပေးသည်)
   if (process.env.AUTO_SETUP === 'true') {
-    // 🔐 M-2 — AUTO_SETUP=true သည် CI/fresh-DB အတွက်သာ — production တွင် boot ချိန်တိုင်း
-    // schema reset/ensure လုပ်နိုင်သည် → warning
+    // 🔐 M-2/F-04 — AUTO_SETUP=true သည် CI/fresh-DB အတွက်သာ — production တွင် boot ချိန်တိုင်း
+    // schema reset/ensure လုပ်နိုင်သည် → **fail-fast: server မစတင်ပါ** (CI မှလွဲ၍ မည်သူမှ မဖွင့်ရ)
     if (process.env.NODE_ENV === 'production') {
-      console.warn('🚨🔴 [SECURITY] AUTO_SETUP=true ကို PRODUCTION တွင် ဖွင့်ထားသည် — boot ချိန်တိုင်း schema ensure/reset လုပ်သည်! server/.env မှ ဖယ်ပါ။');
+      console.error('🚨🔴 [SECURITY] AUTO_SETUP=true ကို PRODUCTION တွင် ဖွင့်ထားသည် — boot ချိန်တိုင်း schema ensure/reset လုပ်မည်။ server/.env မှ ဖယ်ပြီး ပြန်စပါ။ (F-04 fail-fast)');
+      process.exit(1);
     }
     try {
       console.log('[auto-setup] AUTO_SETUP=true — ensuring schema + defaults…');

@@ -192,6 +192,12 @@ function genOtp() {
 // 🔧 Dev-only — OTP code ကို API response ထဲ ပြန်ထည့် (`OTP_DEV_ECHO=1` နှင့် production မဟုတ်ချိန်သာ)။
 // mail/SMS provider မရှိသေးသော local/testing မှာ OTP flow ကို အဆုံးထိ စမ်းနိုင်ရန် —
 // `NODE_ENV=production` ဖြစ်နေသရွေ့ code သည် response ထဲ လုံးဝ မပါပါ (flag လွတ်ထားလျှင်လည်း မပါ)။
+// 🔐 F-04 — production တွင် ဤ flag ဖြင့် boot လုပ်လျှင် **fail-fast** (OTP echo သည် အကောင့် အားလုံး၏
+//  ဝင်ခွင့် ကုဒ်ကို လေထဲ ချထားသလို ဖြစ်စေနိုင်သည် — ထို့ကြောင့် သတိပေးရုံမဟုတ်ဘဲ ရပ်သည်)
+if (process.env.OTP_DEV_ECHO === '1' && String(process.env.NODE_ENV || '').toLowerCase() === 'production') {
+  console.error('🚨🔴 [SECURITY] OTP_DEV_ECHO=1 ကို PRODUCTION တွင် ဖွင့်ထားသည် — OTP code များ API response ထဲ ပြန်ထွက်မည်။ server/.env မှ ဖယ်ပြီး ပြန်စပါ။ (F-04 fail-fast)');
+  process.exit(1);
+}
 function devOtpEcho(code) {
   if (process.env.OTP_DEV_ECHO !== '1') return {};
   if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') return {};
@@ -569,7 +575,11 @@ router.post('/forgot-password', forgotLimit, async (req, res) => {
       });
       await logActivity({ id: user.id, username: user.username }, 'forgot_password', 'user', user.id);
     } catch (e) {
-      return res.status(400).json({ error: `Email ပို့၍မရပါ: ${e.message}` });
+      // 🔐 F-05 — SMTP failure အသေးစိတ် (e.message — host/credentials/response code) ကို client သို့
+      // မပြန် — အကောင့်ရှိသည့် request များတွင်သာ error ပြနေမှုသည် enumeration oracle ဖြစ်စေသည်။
+      // generic success response ဖြင့် ဖုံးပြီး အသေးစိတ်ကို server log/security log သို့သာ ရေးသည်။
+      console.error('[forgot-password] mail send failed:', e instanceof Error ? (e.stack || e.message) : e);
+      logSecurityEvent(req, 'forgot_password_mail_fail', { reason: 'smtp_error' });
     }
   }
   res.json({ ok: true, message: 'Email ရှိပါက reset link ပို့ပြီးပါပြီ — inbox ကို စစ်ပါ' });

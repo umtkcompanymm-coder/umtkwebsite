@@ -52,6 +52,16 @@ describe('index.js — express.static cache policy', () => {
     assert.match(src, /express\.static\(UPLOAD_DIR,\s*\{\s*maxAge:\s*'7d'/);
   });
 
+  // 🔐 F-07 — protected document downloads (property/client/transaction) သည် shared cache/proxy တွင်
+  // မသိမ်းစေရန် — guard သည် Cache-Control: private, no-store ထည့်ရမည်
+  it('uploads/document guard → protected downloads carry Cache-Control private no-store (F-07)', () => {
+    const guard = src.match(/app\.use\('\/uploads\/document'[\s\S]*?\n\}\);/);
+    assert.ok(guard, 'uploads/document guard must exist');
+    assert.match(guard[0], /Cache-Control',\s*'private, no-store'/);
+    // guard သည် knowledge files ကိုသာ anonymous ကျွေးရမည် — property_media public pass-through မကျန်ရ
+    assert.ok(!/SELECT 1 FROM property_media WHERE filename = \$1 AND kind = \$2 LIMIT 1'\]\);\s*return next\(\)/.test(guard[0]), 'property docs must not be public pass-through');
+  });
+
   // QGIS အကွက် data (client/public/plots/) ကို `npm run plots:import` ဖြင့် ပြန်သွင်းတိုင်း
   // static server ၏ ၇ ရက် cache ကြောင့် ဖောက်သည် browser က အဟောင်း အကွက်များ ဆက်ပြနေခဲ့သည်
   // (ဖြစ်ခဲ့သည်) — ထို့ကြောင့် `/plots/` ဖိုင်များသည် no-cache ဖြစ်ရမည်

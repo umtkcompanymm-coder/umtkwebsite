@@ -6,6 +6,7 @@ import L from 'leaflet';
 // map.css မပါတော့ဘဲ map-full-btn / map-ward-filter-chip / အကွက် overlay စသည့် ပုံစံများ ပျက်မည်။
 import '../../styles/map.css';
 import { api, thumbUrl } from '../../api.js';
+import { coverCss } from '../../lib/cover.js';
 import MapLayerToggle from '../../components/MapLayerToggle.jsx';
 import LocateButton from '../../components/LocateButton.jsx';
 import MapSearchBox, { pointInGeoJSON, geoJSONBounds } from '../../components/MapSearchBox.jsx';
@@ -376,9 +377,10 @@ function AllPropertiesMap({ properties, initialView, onViewChange, full, onExitF
       // SVG placeholder (sample data အတွက် ဖန်တီးထားသော ပုံ) ကို popup တွင် မပြ —
       // တကယ့် ဓာတ်ပုံ (jpg/png/webp) သာ ပြသည် · မရှိလျှင် neutral gradient placeholder
       const realPhoto = (p.photos || []).find((u) => !/\.svg$/i.test(u));
-      // မူလပုံ ပြသပုံ (cover_pos) ကို လိုက် — admin မှာ "မူလပုံ ပြသပုံ ချိန်ညှိရန်" ချိန်ထားသည့် အတိုင်း popup မှာပါ ပြရန်
+      // မူလပုံ ပြသပုံ (cover_pos + cover_zoom) ကို လိုက် — admin မှာ
+      // "မူလပုံ ပြသပုံ ချိန်ညှိရန်" ဆွဲ/ချဲ့ထားသည့် အတိုင်း popup မှာပါ ပြရန်
       const photo = realPhoto
-        ? `<img src="${thumbUrl(realPhoto)}" alt="" loading="lazy" style="object-position:${p.cover_pos || '50% 50%'}"/>`
+        ? `<img src="${thumbUrl(realPhoto)}" alt="" loading="lazy" style="${coverCss(p.cover_pos, p.cover_zoom)}"/>`
         : `<div class="mm-ph-ph">🏠</div>`;
       const badge = `<span class="mm-badge" style="background:${pColor}">${PURPOSE_LABELS[purpose] || t('ရောင်းရန်')}</span>`;
       return `<div class="map-marker-popup">

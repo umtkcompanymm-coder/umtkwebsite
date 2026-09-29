@@ -1,11 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
 import ImgFallback from './ImgFallback.jsx';
-import { thumbUrl } from '../api.js';
+import { thumbUrl, getDocUrl } from '../api.js';
 import { useLang } from '../context/LangContext.jsx';
 import { useSettings } from '../context/SettingsContext.jsx';
 import { docMeta, PREVIEWABLE_DOCS } from './Labels.jsx';
 
 const fileUrl = (m) => m?.url || (m?.kind && m?.filename ? `/uploads/${m.kind}/${m.filename}` : '');
+// 🔐 F-07 — document ဖိုင်များသည် public static မှ မရတော့ပါ — **signed URL** (၅ မိနစ် သက်တမ်း)
+// ရယူ၍ iframe preview / download လုပ်ရမည် (login+ownership စစ်ပြီးမှ server က URL ပေးသည်)။
+// table ကို မသိရသောကြောင့် sign သည် property_media ဖြင့် ပြုလုပ်သည် — property doc မဟုတ်ပါက 404 →
+// ခလုတ် နှိပ်သူက error toast မြင်ရမည် (Lightbox က admin/public property page များတွင် သာ အသုံးဝင်)
+const openSignedDoc = async (m, download) => {
+  try {
+    const url = await getDocUrl('property_media', m?.id);
+    if (url) {
+      if (download) {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = m?.original_name || '';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } else window.open(url, '_blank');
+    }
+  } catch { /* 404/401 — ခွင့်ပြုချက်မရှိ */ }
+};
 // Photo download — contact strip on-the-fly
 const downloadUrl = (m) => (m?.kind === 'photo' && m?.filename) ? `/api/public/download-photo/${m.filename}` : fileUrl(m);
 
@@ -98,12 +117,25 @@ export default function Lightbox({ items, index = 0, onClose }) {
   const onPointerUp = () => setDrag(null);
 
   const item = items[i];
-  const url = fileUrl(item);
   const isPhoto = item?.kind === 'photo';
   const isVideo = item?.kind === 'video';
   const isDoc = item?.kind === 'document';
   const dm = isDoc ? docMeta(item?.original_name || item?.filename) : null;
   const canPreview = isDoc && dm && PREVIEWABLE_DOCS.has(dm.ext);
+  // 🔐 F-07 — document preview URL သည် **signed URL** ဖြစ်ရမည် — mount/နှိပ်တိုင်း sign endpoint မှ
+  // ၅ မိနစ် သက်တမ်း URL ရယူသည် (PDF iframe preview အတွက်)။ မရလျှင် fallback panel ပြမည်။
+  const [docSrc, setDocSrc] = useState('');
+  const [docErr, setDocErr] = useState(false);
+  useEffect(() => {
+    if (!isDoc) return;
+    let alive = true;
+    setDocSrc('');
+    setDocErr(false);
+    getDocUrl('property_media', item?.id)
+      .then((u) => { if (alive) { if (u) setDocSrc(u); else setDocErr(true); } })
+      .catch(() => { if (alive) setDocErr(true); });
+    return () => { alive = false; };
+  }, [isDoc, item?.id]);
 
   return (
     <div
@@ -147,14 +179,20 @@ export default function Lightbox({ items, index = 0, onClose }) {
         {isVideo && <video src={url} controls autoPlay className="lb-video" />}
         {isDoc && (
           <div className="lb-doc" style={{ width: 'min(900px, 90vw)' }}>
-            {canPreview ? (
-              <iframe src={url} title={item.original_name} className="lb-iframe" />
+            {docErr ? (
+              <div className="lb-doc-fallback">
+                <span style={{ fontSize: 64 }}>{dm?.icon || '📄'}</span>
+                <div className="bold" style={{ marginTop: 10 }}>{item.original_name}</div>
+                <div className="text-sm muted" style={{ marginTop: 4 }}>{t('ဤဖိုင်ကို ကြည့်ခွင့် မရှိပါ (သို့) ဖိုင် မရှိပါ')}</div>
+              </div>
+            ) : canPreview && docSrc ? (
+              <iframe src={docSrc} title={item.original_name} className="lb-iframe" />
             ) : (
               <div className="lb-doc-fallback">
-                <span style={{ fontSize: 64 }}>{dm.icon}</span>
+                <span style={{ fontSize: 64 }}>{dm?.icon || '📄'}</span>
                 <div className="bold" style={{ marginTop: 10 }}>{item.original_name}</div>
-                <div className="text-sm muted" style={{ marginTop: 4 }}>{t('ဤဖိုင်အမျိုးအစားကို မျက်နှာပြင်ပေါ်တွင် ကြည့်၍မရပါ — ဒေါင်းလုဒ်ဆွဲ၍ ကြည့်ပါ')}</div>
-                <a className="btn btn-primary mt-3" href={isPhoto ? downloadUrl(item) : url} download={item.original_name} target="_blank" rel="noreferrer">{t('⬇ ဒေါင်းလုဒ်')}</a>
+                <div className="text-sm muted" style={{ marginTop: 4 }}>{docSrc ? t('ဤဖိုင်အမျိုးအစားကို မျက်နှာပြင်ပေါ်တွင် ကြည့်၍မရပါ — ဒေါင်းလုဒ်ဆွဲ၍ ကြည့်ပါ') : t('ဖိုင် ပြင်ဆင်နေပါသည်…')}</div>
+                {docSrc && <button className="btn btn-primary mt-3" onClick={() => openSignedDoc(item, true)}>{t('⬇ ဒေါင်းလုဒ်')}</button>}
               </div>
             )}
           </div>
@@ -172,7 +210,9 @@ export default function Lightbox({ items, index = 0, onClose }) {
           </div>
         )}
         {(isPhoto || (isDoc && !canPreview)) && (
-          <a className="lb-btn" title={t("ဒေါင်းလုဒ်")} href={isPhoto ? downloadUrl(item) : url} download={isDoc ? item.original_name : isPhoto ? (item.original_name || item.filename) : undefined} target="_blank" rel="noreferrer">⬇</a>
+          isDoc
+            ? <button className="lb-btn" title={t("ဒေါင်းလုဒ်")} onClick={() => openSignedDoc(item, true)}>⬇</button>
+            : <a className="lb-btn" title={t("ဒေါင်းလုဒ်")} href={downloadUrl(item)} download={isPhoto ? (item.original_name || item.filename) : undefined} target="_blank" rel="noreferrer">⬇</a>
         )}
         {n > 1 && <button className="lb-btn lb-big" title={t("နောက်သို့ (→)")} onClick={() => goTo(i + 1)}>›</button>}
       </div>

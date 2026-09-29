@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, fmtDate } from '../../api.js';
+import { api, fmtDate, downloadDoc } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
@@ -18,6 +18,8 @@ import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/Tabl
 import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 const fileUrl = (m) => m?.url || (m?.kind && m?.filename ? `/uploads/${m.kind}/${m.filename}` : '');
+// 🔐 F-07 — document များကို signed URL (၅ မိနစ် သက်တမ်း — login+ownership စစ်ပြီးမှ ရ) ဖြင့် ဒေါင်းလုဒ်
+const docDl = (m) => downloadDoc('transaction_media', m?.id, m?.original_name);
 // ကီးဘုတ် (Enter/Space) ဖြင့်လည်း gallery item ကို ဖွင့်နိုင်ရန် — အတွင်းက ခလုတ်/link များကိုမူ မသက်ရောက်စေရ
 const openOnKey = (fn) => (e) => {
   if (e.target !== e.currentTarget) return;
@@ -358,7 +360,7 @@ function TxDetailModal({ detail, onClose, onChanged }) {
               <div className="text-xs muted">{dm.ext.toUpperCase()} {tr('ဖိုင်')}</div>
             </div>
             <span className="g-zoom small" title={tr('ကြည့်ရန်')}>👁</span>
-            <a className="doc-dl" href={fileUrl(m)} download={m.original_name} target="_blank" rel="noreferrer" title={tr('ဒေါင်းလုဒ်')} onClick={(e) => e.stopPropagation()}>⬇</a>
+            <button className="doc-dl" title={tr('ဒေါင်းလုဒ်')} onClick={(e) => { e.stopPropagation(); docDl(m); }}>⬇</button>
             <button className="icon-btn danger" title={tr('ဖျက်ရန်')} onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button>
           </div>
         );

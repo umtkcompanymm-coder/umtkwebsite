@@ -13,7 +13,7 @@ import { useSettings } from '../../context/SettingsContext.jsx';
 import Modal from '../../components/Modal.jsx';
 import MediaUploader from '../../components/MediaUploader.jsx';
 import { TYPE_LABELS, STATUS_LABELS, PURPOSE_LABELS, UNIT_LABELS, areaText, priceText, fmtNum, perSqftText, CLIENT_TYPE_LABELS, docMeta } from '../../components/Labels.jsx';
-import { fmtDate, fmtDateTime, timeAgo, toYmd } from '../../api.js';
+import { fmtDate, fmtDateTime, timeAgo, toYmd, downloadDoc } from '../../api.js';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import MoneyInput from '../../components/MoneyInput.jsx';
 import ImgFallback from '../../components/ImgFallback.jsx';
@@ -31,6 +31,8 @@ import TableMoreHint from '../../components/TableMoreHint.jsx';
 const MapDrawer = lazy(() => import('../../components/MapDrawer.jsx'));
 
 const fileUrl = (m) => m?.url || (m?.kind && m?.filename ? `/uploads/${m.kind}/${m.filename}` : '');
+// 🔐 F-07 — document များကို signed URL (၅ မိနစ် သက်တမ်း — login+ownership စစ်ပြီးမှ ရ) ဖြင့် ဒေါင်းလုဒ်
+const docDl = (m) => downloadDoc('property_media', m?.id, m?.original_name);
 
 // 📊 Ad Performance — ဘယ်ကြော်ငြာက လူမေးလာစေလဲ (ဖုန်းနံပါတ် တိုက်ဆိုင်မှုဖြင့်)
 function AdPerformancePanel({ id }) {
@@ -505,7 +507,7 @@ export default function PropertyDetail() {
                         <div className="text-xs muted">{dm.ext.toUpperCase()} {t('ဖိုင်')}</div>
                       </div>
                       <span className="g-zoom small" title={t('ကြည့်ရန်')}>👁</span>
-                      <button className="doc-dl" title={t('ဒေါင်းလုဒ်')} onClick={(e) => { e.stopPropagation(); window.open(fileUrl(m), '_blank'); }}>⬇</button>
+                      <button className="doc-dl" title={t('ဒေါင်းလုဒ်')} onClick={(e) => { e.stopPropagation(); docDl(m); }}>⬇</button>
                       <button className="icon-btn danger" title={t('ဖျက်ရန်')} onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button>
                     </div>
                   );

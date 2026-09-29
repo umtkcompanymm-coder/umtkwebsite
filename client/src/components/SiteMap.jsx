@@ -11,6 +11,7 @@ import { createGuardedMap, createBaseLayers, swapBaseLayer } from '../lib/mapLay
 import { priceText } from './Labels.jsx';
 import { IconExpand, IconShrink } from './Icons.jsx';
 import { thumbUrl } from '../api.js';
+import { coverCss } from '../lib/cover.js';
 import { getPurposeColors, purposeMarkerIcon, MapLegend, addLocateDot } from '../lib/mapMarkers.jsx';
 import { useSettings } from '../context/SettingsContext.jsx';
 import { useLang } from '../context/LangContext.jsx';
@@ -123,9 +124,10 @@ export default function SiteMap({ items, height = 420 }) {
       // SVG placeholder (sample data အတွက် ဖန်တီးထားသော ပုံ) ကို popup တွင် မပြ —
       // တကယ့် ဓာတ်ပုံ (jpg/png/webp) သာ ပြသည် · မရှိလျှင် neutral gradient placeholder
       const realPhoto = (p.photos || []).find((u) => !/\.svg$/i.test(u));
-      // မူလပုံ ပြသပုံ (cover_pos) ကို လိုက် — admin မှာ "မူလပုံ ပြသပုံ ချိန်ညှိရန်" ချိန်ထားသည့် အတိုင်း popup မှာပါ ပြရန်
+      // မူလပုံ ပြသပုံ (cover_pos + cover_zoom) ကို လိုက် — admin မှာ
+      // "မူလပုံ ပြသပုံ ချိန်ညှိရန်" ဆွဲ/ချဲ့ထားသည့် အတိုင်း popup မှာပါ ပြရန်
       const photo = realPhoto
-        ? `<img src="${thumbUrl(realPhoto)}" alt="" loading="lazy" style="object-position:${p.cover_pos || '50% 50%'}"/>`
+        ? `<img src="${thumbUrl(realPhoto)}" alt="" loading="lazy" style="${coverCss(p.cover_pos, p.cover_zoom)}"/>`
         : `<div class="mm-ph-ph">🏠</div>`;
       const badge = `<span class="mm-badge" style="background:${pColor}">${purpose === 'rent' ? t('ငှားရန်') : purpose === 'both' ? t('ရောင်း/ငှား') : t('ရောင်းရန်')}</span>`;
       marker.bindPopup(

@@ -8,6 +8,7 @@ import { useLang } from '../context/LangContext.jsx';
 import { useLocationLabels, nameLabel } from '../lib/locationNames.js';
 import ImgFallback from './ImgFallback.jsx';
 import { useFavorites } from '../hooks/useFavorites.js';
+import { coverStyle } from '../lib/cover.js';
 import ShareMenu from './ShareMenu.jsx';
 import { IconPin, IconRuler, IconNav, IconBed, IconBath, IconDoc, IconClock } from './Icons.jsx';
 
@@ -31,6 +32,9 @@ function PropCard({ p }) {
   // (user က cover_pos ချိန်ထားပြီးသားဖြစ်လျှင် ၎င်းအတိုင်းသာ ပြရန်)
   // cover_pos မချိန်ရသေး (default '50% 50%') + portrait ပုံများကိုမူ အပေါ်မှ ပြရန်
   const hasCustomCoverPos = p.cover_pos && p.cover_pos !== '50% 50%';
+  // Admin မှ ချိန်ထားသည့် ဘောင် — object-position + zoom (CSS var --cz)
+  // ဤနေရာ (cover_pos) ကို ဗဟိုပြု၍ ချဲ့ထားသည့် အတိုင်း ကတ်တွင် ပြမည်
+  const cover = coverStyle(coverPos, p.cover_zoom);
   const [portrait, setPortrait] = useState(false);
   const wa = intlPhone(s.whatsapp);
   const call = String(s.phone || '').trim();
@@ -45,7 +49,7 @@ function PropCard({ p }) {
     <div className="prop-card" onClick={() => (window.location.href = `/properties/${p.id}`)}>
       <div className="pc-img">
         <ImgFallback src={photo} alt={p.title} fallbackClass="noimg"
-          imgStyle={{ objectPosition: (!hasCustomCoverPos && portrait) ? '50% 0%' : coverPos }}
+          imgStyle={(!hasCustomCoverPos && portrait) ? { objectPosition: '50% 0%' } : cover}
           onLoad={(e) => {
             const el = e.currentTarget;
             if (el.naturalHeight > el.naturalWidth * 1.05) setPortrait(true);

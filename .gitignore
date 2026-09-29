@@ -45,6 +45,14 @@ client/.env
 # CI-generated Lighthouse reports (lh:ci output — not tracked)
 lighthouse/ci/
 
+# 🔐 F-01 — Lighthouse reports contain captured auth request headers
+# (Authorization: Bearer <admin JWT> / session cookies) — never commit reports.
+# Keep only curated summary docs (lighthouse/README.md). Regenerate locally via npm run lh:ci.
+# `lighthouse/` အောက် အားလုံး (ရှိပြီးသား *.report.json/*.json/*.html · `${date}/` · pages/ စသည်) — 
+# README.md သာ track ဆက်ရမည် (nested ဖိုင်များ လွတ်မသွားစေရ — 2026-09-29 ပြင်ဆင်ချက်)
+lighthouse/*
+!lighthouse/README.md
+
 # Playwright artifacts (test:a11y failures)
 server/test-results/
 server/playwright-report/

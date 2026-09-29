@@ -321,7 +321,12 @@ export default function NotificationsBell() {
                 <Link to="/app/clients" onClick={closeDrawer} className="noti-more">{t('အားလုံး')} →</Link>
               </div>
             </div>
-            {!followups.length && <div className="text-sm muted" style={{ padding: '4px 2px' }}>🔔 {t('သတိပေးစရာ မရှိပါ')}</div>}
+            {!followups.length && (
+              <div className="noti-empty">
+                <span className="noti-empty-ico" aria-hidden="true">🔔</span>
+                {t('သတိပေးစရာ မရှိပါ')}
+              </div>
+            )}
             {followups.map((f) => {
               const isOverdue = f.due_date && f.due_date < today();
               // တစ်ခုချင်းစီ နှိပ်လျှင် Client CRM သို့ သွားပြီး ထို client ၏ အသေးစိတ် modal ဖွင့်သည်
@@ -370,7 +375,12 @@ export default function NotificationsBell() {
                 <Link to="/app/inquiries" onClick={closeDrawer} className="noti-more">{t('အားလုံး')} →</Link>
               </div>
             </div>
-            {!assignedMe.length && <div className="text-sm muted" style={{ padding: '4px 2px' }}>👤 {t('ကိုယ့်ထံ ခွဲထားသည့် မေးမြန်းချက် မရှိပါ')}</div>}
+            {!assignedMe.length && (
+              <div className="noti-empty">
+                <span className="noti-empty-ico" aria-hidden="true">👤</span>
+                {t('ကိုယ့်ထံ ခွဲထားသည့် မေးမြန်းချက် မရှိပါ')}
+              </div>
+            )}
             {assignedMe.slice(0, 6).map((i) => (
               <Link key={i.id} to={`/app/inquiries/${i.id}`} onClick={closeDrawer} className="followup-item noti-item-link" style={{ textDecoration: 'none', color: 'inherit', display: 'block' }}>
                 <div className="row-between" style={{ gap: 8 }}>
@@ -418,7 +428,12 @@ export default function NotificationsBell() {
                 <Link to="/app/inquiries" onClick={closeDrawer} className="noti-more">{t('အားလုံး')} →</Link>
               </div>
             </div>
-            {!inquiries.length && <div className="text-sm muted" style={{ padding: '4px 2px' }}>📬 {t('မေးမြန်းချက်အသစ် မရှိပါ')}</div>}
+            {!inquiries.length && (
+              <div className="noti-empty">
+                <span className="noti-empty-ico" aria-hidden="true">📬</span>
+                {t('မေးမြန်းချက်အသစ် မရှိပါ')}
+              </div>
+            )}
             {inquiries.slice(0, 6).map((i) => (
               // တစ်ခုချင်းစီ နှိပ်လျှင် အဲဒီ မေးမြန်းချက်၏ အသေးစိတ်စာမျက်နှာ (/app/inquiries/:id) သို့ သွားသည်
               <Link key={i.id} to={`/app/inquiries/${i.id}`} onClick={closeDrawer} className="followup-item noti-item-link" style={{ textDecoration: 'none', color: 'inherit', display: 'block' }}>

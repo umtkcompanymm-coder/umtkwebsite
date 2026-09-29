@@ -1,0 +1,21 @@
+-- ============================================================
+--  031 — 🖼 မူလပုံ (Cover) ကို Landscape Ratio အတိုင်း Reframe
+-- ------------------------------------------------------------
+--  နောက်ခံ:
+--   · ယခင်က မူလပုံ ချိန်ညှိမှုသည် focal point (cover_pos — "x% y%")
+--     ကိုသာ သိမ်း၍ Website hero/ကတ်များတွင် object-position အဖြစ်
+--     ပြသည် — သို့သော် ပုံကို ချုံ့/ချဲ့ (zoom) လုပ်၍ ဘောင်ခတ်
+--     Reframe လုပ်နိုင်ခြင်း မရှိပါ။
+--   · Admin ၏ Cover ချိန်ညှိရန် (CoverPosModal) သည် ယခု Landscape
+--     16:7 ဘောင်အတွင်း ဆွဲ + Zoom ဖြင့် ချိန်ပြီး ထို တန်ဖိုးကို
+--     ဤ column တွင် သိမ်းသည်။
+--
+--  တန်ဖိုး:
+--   · cover_zoom — 1 = မူလ (zoom မရှိ) · 1–3 အတွင်း (server clamp)
+--   · ပြသချိန် — object-fit: cover + object-position: cover_pos
+--     + transform: scale(cover_zoom) (transform-origin: cover_pos)
+--     → မူလပုံ ပြသပုံကို website စာမျက်နှာ အားလုံးတွင် တူညီစွာ ပြ
+--   · ပုံဟောင်းများ — DEFAULT 1 ဖြစ်သဖြင့် ရှိရင်းစွဲ အတိုင်း ပြမည်
+--     (backfill မလိုပါ)
+-- ============================================================
+ALTER TABLE property_media ADD COLUMN IF NOT EXISTS cover_zoom NUMERIC(4,2) NOT NULL DEFAULT 1;

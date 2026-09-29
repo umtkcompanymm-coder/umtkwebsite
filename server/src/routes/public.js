@@ -5,7 +5,7 @@ import { getTokenFromReq, getSecret, optionalUser } from '../middleware/auth.js'
 import { sendInquiryEmail, sendInquiryTelegram, SMTP_PRIVATE_KEYS } from '../lib/mail.js';
 import { createAlert, unsubscribeAlert } from '../lib/propertyAlerts.js';
 import { rateLimit } from '../lib/rateLimit.js';
-import { withUrlAll, PHOTOS_COL, COVER_POS_COL } from '../lib/media.js';
+import { withUrlAll, PHOTOS_COL, COVER_POS_COL, COVER_ZOOM_COL } from '../lib/media.js';
 import { parseAiQuery, bestNameMatch } from '../lib/aiParse.js';
 import { shortCache } from '../lib/publicCache.js';
 import { countPropertyView, countKnowledgeView } from '../lib/views.js';
@@ -37,6 +37,10 @@ const router = Router();
 // ---------------- လုံခြုံရေး: Website မေးမြန်းချက် spam ကာကွယ် ----------------
 // IP တစ်ခုမှ ၁၀ မိနစ်အတွင်း ၁၀ ကြိမ်ထက် ပိုမပို့ရ (ပုံမှန် Customer များကို မထိခိုက်စေရန်)
 const inquiryLimit = rateLimit({ windowMs: 10 * 60 * 1000, max: 10, keyPrefix: 'inquiry', message: 'မေးမြန်းချက် ပို့မှု များလွန်းနေပါသည် — ခဏအကြာတွင် ပြန်ကြိုးစားပါ' });
+
+// 🔐 F-02 — photo download သည် request တစ်ခုချင်းစီတွင် sharp composite (CPU စားသည်) —
+// IP တစ်ခုမှ ၁ မိနစ်အတွင်း ၃၀ ကြိမ်ထက် မပိုရ (DoS amplifier ဖြစ်ခြင်း + watermark bypass ကြိုးစားမှု ကန့်သတ်ရန်)
+const downloadPhotoLimit = rateLimit({ windowMs: 60 * 1000, max: 30, keyPrefix: 'dlphoto', message: 'ဓာတ်ပုံ ဒေါင်းလုဒ် များလွန်းနေပါသည် — ခဏအကြာတွင် ပြန်ကြိုးစားပါ' });
 
 // ---------------- PUBLIC SETTINGS ----------------
 // SMTP လျှို့ဝှက်များ (App Password အပါအဝင်) ကို public သို့ မပြ — admin (token ပါလျှင်) သာ မြင်ရ
@@ -193,7 +197,7 @@ router.get('/properties', async (req, res) => {
          p.featured_until, p.i18n,
          COALESCE((SELECT full_name FROM users WHERE id = p.updated_by), (SELECT full_name FROM users WHERE id = p.created_by), '') AS last_editor_name,
          (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
-         ${COVER_POS_COL()} AS cover_pos
+         ${COVER_POS_COL()} AS cover_pos, ${COVER_ZOOM_COL()} AS cover_zoom
        FROM properties p WHERE ${where.join(' AND ')}
        ORDER BY (p.featured_until IS NOT NULL AND p.featured_until > now()) DESC,
                 p.${sort === 'price' ? 'price' : 'created_at'} ${dir === 'asc' ? 'ASC' : 'DESC'},
@@ -478,7 +482,7 @@ router.post('/ai/search', aiSearchLimit, async (req, res) => {
       `SELECT p.id, p.code, p.title, p.type, p.purpose, p.price, p.rent_price, p.currency,
          p.township, p.region, p.area_value, p.area_unit, p.bedrooms, p.updated_at, p.i18n,
          (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
-         ${COVER_POS_COL()} AS cover_pos
+         ${COVER_POS_COL()} AS cover_pos, ${COVER_ZOOM_COL()} AS cover_zoom
        FROM properties p WHERE ${where.join(' AND ')} ORDER BY p.updated_at DESC LIMIT 12`, params);
     rows = localizeRows(qResult.rows, langOf(req), 'properties');
     } // end hasFilter
@@ -726,7 +730,7 @@ router.get('/agents/:id', async (req, res) => {
        p.area_value, p.area_unit, p.area_computed, p.area_computed_unit, p.township, p.region, p.ward_village,
        p.facing, p.bedrooms, p.bathrooms, p.floors, p.tags, p.updated_at, p.featured_until, p.i18n,
        (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
-       ${COVER_POS_COL()} AS cover_pos
+       ${COVER_POS_COL()} AS cover_pos, ${COVER_ZOOM_COL()} AS cover_zoom
      FROM properties p
      WHERE p.owner_user_id = $1 AND p.is_active = true AND p.status = 'available'
      ORDER BY p.featured_until DESC NULLS LAST, p.updated_at DESC`,
@@ -852,7 +856,7 @@ router.get('/properties/:id', async (req, res) => {
     query(
       `SELECT id, title, code, price, rent_price, township, type, purpose, polygon_area_acres, i18n,
          (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
-         ${COVER_POS_COL()} AS cover_pos
+         ${COVER_POS_COL()} AS cover_pos, ${COVER_ZOOM_COL()} AS cover_zoom
        FROM properties p WHERE is_active=true AND status='available' AND township = $1 AND id <> $2
        ORDER BY updated_at DESC LIMIT 4`, [rawRow.township, id]),
   ]);
@@ -861,7 +865,10 @@ router.get('/properties/:id', async (req, res) => {
   countPropertyView(id, req).catch(() => {});
   res.json({
     property: row,
-    media: withUrlAll(media.rows),
+    // 🔐 F-07 — document (ပိုင်ရှင်/ID/စာချုပ် စာရွက်စာတမ်း) များကို public response ထဲ မပို့တော့ပါ —
+    // URL သည် public static မှတဆင့် ရနိုင်သဖြင့် (ယခင်) enumeration လုပ်နိုင်သည်။
+    // admin/staff portal မှသာ media (docs အပါ) ရမည် (GET /api/properties/:id)။
+    media: withUrlAll(media.rows.filter((m) => m.kind !== 'document')),
     related: localizeRows(related.rows, propLang, 'properties'),
   });
 });
@@ -1125,12 +1132,12 @@ async function readPhotoWmSettings() {
   };
 }
 
-router.get('/download-photo/:filename', async (req, res) => {
+router.get('/download-photo/:filename', downloadPhotoLimit, async (req, res) => {
+  const { filename } = req.params;
+  if (!filename || /[\\/\.]{2}|\.\./.test(filename)) return res.status(400).json({ error: 'Invalid filename' });
+  const filePath = path.join(UPLOAD_DIR, 'photo', filename);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Photo not found' });
   try {
-    const { filename } = req.params;
-    if (!filename || /[\\/\.]{2}|\.\./.test(filename)) return res.status(400).json({ error: 'Invalid filename' });
-    const filePath = path.join(UPLOAD_DIR, 'photo', filename);
-    if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Photo not found' });
     const meta = await sharp(filePath).metadata();
     if (!meta.width || !meta.height) return res.sendFile(filePath);
     const [info, wm] = await Promise.all([getContactInfo(), readPhotoWmSettings()]);
@@ -1142,8 +1149,10 @@ router.get('/download-photo/:filename', async (req, res) => {
     res.set('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(result);
   } catch (e) {
+    // 🔐 F-02 — fail-open ပိတ် — error path မှ မူရင်း (watermark မပါ) ဖိုင်ကို ဘယ်တော့မှ မကျွေးပါ။
+    // (ယခင်က sharp composite မအောင်လျှင် original ပြန်ပို့သည် — watermark ကာကွယ်မှု ကျော်လွယ်သည်)
     console.error('[download-photo] failed:', e.message);
-    res.sendFile(path.join(UPLOAD_DIR, 'photo', req.params.filename));
+    return sendServerError(res, e, 'download-photo');
   }
 });
 

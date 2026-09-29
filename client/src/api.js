@@ -346,6 +346,23 @@ export function downloadFile(url, filename) {
   a.remove();
 }
 
+// 🔐 F-07 — Document (ပိုင်ရှင်/ID/စာချုပ်) ဖိုင်များအတွက် **signed URL** ရယူသည် —
+// server က login + ownership/permission စစ်ပြီးမှ ၅ မိနစ် သက်တမ်းရှိ HMAC-signed URL ပြန်သည်။
+// ပြန်လာသည့် url ကို <a href> / window.open / <iframe src> တွင် တိုက်ရိုက် သုံးနိုင်သည် —
+// (signed URL သည် ၅ မိနစ်အကြာ သက်တမ်းကုန်သဖြင့် နှိပ်တိုင်း ပြန်ခေါ်သင့်သည်)
+export async function getDocUrl(table, id, ttlMs) {
+  const q = ttlMs ? `?ttl=${encodeURIComponent(ttlMs)}` : '';
+  const r = await api.get(`/api/media/document/${table}/${id}/sign${q}`);
+  return r?.url || null;
+}
+
+// Signed URL ရယူ၍ ချက်ချင်း ဒေါင်းလုဒ် — ခလုတ် onClick များအတွက် အဆင်သင့်
+export async function downloadDoc(table, id, filename) {
+  const url = await getDocUrl(table, id);
+  if (!url) throw new Error('ဖိုင် ရယူ၍မရပါ — ခွင့်ပြုချက် မရှိပါ (သို့) ဖိုင် မရှိပါ');
+  downloadFile(url, filename || '');
+}
+
 export async function downloadWithAuth(path, filename, opts = {}) {
   // PDF export များသည် cold start + Chromium ကြောင့် ပုံမှန် API ထက် ကြာနိုင်သည်
   const res = await request(path, { timeout: opts.timeout || PDF_TIMEOUT_MS });

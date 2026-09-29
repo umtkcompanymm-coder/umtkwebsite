@@ -191,4 +191,40 @@ describe('💳 /api/agent/leads — credit unlock', () => {
     // settings ပြန်ရှင်း (test တစ်ခုလုံးအတွက် default 1 ဆက်သုံးရန်)
     await dbQuery("DELETE FROM settings WHERE key = 'lead_unlock_cost'");
   });
+
+  it('lead_unlock_cost=5 — Admin Settings UI ပြောင်းလျှင် unlock က ဈေးအသစ် သုံးသည် (settings roundtrip)', async () => {
+    // settings.manage ခွင့်ပြုချက်ဖြင့် admin က PUT /api/settings (UI နှိပ်ပုံအတိုင်း)
+    const put = await request(port, '/api/settings', {
+      method: 'PUT', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { lead_unlock_cost: '5' },
+    });
+    assert.equal(put.status, 200);
+    const id = await createInquiry('ကိုအေး');
+    await dbQuery('UPDATE users SET credit_balance = 3 WHERE id = $1', [agentId]);
+    const r = await request(port, `/api/agent/leads/${id}/unlock`, {
+      method: 'POST', cookie: agent, csrfCookie: agentCsrf, csrfHeader: agentCsrf,
+    });
+    assert.equal(r.status, 402); // 3 < 5 — လုံလောက်မှု မရှိ
+    assert.equal(r.body.cost, 5);
+    // credit အလုံအလောက် ရှိလျှင် 5 နှုတ်သည်
+    await dbQuery('UPDATE users SET credit_balance = 5 WHERE id = $1', [agentId]);
+    const r2 = await request(port, `/api/agent/leads/${id}/unlock`, {
+      method: 'POST', cookie: agent, csrfCookie: agentCsrf, csrfHeader: agentCsrf,
+    });
+    assert.equal(r2.status, 200);
+    assert.equal(r2.body.cost, 5);
+    await dbQuery("DELETE FROM settings WHERE key = 'lead_unlock_cost'");
+  });
+
+  it('settings — lead_unlock_cost မမှန် (negative/abc) လျှင် default 1 ပြန်သုံး', async () => {
+    await dbQuery("INSERT INTO settings (key, value) VALUES ('lead_unlock_cost','-3') ON CONFLICT (key) DO UPDATE SET value = '-3'");
+    const id = await createInquiry('ကိုစိုး');
+    await dbQuery('UPDATE users SET credit_balance = 2 WHERE id = $1', [agentId]);
+    const r = await request(port, `/api/agent/leads/${id}/unlock`, {
+      method: 'POST', cookie: agent, csrfCookie: agentCsrf, csrfHeader: agentCsrf,
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.cost, 1); // fallback
+    await dbQuery("DELETE FROM settings WHERE key = 'lead_unlock_cost'");
+  });
 });

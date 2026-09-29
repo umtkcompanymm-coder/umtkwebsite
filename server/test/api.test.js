@@ -545,11 +545,34 @@ describe('Security — upload magic-byte verification', () => {
     });
     assert.equal(up.status, 201);
     const mediaId = up.body.media[0].id;
+    // အသစ် တင်သည့် ပုံသည် မူလအတိုင်း (zoom 1) ဖြစ်ရမည် — ပုံဟောင်းများ မပြောင်းလဲစေရ
+    assert.equal(Number(up.body.media[0].cover_zoom), 1);
     const patch = await request(port, `/api/media/property-media/${mediaId}/cover-pos`, {
-      method: 'PATCH', cookie: adminCookie, body: { x: 32, y: 68 },
+      method: 'PATCH', cookie: adminCookie, body: { x: 32, y: 68, zoom: 2.4 },
     });
     assert.equal(patch.status, 200);
     assert.equal(patch.body.media.cover_pos, '32% 68%');
+    assert.equal(Number(patch.body.media.cover_zoom), 2.4);
+    // zoom မပို့လျှင် ရှိရင်းစွဲ တန်ဖိုး ထား (အဟောင်း client များ မကျိုးစေရန်)
+    const noZoom = await request(port, `/api/media/property-media/${mediaId}/cover-pos`, {
+      method: 'PATCH', cookie: adminCookie, body: { x: 40, y: 60 },
+    });
+    assert.equal(noZoom.status, 200);
+    assert.equal(Number(noZoom.body.media.cover_zoom), 2.4);
+    // zoom 1–3 အပြင် → clamp (0/အနုတ် → 1 · ကြီးလွန်း → 3)
+    const clampLow = await request(port, `/api/media/property-media/${mediaId}/cover-pos`, {
+      method: 'PATCH', cookie: adminCookie, body: { x: 50, y: 50, zoom: 0 },
+    });
+    assert.equal(Number(clampLow.body.media.cover_zoom), 1);
+    const clampHigh = await request(port, `/api/media/property-media/${mediaId}/cover-pos`, {
+      method: 'PATCH', cookie: adminCookie, body: { x: 50, y: 50, zoom: 9 },
+    });
+    assert.equal(Number(clampHigh.body.media.cover_zoom), 3);
+    // zoom သည် နံပါတ် မဟုတ်လျှင် 400 (မမှန်သော တန်ဖိုး မသိမ်းရ)
+    const badZoom = await request(port, `/api/media/property-media/${mediaId}/cover-pos`, {
+      method: 'PATCH', cookie: adminCookie, body: { x: 50, y: 50, zoom: 'abc' },
+    });
+    assert.equal(badZoom.status, 400);
     // မမှန်သော တန်ဖိုး → 400 (clamp မလုပ်ဘဲ ငြင်းရမည်)
     const bad = await request(port, `/api/media/property-media/${mediaId}/cover-pos`, {
       method: 'PATCH', cookie: adminCookie, body: {},
@@ -4066,11 +4089,12 @@ describe('Telegram link — C-2 webhook security', () => {
 });
 
 // ============================================================
-// 🔐 H-2 — /uploads/document/* auth guard — client/transaction docs
-//    (ID card, စာချုပ်) ကို anonymous/unauthorized မဒေါင်းနိုင်စေရန် ·
-//    property/knowledge docs ကို public အတိုင်း ထား (website လိုအပ်ချက်)
+// 🔐 H-2 — /uploads/document/* auth guard — property/client/transaction docs
+//    (ပိုင်ရှင်စာရွက်စာတမ်း, ID card, စာချုပ်) ကို anonymous/unauthorized မဒေါင်းနိုင်စေရန် ·
+//    knowledge docs ကိုသာ public အတိုင်း ထား (website ဆောင်းပါး ပူးတွဲဖိုင်)
+//    F-07 — property docs ပါ protected (staff properties.view / owner agent သာ)
 // ============================================================
-describe('H-2 — uploads/document auth guard', () => {
+describe('H-2+F-07 — uploads/document auth guard', () => {
   const docDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'uploads', 'document');
   const pubFile = `h2_pub_${Date.now()}.pdf`;
   const cliFile = `h2_cli_${Date.now()}.pdf`;
@@ -4112,7 +4136,8 @@ describe('H-2 — uploads/document auth guard', () => {
     const ownerId = (await dbc.query(`SELECT id FROM users WHERE username = 'h2owner'`)).rows[0].id;
 
     const prop = await dbc.query(
-      `INSERT INTO properties (title, type, price, status) VALUES ('H2 prop','house',100000000,'available') RETURNING id`
+      `INSERT INTO properties (title, type, price, status, owner_user_id) VALUES ('H2 prop','house',100000000,'available',$1) RETURNING id`,
+      [ownerId]
     );
     const propId = prop.rows[0].id;
     const cli = await dbc.query(
@@ -4147,10 +4172,36 @@ describe('H-2 — uploads/document auth guard', () => {
     }
   });
 
-  it('anonymous can download a public property document (website)', async () => {
+  // 🔐 F-07 — property documents (ပိုင်ရှင်/ID/စာချုပ်) များကိုပါ protected ပြောင်း —
+  // staff (properties.view) သို့မဟုတ် ပိုင်ရှင် agent (owner_user_id) သာ ဒေါင်းလုဒ်ရမည်
+  it('anonymous cannot download a property document (401 — F-07)', async () => {
     const r = await request(port, `/uploads/document/${pubFile}`);
-    assert.equal(r.status, 200, 'property docs stay public');
+    assert.equal(r.status, 401, 'property docs now require login');
+  });
+
+  it('staff with properties.view can download a property document (200)', async () => {
+    const r = await request(port, `/uploads/document/${pubFile}`, { cookie: staffCookie });
+    assert.equal(r.status, 200, 'staff has properties.view');
     assert.match(String(r.body ?? ''), /h2-test/);
+  });
+
+  it('non-owning agent cannot download a property document (403 — F-07)', async () => {
+    const r = await request(port, `/uploads/document/${pubFile}`, { cookie: otherAgentCookie });
+    assert.equal(r.status, 403, 'agent without ownership + properties.view');
+  });
+
+  it('owning agent can download their property document (200 — F-07)', async () => {
+    const r = await request(port, `/uploads/document/${pubFile}`, { cookie: ownerAgentCookie });
+    assert.equal(r.status, 200, 'property owner gets their document');
+    assert.match(String(r.body ?? ''), /h2-test/);
+  });
+
+  it('document download sets Cache-Control private no-store (protected file)', async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/uploads/document/${pubFile}`, {
+      headers: { Cookie: `re_session=${adminCookie}` },
+    });
+    assert.equal(res.status, 200);
+    assert.match(String(res.headers.get('cache-control') || ''), /private/);
   });
 
   it('anonymous cannot download a client ID document (401)', async () => {
@@ -4359,27 +4410,29 @@ describe('M-1 — password change/reset revokes sessions & device tokens', () =>
 });
 
 // ============================================================
-// 🔐 M-2 — security-bypass env flags (SKIP_RATE_LIMITS / CSRF_DISABLED / AUTO_SETUP)
-//    production တွင် ဖွင့်ထားလျှင် boot ချိန်တွင် loud warning ပြသည်
+// 🔐 M-2/F-04 — security-bypass env flags (SKIP_RATE_LIMITS / CSRF_DISABLED)
+//    non-production တွင် ဖွင့်ထားလျှင် loud warning · production တွင် **fail-fast**
+//    (exit(1) behavior ကို test/env-failfast.test.js က အပြည့်အစုံ စစ်သည် — ဤနေရာတွင်
+//     non-production warning branch ကိုသာ အတည်ပြုသည်)
 // ============================================================
-describe('M-2 — security bypass env flags warn loudly at boot (production)', () => {
-  it('SKIP_RATE_LIMITS + CSRF_DISABLED + AUTO_SETUP with NODE_ENV=production → all three warnings in server log', async () => {
+describe('M-2/F-04 — security bypass env flags warn loudly at boot (non-production)', () => {
+  it('SKIP_RATE_LIMITS + CSRF_DISABLED without production → test-only warnings in server log', async () => {
     // throwaway server — main server ကို မထိ (PDF warm-up ပိတ်ထား — boot မြန်ရန်)
     // ⚠️ err/out stream နှစ်ခုလုံး ကြီးထွားသောကြောင့် — တစ်ခုစီ သီးခြား snapshot + slice လုပ်သည်
     const errBefore = serverLogs().err.length;
     const outBefore = serverLogs().out.length;
     await startTestServer({
       SKIP_RATE_LIMITS: '1', CSRF_DISABLED: '1',
-      NODE_ENV: 'production', PDF_WARM: '0',
+      PDF_WARM: '0',
     });
     try {
       const logs = serverLogs().err + serverLogs().out;
       const newLog = serverLogs().err.slice(errBefore) + serverLogs().out.slice(outBefore);
-      assert.match(newLog, /SKIP_RATE_LIMITS=1[\s\S]{0,200}PRODUCTION/i,
-        'production SKIP_RATE_LIMITS warning');
-      assert.match(newLog, /CSRF_DISABLED=1[\s\S]{0,200}PRODUCTION/i,
-        'production CSRF_DISABLED warning');
-      // test-only (non-prod) warning လည်း — ပင်မ test server boot မှာ ရှိသည် (အပိုစစ်ချက်)
+      assert.match(newLog, /SKIP_RATE_LIMITS=1[\s\S]{0,160}test-only/i,
+        'non-production SKIP_RATE_LIMITS warning');
+      assert.match(newLog, /CSRF_DISABLED=1[\s\S]{0,160}test-only/i,
+        'non-production CSRF_DISABLED warning');
+      // ပင်မ test server boot မှ test-only warning ရှိသည် (အပိုစစ်ချက်)
       assert.match(logs, /SKIP_RATE_LIMITS=1[\s\S]{0,120}test-only/i,
         'main test server boot logs the non-production warning');
     } finally {
@@ -4505,7 +4558,9 @@ describe('M-7 — CORS dev origins are env-gated', () => {
       'dev origin allowed in non-production');
 
     // throwaway production server — dev origin ပိတ် (startTestServer က အသစ် port ပြန်ပေးသည်)
-    const prodPort = await startTestServer({ NODE_ENV: 'production', PDF_WARM: '0' });
+    // 🔐 F-04 — SKIP_RATE_LIMITS=1 (helper default) သည် production တွင် fail-fast ဖြစ်သွားသည် —
+    // ထို့ကြောင့် ဤ production boot တွင် flag ကို ဖယ်ရမည် (CORS စစ်ရန် အတွက်သာ)
+    const prodPort = await startTestServer({ NODE_ENV: 'production', PDF_WARM: '0', SKIP_RATE_LIMITS: '' });
     try {
       const bad = await fetch(`http://127.0.0.1:${prodPort}/api/health`, {
         method: 'OPTIONS', headers: { Origin: 'http://localhost:5173', 'Access-Control-Request-Method': 'GET' },

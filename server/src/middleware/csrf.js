@@ -13,15 +13,15 @@ import { logSecurityEvent } from '../lib/audit.js';
 //    cross-site မှ ထည့်၍မရသောကြောင့် CSRF မသက်ဆိုင် — check ကျော်သည်
 // ============================================================
 
-// 🔐 M-2 — CSRF_DISABLED=1 ဖွင့်ထားလျှင် boot ချိန်တွင် သိသာစွာ သတိပေးသည်
+// 🔐 M-2/F-04 — CSRF_DISABLED=1 ဖွင့်ထားလျှင် boot ချိန်တွင် စစ်သည် —
 // (state-changing request အားလုံးကို CSRF check မလုပ်ဘဲ ကျော်သွားသည် — production တွင်
-//  မှားဖွင့်မိပါက CSRF ကာကွယ်မှု လုံးဝ မရှိတော့ပါ → အန္တရာယ်ရှိသည်)
+//  မှားဖွင့်မိပါက CSRF ကာကွယ်မှု လုံးဝ မရှိတော့ပါ → **fail-fast: server မစတင်ပါ**)
 if (process.env.CSRF_DISABLED === '1') {
   if (process.env.NODE_ENV === 'production') {
-    console.warn('🚨🔴 [SECURITY] CSRF_DISABLED=1 ကို PRODUCTION တွင် ဖွင့်ထားသည် — CSRF protection အားလုံး ပိတ်နေသည်! server/.env မှ ချက်ချင်း ဖယ်ပါ။');
-  } else {
-    console.warn('⚠️ [SECURITY] CSRF_DISABLED=1 ဖွင့်ထားသည် — CSRF check ပိတ်နေသည် (test-only). Production တွင် ဘယ်တော့မှ မဖွင့်ပါနှင့်။');
+    console.error('🚨🔴 [SECURITY] CSRF_DISABLED=1 ကို PRODUCTION တွင် ဖွင့်ထားသည် — CSRF protection အားလုံး ပိတ်မည်။ server/.env မှ ဖယ်ပြီး ပြန်စပါ။ (F-04 fail-fast)');
+    process.exit(1);
   }
+  console.warn('⚠️ [SECURITY] CSRF_DISABLED=1 ဖွင့်ထားသည် — CSRF check ပိတ်နေသည် (test-only). Production တွင် ဘယ်တော့မှ မဖွင့်ပါနှင့်။');
 }
 
 export function csrfProtect(req, res, next) {

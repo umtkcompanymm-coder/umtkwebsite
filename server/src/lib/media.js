@@ -44,3 +44,14 @@ export const COVER_POS_COL = (alias = 'm') =>
   `(SELECT ${alias}.cover_pos FROM property_media ${alias}
     WHERE ${alias}.property_id = p.id AND ${alias}.kind = 'photo'
     ORDER BY ${alias}.is_cover DESC, ${alias}.id LIMIT 1)`;
+
+/**
+ * SQL fragment for the cover photo's reframe zoom (1 = မူလ · 1–3) — `cover_pos`
+ * နှင့် တွဲသုံးသည်: object-position + transform: scale(cover_zoom) ဖြင့်
+ * cards/hero များတွင် admin ချိန်ထားသည့် ဘောင်အတိုင်း ပြရန်။
+ * `cover_pos` နှင့် တူညီသည့် ပုံ (cover, else first photo) ကို ရွေးသည်။
+ */
+export const COVER_ZOOM_COL = (alias = 'm') =>
+  `(SELECT ${alias}.cover_zoom FROM property_media ${alias}
+    WHERE ${alias}.property_id = p.id AND ${alias}.kind = 'photo'
+    ORDER BY ${alias}.is_cover DESC, ${alias}.id LIMIT 1)`;

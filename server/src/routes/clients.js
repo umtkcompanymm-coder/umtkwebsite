@@ -6,7 +6,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity, diffFields } from '../lib/audit.js';
 import { upload, UPLOAD_DIR, fixMojibake, imageToDbPayload, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
-import { withUrlAll, PHOTOS_COL, COVER_POS_COL } from '../lib/media.js';
+import { withUrlAll, PHOTOS_COL, COVER_POS_COL, COVER_ZOOM_COL } from '../lib/media.js';
 import { xlsxBuffer } from '../lib/excel.js';
 import { buildBrandedPdf } from '../lib/pdf.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
@@ -290,7 +290,7 @@ router.get('/:id', requirePerm('clients.view'), async (req, res) => {
       `SELECT p.id, p.code, p.title, p.type, p.purpose, p.price, p.rent_price, p.currency,
          p.township, p.region, p.polygon_area_acres, p.updated_at,
          (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
-         ${COVER_POS_COL()} AS cover_pos
+         ${COVER_POS_COL()} AS cover_pos, ${COVER_ZOOM_COL()} AS cover_zoom
        FROM properties p WHERE ${w.join(' AND ')} ORDER BY p.updated_at DESC LIMIT 12`, ps);
     matches.push(...rows.rows);
   }

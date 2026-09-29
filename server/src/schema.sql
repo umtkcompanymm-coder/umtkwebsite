@@ -902,3 +902,55 @@ CREATE TABLE IF NOT EXISTS lead_unlocks (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_lead_unlocks_pair ON lead_unlocks (inquiry_id, agent_id);
 CREATE INDEX IF NOT EXISTS idx_lead_unlocks_agent ON lead_unlocks (agent_id, unlocked_at DESC);
+
+-- ============================================================
+-- 030 — 🗺 QGIS import မှတ်တမ်း + တစ်ချက်နှိပ် rollback
+-- (migration 030_plot_import_log — အသေးစိတ် ရှင်းလင်းချက်ကို migration up.sql တွင်)
+--   · plot_import_log — ဘယ်သူ · ဘယ်အချိန် · ဘယ် layer (import **မလုပ်မီ** မှတ်)
+--   · plot_layers_backup — အဲ့ဒီအချိန်က plot_layers အပြည့်အစုံ copy (restore ရန်)
+--   · snapshot နောက်ဆုံး 5 ခုသာ ထား — အဟောင်းများ auto ဖျက်
+-- ============================================================
+CREATE TABLE IF NOT EXISTS plot_import_log (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  username TEXT NOT NULL DEFAULT '',
+  export_root TEXT NOT NULL DEFAULT '',
+  layer_ids TEXT[] NOT NULL DEFAULT '{}',
+  layer_count INTEGER NOT NULL DEFAULT 0,       -- တင်မည့် layer အရေအတွက်
+  plot_count INTEGER NOT NULL DEFAULT 0,        -- တင်မည့် အကွက် အရေအတွက်
+  snapshot_layers INTEGER NOT NULL DEFAULT 0,   -- import မလုပ်မီ ရှိနေသည့် layer (rollback ရရှိမည့် အရေအတွက်)
+  snapshot_plots INTEGER NOT NULL DEFAULT 0,    -- import မလုပ်မီ ရှိနေသည့် အကွက်
+  snapshot_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  restored_at TIMESTAMPTZ  -- rollback ပြီးလျှင် မှတ် — snapshot တစ်ခါသုံး
+);
+CREATE INDEX IF NOT EXISTS idx_plot_import_log_at ON plot_import_log (snapshot_at DESC);
+
+CREATE TABLE IF NOT EXISTS plot_layers_backup (
+  log_id INTEGER NOT NULL REFERENCES plot_import_log(id) ON DELETE CASCADE,
+  set_id        TEXT NOT NULL,
+  kind          TEXT NOT NULL DEFAULT 'plot',
+  label         TEXT NOT NULL DEFAULT '',
+  label_field   TEXT,
+  sample_label  TEXT NOT NULL DEFAULT '',
+  min_zoom      INTEGER,
+  max_zoom      INTEGER,
+  visible       BOOLEAN NOT NULL DEFAULT TRUE,
+  style         JSONB NOT NULL DEFAULT '{}'::jsonb,
+  bbox          JSONB,
+  feature_count INTEGER NOT NULL DEFAULT 0,
+  content_hash  TEXT NOT NULL DEFAULT '',
+  source        JSONB NOT NULL DEFAULT '{}'::jsonb,
+  geojson       JSONB NOT NULL,
+  label_fields  JSONB,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_plot_layers_backup_log ON plot_layers_backup (log_id);
+
+-- ============================================================
+-- 031 — 🖼 မူလပုံ (Cover) ကို Landscape Ratio အတိုင်း Reframe
+-- (migration 031_cover_zoom — အသေးစိတ် ရှင်းလင်းချက်ကို migration up.sql တွင်)
+--   · cover_zoom — 1 = မူလ (zoom မရှိ) · 1–3 အတွင်း
+--     (object-fit: cover + object-position: cover_pos + scale(cover_zoom))
+-- ============================================================
+ALTER TABLE property_media ADD COLUMN IF NOT EXISTS cover_zoom NUMERIC(4,2) NOT NULL DEFAULT 1;

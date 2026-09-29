@@ -160,7 +160,7 @@ router.get('/properties', async (req, res) => {
 router.get('/properties/:id', async (req, res) => {
   const p = await ownProperty(req.params.id, req.user.id);
   if (!p) return res.status(404).json({ error: 'Property not found' });
-  const media = await query(`SELECT id, kind, filename, original_name, mime, size, caption, is_cover, cover_pos FROM property_media WHERE property_id = $1 ORDER BY is_cover DESC, id`, [p.id]);
+  const media = await query(`SELECT id, kind, filename, original_name, mime, size, caption, is_cover, cover_pos, cover_zoom FROM property_media WHERE property_id = $1 ORDER BY is_cover DESC, id`, [p.id]);
   res.json({ property: p, media: media.rows.map((m) => ({ ...m, url: `/uploads/${m.kind}/${m.filename}` })) });
 });
 

@@ -15,8 +15,9 @@
 // ============================================================
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import pg from 'pg';
 import {
-  setupTestDb, dropTestDb, startTestServer, stopTestServer, login, request,
+  setupTestDb, dropTestDb, startTestServer, stopTestServer, login, request, testDbUrl,
 } from './helpers.js';
 
 let port, admin, adminCsrf, staff, staffCsrf, adminId;
@@ -120,6 +121,13 @@ describe('📊 /api/admin/inquiries/report — Ops အစီရင်ခံစ�
   });
 
   it('ရက် အလိုက် volume — ယနေ့ မေးမြန်းချက်များ ပါသည်', async () => {
+    // timezone drift ကာကွယ် — test က လည်း timezone မတူသည့် ကွန်ပျူတာတွင် လည်းနိုင်ရန်
+    // မေးမြန်းချက် created_at ကို server-local ယနေ့ 09:00 သို့ ပြန်ချိန် (server timezone = process.env.TZ)
+    // (`iso(new Date())` သည် UTC ရက်စွဲ ဖြစ်နိုင်၍ server ၏ ::date နှင့် ကွဲပြားနိုင်သည်)
+    const db = new pg.Client({ connectionString: testDbUrl() });
+    await db.connect();
+    await db.query("UPDATE inquiries SET created_at = (now() AT TIME ZONE 'utc')::date + time '09:00'");
+    await db.end();
     const r = await request(port, '/api/admin/inquiries/report', { cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf });
     assert.ok(Array.isArray(r.body.daily) && r.body.daily.length >= 1);
     const today = iso(new Date());

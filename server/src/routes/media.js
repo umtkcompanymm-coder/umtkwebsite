@@ -3,14 +3,24 @@ import fs from 'fs';
 import path from 'path';
 import { query, q1, pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
-import { requirePerm } from '../lib/permissions.js';
+import { requirePerm, getEffectivePermissions } from '../lib/permissions.js';
 import { upload, UPLOAD_DIR, KINDS, fixMojibake, imageToDbPayload, MAX_DB_PROPERTY_PHOTO, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { logActivity } from '../lib/audit.js';
 import { makePhotoThumb, getLogoBuffer, applyPdfWatermark } from '../lib/images.js';
 import { withUrlAll } from '../lib/media.js';
+import { sendServerError } from '../lib/httpError.js';
+import { signDocumentUrl, verifyDocumentSignature, DEFAULT_TTL_MS } from '../lib/signedUrls.js';
 
 const router = Router();
-router.use(requireAuth);
+
+// 🔐 F-07 — document download (GET /document/:table/:id) သည် **signed URL** (`?sig=`) ပါလျှင်
+// session မလို (URL သည် ယခင် sign endpoint တွင် login+ownership စစ်ပြီးမှ ထုတ်ပေးသော
+// HMAC လက်မှတ်ဖြင့် ကိုယ်စားလှယ် ဖြစ်သည် — ၅ မိနစ် သက်တမ်း)။ အခြား endpoint အားလုံး requireAuth။
+function authUnlessSigned(req, res, next) {
+  if (req.query && req.query.sig) return next();
+  return requireAuth(req, res, next);
+}
+router.use(authUnlessSigned);
 
 // ---- property media ----
 router.post('/property/:propertyId', requirePerm('properties.edit', 'properties.create'), upload.array('files', 20), verifyUploadSize, verifyUploadContent, async (req, res) => {
@@ -87,8 +97,11 @@ router.patch('/property-media/:id', requirePerm('properties.edit', 'properties.c
   res.json({ media: rest });
 });
 
-// ဤဓာတ်ပုံ၏ "မူလပုံ ပြသပုံ" (cover focal point) ကို ချိန်ညှိရန် — object-position (x% y%) သိမ်းသည်။
-// Portrait/Landscape ပုံနှစ်မျိုးလုံး Cover လှအောင် မြင်ချင်သည့် နေရာကို ရွေးနိုင်သည်
+// ဤဓာတ်ပုံ၏ "မူလပုံ ပြသပုံ" (cover focal point + reframe zoom) ကို ချိန်ညှိရန်
+//  · x, y  — object-position (0–100%) — landscape ဘောင်အတွင်း မြင်ချင်သည့် နေရာ
+//  · zoom  — 1 = မူလ · 1–3 (transform: scale) — ဘောင်ခတ် (reframe) ချုံ့/ချဲ့
+// Website hero/ကတ်များသည် object-position + scale ကို တွဲသုံး၍
+// admin ချိန်ထားသည့် အတိုင်း (WYSIWYG) ပြမည်။
 router.patch('/property-media/:id/cover-pos', requirePerm('properties.edit', 'properties.create'), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const target = await q1('SELECT * FROM property_media WHERE id = $1 AND kind = $2', [id, 'photo']);
@@ -96,11 +109,20 @@ router.patch('/property-media/:id/cover-pos', requirePerm('properties.edit', 'pr
   const x = Math.max(0, Math.min(100, Number(req.body?.x)));
   const y = Math.max(0, Math.min(100, Number(req.body?.y)));
   if (isNaN(x) || isNaN(y)) return res.status(400).json({ error: 'x, y (0–100) လိုအပ်ပါသည်' });
+  // zoom — မပို့လျှင် ရှိရင်းစွဲ တန်ဖိုး ထား (အဟောင်း client များ မကျိုးစေရန်)
+  const rawZoom = req.body?.zoom;
+  let zoom = target.cover_zoom == null ? 1 : Number(target.cover_zoom);
+  if (rawZoom !== undefined && rawZoom !== null && rawZoom !== '') {
+    const z = Number(rawZoom);
+    if (!Number.isFinite(z)) return res.status(400).json({ error: 'zoom (1–3) မမှန်ပါ' });
+    zoom = Math.max(1, Math.min(3, z));
+  }
+  zoom = Math.round(zoom * 100) / 100;
   const updated = await q1(
-    'UPDATE property_media SET cover_pos = $1 WHERE id = $2 RETURNING *',
-    [`${x}% ${y}%`, id]
+    'UPDATE property_media SET cover_pos = $1, cover_zoom = $2 WHERE id = $3 RETURNING *',
+    [`${x}% ${y}%`, zoom, id]
   );
-  await logActivity(req.user, 'set_property_cover_pos', 'property', target.property_id, { file: target.original_name, pos: `${x}% ${y}%` });
+  await logActivity(req.user, 'set_property_cover_pos', 'property', target.property_id, { file: target.original_name, pos: `${x}% ${y}%`, zoom });
   const { data, ...rest } = updated || {};
   res.json({ media: rest });
 });
@@ -161,6 +183,110 @@ router.delete('/transaction-media/:id', requirePerm('transactions.edit'), async 
 router.get('/transaction/:transactionId', requirePerm('transactions.view'), async (req, res) => {
   const rows = await query('SELECT * FROM transaction_media WHERE transaction_id = $1 ORDER BY id', [parseInt(req.params.transactionId, 10)]);
   res.json({ media: withUrlAll(rows.rows) });
+});
+
+// ============================================================
+// 🔐 F-07 — Document private download — property/transaction/client document ဖိုင်များသည်
+// ပိုင်ရှင်/ID scan (ပုဂ္ဂလိက အချက်အလက်) ဖြစ်သဖြင့် /uploads/document/* guard (index.js H-2+F-07)
+// က login + ownership/permission စစ်ပြီးမှ ကျွေးသည်။
+//
+// ဤ route သည် agent portal UI အတွက် **media id ဖြင့်** ရယူနိုင်သော API ဖြစ်သည် —
+// (uploads static သည် filename ဖြင့်သာ — agent portal တွင် filename မပါသော media row များ ရှိနိုင်)
+//
+// Authz (deny-by-default):
+//  · admin → အားလုံး
+//  · property document → property ၏ owner_user_id (သို့) properties.view/edit/create perm
+//  · transaction document → transactions.view/edit perm (သို့) ပိုင်ရှင် agent (t.created_by / client.assigned_to)
+//  · client document → clients.view perm (သို့) ပိုင်ရှင် agent (clients.assigned_to)
+//  · customer role / ခွင့်ပြုချက်မဲ့ → 404 (enumeration မပေါက်စေရန် 403 အစား 404)
+//
+// Signed URL path — `?u=&exp=&sig=` ပါလာလျှင် session အစား HMAC signature ကို စစ်သည်
+// (login ပြီး user က /document/:table/:id/sign မှ ၅ မိနစ် သက်တမ်း URL ရယူ၍ iframe/window.open သုံးရန်)
+// ============================================================
+async function docAllowed(table, row, u, effectivePerms) {
+  if (u.role === 'admin') return true;
+  if (table === 'property_media') {
+    const p = await q1('SELECT owner_user_id FROM properties WHERE id = $1', [row.property_id]);
+    const hasPerm = ['properties.view', 'properties.edit', 'properties.create'].some((perm) => (effectivePerms || []).includes(perm));
+    return hasPerm || (p && p.owner_user_id === u.id);
+  }
+  if (table === 'transaction_media') {
+    const t = await q1(
+      `SELECT t.created_by, c.assigned_to FROM transactions t
+       LEFT JOIN clients c ON c.id = t.client_id WHERE t.id = $1`, [row.transaction_id]
+    );
+    const hasPerm = ['transactions.view', 'transactions.edit'].some((perm) => (effectivePerms || []).includes(perm));
+    return hasPerm || (t && (t.created_by === u.id || t.assigned_to === u.id));
+  }
+  if (table === 'client_media') {
+    const c = await q1('SELECT assigned_to FROM clients WHERE id = $1', [row.client_id]);
+    return (effectivePerms || []).includes('clients.view') || (c && c.assigned_to === u.id);
+  }
+  return false;
+}
+
+// 🔐 Signed URL ဖန်တီး — login ပြီးသား user က ကိုယ်ပိုင်/ကြည့်ခွင့်ရှိသော document အတွက်
+// ၅ မိနစ် သက်တမ်းရှိ download URL ရယူသည် (iframe preview / window.open / <a download> သုံးရန်)
+router.get('/document/:table/:id/sign', async (req, res) => {
+  try {
+    const { table } = req.params;
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid id' });
+    if (!['property_media', 'transaction_media', 'client_media'].includes(table)) {
+      return res.status(400).json({ error: 'Invalid table' });
+    }
+    const row = await q1(`SELECT * FROM ${table} WHERE id = $1`, [id]);
+    if (!row || row.kind !== 'document') return res.status(404).json({ error: 'Not found' });
+    req.effectivePermissions = await getEffectivePermissions(req.user.id);
+    const ok = await docAllowed(table, row, req.user, req.effectivePermissions);
+    if (!ok) return res.status(404).json({ error: 'Not found' });
+    const ttl = Math.min(Number(req.query.ttl) || DEFAULT_TTL_MS, 15 * 60 * 1000);
+    const { url, expiresAt } = signDocumentUrl(table, id, req.user.id, ttl);
+    await logActivity(req.user, 'sign_document_url', table === 'property_media' ? 'property' : table === 'transaction_media' ? 'transaction' : 'client', row.property_id ?? row.transaction_id ?? row.client_id ?? null, { file: row.original_name, expires_at: new Date(expiresAt).toISOString() });
+    res.json({ url, expires_at: new Date(expiresAt).toISOString() });
+  } catch (e) {
+    return sendServerError(res, e, 'document-sign');
+  }
+});
+
+router.get('/document/:table/:id', async (req, res) => {
+  try {
+    const { table } = req.params;
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid id' });
+    if (!['property_media', 'transaction_media', 'client_media'].includes(table)) {
+      return res.status(400).json({ error: 'Invalid table' });
+    }
+    const row = await q1(`SELECT * FROM ${table} WHERE id = $1`, [id]);
+    if (!row || row.kind !== 'document') return res.status(404).json({ error: 'Not found' });
+
+    const u = req.user;
+    let allowed = false;
+    // 🔐 Signed URL path — `?u=&exp=&sig=` ပါလာလျှင် HMAC signature + expiry ကို အရင် စစ်သည်။
+    // signature မှန်လျှင် session/ownership ပြန်မစစ်ဘဲ ကျွေးသည် (sign endpoint က ownership စစ်ပြီးသား —
+    // JWT_SECRET ဖြင့် လက်မှတ်ထိုးထားသဖြင့် တံဆိပ်မကိုက်ပါက ပယ်မည်)။
+    const signed = verifyDocumentSignature(table, id, req.query.u, req.query.exp, req.query.sig);
+    if (signed) {
+      allowed = true;
+    } else if (u) {
+      // session path — requirePerm ကျော်၍ တိုက်ရိုက် handler ဖြစ်သဖြင့် effective permissions ကို ကိုယ်တိုင် ဆွဲ
+      req.effectivePermissions = await getEffectivePermissions(u.id);
+      allowed = await docAllowed(table, row, u, req.effectivePermissions);
+    }
+    // u မရှိ (sig ပါသော်လည်း မမှန် — tampered/expired) → allowed=false → 404 အောက်တွင်
+    if (!allowed) return res.status(404).json({ error: 'Not found' }); // enumeration မပေါက်စေရန် 404 (403 မဟုတ်)
+
+    const filePath = path.join(UPLOAD_DIR, row.kind, row.filename);
+    if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'File missing' });
+    await logActivity(u, 'download_document', table === 'property_media' ? 'property' : table === 'transaction_media' ? 'transaction' : 'client', row.property_id ?? row.transaction_id ?? row.client_id ?? null, { file: row.original_name });
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `attachment; filename="${(row.original_name || row.filename).replace(/[\r\n"\\]/g, '_')}"`);
+    if (row.mime && /^[-\w.+]+\/[-\w.+]+$/.test(row.mime)) res.setHeader('Content-Type', row.mime);
+    fs.createReadStream(filePath).pipe(res);
+  } catch (e) {
+    return sendServerError(res, e, 'document-download');
+  }
 });
 
 export default router;

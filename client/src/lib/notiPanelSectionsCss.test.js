@@ -87,3 +87,47 @@ describe('အသိပေးချက် panel — section များ ရေ�
     expect(borderColor, `hover သည် --accent (အနီ) ကို မသုံးရ — တွေ့သည်: "${borderColor}"`).not.toMatch(/var\(--accent\)/);
   });
 });
+
+// ============================================================
+//  📭 "…မရှိပါ" အလွတ် section — စာလုံး မမြင်ရခြင်း guard
+//
+//  ⚠️ မူလ အခြေအနေ (bug): အလွတ် section သုံးခုလုံးသည် `text-sm muted`
+//  (--text-3: light #5b6c80 · dark #8494a8) ဖြင့် panel အရောင် ပေါ် တိုက်ရိုက် ရေးထားသည်။
+//  section ခေါင်းစီးနှင့် divider ကြားတွင် ရိုးရိုး စာတစ်ကြောင်းသာ ဖြစ်သဖြင့် ဖတ်ရခက်
+//  (dark တွင် overlay ပေါ် ~3:1)။ ယခု dashed အကွက် + --text-2 + font-weight 600 သုံးသည်။
+// ============================================================
+const bellSrc = fs.readFileSync(path.join(__dirname, '..', 'components', 'NotificationsBell.jsx'), 'utf8');
+
+describe('📭 အသိပေးချက် panel — "မရှိပါ" အလွတ် section ဖတ်ရလွယ်ရမည်', () => {
+  test('အလွတ်စာသားသည် muted (--text-3) မဟုတ် — --text-2 + font-weight ဖြင့် ရှင်းလင်းစွာ မြင်ရသည်', () => {
+    const empty = blockOf('.noti-empty');
+    expect(empty, '.noti-empty rule ရှိရမည်').toBeTruthy();
+    expect(hasDecl(empty, /^color\s*:\s*var\(--text-2\)/), 'muted (--text-3) သည် panel ပေါ် မှိန်နေသည်').toBe(true);
+    expect(hasDecl(empty, /^color\s*:[^;]*var\(--text-3\)/)).toBe(false);
+    const weight = decls(empty).find((d) => /^font-weight\s*:/.test(d));
+    expect(Number(String(weight).replace(/[^\d]/g, '')), 'font-weight ≥ 600 ဖြစ်ရမည်').toBeGreaterThanOrEqual(600);
+  });
+
+  test('အလွတ် section ကို မျဉ်းကွေး (dashed box) + နောက်ခံ ဖြင့် ခွဲပြသည် — လိုင်းတစ်ကြောင်း မဟုတ်', () => {
+    const empty = blockOf('.noti-empty');
+    expect(hasDecl(empty, /^border\s*:[^;]*dashed/), 'dashed အကွက်').toBe(true);
+    expect(hasDecl(empty, /^background\s*:\s*var\(--surface\)/), 'အစိုင်အခဲ နောက်ခံ').toBe(true);
+    expect(pxOf(empty, 'padding'), 'အတွင်း ကွက်လပ်').toBeGreaterThan(0);
+  });
+
+  test('dark mode တွင် နောက်ခံ အနည်းငယ် ပေါ့သွားပြီး စာသား အရောင် မှိန်သွားသည် မဟုတ်', () => {
+    const dark = blockOf('.dark-mode .noti-empty');
+    expect(dark, '.dark-mode .noti-empty rule ရှိရမည်').toBeTruthy();
+    expect(hasDecl(dark, /^color\s*:[^;]*var\(--text-3\)/), 'dark တွင် ပြန်မှိန်စေလျှင် ရည်ရွယ်ချက် ပျက်သည်').toBe(false);
+  });
+
+  test('section သုံးခုလုံး၏ အလွတ်စာသားသည် noti-empty class သုံးသည် (muted မဟုတ်)', () => {
+    const empties = bellSrc.match(/noti-empty"/g) || [];
+    expect(empties.length, 'Follow-up · ကျွန်ုပ်ထံ ခွဲထားသည် · Website မေးမြန်းချက် — သုံးခုလုံး').toBe(3);
+    // "မရှိပါ" စာသား ပါသော တန်းများတွင် muted class မကျန်ရ
+    const mutedEmptyLines = bellSrc
+      .split('\n')
+      .filter((l) => /မရှိပါ/.test(l) && /muted/.test(l));
+    expect(mutedEmptyLines, `muted ဖြင့် ကျန်နေသော အလွတ်စာသား: ${mutedEmptyLines.join(' | ')}`).toEqual([]);
+  });
+});

@@ -437,7 +437,10 @@
   align-items: center;
   gap: 7px;
   background: #fff;
-  border: 1px solid var(--border-2);
+  /* ⚠️ ဤ search ဝင်းသည် dark mode တွင်လည်း အမြဲ အဖြူ (light) ဒီဇိုင်း ဖြစ်သည် —
+     ထို့ကြောင့် border ကို dark-mode var (--border-2 = အနက်) မယူရန် အရောင် ပုံသေ ထားသည်။
+     (မထားလျှင် အဖြူပေါ် အနက်ရောင် "အကွက်ဘောင်" ကဲ့သို့ မြင်ရသည်) */
+  border: 1px solid #e2e8f0;
   border-radius: 10px;
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.22);
   padding: 0 10px;
@@ -482,7 +485,8 @@
   width: 13px;
   height: 13px;
   flex: none;
-  border: 2px solid var(--border-2);
+  /* search ဝင်း အမြဲ အဖြူ ဒီဇိုင်း — dark-mode var အစား အရောင် ပုံသေ */
+  border: 2px solid #e2e8f0;
   border-top-color: var(--brand);
   border-radius: 50%;
   animation: mlSpin 0.8s linear infinite;
@@ -493,7 +497,8 @@
   left: 0;
   right: 0;
   background: #fff;
-  border: 1px solid var(--border-2);
+  /* dropdown လည်း အမြဲ အဖြူ — border အရောင် ပုံသေ (dark-mode var မယူ) */
+  border: 1px solid #e2e8f0;
   border-radius: 12px;
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.25);
   overflow: hidden;
@@ -513,7 +518,8 @@
   font-weight: 700;
   color: #64748b;
   background: #f8fafc;
-  border-bottom: 1px solid var(--border);
+  /* အမြဲ အဖြူ ဒီဇိုင်း — divider အရောင် ပုံသေ */
+  border-bottom: 1px solid #e2e8f0;
 }
 .map-search-item {
   display: flex;
@@ -525,7 +531,8 @@
   text-align: left;
   padding: 10px 12px;
   cursor: pointer;
-  border-bottom: 1px solid var(--border);
+  /* အမြဲ အဖြူ ဒီဇိုင်း — divider အရောင် ပုံသေ (dark-mode var မယူ) */
+  border-bottom: 1px solid #e2e8f0;
   transition: background 0.13s ease;
 }
 .map-search-item:last-child { border-bottom: none; }
@@ -918,8 +925,12 @@
 .map-marker-popup-wrap.leaflet-popup a.leaflet-popup-close-button:hover { background: rgba(15, 23, 42, 0.75); }
 .map-marker-popup { width: 230px; max-width: 88vw; font-family: inherit; }
 /* ပုံသည် popup အနံတစ်ခုလုံးကို ဖုံးသည် (full-bleed) — wrapper က border-radius+overflow hidden ဖြစ်၍ ချောမွေ့စွာ clip */
-.map-marker-popup .mm-photo { position: relative; }
-.map-marker-popup .mm-photo img { display: block; width: 100%; height: 120px; object-fit: cover; }
+.map-marker-popup .mm-photo { position: relative; overflow: hidden; }
+.map-marker-popup .mm-photo img {
+  display: block; width: 100%; height: 120px; object-fit: cover;
+  /* Cover reframe — cover_pos + cover_zoom (popup တွင်ပါ တူညီစွာ) */
+  transform: scale(var(--cz, 1)); transform-origin: var(--cz-origin, 50% 50%);
+}
 .map-marker-popup .mm-ph-ph {
   display: flex;
   align-items: center;

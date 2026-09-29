@@ -24,7 +24,7 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { ZipReader, BlobReader, Uint8ArrayWriter, configure } from '@zip.js/zip.js/index-native.js';
-import { q1, query } from '../db.js';
+import { q1, query, pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
@@ -32,6 +32,158 @@ import { parseQgisExport, toIndexPayload, MAX_ENTRIES, PLOT_KEY_RE } from '../li
 import { buildManualLayer } from '../lib/manualPlots.js';
 import { packLayer, searchPlotLayers } from '../lib/plotSearch.js';
 import { APPEARANCE_FIELDS, applyAppearancePatch, clampNum, hasNoAppearanceField, isColor } from '../lib/plotStylePatch.js';
+
+/** snapshot များ အများဆုံး ထားသည့် အရေအတွက် (geojson ကြီးသဖြင့် DB အရွယ်အစား ထိန်းရန်) */
+const MAX_IMPORT_SNAPSHOTS = 5;
+
+// ---------------- 🗺 import မှတ်တမ်း + rollback ----------------
+// import **မလုပ်မီ** plot_layers ဇယား အပြည့်အစုံကို `plot_layers_backup` သို့ copy —
+// မှားတင်မိလျှင် ထို snapshot ဖြင့် ဇယား အလုံးစုံ အစားထိုး၍ ပြန်ရ (rollback)။
+
+/**
+ * import မလုပ်မီ snapshot သိမ်း — (log_id, layer_count, plot_count) ပြန်။
+ * ဇယား မရှိသေးလျှင် (migration 030 မပြေးရသေး/dev sqlite-free setup) null — app မကျ။
+ * အောင်မြင်လျှင် အဟောင်း snapshot (MAX ကျော်) များကို ဖျက်သည်။
+ * @param {{ id?: number, username?: string }|null} user — တင်မည့် admin
+ * @param {string} exportRoot — QGIS export ဖိုဒါ အမည် (qgis2web_…)
+ * @param {Array<{id: string, kind: string, count: number}>} incomingSets — တင်မည့် layer များ
+ * @returns {Promise<{ logId: number, layerCount: number, plotCount: number }|null>}
+ */
+export async function snapshotBeforeImport(user, exportRoot, incomingSets) {
+  try {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      // လက်ရှိ ဇယားထဲ ဘယ်နှကွက် ရှိသည် (စာရင်း ပြရန်)
+      const cur = await client.query(
+        `SELECT COUNT(*)::int AS layers, COALESCE(SUM(feature_count) FILTER (WHERE kind = 'plot'), 0)::int AS plots FROM plot_layers`,
+      );
+      const { layers, plots } = cur.rows[0] || { layers: 0, plots: 0 };
+      const log = await client.query(
+        `INSERT INTO plot_import_log
+           (user_id, username, export_root, layer_ids, layer_count, plot_count, snapshot_layers, snapshot_plots)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+        [user?.id ?? null, user?.username || '', exportRoot || '', incomingSets.map((s) => s.id), incomingSets.length,
+         incomingSets.filter((s) => s.kind === 'plot').reduce((n, s) => n + s.count, 0), layers, plots],
+      );
+      // snapshot တွင် ရှိနေသည့် layer/အကွက် အရေအတွက် — UI တွင် "ပြန်ရလျှင် ဘယ်လောက် ရမည်" ပြရန်
+      const snapLayers = layers;
+      const logId = log.rows[0].id;
+      // လက်ရှိ plot_layers အပြည့်အစုံ → backup (restore လုပ်ချိန် အတိအကျ ပြန်ရစေရန်)
+      // (ဇယား ဗလာလျှင် backup row မရှိ — rollback လုပ်လျှင် ဗလာ အခြေ ပြန်ရမည်)
+      if (layers > 0) {
+        await client.query(
+          `INSERT INTO plot_layers_backup
+             (log_id, set_id, kind, label, label_field, sample_label, min_zoom, max_zoom, visible,
+              style, bbox, feature_count, content_hash, source, geojson, label_fields, created_at, updated_at)
+           SELECT $1, set_id, kind, label, label_field, sample_label, min_zoom, max_zoom, visible,
+                  style, bbox, feature_count, content_hash, source, geojson, label_fields, created_at, updated_at
+           FROM plot_layers`,
+          [logId],
+        );
+      }
+      // အဟောင်း snapshot များ ဖျက် — နောက်ဆုံး MAX_IMPORT_SNAPSHOTS ခုသာ ကျန်စေရန်
+      await client.query(
+        `DELETE FROM plot_import_log
+         WHERE id NOT IN (SELECT id FROM plot_import_log ORDER BY snapshot_at DESC, id DESC LIMIT $1)`,
+        [MAX_IMPORT_SNAPSHOTS],
+      );
+      await client.query('COMMIT');
+      return { logId, layerCount: snapLayers, plotCount: plots };
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
+  } catch (e) {
+    // snapshot မအောင်မြင်လျှင်လည်း import ဆက်လုပ် (မှတ်တမ်း/rollback သာ မရ) — တိတ်ဆိတ်စွာ log
+    console.error('[plots] snapshot before import failed:', e.message);
+    return null;
+  }
+}
+
+/**
+ * မှတ်တမ်း စာရင်း — admin UI (ဇယား) အတွက် · geojson မပါ (ပေါ့ပေါ့ပါး)
+ * @returns {Promise<Array<{id, username, exportRoot, layerIds, layerCount, plotCount, snapshotAt, restored}>>}
+ */
+async function listImportLog() {
+  try {
+    const res = await query(
+      `SELECT l.id, l.username, l.export_root, l.layer_ids, l.layer_count, l.plot_count,
+              l.snapshot_layers, l.snapshot_plots, l.snapshot_at, l.restored_at,
+              EXISTS (SELECT 1 FROM plot_layers_backup b WHERE b.log_id = l.id) AS has_snapshot
+       FROM plot_import_log l
+       ORDER BY l.snapshot_at DESC, l.id DESC LIMIT 20`,
+    );
+    return (res.rows || []).map((r) => ({
+      id: r.id,
+      username: r.username,
+      exportRoot: r.export_root,
+      layerIds: r.layer_ids || [],
+      layerCount: r.layer_count,
+      plotCount: r.plot_count,
+      snapshotLayers: r.snapshot_layers, // rollback ရရှိမည့် layer အရေအတွက်
+      snapshotPlots: r.snapshot_plots,
+      snapshotAt: r.snapshot_at,
+      // snapshot တစ်ခါသုံး — ပြန်ပြီးသား လျှင် ပြန်၍ မရ (ဗလာ snapshot — import မလုပ်မီ ဇယား ဗလာ — လည်း တရားဝင်)
+      hasSnapshot: !r.restored_at,
+      restoredAt: r.restored_at || null,
+    }));
+  } catch (e) {
+    if (/plot_import_log/.test(e.message)) return []; // ဇယား မရှိ — မှတ်တမ်း မပြ
+    throw e;
+  }
+}
+
+/**
+ * 🔙 rollback — log row တစ်ခု၏ snapshot (import မလုပ်မီ အခြေအနေ) ကို ပြန်ယူသည်။
+ * transaction ထဲ — plot_layers ဇယား အလုံးစုံ ဖျက် → snapshot rows ပြန်တင် → sequence ချိန်။
+ * @param {number} logId
+ * @returns {Promise<{ restored: number }>} ပြန်ရသည့် layer အရေအတွက်
+ */
+async function rollbackToSnapshot(logId) {
+  const client = await pool.connect();
+  // rollback ပြီးလျှင် မှတ် — snapshot ကုန်သွားသည် (ဇယားတွင် "snapshot ကုန်ပြီ" ပြရန်)
+  const markRestored = (id) => client.query(`UPDATE plot_import_log SET restored_at = now() WHERE id = $1`, [id]);
+  try {
+    await client.query('BEGIN');
+    // snapshot ဗလာလည်း တရားဝင် — ထိုအချိန်က ဇယား ဗလာ ဖြစ်နေခြင်း (ပထမဆုံး import) — ပြန်လျှင် ဗလာ ရမည်
+    const snap = await client.query(`SELECT COUNT(*)::int AS n FROM plot_layers_backup WHERE log_id = $1`, [logId]);
+    const row = await client.query(`SELECT restored_at FROM plot_import_log WHERE id = $1 FOR UPDATE`, [logId]);
+    if (!row.rows.length) throw Object.assign(new Error('မှတ်တမ်း မတွေ့ပါ'), { status: 404 });
+    if (row.rows[0].restored_at) throw Object.assign(new Error('snapshot အသုံးပြုပြီးသား — ပြန်ခေါက်လို့ မရတော့ပါ'), { status: 404 });
+    if (!snap.rows[0].n && !(await client.query(`SELECT 1 FROM plot_import_log WHERE id = $1 AND snapshot_layers = 0`, [logId])).rows.length) {
+      // backup row မရှိ + snapshot အချိန်က ဇယား ဗလာ မဟုတ် — snapshot ဆုံးရှုံးနေသည်
+      throw Object.assign(new Error('snapshot မတွေ့ပါ'), { status: 404 });
+    }
+    await client.query('DELETE FROM plot_layers');
+    await client.query(
+      `INSERT INTO plot_layers
+         (set_id, kind, label, label_field, sample_label, min_zoom, max_zoom, visible,
+          style, bbox, feature_count, content_hash, source, geojson, label_fields, created_at, updated_at)
+       SELECT set_id, kind, label, label_field, sample_label, min_zoom, max_zoom, visible,
+              style, bbox, feature_count, content_hash, source, geojson, label_fields, created_at, updated_at
+       FROM plot_layers_backup WHERE log_id = $1`,
+      [logId],
+    );
+    // id sequence — snapshot rows က id မပါသဖြင့် (SERIAL) နောက် insert များ မတိုင်အောင် ချိန်
+    await client.query(
+      `SELECT setval(pg_get_serial_sequence('plot_layers', 'id'),
+                     COALESCE((SELECT MAX(id) FROM plot_layers), 0) + 1, false)`,
+    );
+    // backup rows ရှိခဲ့လျှင် ဖျက် (ဗလာ snapshot က မဖြစ်)
+    await client.query('DELETE FROM plot_layers_backup WHERE log_id = $1', [logId]); // snapshot တစ်ခါသုံး (နောက် import က အသစ် ယူမည်)
+    await markRestored(logId);
+    await client.query('COMMIT');
+    return { restored: snap.rows[0].n };
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
+}
 
 /** `server/src/routes` → repo အောက်ရှိ `client/public/plots` (build-time bundle) */
 const BUNDLE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../client/public/plots');
@@ -370,6 +522,8 @@ router.post('/import', uploadMem.fields([{ name: 'file', maxCount: 1 }, { name: 
 
     const preview = String(req.body?.dry || '') === '1';
     if (!preview) {
+      // 🗺 import မလုပ်မီ snapshot — မှားတင်မိလျှင် တစ်ချက်နှိပ် rollback လုပ်နိုင်ရန်
+      await snapshotBeforeImport(req.user, sets[0]?.source?.export || '', sets.map((s) => ({ id: s.id, kind: s.kind, count: s.count })));
       await saveRows(sets, req);
       bust();
       await logActivity(req.user, 'import_plot_layers', 'plots', sets[0].id, {
@@ -650,6 +804,29 @@ router.post('/manual', async (req, res) => {
     },
     indexUrl: DATA_ROUTES,
   });
+});
+
+/** မှတ်တမ်း စာရင်း — ဘယ်သူ · ဘယ်အချိန် · ဘယ် layer */
+router.get('/import-log', async (req, res) => {
+  res.json({ items: await listImportLog() });
+});
+
+/** 🔙 rollback — snapshot တစ်ခု၏ အချိန် (import မလုပ်မီ) သို့ ဇယား အလုံးစုံ ပြန် */
+router.post('/import-log/:id/rollback', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'id မမှန်ပါ' });
+    const row = await q1(`SELECT id, username, export_root, restored_at FROM plot_import_log WHERE id = $1`, [id]);
+    if (!row) return res.status(404).json({ error: 'မှတ်တမ်း မတွေ့ပါ' });
+    if (row.restored_at) return res.status(404).json({ error: 'snapshot အသုံးပြုပြီးသား — ပြန်ခေါက်လို့ မရတော့ပါ' });
+    const { restored } = await rollbackToSnapshot(id);
+    bust();
+    await logActivity(req.user, 'rollback_plot_layers', 'plots', null, { to: id, restored });
+    res.json({ ok: true, restored, to: id });
+  } catch (e) {
+    if (e?.status === 404) return res.status(404).json({ error: e.message });
+    next(e);
+  }
 });
 
 /** layer တစ်ခု ဖျက် */

@@ -16,6 +16,7 @@ import Lightbox from '../../components/Lightbox.jsx';
 import Modal from '../../components/Modal.jsx';
 import ShareMenu from '../../components/ShareMenu.jsx';
 import { useFavorites } from '../../hooks/useFavorites.js';
+import { coverStyle } from '../../lib/cover.js';
 
 // 🗺 မြေပုံ (MapDrawer — leaflet + leaflet-draw + turf) ကို lazy ခွဲသည် — ဤစာမျက်နှာ၏ ပထမ paint
 // (ခေါင်းစဉ်/ဓာတ်ပုံ/ဈေးနှုန်း) ကို ထို chunk များ မစောင့်စေရ။ မြေပုံသည် စာမျက်နှာအောက်ပိုင်း
@@ -27,6 +28,8 @@ import { inquirySchema, reportSchema, parseOr400 } from '../../../../shared/sche
 import { IconBed, IconBath, IconBuilding, IconNav, IconRuler, IconWidth, IconTag, IconDoc, IconMoney, IconSparkle } from '../../components/Icons.jsx';
 
 const fileUrl = (m) => m?.url || (m?.kind && m?.filename ? `/uploads/${m.kind}/${m.filename}` : '');
+// 🔐 F-07 — document ဖိုင်များသည် public static မှ မရတော့ပါ — login စစ်သော API မှတဆင့်သာ ဒေါင်းလုဒ်ရမည်
+const docUrl = (m) => `/api/media/document/property_media/${m?.id}`;
 
 // 💰 ချေးငွေ/အရစ်ကျ တွက်စက် — လစဉ် ဆပ်ရမည့်ငွေ ခန့်မှန်း
 // သိန်းဖြင့် ဈေးထည့် (lakh = 100,000 ကျပ်) · down payment % · သက်တမ်း (နှစ်) · အတိုးနှုန်း (%/နှစ်)
@@ -236,12 +239,17 @@ export default function SitePropertyDetail() {
   }
   const photos = data.media.filter((m) => m.kind === 'photo');
   const videos = data.media.filter((m) => m.kind === 'video');
-  const docs = data.media.filter((m) => m.kind === 'document');
+  // 🔐 F-07 — public response တွင် document များ မပါတော့သဖြင့် docs စာရင်းကို ဖယ်ရှား
+  // (ပုဂ္ဂလိက စာရွက်စာတမ်းများကို admin/staff portal မှသာ ကြည့်နိုင်သည်)
+  const docs = [];
   const mediaItems = [...photos, ...videos, ...docs];
   // Hero — ဓာတ်ပုံ/ဗီဒီယို ပြရန် — ဓာတ်ပုံရှိလျှင် ဓာတ်ပုံ၊ မရှိလျှင် ဗီဒီယိုကို hero တွင် ပြမည်
   const heroMedia = photos[0] || videos[0] || null;
   const heroIsVideo = heroMedia && heroMedia.kind === 'video';
   const hasCustomHeroCoverPos = heroMedia?.cover_pos && heroMedia.cover_pos !== '50% 50%';
+  // Admin မှ ချိန်ထားသည့် ဘောင် — object-position + cover_zoom (CSS var --cz)
+  // Hero သည် 16:7 (site.css) ဖြစ်သဖြင့် admin preview နှင့် တိတိကျကျ တူညီသည်
+  const heroCover = coverStyle(heroMedia?.cover_pos, heroMedia?.cover_zoom);
   // Company Logo overlay — ပုံပြချိန် ထောင့်မှာ (photo_watermark ဖွင့်ထားမှ) — ဖိုင်ထဲ မရိုက်တော့ပါ
   const wmOn = String(s.photo_watermark ?? '1') !== '0';
 
@@ -272,9 +280,9 @@ export default function SitePropertyDetail() {
           {heroIsVideo ? (
             <video src={fileUrl(heroMedia)} muted loop playsInline autoPlay className="site-hero-video" />
           ) : heroMedia ? (
-            <ImgFallback src={fileUrl(heroMedia)} alt={p.title} fallback="🏠" fallbackStyle={{ background: 'var(--bg)', fontSize: 90, minHeight: 300, maxHeight: 470, width: '100%', height: '100%' }} imgStyle={{ objectPosition: (!hasCustomHeroCoverPos && heroPortrait) ? '50% 0%' : (heroMedia?.cover_pos || '50% 50%') }} onLoad={(e) => { const el = e.currentTarget; if (el.naturalHeight > el.naturalWidth * 1.05) setHeroPortrait(true); }} />
+            <ImgFallback src={fileUrl(heroMedia)} alt={p.title} fallback="🏠" fallbackClass="site-hero-ph" fallbackStyle={{ background: 'var(--bg)', fontSize: 90 }} imgStyle={(!hasCustomHeroCoverPos && heroPortrait) ? { objectPosition: '50% 0%' } : heroCover} onLoad={(e) => { const el = e.currentTarget; if (el.naturalHeight > el.naturalWidth * 1.05) setHeroPortrait(true); }} />
           ) : (
-            <div style={{ background: 'var(--bg)', minHeight: 300, maxHeight: 470, width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 90 }}>🏠</div>
+            <div className="site-hero-ph">🏠</div>
           )}
           {!heroIsVideo && s.logo && wmOn && <img className="wm-logo tl" src={s.logo} alt="" aria-hidden="true" />}
           {mediaItems.length > 0 && <span className="hero-zoom">🔍 {t('ချဲ့ကြည့်ရန်')}</span>}
@@ -421,7 +429,7 @@ export default function SitePropertyDetail() {
                           <div className="text-xs muted">{dm.ext.toUpperCase()} {t('ဖိုင်')}</div>
                         </div>
                         <span className="g-zoom small" title={t('ကြည့်ရန်')}>👁</span>
-                        <button className="doc-dl" title={t('ဒေါင်းလုဒ်')} onClick={(e) => { e.stopPropagation(); window.open(fileUrl(m), '_blank'); }}>⬇</button>
+                        <button className="doc-dl" title={t('ဒေါင်းလုဒ်')} onClick={(e) => { e.stopPropagation(); window.open(docUrl(m), '_blank'); }}>⬇</button>
                       </div>
                     );
                   })}
