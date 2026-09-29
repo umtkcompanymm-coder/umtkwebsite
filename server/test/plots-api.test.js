@@ -371,9 +371,11 @@ describe('🗺 /api/plots — QGIS export import', () => {
     assert.equal(plot.style.haloColor, '#fafafa');
     assert.equal(plot.style.haloWidth, 3);
     assert.equal(plot.minZoom, 17);
-    assert.equal(plot.maxZoom, 19);
+    // 🚫 အကွက် (plot) — QGIS ၏ minResolution (z ≤ 19) ကို မယူပါ (zoom ချဲ့လျှင် အကွက် မပျောက်ရ ·
+    // ပြဿနာ 2026-09-29: ထုတ်လုပ်မှုတွင် DagonSeikkan_0 z ≤ 17 ဖြစ်၍ z18 တွင် အကွက် လုံးဝ ပျောက်ခဲ့သည်)
+    assert.equal(plot.maxZoom, null);
     const area = r.body.sets.find((s) => s.kind === 'area');
-    assert.equal(area.maxZoom, 16);
+    assert.equal(area.maxZoom, 16); // area မူ minResolution အတိုင်း (မပြောင်း)
     // area ၏ ဘောင်သည် `css/qgis2web.css` မှ (index.html တွင် မရှိ)
     assert.equal(area.style.haloColor, '#ffffff');
     assert.equal(area.style.haloWidth, 2);

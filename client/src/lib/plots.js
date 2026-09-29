@@ -416,12 +416,21 @@ export function parsePlotsIndex(raw) {
  * ပေါ်/ပျောက်သည် — ချဲ့လျှင်လည်း မဖျောက် (အကွက် ဖတ်ရန် ချဲ့တတ်သဖြင့် — ပြဿနာ
  * 2026-09-24) · ချုံ့လျှင်လည်း QGIS minZoom အတိုင်း (အဝေးတွင် အကွက် ၃–၉px လေးများ
  * အလိုအလျောက် ဖျောက်ထားသည်က QGIS ၏ မူလ ဒီဇိုင်း)။
+ * 🚫 **အကွက် (plot) သည် အပေါ်ဘက် ကန့်သတ် (maxZoom) ကို လိုက်နာ မလိုက်ပါ** — အကွက် ဖတ်ရန်
+ * **ချဲ့**ရသဖြင့် ချဲ့လျှင် မဖျောက်ရ (တောင်းဆိုချက် 2026-09-29: ‟Zoom ဆွဲရင်း နီးလာရင် အကွက်က
+ * ပျောက်သွားတယ် · မပျောက်ချင်ဘူး”)။ QGIS export သည် layer ၏ scale visibility ကို
+ * `minResolution` အဖြစ် ပါလာတတ်သဖြင့် (ထုတ်လုပ်မှု index တွင် DagonSeikkan_0 → z ≤ 17 ·
+ * NorthDagon_1 → z ≤ 0) z18 တွင် အကွက် ၃၈၆ ကွက် လုံးဝ ပျောက်ခဲ့သည် (ပြဿနာ 2026-09-29)။
+ * `minZoom` (ချုံ့ထားစဉ် ဖျောက်ခြင်း) ကိုမူ မူလအတိုင်း လိုက်နာသည်။
+ * @param {{kind?:string, minZoom?:number|null, maxZoom?:number|null, visible?:boolean}} set
  */
 export function layerVisibleAtZoom(set, zoom) {
   if (!set || set.visible === false) return false;
   const z = Number(zoom);
   if (!Number.isFinite(z)) return true; // မသိလျှင် ပြသည်
   if (set.minZoom != null && z < set.minZoom) return false;
+  // 🚫 အကွက် (plot) — အပေါ်ဘက် ကန့်သတ် မအုပ် (zoom ချဲ့လာလျှင် အကွက် မပျောက်ရ · ပြဿနာ 2026-09-29)
+  if (set.kind === 'plot') return true;
   if (set.maxZoom != null && z > set.maxZoom) return false;
   return true;
 }

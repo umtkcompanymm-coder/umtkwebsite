@@ -473,7 +473,9 @@ describe('parseQgisExport — Leaflet export (data/ + index.html)', () => {
     assert.equal(plot.style.labelColor, '#323232');
     assert.equal(plot.style.labelFont, '13.3px Open Sans, sans-serif');
     assert.equal(plot.minZoom, 17);
-    assert.equal(plot.maxZoom, 19);
+    // 🚫 အကွက် (plot) — QGIS ၏ minResolution (z ≤ 19) ကို မယူပါ (zoom ချဲ့လျှင် အကွက် မပျောက်ရ ·
+    // ပြဿနာ 2026-09-29: ထုတ်လုပ်မှုတွင် DagonSeikkan_0 z ≤ 17 ဖြစ်၍ z18 တွင် အကွက် လုံးဝ ပျောက်ခဲ့သည်)
+    assert.equal(plot.maxZoom, null);
     const area = sets.find((s) => s.kind === 'area');
     assert.equal(area.labelField, 'Ward');
     assert.equal(area.style.fill, 'rgba(27,155,255,0.6666666666666667)');

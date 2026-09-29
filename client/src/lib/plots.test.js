@@ -250,6 +250,18 @@ describe('layerVisibleAtZoom (QGIS min/maxResolution → zoom)', () => {
   it('zoom မသိလျှင် ပြသည် (အန္တရာယ် မဖြစ်စေရ)', () => {
     expect(layerVisibleAtZoom(qgisSet, undefined)).toBe(true);
   });
+  // 🚫 အကွက် (plot) — အပေါ်ဘက် ကန့်သတ် (maxZoom) ကို မလိုက်နာ (ချဲ့လျှင် မပျောက်ရ · တောင်းဆိုချက် 2026-09-29)
+  it('🚫 အကွက် — maxZoom (QGIS minResolution) ကြောင့် zoom ချဲ့လျှင် မပျောက်ရ', () => {
+    // ထုတ်လုပ်မှု index မှာ DagonSeikkan_0 → z ≤ 17 ဖြစ်ခဲ့သဖြင့် z18 တွင် အကွက် ၃၈၆ ကွက် လုံးဝ ပျောက်ခဲ့သည်
+    const prod = { ...qgisSet, minZoom: 0, maxZoom: 17 };
+    for (const z of [17, 18, 19, 21]) expect(layerVisibleAtZoom(prod, z)).toBe(true);
+    // NorthDagon_1 → z ≤ 0 (အလားတူ QGIS ကန့်သတ်) — ဤအတွက်လည်း အကွက် မဖျောက်ရ
+    expect(layerVisibleAtZoom({ ...prod, maxZoom: 0 }, 18)).toBe(true);
+    // ချုံ့လျှင် (minZoom အောက်) မူ မူလအတိုင်း — အကွက် ဖျောက်သည်
+    expect(layerVisibleAtZoom({ ...prod, minZoom: 17 }, 16)).toBe(false);
+    // ရပ်ကွက်/နယ်နိမိတ် (area) သည် အပေါ်ဘက် ကန့်သတ် အတိုင်း ဆက်လက် (မပြောင်း)
+    expect(layerVisibleAtZoom(wardSet, 17)).toBe(false);
+  });
   it('visibleSets — zoom 12 တွင် ရပ်ကွက်သာ (နယ်နိမိတ် သာ တင်ထားလျှင်)', () => {
     expect(visibleSets([wardSet], 12).map((s) => s.id)).toEqual(['dagon-seikkan-area']);
   });
@@ -314,6 +326,17 @@ describe('visibleSets (QGIS zoom အပိုင်းအခြား အတိ�
     const other = { ...qgisSet, id: 'p2', minZoom: 0, maxZoom: null };
     expect(visibleSets([other], 5).map((s) => s.id)).toEqual(['p2']);
     expect(visibleSets([other, wardSet], 5).map((s) => s.id)).toEqual(['dagon-seikkan-area']);
+  });
+
+  // 🚫 ထုတ်လုပ်မှု ဒေတာ (index.json) — DagonSeikkan_0 min0/max17 · Wards_2 min2/max16
+  // z18 တွင် အကွက် လုံးဝ ပျောက်ခဲ့သည် (ပြဿနာ 2026-09-29) — အကွက် ဆက်ပေါ်ရမည်
+  it('🚫 ထုတ်လုပ်မှု ဒေတာ (အကွက် max 17 · ရပ်ကွက် max 16) — z18 တွင် အကွက် ဆက်ပေါ်ရ', () => {
+    const prod = [{ ...qgisSet, minZoom: 0, maxZoom: 17 }, { ...wardSet, minZoom: 2, maxZoom: 16 }];
+    for (const z of [17, 18, 19]) {
+      expect(visibleSets(prod, z).map((s) => s.id)).toEqual(['dagon-seikkan']);
+    }
+    // ချုံ့ထားစဉ် (z14) မူ ရပ်ကွက် သာ — Ward ဦးစားပေး စည်းမျဉ်း မပြောင်း
+    expect(visibleSets(prod, 14).map((s) => s.id)).toEqual(['dagon-seikkan-area']);
   });
 });
 

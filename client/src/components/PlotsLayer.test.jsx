@@ -398,6 +398,47 @@ describe('PlotsLayer', () => {
     expect(group.hasLayer(area)).toBe(false);
   });
 
+  // 🚫 ထုတ်လုပ်မှု index ဒေတာ (DagonSeikkan_0 min 0/max 17 · Wards_2 min 2/max 16) — z18 တွင်
+  // အကွက် ၃၈၆ ကွက် လုံးဝ ပျောက်ခဲ့သည် (ပြဿနာ 2026-09-29: ‟Zoom ဆွဲရင်း နီးလာရင် အကွက် ပျောက်”)
+  it('🚫 index တွင် plot maxZoom 17 ဖြစ်နေလည်း z18 တွင် အကွက် မပျောက်', async () => {
+    const plot = {
+      id: 'dagonseikkan-0', kind: 'plot', label: 'ဒဂုံဆိပ်ကမ်း အကွက်များ', file: 'dagonseikkan-0.geojson', hash: 'aaaa', count: 386,
+      bbox: [16.835, 96.252, 16.840, 96.256], labelField: 'Plot_No', sampleLabel: '773', minZoom: 0, maxZoom: 17,
+      style: { fill: '#ff0000', stroke: '#ffffff', weight: 1 },
+    };
+    const ward = {
+      id: 'wards-2-area', kind: 'area', label: 'Wards_2', file: 'wards-2-area.geojson', hash: 'bbbb', count: 5,
+      bbox: [16.835, 96.249, 16.842, 96.256], labelField: 'Ward', sampleLabel: '16A Ward', minZoom: 2, maxZoom: 16,
+      style: { fill: '#1b9bff', stroke: '#1919b7', weight: 1 },
+    };
+    let zoom = 18;
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      if (String(url).includes('index.json')) return { ok: true, json: async () => ({ version: 2, sets: [plot, ward] }) };
+      return String(url).includes('-area') ? oneFeature({ Ward: '16A Ward' }) : oneFeature({ Plot_No: 773 });
+    }));
+    const map = { ...fakeMap, getZoom: () => zoom };
+    const user = userEvent.setup();
+    renderLayer(map);
+    const btn = await screen.findByRole('button', { name: 'အကွက်' });
+    await user.click(btn);
+    await waitFor(() => expect(geoCalls.some((c) => c.opts.className === 'plot-parcel')).toBe(true));
+    const parcel = geoCalls.find((c) => c.opts.className === 'plot-parcel');
+    const group = groups[groups.length - 1];
+    expect(group.hasLayer(parcel)).toBe(true); // z18 — အကွက် ပေါ် (max 17 က မဖျောက်ရ)
+
+    // z17 / z20 သို့ ရွှေ့ခြင်း — အကွက် ဆက် ပေါ်နေရ (minZoom 0)
+    for (const z of [17, 20]) {
+      zoom = z;
+      await act(async () => { handlers.zoomend && handlers.zoomend(); });
+      await waitFor(() => expect(group.hasLayer(parcel)).toBe(true));
+    }
+
+    // ချုံ့သည် (z14) — Ward (2–16) ပြန်ပေါ် → အကွက် ဖျောက် (ဦးစားပေး စည်းမျဉ်း မပြောင်း)
+    zoom = 14;
+    await act(async () => { handlers.zoomend && handlers.zoomend(); });
+    await waitFor(() => expect(group.hasLayer(parcel)).toBe(false));
+  });
+
   it('⚡ prefetch — index ရောက်ပြီးမှ geojson ဖိုင်များ နောက်ကွယ်မှ ကြိုဆွဲ၍ cache ထားသည် (နှိပ်ချိန် မြန်ရန်)', async () => {
     // requestIdleCallback မရှိသော jsdom — setTimeout(run, 1500) fallback path ဖြင့် စမ်းသည်
     vi.stubGlobal('fetch', vi.fn(async (url) => {

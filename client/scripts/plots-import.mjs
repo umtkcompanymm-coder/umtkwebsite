@@ -405,7 +405,10 @@ function main() {
       labelField,
       sampleLabel: labelField ? String(out[0].properties[labelField] ?? '') : '',
       minZoom: minZoomFor(meta.maxResolution, lat) ?? html.minZoom ?? null,
-      maxZoom: maxZoomFor(meta.minResolution, lat) ?? html.maxZoom ?? null,
+      // 🚫 အကွက် (plot) — QGIS ၏ minResolution (ချဲ့လာလျှင် ဖျောက်သည့် scale limit) ကို မယူပါ။
+      // အကွက် ဖတ်ရန် ချဲ့ရသဖြင့် ချဲ့လာလျှင် အကွက် ပျောက်စေရ (ပြဿနာ 2026-09-29) ·
+      // ရပ်ကွက်/နယ်နိမိတ် (area) သည် မူလအတိုင်း လိုက်နာသည်။
+      maxZoom: kind === 'plot' ? null : (maxZoomFor(meta.minResolution, lat) ?? html.maxZoom ?? null),
       visible: meta.visible !== false,
       style: {
         fill: style.fill || html.fill || null,
