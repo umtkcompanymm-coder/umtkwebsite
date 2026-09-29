@@ -473,6 +473,37 @@ describe('🗺 /api/plots — QGIS export import', () => {
     assert.equal(after.hash, plot.hash);
   });
 
+  // 🚫 အကွက် ချဲ့လျှင် မပျောက်ရ — zoom ကန့်သတ်ကို **ဖျက်** နိုင်ရမည် (ပြဿနာ 2026-09-29:
+  // ထုတ်လုပ်မှုတွင် DagonSeikkan_0 maxZoom 17 · NorthDagon_1 maxZoom 0 ဖြစ်နေသဖြင့် z18 တွင် အကွက် ပျောက်ခဲ့သည်။
+  // ယခင် COALESCE က null ကို ချန်ထား၍ UI မှ ဖျက်ခွင့် မရှိခဲ့ · `Number('')` = 0 ကလည်း 0 ဖြစ်စေခဲ့)
+  it('🔓 zoom ကန့်သတ် ဖျက်ခြင်း — null/ဗလာ ပေးလျှင် NULL ဖြစ်ရမည် (0 မဖြစ်ရ)', async () => {
+    const list = await request(port, '/api/plots', { cookie: admin });
+    const plot = list.body.sets.find((s) => s.kind === 'plot');
+    assert.ok(plot, 'plot layer must exist');
+    const patch = (body) => request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body,
+    });
+    const served = async () => (await request(port, '/plots/index.json')).body.sets.find((s) => s.id === plot.id);
+
+    // ① သတ်မှတ် — z ≤ 17 (ထုတ်လုပ်မှု ဒေတာ အတိုင်း)
+    assert.equal((await patch({ minZoom: 0, maxZoom: 17 })).status, 200);
+    assert.equal((await served()).maxZoom, 17);
+
+    // ② null ဖြင့် ဖျက် — COALESCE က ဖျက်ခွင့် မပေးခဲ့ (max_zoom 17 ကျန်နေခဲ့)
+    const cleared = await patch({ maxZoom: null });
+    assert.equal(cleared.status, 200);
+    assert.equal(cleared.body.set.maxZoom, null);
+    assert.equal((await served()).maxZoom, null); // index.json ထဲ ဖျက်ပြီး ရောက်ရမည်
+    assert.equal((await served()).minZoom, 0); // min မထိ
+
+    // ③ UI input ဗလာ (`''`) ကလည်း ဖျက်သည် — 0 (= အကွက် လုံးဝ မပေါ်) မဖြစ်ရ
+    assert.equal((await patch({ minZoom: '' })).status, 200);
+    assert.equal((await served()).minZoom, null);
+
+    // ④ min ≤ max စစ် ဆက်လုပ် (min 18 · max 16 → 400)
+    assert.equal((await patch({ minZoom: 18, maxZoom: 16 })).status, 400);
+  });
+
   it('🎨 bulk style patch — အကွက် အားလုံး / ရပ်ကွက် အားလုံး / ရွေးထားသူများ ကို တစ်ချက် တည်း ချိန်သည်', async () => {
     const list = (await request(port, '/api/plots', { cookie: admin })).body.sets;
     const plot = list.find((s) => s.kind === 'plot');

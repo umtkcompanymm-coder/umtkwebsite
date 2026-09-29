@@ -32,10 +32,14 @@ describe('F-01 — no auth tokens in tracked files (secret-leak guard)', () => {
     assert.deepEqual(offenders, [], `lighthouse reports must not be tracked: ${offenders.join(', ')}`);
   });
 
-  it('no tracked file contains a JWT (Bearer eyJ…)', () => {
+  it('no tracked file contains a real JWT (Bearer eyJ….eyJ…)', () => {
     let hits = [];
     try {
-      hits = gitOut('grep -l "Bearer eyJ" -- .').trim().split('\n').filter(Boolean);
+      // ⚠️ စာလုံး `Bearer eyJ` သီးသန့် ရှာလျှင် **စာတမ်း** (F-01 runbook · audit report) နှင့် ဤ test
+      // ကိုယ်တိုင် ပါ ဖမ်းမိသည် (အားလုံး က ယိုစိမှုကို ဖော်ပြသည့် အရေးသား) — တကယ့် JWT ပုံစံ
+      // (`eyJ…` ၂ ပိုင်း အထက်) ကိုသာ ဖမ်းသည် (2026-09-29)
+      hits = gitOut('grep -lE "Bearer eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}" -- .')
+        .trim().split('\n').filter(Boolean);
     } catch {
       hits = []; // git grep exit 1 = match မရှိ
     }

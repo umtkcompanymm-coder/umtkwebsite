@@ -672,24 +672,26 @@ router.patch('/:id/style', async (req, res) => {
   style = applied.style;
   if (applied.touched) touched = true;
 
-  if (b.minZoom !== undefined) zoom.min = clampNum(b.minZoom, 0, 22);
-  if (b.maxZoom !== undefined) zoom.max = clampNum(b.maxZoom, 0, 22);
+  // ⚠️ ဗလာ (`''` / null) = **ဖျက်လိုခြင်း** — `Number('')` က 0 ဖြစ်သဖြင့် clampNum ကို တိုက်ရိုက်
+  // မပေးရ (ပေးလျှင် max_zoom = 0 ဖြစ်၍ အကွက် လုံးဝ မပေါ်တော့ပါ — ပြဿနာ 2026-09-29:
+  // ‟Zoom ဆွဲရင်း နီးလာရင် အကွက် ပျောက်တယ်” ကို UI မှ ပြန်မဖျက် နိုင်ခဲ့)
+  const blank = (v) => v === null || v === '' || v === undefined;
+  if (b.minZoom !== undefined) zoom.min = blank(b.minZoom) ? null : clampNum(b.minZoom, 0, 22);
+  if (b.maxZoom !== undefined) zoom.max = blank(b.maxZoom) ? null : clampNum(b.maxZoom, 0, 22);
 
-  const sets = [];
-  for (const [k, col] of [['min', 'min_zoom'], ['max', 'max_zoom']]) {
-    if (zoom[k] !== undefined) {
-      if (zoom[k] === null) { sets.push([col, null]); touched = true; continue; }
-      sets.push([col, Math.trunc(zoom[k])]);
-      touched = true;
-    }
-  }
-  // min ≤ max စစ် (row ပေါ်မှ နှိုင်း)
-  if (sets.length) {
+  // flag ဖြင့် ခွဲသည် — `null` (ဖျက်) နှင့် `key မပါ` (မထိ) ကို ခွဲနိုင်ရန် (COALESCE က null ကို ဖျက်ပေးမည် မဟုတ်)
+  const hasMin = zoom.min !== undefined;
+  const hasMax = zoom.max !== undefined;
+  const nextMin = hasMin && zoom.min !== null ? Math.trunc(zoom.min) : null;
+  const nextMax = hasMax && zoom.max !== null ? Math.trunc(zoom.max) : null;
+  if (hasMin || hasMax) touched = true;
+  // min ≤ max စစ် (ဖျက်လိုက်သည့် တန်ဖိုး ကို row ရှိရင်းစွဲဖြင့် နှိုင်း)
+  if (hasMin || hasMax) {
     const cur = (await loadRows())?.find((r) => r.set_id === id);
-    const nextMin = sets.find((s) => s[0] === 'min_zoom') ? Number(sets.find((s) => s[0] === 'min_zoom')[1]) : (cur?.min_zoom == null ? null : Number(cur.min_zoom));
-    const nextMax = sets.find((s) => s[0] === 'max_zoom') ? Number(sets.find((s) => s[0] === 'max_zoom')[1]) : (cur?.max_zoom == null ? null : Number(cur.max_zoom));
-    if (nextMin != null && nextMax != null && nextMin > nextMax) {
-      return res.status(400).json({ error: `minZoom (${nextMin}) > maxZoom (${nextMax}) ဖြစ်နေသည်` });
+    const effMin = hasMin ? nextMin : (cur?.min_zoom == null ? null : Number(cur.min_zoom));
+    const effMax = hasMax ? nextMax : (cur?.max_zoom == null ? null : Number(cur.max_zoom));
+    if (effMin != null && effMax != null && effMin > effMax) {
+      return res.status(400).json({ error: `minZoom (${effMin}) > maxZoom (${effMax}) ဖြစ်နေသည်` });
     }
   }
   const visible = b.visible !== undefined ? (b.visible === true || b.visible === 'true') : undefined;
@@ -700,19 +702,21 @@ router.patch('/:id/style', async (req, res) => {
   const updated = await q1(
     `UPDATE plot_layers SET
        style = $2,
-       min_zoom = COALESCE($3, min_zoom),
-       max_zoom = COALESCE($4, max_zoom),
-       visible = COALESCE($5, visible),
-       label_field = COALESCE($6, label_field),
-       label_fields = CASE WHEN $7::boolean THEN $8::jsonb ELSE label_fields END,
+       min_zoom = CASE WHEN $3::boolean THEN $4::integer ELSE min_zoom END,
+       max_zoom = CASE WHEN $5::boolean THEN $6::integer ELSE max_zoom END,
+       visible = COALESCE($7, visible),
+       label_field = COALESCE($8, label_field),
+       label_fields = CASE WHEN $9::boolean THEN $10::jsonb ELSE label_fields END,
        updated_at = now()
      WHERE set_id = $1
      RETURNING set_id, min_zoom, max_zoom, visible, style, label_field, label_fields`,
     [
       id,
       JSON.stringify(style),
-      sets.find((s) => s[0] === 'min_zoom')?.[1] ?? null,
-      sets.find((s) => s[0] === 'max_zoom')?.[1] ?? null,
+      hasMin,
+      hasMin ? nextMin : null,
+      hasMax,
+      hasMax ? nextMax : null,
       visible === undefined ? null : visible,
       labelField ?? null,
       lfParam !== undefined,
@@ -720,7 +724,13 @@ router.patch('/:id/style', async (req, res) => {
     ]
   );
   bust();
-  await logActivity(req.user, 'update_plot_layer_style', 'plots', id, { style, zoom: sets, visible, labelFields: labelFields ?? undefined, labelField });
+  await logActivity(req.user, 'update_plot_layer_style', 'plots', id, {
+    style,
+    zoom: hasMin || hasMax ? { min: hasMin ? nextMin : undefined, max: hasMax ? nextMax : undefined } : undefined,
+    visible,
+    labelFields: labelFields ?? undefined,
+    labelField,
+  });
   res.json({
     ok: true,
     set: {
