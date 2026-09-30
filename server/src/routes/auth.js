@@ -632,7 +632,13 @@ router.post('/reset-password', resetPwLimit, async (req, res) => {
   await revokeUserSessions(user.id);
   await logActivity({ id: user.id, username: user.username }, 'reset_password_self', 'user', user.id);
   // အဓိက admin ဖြစ်ပါက backup ZIP password ကိုလည်း အသစ်နှင့် ထပ်တူပြုသည်
-  if (await isPrimaryAdmin(user.id)) await setZipPassword(new_password);
+  // 🔐 H-2 — key မရှိ/အားနည်းလျှင် setZipPassword က encryptSecret() throw လုပ်သဖြင့် (plaintext မသိမ်း)
+  // စကားဝှက် ပြောင်းလဲမှုကိုမူ မပျက်စေရ — log တွင် ရှင်းလင်းစွာ ဖော်ပြသည် (ZIP password သည် စကားဝှက်မှ
+  // ဆင်းသက်လာသော တန်ဖိုးသာ · production တွင် boot fail-fast က ဤအခြေအနေသို့ မရောက်စေရ)
+  if (await isPrimaryAdmin(user.id)) {
+    try { await setZipPassword(new_password); }
+    catch (e) { console.error('[H-2] reset-password — backup ZIP password ကို အသစ်နှင့် မထပ်တူပြုနိုင်ပါ:', e.message); }
+  }
   res.json({ ok: true, message: 'စကားဝှက် ပြောင်းလဲပြီးပါပြီ — ဝင်နိုင်ပါပြီ' });
 });
 
@@ -874,7 +880,11 @@ router.post('/change-password', requireAuth, async (req, res) => {
   await revokeUserSessions(user.id, { keepJti: req.user.jti || null });
   await logActivity(user, 'change_password', 'user', user.id);
   // အဓိက admin ဖြစ်ပါက backup ZIP password ကိုလည်း အသစ်နှင့် ထပ်တူပြုသည်
-  if (await isPrimaryAdmin(user.id)) await setZipPassword(new_password);
+  // 🔐 H-2 — key မရှိလျှင် encryptSecret throw → စကားဝှက် ပြောင်းလဲမှုကို မပျက်စေရ (အထက်တွင် ရှင်းလင်းထား)
+  if (await isPrimaryAdmin(user.id)) {
+    try { await setZipPassword(new_password); }
+    catch (e) { console.error('[H-2] change-password — backup ZIP password ကို အသစ်နှင့် မထပ်တူပြုနိုင်ပါ:', e.message); }
+  }
   res.json({ ok: true });
 });
 

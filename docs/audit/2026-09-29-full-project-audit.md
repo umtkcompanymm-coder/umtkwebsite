@@ -83,7 +83,7 @@ Format: **Critical/High** findings get the full 12-field block; Medium/Low are c
 9. **Recommended fix:** set a 64-hex `SETTINGS_ENCRYPTION_KEY` on the VPS, then **re-save each secret** through Settings → 🔑 API Keys (the value must be re-encrypted); rotate the Gmail app password, Telegram bot token, MEGA password and Gemini key because they were at-rest plaintext. Back up first: the key is non-rotatable for existing ciphertext.
 10. **Affected modules:** settings, mail, Telegram, MEGA backup, AI, backup ZIP password.
 11. **Confidence:** High for the audited environment; the VPS value is unknown.
-12. **Status:** Confirmed (dev) / **Unknown (prod) — must verify before deploy.**
+12. **Status:** Confirmed (dev) / **Unknown (prod) — must verify before deploy.** — **fixed 2026-09-30 — fail-closed code fix + regression tests in the working tree (see Fix log); VPS key + secret rotation still owner-run.**
 
 ### H-3 — Pending migration turns the signup OTP gate ON; production needs a working channel first (High, deploy-time)
 
@@ -310,7 +310,7 @@ Permission groups: 33 groups in `shared/permissions-catalog.js`; client and serv
 **P2 — backlog**
 7. M-9 (Chinese coverage), M-10 (dictionary/chunk splitting), L-1 (crypto filenames), L-2 (view-endpoint rate limit), L-3 (enumeration check), L-4/L-5 (component split, duplicate page), L-6 (legal items), EXIF/GPS verification, video tokenisation.
 
-**Production gate (per your checklist):** Critical = 0 ✓ · High fixed or risk-accepted in writing (**H-1 fixed — `14610d9`**; H-2 code-side fix in progress — fail-closed encryption + rotation runbook in the working tree, VPS key/rotation still owner-run; H-3 needs a pre-deploy channel check) · restore tested (not yet) · permission/security tests green (`client` 631 ✓, `server` 615 ✓ — now covering H-1's payload shape via the committed regression tests).
+**Production gate (per your checklist):** Critical = 0 ✓ · High fixed or risk-accepted in writing (**H-1 fixed — `14610d9`**; H-2 code-side fixed in the working tree — fail-closed encryption + unchanged-secret passthrough + regression tests; VPS key/rotation still owner-run; H-3 needs a pre-deploy channel check) · restore tested (not yet) · permission/security tests green (`client` 631 ✓, `server` 615 ✓ — now covering H-1's payload shape via the committed regression tests).
 
 ---
 
@@ -326,6 +326,15 @@ Permission groups: 33 groups in `shared/permissions-catalog.js`; client and serv
 - New regression tests: `server/test/api.test.js` → `describe('Public property payload — PII guard (H-1)')` (4 tests: phone keys **and** phone values absent from detail; staff/internal fields absent; same for the list; UI-required fields still present so the allow-list cannot be over-trimmed).
 - Verified: mutation check (re-introducing `SELECT p.*` turns 2 of the 4 tests red), live dev API for property 1 → 65 keys with `owner_phone`/`agent_phone`/`agent_phone2` **before**, 57 keys and zero phone keys/values **after**; public detail page renders unchanged (title, price, area, views, map, related strip). Server 599/599 ✓ · client 631/631 ✓.
 - Still open from the audit: **H-2** (`SETTINGS_ENCRYPTION_KEY` + secret rotation) and **H-3** (verify the Email/SMS channel before applying migration 032), plus M-2…M-11 / L-1…L-6.
+
+### 2026-09-30 — H-2 fixed — fail-closed encryption + unchanged-secret passthrough (commit pending)
+
+- **`server/src/lib/secretCrypto.js`** — when `SETTINGS_ENCRYPTION_KEY` is absent, `encryptSecret` no longer silently stores plaintext: it throws `SecretsKeyError` (fail-closed). `decryptSecret` still reads both legacy plaintext and `enc:v1§§` ciphertext so the app keeps working on existing secrets; `encryptionKeyConfigured()` exposes the state.
+- **`server/src/routes/settings.js`** — `PUT /api/settings` now encrypts only **new/changed** secrets. The admin form round-trips the GET-returned secrets on every save, so previously *any* save (e.g. the Cloud Auto Backup toggle) re-encrypted unchanged values and failed closed with 409 `secrets_key_missing`. Now: stored value fetched and compared in plaintext — unchanged + (already encrypted **or** no key configured) → the key is dropped from the UPDATE, stored row untouched; unchanged + key configured + legacy plaintext → at-rest upgrade to `enc:v1§§`; **new/changed** secret + no key → 409 (fail-closed preserved).
+- Boot fail-fast: `NODE_ENV=production` without a ≥24-char key → `process.exit(1)`; boot-time plaintext-secret scan warns with a 🚨🟡 list. Key provisioning automated in `deploy/setup.sh` + CI workflows; `npm run secrets:encrypt -- --apply` encrypts at-rest plaintext rows (runbook: `docs/H2-Secrets-Encryption-Key-Runbook.md`).
+- User-visible bug this closed: Telegram **Cloud Backup Test / Auto Backup toggle** 409'd with `secrets_key_missing` whenever the key was unset, because every settings save carried unchanged secrets. Unchanged secrets now save without a key; only *new/changed* secrets require one.
+- New regression tests: `server/test/env-failfast.test.js` → H-2 describe now 7 tests (prod fail-fast, weak key, dev boot continues, changed secret → 409 + no DB write, **unchanged secret → 200 + toggle saves without key**, **legacy plaintext unchanged → at-rest upgrade**, source guard).
+- Verified: full server suite **626/626 ✓**. Still owner-run: set the key on the VPS, run `secrets:encrypt --apply`, then rotate the 4 previously-plaintext dev secrets (`smtp_pass`, `tg_token`, `mega_password`, `gemini_api_key`).
 
 ---
 

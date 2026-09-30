@@ -1,6 +1,6 @@
 // ============================================================
-// 🔐 F-04 + F-05 — Production security-flag fail-fast + forgot-password
-//    enumeration/error-leak guard tests
+// 🔐 F-04 + F-05 + H-2 — Production security-flag fail-fast + forgot-password
+//    enumeration/error-leak guard + settings-encryption-key fail-closed tests
 //
 // F-04 — CSRF_DISABLED / SKIP_RATE_LIMITS / AUTO_SETUP / OTP_DEV_ECHO flags များကို
 //        NODE_ENV=production နှင့် တွဲဖွင့်လျှင် server က process.exit(1) ဖြင့် ရပ်ရမည်
@@ -18,6 +18,7 @@ import assert from 'node:assert/strict';
 import { execSync, spawn } from 'node:child_process';
 import fs from 'fs';
 import path from 'path';
+import pg from 'pg';
 import { fileURLToPath } from 'url';
 import {
   setupTestDb, dropTestDb, startTestServer, stopTestServer, stopNewestTestServer,
@@ -109,6 +110,108 @@ describe('F-04 — production security-flag fail-fast', () => {
     assert.equal(r.status, 200);
     await stopNewestTestServer();
   }, 60000);
+});
+
+// ============================================================
+// 🔐 H-2 — SETTINGS_ENCRYPTION_KEY မရှိ/အားနည်းလျှင် **fail-closed**
+// ============================================================
+// နောက်ခံ — 2026-09-29 audit: key မရှိလျှင် secrets များ DB ထဲ plaintext ကျခဲ့သည် (fail-open)။
+// ယခု — secret တစ်ခု သိမ်းလိုတိုင်း စာဝှက်ရမည် (key မရှိလျှင် 409 · production တွင် boot မဖြစ်)။
+describe('H-2 — settings secrets encryption key fail-closed', () => {
+  it('NODE_ENV=production + key မရှိ → process exits with code 1 (fail-fast)', async () => {
+    // SKIP_RATE_LIMITS ကို ပိတ်ထားသည် — helper က default '1' ထားသဖြင့် F-04 check က အရင် exit လုပ်မည်
+    const r = await bootWithEnv({ NODE_ENV: 'production', SETTINGS_ENCRYPTION_KEY: '', SKIP_RATE_LIMITS: '0' });
+    assert.equal(r.timedOut, false, 'server must not hang — it must exit fast');
+    assert.equal(r.code, 1, `expected exit code 1, got ${r.code}`);
+    assert.match(r.err, /H-2 fail-fast/, 'stderr must carry the fail-fast banner');
+  }, 45000);
+
+  it('NODE_ENV=production + အားနည်းသော key (< 24) → exit 1 (weak key ဖြင့် မလည်ပတ်ရ)', async () => {
+    const r = await bootWithEnv({ NODE_ENV: 'production', SETTINGS_ENCRYPTION_KEY: 'short-key', SKIP_RATE_LIMITS: '0' });
+    assert.equal(r.timedOut, false);
+    assert.equal(r.code, 1, `expected exit code 1, got ${r.code}`);
+    assert.match(r.err, /H-2 fail-fast/);
+  }, 45000);
+
+  it('dev/test (production မဟုတ်) + key မရှိ → boot ဆက်လည်ပတ်သည် (သတိပေးချက်သာ)', async () => {
+    const p = await startTestServer({ SETTINGS_ENCRYPTION_KEY: '' });
+    const r = await request(p, '/api/health');
+    assert.equal(r.status, 200);
+    await stopNewestTestServer();
+  }, 60000);
+
+  it('admin က secret သိမ်းရန် ကြိုးစား + key မရှိ → 409 · DB ထဲ ဘာမှ မရောက် (plaintext မကျရ)', async () => {
+    const p = await startTestServer({ SETTINGS_ENCRYPTION_KEY: '' });
+    const a = await login(p, 'admin', 'admin123');
+    assert.ok(a.cookie, `admin login failed: ${JSON.stringify(a.body)}`);
+
+    const put = await request(p, '/api/settings', {
+      method: 'PUT', cookie: a.cookie, csrfCookie: a.csrf, csrfHeader: a.csrf,
+      body: { tg_token: 'should-not-be-stored' },
+    });
+    assert.equal(put.status, 409, `secret သိမ်းခြင်းကို ငြင်းရမည်: ${JSON.stringify(put.body)}`);
+    assert.equal(put.body.code, 'secrets_key_missing');
+
+    // DB ထဲ မရောက်ကြောင်း — test DB ထဲ ရှိပြီးသား (legacy plaintext) တန်ဖိုး ဆက်ရှိရမည်
+    const after = await request(p, '/api/settings', { cookie: a.cookie });
+    assert.equal(String(after.body.settings?.tg_token || ''), 'tg-secret-test', 'တန်ဖိုးအသစ် မသိမ်းမိရ');
+
+    // secret မဟုတ်သော setting များမူ ဆက်သိမ်းနိုင်သည် (fail-closed သည် secret ကိုသာ ပိတ်သည်)
+    const ok = await request(p, '/api/settings', {
+      method: 'PUT', cookie: a.cookie, csrfCookie: a.csrf, csrfHeader: a.csrf,
+      body: { tagline: 'H-2 no-key test' },
+    });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    await stopNewestTestServer();
+  }, 60000);
+
+  // 🔐 fix (2026-09-29) — မပြောင်းလဲသော secret ကို ပြန်ပို့တာကို key မရှိလျှင် ပိတ်မိမှ မရှိရ
+  // (Telegram Cloud Backup test တွင် ဖမ်းမိ — toggle သိမ်းရုံဖြင့် secret re-encrypt ကြိုးစား → 409)
+  it('key မရှိ + မပြောင်းလဲသော secret ပြန်ပို့ → 200 (stored row မထိ) · toggle လည်း သိမ်းနိုင်', async () => {
+    const p = await startTestServer({ SETTINGS_ENCRYPTION_KEY: '' });
+    const a = await login(p, 'admin', 'admin123');
+    // GET → form က ပြန်ပို့မည့် တန်ဖိုး (legacy plaintext 'tg-secret-test' ဟုတ်ကြောင်း ယခင် test က အတည်ပြု)
+    const get = await request(p, '/api/settings', { cookie: a.cookie });
+    const unchangedSecret = String(get.body.settings?.tg_token || '');
+    assert.ok(unchangedSecret, 'stored secret readable via admin GET');
+
+    const put = await request(p, '/api/settings', {
+      method: 'PUT', cookie: a.cookie, csrfCookie: a.csrf, csrfHeader: a.csrf,
+      body: { tg_token: unchangedSecret, cloud_auto_enabled: '1' },
+    });
+    assert.equal(put.status, 200, `unchanged secret ကို ပိတ်မိမရ: ${JSON.stringify(put.body)}`);
+
+    const after = await request(p, '/api/settings', { cookie: a.cookie });
+    assert.equal(String(after.body.settings?.tg_token || ''), unchangedSecret, 'stored value intact');
+    assert.equal(after.body.settings?.cloud_auto_enabled, '1', 'non-secret setting ဆက်သိမ်းနိုင်');
+    await stopNewestTestServer();
+  }, 60000);
+
+  it('key ရှိ + legacy plaintext secret ကို unchanged ပြန်ပို့ → at-rest upgrade (encrypted ဖြစ်သွား)', async () => {
+    const p = await startTestServer({ SETTINGS_ENCRYPTION_KEY: 'upgrade-key-0123456789abcdef0123456789' });
+    const a = await login(p, 'admin', 'admin123');
+    const get = await request(p, '/api/settings', { cookie: a.cookie });
+    const unchangedSecret = String(get.body.settings?.tg_token || '');
+    const put = await request(p, '/api/settings', {
+      method: 'PUT', cookie: a.cookie, csrfCookie: a.csrf, csrfHeader: a.csrf,
+      body: { tg_token: unchangedSecret },
+    });
+    assert.equal(put.status, 200, JSON.stringify(put.body));
+    // DB ထဲ တိုက်ရိုက် စစ် — prefix ပါရမည် (plaintext မကျန်)
+    const dbc = new pg.Client({ connectionString: testDbUrl() });
+    await dbc.connect();
+    const row = await dbc.query(`SELECT value FROM settings WHERE key = 'tg_token'`);
+    await dbc.end();
+    assert.match(String(row.rows[0]?.value || ''), /^enc:v1§§/, 'legacy plaintext must be upgraded to encrypted at rest');
+    await stopNewestTestServer();
+  }, 60000);
+
+  it('source guard: index.js တွင် H-2 fail-fast ရှိပြီး encryptSecret သည် plaintext မမျှပြန်', () => {
+    const idx = fs.readFileSync(path.join(SERVER_DIR, 'src', 'index.js'), 'utf8');
+    assert.match(idx, /SETTINGS_ENCRYPTION_KEY[^\n]*[\s\S]{0,700}?process\.exit\(1\)/, 'H-2 production fail-fast လိုသည်');
+    const crypto = fs.readFileSync(path.join(SERVER_DIR, 'src', 'lib', 'secretCrypto.js'), 'utf8');
+    assert.match(crypto, /export function encryptSecret[\s\S]{0,700}?throw new SecretsKeyError/, 'encryptSecret သည် key မရှိလျှင် ငြင်းရမည်');
+  });
 });
 
 // ============================================================

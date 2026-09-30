@@ -30,6 +30,9 @@ jobs:
       #    fresh admin into this throwaway DB; JWT_SECRET is a random CI value ≥32 chars)
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/realestate
       JWT_SECRET: ci-lighthouse-${{ github.run_id }}-${{ github.run_attempt }}-0123456789abcdef
+      # 🔐 H-2 — AUTO_SETUP seeds settings (zip_password) and the seed now **requires**
+      #    a settings-encryption key (no plaintext fallback) — CI-only throwaway value.
+      SETTINGS_ENCRYPTION_KEY: ci-lighthouse-key-0123456789abcdef0123456789
       AUTO_SETUP: 'true'
       PORT: '3001'
       SITE_URL: http://localhost:3001

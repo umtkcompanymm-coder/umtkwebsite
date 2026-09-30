@@ -25,6 +25,7 @@
     "otp:status": "node scripts/otp-toggle.mjs status",
     "otp:on": "node scripts/otp-toggle.mjs on",
     "otp:off": "node scripts/otp-toggle.mjs off",
+    "secrets:encrypt": "node scripts/encrypt-plaintext-secrets.mjs",
     "test:pdf": "node scripts/check-audit-pdf.mjs",
     "pdf:audit": "node scripts/gen-audit-pdf.mjs",
     "pdf:smoke": "node scripts/pdf-export-smoke.mjs",

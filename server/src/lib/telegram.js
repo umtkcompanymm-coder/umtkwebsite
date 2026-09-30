@@ -7,7 +7,7 @@
 import crypto from 'crypto';
 import { query, q1 } from '../db.js';
 // 🔐 M-5 — DB settings ထဲ စာဝှက်ထားသော secrets ဖြည်ရန်
-import { decryptSecretsInPlace } from './secretCrypto.js';
+import { decryptSecretsInPlace, encryptSecret } from './secretCrypto.js';
 
 let cachedToken = '';
 
@@ -27,9 +27,13 @@ export async function getWebhookSecret() {
     let s = String(decryptSecretsInPlace({ tg_webhook_secret: row?.value || '' }).tg_webhook_secret || '').trim();
     if (!s) {
       s = crypto.randomBytes(32).toString('hex');
+      // 🔐 H-2 — DB ထဲ **စာဝှက်ပြီးသာ** သိမ်းသည် (ယခင်: raw ရိုးရိုး — key ချိတ်ထားလည်း
+      // ဤတန်ဖိုးတစ်ခုတည်း plaintext ကျန်ခဲ့သည်)။ key မရှိလျှင် encryptSecret() က throw လုပ်သဖြင့်
+      // အောက်က catch က in-memory secret (restart တွင် webhook ပြန်မှတ်ရမည်) အဖြစ် ကျဆင်းသည် —
+      // plaintext ကို DB ထဲ လုံးဝ မရေးပါ (production တွင် boot fail-fast က ဤအခြေအနေသို့ မရောက်စေရ)။
       await query(
         `INSERT INTO settings (key, value) VALUES ('tg_webhook_secret', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
-        [s]
+        [encryptSecret(s)]
       );
     }
     cachedSecret = s;

@@ -139,6 +139,10 @@ jobs:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
       JWT_SECRET: ci-server-tests-${{ github.run_id }}-${{ github.run_attempt }}-0123456789abcdef
       DB_SSL: 'false'
+      # 🔐 H-2 — CI-only settings-encryption key (throwaway DB). test/helpers.js has
+      #    its own default, but keeping it explicit here means a missing key can never
+      #    silently degrade to plaintext secrets during CI (fail-closed).
+      SETTINGS_ENCRYPTION_KEY: ci-settings-key-0123456789abcdef0123456789
     steps:
       - name: Checkout
         uses: actions/checkout@v4

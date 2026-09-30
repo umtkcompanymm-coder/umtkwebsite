@@ -53,10 +53,19 @@ export async function ensureSetup() {
       [hash]
     );
     // backup ZIP password = admin ၏ စကားဝှက် (ပထမအဆင့် — admin ပြောင်းလျှင် auth route မှ အလိုအလျောက် update)
-    // 🔐 M-5 — SETTINGS_ENCRYPTION_KEY ချိတ်ထားလျှင် စာဝှက်ပြီး သိမ်း (မချိတ်ရသေးလျှင် plaintext — backward compat)
+    // 🔐 M-5 + H-2 — zip_password ကို စာဝှက်ပြီးသာ သိမ်းသည်။ key မရှိ/အားနည်းလျှင် encryptSecret()
+    // က **throw** လုပ်သဖြင့် seed လုပ်ခြင်း ရပ်သည် (plaintext credential သိမ်းခြင်း လုံးဝ မရတော့ပါ) —
+    // ဤအခြေအနေတွင် server/.env တွင် key ထည့်ပြီး `npm run setup` ကို ပြန်ပါ
+    // (production ဆိုလျှင် index.js ရဲ့ H-2 fail-fast က boot ကိုပါ တားဆီးသည်) — docs/H2-Secrets-Encryption-Key-Runbook.md
+    let zipSeed;
+    try {
+      zipSeed = encryptSecret('admin123');
+    } catch (e) {
+      throw new Error(`zip_password (backup) ကို စာဝှက်၍မရပါ: ${e.message} — server/.env တွင် SETTINGS_ENCRYPTION_KEY ထည့်ပြီး ပြန်စမ်းပါ (docs/H2-Secrets-Encryption-Key-Runbook.md)`);
+    }
     await pool.query(
       `INSERT INTO settings (key, value) VALUES ('zip_password', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
-      [encryptSecret('admin123')]
+      [zipSeed]
     );
     console.log('✅ Admin user created → username: admin  password: admin123  (ပထမဆုံး ဝင်ပြီးနောက် password ပြောင်းရန် ဖိအားပေးမည်!)');
   }

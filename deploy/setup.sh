@@ -143,7 +143,16 @@ upsert_env() { # key value — sed | delimiter ဖြင့် (&/| ပါသေ
 }
 upsert_env DATABASE_URL "postgres://${DB_USER}:${DB_PASS_ENC}@localhost:5432/${DB_NAME}"
 upsert_env PORT "3001"
-upsert_env JWT_SECRET "$(openssl rand -hex 48)"
+# 🔐 H-2 — SETTINGS_ENCRYPTION_KEY (settings secrets · AES-256-GCM at rest)
+# ⚠️ `upsert_env` ကဲ့သို့ **မလွှမ်းမိုးရ** — key ကို ပြောင်းလိုက်လျှင် ဟော် ciphertext များကို
+#    ဖတ်၍ မရတော့သဖြင့် ရှိပြီးသား key ကို လုံးဝ မထိဘဲ ပထမဆုံးအကြိမ်သာ ဖန်တီးသည်
+#    (rotate/setup ပြန်လုပ်လျှင် — docs/H2-Secrets-Encryption-Key-Runbook.md)
+if grep -q '^SETTINGS_ENCRYPTION_KEY=' .env; then
+  log "   · SETTINGS_ENCRYPTION_KEY ရှိပြီးသား — မထိ (ဖတ်၍မရသော secret ဖြစ်မည် စိုးသဖြင့်)"
+else
+  echo "SETTINGS_ENCRYPTION_KEY=$(openssl rand -hex 32)" >> .env
+  log "   · SETTINGS_ENCRYPTION_KEY အသစ် ဖန်တီးပြီး (.env) — ⚠️ backup ထားပါ၊ ဤ key ပျောက်လျှင် secret များ ဖတ်၍မရတော့ပါ"
+fi
 upsert_env TRUST_PROXY "true"
 upsert_env MAX_UPLOAD_MB "200"
 # 📄 စာရွက်စာတမ်း (PDF) cap — 100MB အထက် Admin တင်နိုင်ရန် 200 ထားသည် ·

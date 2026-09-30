@@ -19,8 +19,8 @@ import { requireStrongSecret, requireAuth } from './middleware/auth.js';
 import { requirePerm } from './lib/permissions.js';
 import { csrfProtect } from './middleware/csrf.js';
 import { rateLimitBackend } from './lib/rateLimitStore.js';
-// 🔐 M-5 — settings secrets encryption-at-rest (boot warning အတွက်)
-import { encryptionKeyConfigured } from './lib/secretCrypto.js';
+// 🔐 M-5/H-2 — settings secrets encryption-at-rest (boot fail-fast + plaintext စစ်ဆေးချက်)
+import { encryptionKeyConfigured, encryptionKeyProblem, plaintextSecretKeys, SECRET_KEYS } from './lib/secretCrypto.js';
 // 🔐 M-11 — register CAPTCHA (boot warning အတွက်)
 import { captchaEnabled } from './lib/captcha.js';
 
@@ -696,14 +696,21 @@ if (process.env.SKIP_RATE_LIMITS === '1') {
   globalThis.__skipRateLimits = true;
   console.warn('⚠️ [SECURITY] SKIP_RATE_LIMITS=1 ဖွင့်ထားသည် — rate limits ပိတ်နေသည် (test-only). Production တွင် ဘယ်တော့မှ မဖွင့်ပါနှင့်။');
 }
-// 🔐 M-5 — settings-table secrets encryption-at-rest (lib/secretCrypto.js) —
-// key မချိတ်ရသေးလျှင် ရပ်မနေပါ (backward compatible) — plaintext ဆက်သိမ်းပြီး သတိပေးသည်။
-// key ချိတ်ပြီးပါက SMTP/Telegram/MEGA/Gemini/ZIP-password များကို AES-256-GCM ဖြင့် သိမ်းသည်။
-// ဖန်တီးရန်: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+// 🔐 M-5 + H-2 — settings-table secrets encryption-at-rest (lib/secretCrypto.js)
+// key ချိတ်ထားလျှင် SMTP/Telegram/MEGA/Gemini/ZIP-password/Google-Maps ကို AES-256-GCM ဖြင့် သိမ်းသည်။
+// 🔐 H-2 **fail-closed**: key မရှိ (သို့) အားနည်းလျှင် `encryptSecret()` က throw လုပ်သဖြင့်
+// production တွင် server ကို လုံးဝ မစတင်တော့ပါ (plaintext credential သိမ်းနိုင်သော အခြေအနေကို ပိတ်)။
+// ဤစစ်ချက်သည် boot အစတွင် (DB မချိတ်မီ) ပြေးသည် — settings.js/CI .env မှားမိလျှင် ချက်ချင်း သိရသည်။
+// key ဖန်တီးရန်: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+// အဟောင်း (plaintext) secret များ ပြန်စာဝှက်ရန် — docs/H2-Secrets-Encryption-Key-Runbook.md
 if (!encryptionKeyConfigured()) {
-  const msg = '⚠️ [SECURITY] SETTINGS_ENCRYPTION_KEY မချိတ်ရသေး — settings secrets (smtp_pass/tg_token/mega_password/gemini_api_key/zip_password) ကို plaintext သိမ်းနေမည် (M-5)။ server/.env တွင် key ထည့်ပါ။';
-  if (process.env.NODE_ENV === 'production') console.warn('🚨🔴 ' + msg);
-  else console.warn(msg);
+  const why = encryptionKeyProblem() || 'SETTINGS_ENCRYPTION_KEY မကောင်းပါ';
+  const hint = 'key ဖန်တီး: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))" → server/.env တွင် SETTINGS_ENCRYPTION_KEY=<hex 64> ထည့်ပြီး ပြန်စပါ';
+  if (process.env.NODE_ENV === 'production') {
+    console.error(`🚨🔴 [SECURITY] ${why} — ${hint}။ secrets ကို စာဝှက်၍ မရဘဲ production server ကို မစတင်ပါ (fail-closed · H-2 fail-fast)`);
+    process.exit(1);
+  }
+  console.warn(`⚠️ [SECURITY] ${why} — ${hint} (dev/test — boot ဆက်သည် · production တွင် မစတင်ပါ)`);
 }
 // 🔐 M-11 — register CAPTCHA — TURNSTILE keys မချိတ်ရသေးလျှင် (production) သတိပေးသည် —
 // public register endpoint သည် bot account mass-creation ခံရနိုင်သည် (rate limit 30/hr/IP ရှိသော်လည်း)
@@ -731,6 +738,21 @@ async function start() {
       console.error('[auto-setup] FAILED:', e.message);
       process.exit(1); // fail fast — deploy/CI log တွင် အကြောင်းရင်း မြင်ရမည်
     }
+  }
+  // 🔐 H-2 — boot ချိန်တွင် settings ထဲ **plaintext အဖြစ် ကျန်နေသေး** သော secret များကို စစ်ပြီး သတိပေးသည်
+  // (key ချိတ်ပြီးသော်လည်း ဟောင်း row များက prefix မပါဘဲ ကျန်နိုင်သည် — ၎င်းတို့ကို လက်ဖြင့်/script ဖြင့် ပြန်စာဝှက်ရမည်)
+  try {
+    if (encryptionKeyConfigured()) {
+      const rows = (await query('SELECT key, value FROM settings WHERE key = ANY($1::text[])', [SECRET_KEYS])).rows;
+      const kv = {};
+      for (const r of rows) kv[r.key] = r.value;
+      const plain = plaintextSecretKeys(kv);
+      if (plain.length) {
+        console.warn(`🚨🟡 [SECURITY] settings ထဲ plaintext အဖြစ် ကျန်နေသော secret ${plain.length} ခု: ${plain.join(', ')} — \`npm run secrets:encrypt -- --apply\` (သို့) Settings → 🔑 API Keys မှ ပြန်သိမ်းပါ (docs/H2-Secrets-Encryption-Key-Runbook.md)`);
+      }
+    }
+  } catch (e) {
+    console.error('[secretCrypto] boot-time plaintext secret scan failed:', e.message);
   }
   // Brand (ကုမ္ပဏီ) cache ကို boot ချိန်တွင် ကြိုဖြည့်သည် — ပထမဆုံး request မှာပင် စောင့်စရာမလိုဘဲ ချက်ချင်း ဖြေနိုင်
   getBrand().catch(() => {});

@@ -20,7 +20,7 @@ import { shortCache, invalidatePublic } from '../lib/publicCache.js';
 // localizeSettings — GET handler တွင် ?lang= အတွက် (public site က ဤ endpoint ကို သုံးသည်)
 import { sanitizeI18n, TRANSLATABLE, localizeSettings, langOf } from '../lib/i18n.js';
 // 🔐 M-5 — secrets encryption-at-rest (settings table)
-import { encryptSecret, decryptSecretsInPlace, SECRET_KEYS } from '../lib/secretCrypto.js';
+import { encryptSecret, decryptSecret, decryptSecretsInPlace, isEncryptedSecret, encryptionKeyConfigured, SECRET_KEYS, SecretsKeyError } from '../lib/secretCrypto.js';
 
 const router = Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -301,12 +301,42 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
     }
     body.monetization_mode = m;
   }
-  // 🔐 M-5 — secret keys ကို စာဝှက်ပြီးမှ သိမ်းသည် (settings table ထဲ plaintext မကျန်ရန်)။
+  // 🔐 M-5 + H-2 — secret keys ကို စာဝှက်ပြီးမှ သိမ်းသည် (settings table ထဲ plaintext မကျန်ရန်)။
   // ရှိပြီးသား ciphertext ကို ထပ်စာဝှက်ခြင်း မရှိ (prefix စစ် — encryptSecret)။
-  for (const k of SECRET_KEYS) {
-    if (body[k] !== undefined && body[k] !== null && body[k] !== '') {
-      body[k] = encryptSecret(String(body[k]));
+  // 🔐 H-2 fail-closed — **အသစ်/ပြောင်းလဲသော** secret ကို key မရှိဘဲ သိမ်းလျှင် 409 ပြန်သည်
+  // (ယခင် fail-open — plaintext သိမ်းမိသည်)။
+  // 🔐 fix (2026-09-29) — admin form သည် GET ပြန်လာသော (decrypt ဖြည်ပြီး) value ကို မပြောင်းဘဲ
+  // ပြန်ပို့တတ်သည် — ထို **မပြောင်းလဲသော** value ကို stored နှင့် တူလျှင် skip လုပ်သည်
+  // (stored row လုံးဝ မထိ — encrypted/plaintext မည်သို့ပင် ဖြစ်စေ)။ မဟုတ်ရင် toggle သို့မဟုတ်
+  // အခြား setting တစ်ခုတည်း ပြင်လိုက်တိုင်း secret ပြန်ရေးရန် ကြိုးစားပြီး key မရှိပါက 409
+  // ဖြင့် save အားလုံး ပိတ်သွားသည် (2026-09-29 Telegram Cloud Backup test တွင် ဖမ်းမိ)။
+  const secretKeysInBody = SECRET_KEYS.filter((k) => body[k] !== undefined && body[k] !== null && body[k] !== '');
+  let storedRaw = {};
+  if (secretKeysInBody.length) {
+    const rows = await query('SELECT key, value FROM settings WHERE key = ANY($1::text[])', [secretKeysInBody]);
+    for (const r of rows.rows) storedRaw[r.key] = String(r.value ?? '');
+  }
+  try {
+    for (const k of secretKeysInBody) {
+      const incoming = String(body[k]);
+      const enc = isEncryptedSecret(storedRaw[k] || '');
+      let storedPlain = enc ? null : (storedRaw[k] ?? null); // ciphertext ဖြည်၍ မရပါက null (changed အနေဖြင့် ဆက်)
+      if (enc) { try { storedPlain = decryptSecret(storedRaw[k]); } catch { storedPlain = null; } }
+      if (storedPlain !== null && storedPlain === incoming) {
+        // မပြောင်းလဲ — stored row လုံးဝ မထိ။ · encrypted ဖြစ်ပြီးသားလျှင် skip အမြဲ လုံခြုံ (IV churn မရှိ)
+        // · legacy plaintext လျှင် key မရှိမှသာ skip — key ရှိလျှင် အောက်မှ encryptSecret က at-rest upgrade လုပ်သည်
+        if (enc || !encryptionKeyConfigured()) { delete body[k]; continue; }
+      }
+      body[k] = encryptSecret(incoming); // key မရှိလျှင် SecretsKeyError → အောက်တွင် 409
     }
+  } catch (e) {
+    if (e instanceof SecretsKeyError) {
+      return res.status(409).json({
+        error: `လျှို့ဝှက် တန်ဖိုးအသစ်/ပြောင်းလဲမှုကို စာဝှက်၍ မရပါ — ${e.message} (plaintext သိမ်းခြင်းကို ပိတ်ထားသည် · H-2)`,
+        code: 'secrets_key_missing',
+      });
+    }
+    throw e;
   }
   // သိမ်းမြန်ရန် — key တစ်ခုချင်းစီ query ပြေးမည့်အစား တစ်ကြိမ်တည်း batch upsert
   const entries = Object.entries(body);

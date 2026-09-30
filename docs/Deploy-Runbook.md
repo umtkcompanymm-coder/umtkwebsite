@@ -25,10 +25,14 @@ grep '^JWT_SECRET=' $APP/server/.env | wc -c      # ≥ 100 ရမည် (နည
 # SITE_URL / SITE_URLS — https:// နှင့် စရမည်
 grep -E '^SITE_URL' $APP/server/.env              # https://$DOMAIN · https://www.$DOMAIN
 
-# SETTINGS_ENCRYPTION_KEY (M-5) — မရှိသေးလျှင် ထည့်ပါ (⚠️ တစ်ကြိမ် သတ်မှတ်ပြီး မပြောင်းပါနှင့်)
-grep -c '^SETTINGS_ENCRYPTION_KEY=' $APP/server/.env          # 0 ဆိုလျှင် အောက်မှ key ဖြင့် ထည့်
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # key ဖန်တီး → .env ထဲ ထည့်
-pm2 logs re-app --nostream --lines 300 | grep -i "SETTINGS_ENCRYPTION_KEY"    # restart ပြီး warning မထွက်ရမည်
+# SETTINGS_ENCRYPTION_KEY (M-5 + H-2) — 🔐 **မရှိလျှင် production server လုံးဝ မစတင်တော့ပါ** (fail-closed)
+#  ⚠️ deploy မတိုင်မီ ထည့်ထားရမည် — မဟုတ်လျှင် pm2 က boot မဝင် (exit 1)။ fresh install ဆိုလျှင် setup.sh က ဖန်တီးပြီးသား။
+grep -c '^SETTINGS_ENCRYPTION_KEY=' $APP/server/.env          # 1 ရမည် — 0 ဆိုလျှင် အောက်မှ key ဖြင့် ထည့်ပါ
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # key ဖန်တီး → .env ထဲ ထည့် (⚠️ တစ်ကြိမ် သတ်မှတ်ပြီး မပြောင်းပါနှင့်)
+pm2 restart re-app && sleep 5
+pm2 logs re-app --nostream --lines 300 | grep -iE "H-2|SETTINGS_ENCRYPTION_KEY"   # မည်သည့် စာလုံးမှ မထွက်ရမည်
+cd $APP/server && npm run secrets:encrypt    # ဟောင်း plaintext secret များ စစ် — ✅ plaintext (0) ရမည်
+#  → key ထည့်ခြင်း + ဟောင်း secret ပြန်စာဝှက် + credential rotate အဆင့်များ: docs/H2-Secrets-Encryption-Key-Runbook.md
 
 # TURNSTILE keys (M-11) — server ၂ ခု + client build ၁ ခု
 grep -E '^TURNSTILE_(SITE|SECRET)_KEY=' $APP/server/.env      # နှစ်ခုလုံး ရှိရမည် (#17 ဖွင့်ထားပါက)

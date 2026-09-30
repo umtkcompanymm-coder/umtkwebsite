@@ -9,9 +9,12 @@
 // Key — env SETTINGS_ENCRYPTION_KEY
 //   · hex 64 chars (32 bytes — အကြံပြု) သို့မဟုတ် passphrase ≥ 24 chars (scrypt ဖြင့် derive)
 //   · ဖန်တီးရန်: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-//   · ထားမထား — server က ရပ်မနေပါ (backward compatible)။ မထားလျှင် ယခုအတိုင်း
-//     plaintext သိမ်းပြီး boot ချိန်တွင် သတိပေးချက် ထုတ်သည် (settings.js/index.js)။
-//   · တစ်ကြိမ် စတင် သုံးပြီးလျှင် key ပြောင်းလျှင် ဟောင်းများ ဖတ်၍ မရတော့ပါ —
+//   · 🔐 H-2 — **fail-closed**: key မရှိ/အားနည်းလျှင် `encryptSecret()` သည် **throw** လုပ်သည် —
+//     တိတ်တဆိတ် plaintext သိမ်းတော့မည် မဟုတ်ပါ။ boot ချိန်တွင် production ဖြစ်လျှင်
+//     server က လုံးဝ မစတင်ပါ (index.js — H-2 fail-fast)။ ဒီအပြောင်းအလဲ မတိုင်မီ
+//     သိမ်းထားပြီးသား (plaintext) secret များကို **ပြန်စာဝှက်** ရမည် —
+//     `docs/H2-Secrets-Encryption-Key-Runbook.md` + `npm run secrets:encrypt` (scripts/).
+//   · တစ်ကြိမ် စတင် သုံးပြီးလျှင် key ပြောင်း/ပျောက်လျှင် ဟောင်းများ ဖတ်၍ မရတော့ပါ —
 //     admin ဆက်တင်များကို ပြန်ရိုက်ရမည် (backup → restore ဖြင့် ပြန်ဖြည့်နိုင်)။
 //
 // ပုံစံ — စာဝှက်ထားသော value တိုင်း prefix တစ်ခုတည်း ပါသည်:
@@ -24,7 +27,15 @@
 import crypto from 'crypto';
 
 const PREFIX = 'enc:v1§§';
-const KEY_CACHE = { key: null, computed: false };
+const KEY_CACHE = { state: null, computed: false };
+
+/** 🔐 H-2 — key မရှိ/အားနည်းသောအခါ စာဝှက်ရန် ငြင်းဆန်သော အမှား (caller က 409/400 ဖြင့် ပြရန်) */
+export class SecretsKeyError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'SecretsKeyError';
+  }
+}
 
 /** settings table ထဲ plaintext အစား စာဝှက် သိမ်းမည့် keys */
 export const SECRET_KEYS = [
@@ -38,32 +49,66 @@ export const SECRET_KEYS = [
 // scrypt salt — တစ်ခုတည်း ပုံသေ (per-value salt မဟုတ်) · GCM IV က per-value random ဖြစ်သည်
 const KDF_SALT = 're-app:m-5:settings:v1';
 
-function deriveKey() {
-  if (KEY_CACHE.computed) return KEY_CACHE.key;
+/**
+ * Key အခြေအနေ — { key: Buffer|null, reason: string|null } (boot တစ်ကြိမ်သာ တွက်သည်)။
+ * 🔐 H-2 — key မရှိ (သို့) အားနည်းလျှင် `key` က null ဖြစ်ပြီး `reason` တွင် ရှင်းလင်းသော
+ * အကြောင်းရင်း ပါသည် — encryptSecret() က ဤ reason ဖြင့် throw လုပ်သည် (plaintext မသိမ်းရ)။
+ */
+function keyState() {
+  if (KEY_CACHE.computed) return KEY_CACHE.state;
   KEY_CACHE.computed = true;
   const secret = String(process.env.SETTINGS_ENCRYPTION_KEY || '').trim();
-  if (!secret) return (KEY_CACHE.key = null);
-  if (/^[0-9a-fA-F]{64}$/.test(secret)) {
-    KEY_CACHE.key = Buffer.from(secret, 'hex');
-  } else {
-    if (secret.length < 24) {
-      console.error('[secretCrypto] SETTINGS_ENCRYPTION_KEY too short — အနည်းဆုံး 24 လုံး (သို့) hex 64 chars ရှိရမည် — encryption disabled');
-      return (KEY_CACHE.key = null);
-    }
-    KEY_CACHE.key = crypto.scryptSync(secret, KDF_SALT, 32);
+  if (!secret) {
+    return (KEY_CACHE.state = {
+      key: null,
+      reason: 'SETTINGS_ENCRYPTION_KEY မချိတ်ရသေးပါ (server/.env) — key မပါဘဲ secret ကို စာဝှက်၍ မရပါ',
+    });
   }
-  return KEY_CACHE.key;
+  if (/^[0-9a-fA-F]{64}$/.test(secret)) {
+    return (KEY_CACHE.state = { key: Buffer.from(secret, 'hex'), reason: null });
+  }
+  if (secret.length < 24) {
+    return (KEY_CACHE.state = {
+      key: null,
+      reason: 'SETTINGS_ENCRYPTION_KEY အတိုလွန်းသည် — hex 64 chars (သို့) ≥ 24 လုံး passphrase ဖြစ်ရမည် (server/.env)',
+    });
+  }
+  return (KEY_CACHE.state = { key: crypto.scryptSync(secret, KDF_SALT, 32), reason: null });
 }
 
-/** Encryption key config ဖြစ်/မဖြစ် — boot warning နှင့် tests အတွက် */
+/** Encryption key config ဖြစ်/မဖြစ် — boot fail-fast နှင့် tests အတွက် */
 export function encryptionKeyConfigured() {
-  return deriveKey() !== null;
+  return keyState().key !== null;
+}
+
+/** Key မကောင်းရသည့် အကြောင်းရင်း (ကောင်းလျှင် null) — admin/boot log တွင် ပြရန် */
+export function encryptionKeyProblem() {
+  return keyState().reason;
+}
+
+/** value သည် စာဝှက်ထားသော ciphertext ဖြစ်/မဖြစ် (`enc:v1§§` prefix) */
+export function isEncryptedSecret(value) {
+  return String(value ?? '').startsWith(PREFIX);
+}
+
+/**
+ * ဤ rows ထဲတွင် **plaintext အဖြစ် ကျန်နေသေး** သော secret keys (တန်ဖိုး ဗလာ = မပါ)။
+ * 🔐 H-2 — key ချိတ်ပြီးနောက် legacy secret များ ပြန်စာဝှက်ရန် (rotation runbook / admin report)
+ * ဤစာရင်းကို သုံးသည်။
+ * @param {Record<string, any>} obj — { key: value } rows
+ * @returns {string[]}
+ */
+export function plaintextSecretKeys(obj) {
+  return SECRET_KEYS.filter((k) => {
+    const v = obj?.[k];
+    return v !== undefined && v !== null && v !== '' && !isEncryptedSecret(v);
+  });
 }
 
 // test-only — process.env.SETTINGS_ENCRYPTION_KEY ပြောင်းလဲပြီး ပြန်စမ်းသပ်ရန်
-// (production code မခေါ်ပါ — key cache သည် boot တစ်ကြိမ်သာ derive လုပ်သည်)
+// (production code မခေါ်ပါ — key cache သည် boot တစ်ကြိမ်သာ တွက်သည်)
 export function _resetKeyCacheForTests() {
-  KEY_CACHE.key = null;
+  KEY_CACHE.state = null;
   KEY_CACHE.computed = false;
 }
 
@@ -71,16 +116,18 @@ export function _resetKeyCacheForTests() {
  * Plaintext secret → AES-256-GCM ciphertext string (prefix ပါ)။
  * · ဗလာ → ဗလာပြန် (settings row ဗလာ မစာဝှက်ရ)
  * · ရှိပြီးသား ciphertext (prefix ပါ) → မထိဘဲ ပြန် (double-encrypt ကာကွယ်)
- * · key မချိတ်ရသေးလျှင် → plaintext မျှပြန် (backward compatible)
+ * · 🔐 H-2 — key မရှိ/အားနည်းလျှင် **throw (SecretsKeyError)** — plaintext သိမ်းခြင်း လုံးဝ မရတော့ပါ
+ *   (ယခင်: plaintext မျှပြန်သည် = fail-open → DB dump ပေါက်ကြားလျှင် credential အားလုံး ပေါ်)
  * @param {string} plain
  * @returns {string}
+ * @throws {SecretsKeyError} key မကောင်းလျှင် (caller က 409/400 ဖြင့် admin ကို ပြရမည်)
  */
 export function encryptSecret(plain) {
   const s = String(plain ?? '');
   if (!s) return s;
   if (s.startsWith(PREFIX)) return s; // စာဝှက်ပြီးသား — ထပ်မစာဝှက်
-  const key = deriveKey();
-  if (!key) return s; // key မရှိ — plaintext ဆက်သိမ်း (M-5 migration မချိတ်ရသေးသော deploy)
+  const { key, reason } = keyState();
+  if (!key) throw new SecretsKeyError(reason);
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   const ct = Buffer.concat([cipher.update(s, 'utf8'), cipher.final()]);
@@ -99,9 +146,9 @@ export function encryptSecret(plain) {
 export function decryptSecret(stored) {
   const s = String(stored ?? '');
   if (!s || !s.startsWith(PREFIX)) return s; // legacy plaintext / ဗလာ
-  const key = deriveKey();
+  const { key, reason } = keyState();
   if (!key) {
-    throw new Error('secret: SETTINGS_ENCRYPTION_KEY မချိတ်ရသေးသော်လည်း DB ထဲတွင် စာဝှက်ထားသော secret ရှိနေသည် — server/.env မှ key ကို ပြန်ထည့်ပါ');
+    throw new SecretsKeyError(`${reason} — သို့သော် DB ထဲတွင် စာဝှက်ထားသော secret ရှိနေသည် (server/.env မှ key ကို ပြန်ထည့်ပါ)`);
   }
   const [ivHex, tagHex, ctHex] = s.slice(PREFIX.length).split(':');
   if (!ivHex || !tagHex || !ctHex) throw new Error('secret: ciphertext format မမှန်ပါ');
