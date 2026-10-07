@@ -44,6 +44,13 @@ REMOTE_BUNDLE = "/root/app-update.bundle"
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 LOCAL_ROOT = os.path.dirname(SCRIPT_DIR)
 
+# ⚠️ update.sh တစ်ခုတည်း မတင်ရ — update.sh ၏ 1/6 အဆင့်သည် restore point (pre-deploy backup)
+# အတွက် deploy-snapshot.sh ကို **မဖြစ်မနေ** လိုသည် (မရှိလျှင် "❌ deploy-snapshot.sh မတွေ့ပါ —
+# deploy ရပ်လိုက်သည်" ဖြင့် fail-closed ရပ်သည်)။ ထို အခြေအနေတွင် restore point တစ်ခုမှ
+# မဖန်တီးသဖြင့် deploy/rollback-zcom.bat (One-Click Rollback) သည် "restore point မရှိသေး"
+# ဖြင့် အမြဲ ကျရှုံးနေခဲ့သည်။ သုံးဖိုင် စလုံးကို deploy တိုင်း refresh တင်သည် (update-zcom.py နှင့် တူ)။
+SERVER_SCRIPTS = ("update.sh", "rollback.sh", "deploy-snapshot.sh")
+
 # Windows console က cp1252 ဖြင့် ✓ — စသည် Unicode မရိုက်နိုင် — UTF-8 ဖြင့် ရိုက်ရန်
 # (bat wrapper က chcp 65001 ပြီးသားဖြစ်သော်လည်း python တိုက်ရိုက် run လျှင်လည်း မပျက်စေရ)
 try:
@@ -309,22 +316,64 @@ def main():
         sftp_upload(host, password, app_bundle, REMOTE_BUNDLE)
 
         # ---------- [7/8] run update.sh ----------
-        # ⚠️ /root/update.sh သည် server ပေါ်က အဟောင်း ဖြစ်နိုင်သဖြင့် — bundle ထဲက local
-        # deploy/update.sh (နောက်ဆုံး version) ကို အရင် upload ပြီးမှ run သည် —
-        # မဟုတ်ရင် local fix များ (ဥပမာ root npm install) ဘယ်တော့မှ မရောက် (silent stale)
-        print("\n[7/8] Uploading latest update.sh + running on server (5-15 min)...")
-        sftp_upload(host, password, os.path.join(SCRIPT_DIR, "update.sh"), "/root/update.sh")
+        # ⚠️ /root/*.sh သည် server ပေါ်က အဟောင်း ဖြစ်နိုင်သဖြင့် — local (deploy/) version
+        # များကို အရင် upload ပြီးမှ run သည် — မဟုတ်ရင် local fix များ (ဥပမာ root npm install ·
+        # restore point backup) ဘယ်တော့မှ မရောက် (silent stale)
+        def sftp_put_text(local_path, remote_path, tries=3):
+            """shell script များအတွက် — CRLF ဖြစ်နေလျှင် LF သို့ ပြောင်းပြီးမှ တင်
+            (Linux bash က CRLF ကို မ နားလည် — "$'\r': command not found")"""
+            with open(local_path, "rb") as f:
+                data = f.read().replace(b"\r\n", b"\n")
+            import time as _t
+            paramiko = ensure_paramiko()
+            last = None
+            for attempt in range(1, tries + 1):
+                try:
+                    t = paramiko.Transport((host, 22))
+                    t.connect(username=SSH_USER, password=password)
+                    sftp = paramiko.SFTPClient.from_transport(t)
+                    try:
+                        with sftp.open(remote_path, "wb") as fo:
+                            fo.write(data)
+                        size = sftp.stat(remote_path).st_size
+                        print(f"       ✓ /root/{os.path.basename(remote_path)} refreshed from local "
+                              f"deploy/{os.path.basename(local_path)} ({size} bytes, LF)")
+                        return
+                    finally:
+                        sftp.close()
+                        t.close()
+                except Exception as e:
+                    last = e
+                    print(f"       ⚠️ script upload failed ({e}) — retry {attempt}/{tries} in {attempt * 5}s…")
+                    _t.sleep(attempt * 5)
+            raise last
+
+        print("\n[7/8] Uploading latest server scripts + running on server (5-15 min)...")
+        # ⚠️ update.sh ကို ချည်း မတင်တော့ပါ — deploy-snapshot.sh (restore point) လည်း လိုသည်
+        # (သို့) မဟုတ်လျှင် update.sh က 1/6 တွင် fail-closed ရပ်၍ restore point လုံးဝ မရ)။
+        for _name in SERVER_SCRIPTS:
+            _local = os.path.join(SCRIPT_DIR, _name)
+            if not os.path.isfile(_local):
+                print(f"       [WARN] deploy/{_name} မရှိ — ကျော် (deploy/update-zcom.bat ဖြင့် refresh နိုင်)")
+                continue
+            sftp_put_text(_local, f"/root/{_name}")
         client = ssh_connect(host, password)
         try:
-            ssh_exec(client, "chmod 755 /root/update.sh", timeout=15)
-            print("       ✓ /root/update.sh refreshed from local deploy/update.sh")
+            ssh_exec(client, "chmod 755 /root/update.sh /root/rollback.sh /root/deploy-snapshot.sh", timeout=15)
             code, out, err = ssh_exec(client, f"bash /root/update.sh {REMOTE_BUNDLE}", timeout=1500)
             if out:
                 print(out[-4000:])
             if err:
                 print("[stderr]", err[-2000:])
             if code != 0:
-                sys.exit("[FAIL] update.sh exited non-zero — see output above")
+                # ⚠️ ဤ အမှား ဖြစ်ပြီဆိုလျှင် update.sh က **ဘယ်အဆင့်တွင် ရပ်သည်ကို** အထက်က log ကနေ မြင်ရသည်။
+                # 1/6 (restore point) တွင် ရပ်သည့် အ​ဖြစ်များသည် — restore point မ ရှိလျှင် rollback လုံးဝ လုပ်မရ။
+                print("\n  [FAIL] update.sh exited non-zero — အထက်က log ကို ကြည့်ပါ")
+                print("         • '1/6 restore point' တွင် ရပ်လျှင် → deploy-snapshot.sh မ ရှိခြင်း (သို့) pg_dump / disk နေရာ ပြဿနာ")
+                print("         • ထို အခြေအနေတွင် restore point မ ဖန်တီးသသဖြင့် deploy/rollback-zcom.bat သည်")
+                print("           \"restore point မရှိသေး\" ဖြင့် ကျရှုံးမည် — အကြောင်းရင်း ကို ၎င်း ကိုယ်တိုင် ပြသည်")
+                print("         • ပြန်စမ်းရန် — deploy/update-zcom.bat (scripts refresh ပါ) တစ်ကြိမ် run ပါ")
+                sys.exit(1)
         finally:
             client.close()
 

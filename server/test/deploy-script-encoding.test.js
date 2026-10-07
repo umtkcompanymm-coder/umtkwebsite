@@ -123,6 +123,98 @@ describe('deploy/*.sh + *.py — server သို့ SFTP တင်သည့်�
   });
 });
 
+// ============================================================
+//  🛟 Restore point ↔ Rollback plumbing (2026-10-07 bug)
+// ------------------------------------------------------------
+//  ဖြစ်ခဲ့သည် — deploy/rollback-zcom.bat ကို နှိပ်တိုင်း "[1/5] … restore point မရှိသေး"
+//  → "[FAIL] Rollback failed or aborted" ဖြင့် အမြဲ ကျရှုံးခဲ့သည်။ အကြောင်းရင်း နှစ်ခု:
+//   ① `deploy-zcom.py` (One-Click **Deploy**) က `update.sh` တစ်ဖိုင်တည်း တင်သည် —
+//      update.sh ၏ pre-deploy backup အဆင့်က deploy-snapshot.sh ကို **မဖြစ်မနေ** လိုသဖြင့်
+//      server ပေါ်တွင် ထိုဖိုင် မရှိလျှင် deploy သည် 1/6 တွင် fail-closed ရပ်၍ restore point
+//      တစ်ခုမှ **မ ဖန်တီး** → rollback ညနစ်ရာ အခြေအနေ မ ရှိ။
+//   ② `rollback-zcom.py` သည် server scripts ကို refresh (bootstrap) မလုပ်မီ restore point
+//      စာရင်းကို အရင် စစ်သဖြင့် — scripts မရှိသေးသည့် server ပေါ်တွင် bootstrap အဆင့်သို့
+//      လုံးဝ မ ရောက်ဘဲ ချက်ချင်း ရပ်သွားသည် (အသုံးပြုသူ အကြောင်းရင်း မ သိနိုင်)။
+// ============================================================
+describe('🛟 restore point / rollback — deploy chain ချိတ်ဆက် မှန်ရမည်', () => {
+  const read = (f) => fs.readFileSync(path.join(DEPLOY_DIR, f), 'utf8');
+  /** `def <name>` မှ နောက် top-level `def`/EOF အထိ */
+  const funcBody = (src, name) => {
+    const start = src.indexOf(`def ${name}(`);
+    if (start < 0) return '';
+    const rest = src.slice(start + 1);
+    const next = rest.search(/\ndef |\nclass /);
+    return next < 0 ? rest : rest.slice(0, next);
+  };
+
+  it('deploy-zcom.py — update.sh သာမက rollback.sh + deploy-snapshot.sh ပါ တင်ရမည်', () => {
+    const src = read('deploy-zcom.py');
+    // server ပေါ် အသုံးပြုသည့် script အားလုံး မပေါ်လျှင် deploy 1/6 တွင် ရပ်၍ restore point မ ရ
+    // (SERVER_SCRIPTS tuple ကို တိုက်ရိုက် ဖတ်၍ စစ်သည် — comment/စာသား ထဲက နာမည်ဖြင့် မ လည်ရ)
+    const m = /SERVER_SCRIPTS\s*=\s*\(([^)]*)\)/.exec(src);
+    assert.ok(m, 'deploy-zcom.py တွင် SERVER_SCRIPTS tuple မ တွေ့ပါ');
+    const listed = m[1].split(',').map((s) => s.trim().replace(/["']/g, '')).filter(Boolean);
+    for (const name of ['update.sh', 'rollback.sh', 'deploy-snapshot.sh']) {
+      assert.ok(listed.includes(name),
+        `deploy-zcom.py ၏ SERVER_SCRIPTS တွင် ${name} မ ပါပါ (${listed.join(', ')}) — ` +
+        'server ပေါ် refresh မ ရောက်၍ restore point မ ဖန်တီးနိုင်');
+    }
+    // loop ဖြင့် တင်သည့် နေရာတွင် LF normalizer ပါရမည် (CRLF → bash ကျ)
+    const put = funcBody(src, 'sftp_put_text');
+    assert.ok(put, 'deploy-zcom.py တွင် sftp_put_text() မ တွေ့ပါ (script များအတွက် LF upload)');
+    assert.match(put, /replace\(\s*b?["']\\r\\n["']/, 'sftp_put_text() က CRLF → LF normalize မ လုပ်ပါ');
+  });
+
+  it('rollback-zcom.py — restore point စာရင်း **မဆွဲမီ** server scripts ကို refresh/bootstrap လုပ်ရမည်', () => {
+    const src = read('rollback-zcom.py');
+    const mainStart = src.indexOf('def main(');
+    assert.ok(mainStart > 0, 'main() မ တွေ့ပါ');
+    const main = src.slice(mainStart);
+    const bootstrap = main.indexOf('refresh_server_scripts(host, password');
+    const firstRead = main.indexOf('read_points(host, password');
+    assert.ok(bootstrap > 0, 'main() တွင် refresh_server_scripts() ကို မ ခေါ်ပါ — bootstrap မ ရောက်နိုင်');
+    assert.ok(firstRead > 0, 'main() တွင် read_points() မ ခေါ်ပါ');
+    assert.ok(bootstrap < firstRead,
+      'refresh/boot ်သည် restore point စာရင်း ဆွဲပြီးမှ ဖြစ်နေသည် — scripts မရှိသည့် server ပေါ်တွင်' +
+      ' အသုံးပြုသူက "restore point မရှိသေး" ဖြင့် ချက်ချင်း ရပ်သွားမည် (အကြောင်းရင်း မ မြင်ရ)');
+  });
+
+  it('rollback-zcom.py — restore point မ ရှိလျှင် အကြောင်းရင်း + လုပ်နိုင်သည့် လမ်း ပြရမည်', () => {
+    const src = read('rollback-zcom.py');
+    assert.ok(funcBody(src, 'preflight'), 'preflight() (server ပေါ် အခြေအနေ စစ်ချက်) မ တွေ့ပါ');
+    assert.ok(funcBody(src, 'explain_no_points'), 'explain_no_points() (အကြောင်းရင်း ရှင်းလင်းချက်) မ တွေ့ပါ');
+    const explain = funcBody(src, 'explain_no_points');
+    // လက်ဖြင့် ပြန်တင်သည့် လမ်း (git reset --hard) ကို ပြရမည် — restore point မ ရှိချိန် တစ်ခုတည်းသော လမ်း
+    assert.match(explain, /git reset --hard/, 'restore point မ ရှိချိန် လက်ဖြင့် ပြန်တင်သည့် command မ ပြပါ');
+    // server /root/update.sh အဟောင်း (restore point အဆင့် မ ပါ) ကို ခွဲခြားပြရမည်
+    assert.match(src, /update_has_snapshot/, 'server ၏ update.sh အဟောင်း/အသစ် ခွဲခြားစစ်ချက် မ ပါပါ');
+  });
+
+  it('rollback-zcom.py — restore point မ ဖန်တီးနိုင်ရခြင်း အကြောင်းရင်းများ (disk · pg_dump · DATABASE_URL) ကို စစ်ရမည်', () => {
+    const pre = funcBody(read('rollback-zcom.py'), 'preflight');
+    // deploy-snapshot.sh ကျရှုံးတတ်သည့် အချက်မ်ား — probe တွင် ဖတ်ရမည်
+    for (const key of ['disk_free_kb', 'pg_dump', 'db_url_in_env', 'index_tsv']) {
+      assert.ok(pre.includes(key), `preflight() probe တွင် ${key} မ ပါပါ — ကျရှုံးရခြင်း အကြောင်းရင်း မ သိနိုင်`);
+    }
+    const explain = funcBody(read('rollback-zcom.py'), 'explain_no_points');
+    assert.match(explain, /512/, 'disk ကန့်သတ်ချက် (512MB) ကို မစစ်သည့်အတွက် disk ကြောင့် ကျသည့်' +
+      ' အခြေအနေ ကို အသုံးပြုသူ မ သိနိုင်');
+    assert.match(explain, /pg_dump/, 'pg_dump မ ရှိခြင်းကို စစ်ပြရမည်');
+    assert.match(explain, /DATABASE_URL/, 'DATABASE_URL မ တွေ့ခြင်းကို စစ်ပြရမည်');
+  });
+
+  it('rollback-zcom.py — --snapshot-test ဖြင့် deploy-snapshot.sh ကို တကယ် run ကြည့်နိုင်ရမည်', () => {
+    const src = read('rollback-zcom.py');
+    assert.ok(funcBody(src, 'snapshot_test'), 'snapshot_test() မ တွေ့ပါ — အမှား အတိအကျ မ မြင်ရနိုင်');
+    const body = funcBody(src, 'snapshot_test');
+    // uploads/DB ကို မ ထိဘဲ restore point ယူသည့် script ကိုသာ ခေါ်ရမည်
+    assert.match(body, /deploy-snapshot\.sh/, 'snapshot_test() က deploy-snapshot.sh ကို မ ခေါ်ပါ');
+    const main = src.slice(src.indexOf('def main('));
+    assert.match(main, /--snapshot-test/, 'main() တွင် --snapshot-test flag မ ဖတ်ပါ');
+    assert.match(main, /snapshot_test\(host, password\)/, 'main() က snapshot_test() ကို မ ခေါ်ပါ');
+  });
+});
+
 describe('.gitattributes — deploy eol စည်းမျဉ်း ရှိရမည်', () => {
   const ga = fs.readFileSync(path.join(REPO_ROOT, '.gitattributes'), 'utf8');
 

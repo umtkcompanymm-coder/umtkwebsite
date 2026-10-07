@@ -25,6 +25,8 @@
 #   --yes                  စစ်ချက် မေးခြင်း ကျော် (script/automation အတွက်)
 #   --refresh-scripts      /root/ ပေါ်က rollback.sh + deploy-snapshot.sh ကို
 #                          local version ဖြင့် အသစ်လုပ် (ပြီးလျင် ရပ်)
+#   --snapshot-test        restore point မ ရှိလျှင် deploy-snapshot.sh ကို တကယ် run ၍
+#                          ဖန်တီးကြည့် (DB dump — ဒေတာ မ ထိ) → အမှား အတိအကျ မြင်ရသည်
 #   --server IP            SSH server (default 118.27.151.191)
 #
 # Password resolution order: RE_ROOT_PASSWORD env var → getpass prompt.
@@ -154,6 +156,163 @@ def read_points(host, password):
     return rows
 
 
+def preflight(host, password):
+    """server ပေါ် အခြေအနေ တစ်ချက်တည်း ဖတ် (restore point မ တွေ့လျှင် **အကြောင်းရင်း** ပြရန်)
+
+    ဤစစ်ဆေးမှု မရှိလျှင် — server ပေါ်တွင် snapshot script မရှိ / update.sh အဟောင်း ဖြစ်နေသည့်
+    အခြေအနေကို "restore point မရှိသေး" ဟု အလုံးစုံ တူညီသော စာသားဖြင့်သာ ပြသသဖြင့်
+    အသုံးပြုသူသည် အကြောင်းရင်း သိရန် လမ်းမရှိ (rollback-zcom.bat ကို ထပ်ခါတလဲလဲ နှိပ်နေခဲ့).
+    """
+    probe = "; ".join([
+        "printf 'rollback_sh=%s\\n' \"$(test -f /root/rollback.sh && echo yes || echo no)\"",
+        "printf 'snapshot_sh=%s\\n' \"$(test -f /root/deploy-snapshot.sh && echo yes || echo no)\"",
+        f"printf 'repo_snapshot_sh=%s\\n' \"$(test -f {APP_DIR}/deploy/deploy-snapshot.sh && echo yes || echo no)\"",
+        "printf 'update_sh=%s\\n' \"$(test -f /root/update.sh && echo yes || echo no)\"",
+        f"printf 'update_has_snapshot=%s\\n' \"$(grep -c deploy-snapshot /root/update.sh 2>/dev/null || echo 0)\"",
+        f"printf 'backup_root=%s\\n' \"$(test -d {BACKUP_ROOT} && echo yes || echo no)\"",
+        f"printf 'index_tsv=%s\\n' \"$(test -s {BACKUP_ROOT}/deploy/index.tsv && echo yes || echo no)\"",
+        f"printf 'snap_dirs=%s\\n' \"$(ls -1d {BACKUP_ROOT}/deploy/*/ 2>/dev/null | wc -l | tr -d ' ')\"",
+        f"printf 'disk_free_kb=%s\\n' \"$(df -Pk {BACKUP_ROOT} 2>/dev/null | awk 'NR==2{{print $4}}')\"",
+        # ⚠️ deploy-snapshot.sh ၏ 1) အဆင့်များ ကျရှုံးတတ်သည့် အကြောင်းရင်းများကို ကြိုတင် စစ်
+        # (restore point မ ရှိရင် ဤအချက်များသာ ကျန်သည့် ဖြစ်နိုင်ခြေ ရှိသည်)
+        "printf 'pg_dump=%s\\n' \"$(command -v pg_dump >/dev/null 2>&1 && echo yes || echo no)\"",
+        "printf 'rsync=%s\\n' \"$(command -v rsync >/dev/null 2>&1 && echo yes || echo no)\"",
+        f"printf 'env_file=%s\\n' \"$(test -f {APP_DIR}/server/.env && echo yes || echo no)\"",
+        f"printf 'db_url_in_env=%s\\n' \"$(grep -c '^[[:space:]]*DATABASE_URL=' {APP_DIR}/server/.env 2>/dev/null || echo 0)\"",
+        f"printf 'snapshot_syntax=%s\\n' \"$(bash -n {APP_DIR}/deploy/deploy-snapshot.sh 2>/dev/null; bash -n /root/deploy-snapshot.sh 2>/dev/null; echo $?)\"",
+        f"printf 'backup_size_kb=%s\\n' \"$(du -sk {BACKUP_ROOT} 2>/dev/null | awk '{{print $1}}')\"",
+        f"printf 'commit=%s\\n' \"$(git -C {APP_DIR} rev-parse --short HEAD 2>/dev/null)\"",
+        f"printf 'head_date=%s\\n' \"$(git -C {APP_DIR} log -1 --format=%cd --date=format:'%Y-%m-%d %H:%M' 2>/dev/null)\"",
+        f"printf 'git_log=%s\\n' \"$(git -C {APP_DIR} log --oneline -4 2>/dev/null | tr '\\n' '|' | cut -c1-220)\"",
+        f"printf 'last_event=%s\\n' \"$(tail -1 {BACKUP_ROOT}/deploy/events.tsv 2>/dev/null | tr '\\t' ' ' | cut -c1-160)\"",
+    ])
+    try:
+        rc, out, err = ssh_run(host, password, probe, timeout=60)
+    except Exception as e:
+        return {"probe_error": str(e)}
+    info = {"probe_rc": str(rc)}
+    for line in out.replace("\r", "").splitlines():
+        if "=" in line and not line.startswith("printf"):
+            k, v = line.split("=", 1)
+            info[k.strip()] = v.strip()
+    if err.strip():
+        info["probe_stderr"] = err.strip().splitlines()[0][:160]
+    return info
+
+
+def snapshot_test(host, password):
+    """server ပေါ်တွင် **တကယ်** restore point တစ်ခု ဖန်တီးကြည့်သည် (ဖြစ်ပေါ်နေသည့် အမှား အတိအကျ သိရန်)
+
+    deploy-snapshot.sh သည် ဖတ်ရုံသာ — DB dump (pg_dump) နှင့် uploads/ ၏ hardlink snapshot
+    ယူသည် (လက်ရှိ ဒေတာ/ကုဒ်ကို မ ထိ။ hardlink သဖြင့် နေရာ အနည်းငယ်သာ ယူသည်)။
+    deploy တိုင်း မတိုင်မီ အလိုအလျောက် ယူသည့် အလုပ်ကိုပင် ဖြစ်သဖြင့် ထူးဆန်းသည့် အပြောင်းအလဲ မ ရှိ။
+
+    @returns {(int, str, str)} (rc, stdout, stderr)
+    """
+    print("\n  🛟 restore point ဖန်တီးကြည့်နေသည် (deploy-snapshot.sh --kind manual)...")
+    print("      (DB dump + uploads hardlink snapshot — လက်ရှိ ဒေတာ/ကုဒ်ကို မ ထိပါ)")
+    rc, out, err = ssh_run(
+        host, password,
+        "KEEP=1 bash /root/deploy-snapshot.sh --kind manual --note 'rollback-zcom.py diagnostic'",
+        timeout=900,
+    )
+    if err:
+        print(err[-2500:])
+    if out:
+        print(out[-1200:])
+    snap = [ln.strip() for ln in out.replace("\r", "").splitlines() if ln.strip()]
+    snap_id = os.path.basename(snap[-1]) if snap else ""
+    if rc == 0 and snap_id:
+        print(f"  ✓ restore point ဖန်တီးပြီ — {snap_id}")
+        print("     → ယခု rollback-zcom.bat ကို ပြန်နှိပ်လျှင် restore point စာရင်း ပေါ်မည်")
+    else:
+        print(f"  ❌ restore point ဖန်တီးခြင်း ကျရှုံး (exit {rc}) — အထက်က အမှား စာသားက ့အကြောင်းရင်း ဖြစ်သည်")
+        print("     (များသောအားဖြင့် — disk နေရာ မ လုံလောက် · pg_dump မ ရှိ · DATABASE_URL မ တွေ့)")
+    return rc, out, err
+
+
+def explain_no_points(info):
+    """restore point မ ရှိသည့် **အကြောင်းရင်း** + လုပ်နိုင်သည့် အဆင့်များ"""
+    print("  ❌ restore point တစ်ခုမှ မ တွေ့ပါ — rollback လုပ်ရန် ပြန်တင်စရာ အခြေအနေ မ ရှိပါ။")
+    print()
+    print("  အကြောင်းရင်း စစ်ဆေးချက်:")
+    def line(label, val, bad=False):
+        mark = "⚠️ " if bad else "· "
+        print(f"    {mark}{label}: {val}")
+    if info.get("snapshot_sh") == "no" and info.get("repo_snapshot_sh") == "no":
+        line("deploy-snapshot.sh (restore point ဖန်တီးသည့် script)", "server ပေါ်တွင် မရှိ", bad=True)
+    else:
+        line("deploy-snapshot.sh", "ရှိသည်")
+    if info.get("update_has_snapshot") in ("0", ""):
+        line("server /root/update.sh", "restore point အဆင့် မ ပါသော အဟောင်း version", bad=True)
+    else:
+        line("server /root/update.sh", "restore point အဆင့် ပါသည်")
+    line("restore point ဖိုဒါ", f"{info.get('snap_dirs', '?')} ခု")
+    line("index.tsv (စာရင်း)", "ရှိသည်" if info.get("index_tsv") == "yes" else "မရှိ/ဗလာ", bad=info.get("index_tsv") != "yes")
+    if info.get("commit"):
+        line("server code", f"{info['commit']}" + (f"  (commit ရက်စွဲ: {info['head_date']})" if info.get("head_date") else ""))
+    # ⚠️ restore point တစ်ခုမှ မ ဖန်တီးရခြင်း၏ အဖြစ်များဆုံး အကြောင်းရင်းများ — deploy-snapshot.sh
+    # ၏ ကန့်သတ်ချက် (disk 512MB အောက် → die) · pg_dump မ ရှိ · DATABASE_URL မ တွေ့
+    try:
+        free_mb = int(info.get("disk_free_kb") or 0) // 1024
+    except ValueError:
+        free_mb = 0
+    if free_mb:
+        line("disk နေရာ ကျန် (backup ဖိုဒါ)", f"{free_mb} MB" + ("  (deploy-snapshot.sh က 512MB အောက်လျှင် ရပ်)" if free_mb < 512 else ""),
+             bad=free_mb < 512)
+    if info.get("backup_size_kb"):
+        try:
+            line("backup ဖိုဒါ အရွယ်အစား", f"{int(info['backup_size_kb']) // 1024} MB")
+        except ValueError:
+            pass
+    if info.get("pg_dump") == "no":
+        line("pg_dump", "မ ရှိ — DB dump မ လုပ်နိုင် (deploy 1/6 တွင် ရပ်မည်)", bad=True)
+    else:
+        line("pg_dump", "ရှိသည်")
+    if info.get("env_file") == "no" or info.get("db_url_in_env") in ("0", ""):
+        line("DATABASE_URL", f"{APP_DIR}/server/.env တွင် မ တွေ့ — deploy 1/6 ရပ်", bad=True)
+    else:
+        line("DATABASE_URL", "ရှိသည်")
+    if info.get("rsync") == "no":
+        line("rsync", "မ ရှိ — uploads snapshot ကျော်မည် (သတိပေးချက်သာ)", bad=True)
+    if info.get("snapshot_syntax") not in (None, "0"):
+        line("deploy-snapshot.sh syntax", "bash -n ကျရှုံး — script ဖိုင် ပျက်နေသည်", bad=True)
+    if info.get("last_event"):
+        line("နောက်ဆုံး deploy/rollback မှတ်တမ်း", info["last_event"])
+    if info.get("probe_error"):
+        line("စစ်ဆေးမှု အမှား", info["probe_error"], bad=True)
+    print()
+    # 💡 အဓိက သံသယ — စစ်ဆေးချက်များမှ ထောက်ပြသည် (အသုံးပြုသူကို အမြန်ဆုံး လမ်းပြရန်)
+    if info.get("snapshot_sh") != "no" and info.get("update_has_snapshot") not in ("0", "") and info.get("index_tsv") != "yes":
+        print("  💡 သံသယ (အဓိက): restore point ဖန်တီးသည့် script များ ရှိပါသော်လည်း တစ်ခါမှ မ ဖန်တီးနိုင်ခဲ့ —")
+        print("     → deploy များ update.sh ၏ **1/6 (restore point)** အဆင့်တွင် ကျရှုံးနေခဲ့သည်ဟု ဆို၏")
+        if info.get("head_date"):
+            print(f"     → server ပေါ် ကုဒ်သည် {info['head_date']} ရက်စွဲ commit တွင် ရပ်နေသည်")
+        print("     → အမှား အတိအကျ သိရန် — `--snapshot-test` (သို့) အောက်က prompt ဖြင့် တကယ် run ကြည့်နိုင်")
+        print()
+    if info.get("git_log"):
+        print("  server ပေါ် ရှိသည့် commit များ (အနောက်ဆုံး ၄):")
+        for i, c in enumerate(info["git_log"].split("|")):
+            if c.strip():
+                print(f"    {'→' if i == 0 else ' '} {c.strip()}")
+        print()
+    print("  ဘယ်လို ဆက်လုပ်မလဲ:")
+    print("   ① restore point အသစ် ဖန်တီးရန် — deploy/update-zcom.bat ကို တစ်ကြိမ် run ပါ")
+    print("      (deploy တိုင်း မတိုင်မီ အလိုအလျောက် restore point ယူသည် → ထိုနောက် rollback ရနိုင်)")
+    print("      deploy ကို ကိုယ်တိုင် စမ်းရန် — rollback-zcom.bat --snapshot-test (DB dump အပါ၊ ဒေတာ မ ထိ)")
+    print("   ② အခု ချက်ချင်း ပြန်တင်လိုလျှင် — server တွင် ကိုယ်တိုင် (code သာ):")
+    if info.get("git_log"):
+        prev = [c for c in info["git_log"].split("|") if c.strip()]
+        prev_sha = prev[1].split()[0] if len(prev) > 1 else "<prev-sha>"
+    else:
+        prev_sha = "<prev-sha>"
+    print(f"        cd {APP_DIR} && git log --oneline -5")
+    print(f"        git reset --hard {prev_sha}")
+    print(f"        cd {APP_DIR}/client && npm run build && pm2 restart re-app")
+    print("      (ထိုနောက် deploy/update-zcom.bat ဖြင့် တစ်ကြိမ် deploy လုပ်လျှင် restore point ပါ ရောက်မည်)")
+    print()
+
+
 def server_commit(host, password):
     rc, out, _ = ssh_run(host, password, f"git -C {APP_DIR} rev-parse HEAD", timeout=60)
     return out.strip().splitlines()[-1].strip() if rc == 0 and out.strip() else ""
@@ -211,6 +370,8 @@ def main():
     with_db = "--with-db" in args
     with_uploads = "--with-uploads" in args
     do_verify = "--no-verify" not in args
+    # 🛟 restore point မ ရှိလျှင် အကြောင်းရင်း ဖော်ထုတ်ရန် — deploy-snapshot.sh ကို တကယ် run ကြည့်သည်
+    do_snapshot_test = "--snapshot-test" in args
     host = HOST_DEFAULT
     point_id = None
     mode_arg = None
@@ -241,17 +402,52 @@ def main():
         ok = refresh_server_scripts(host, password, force=True)
         sys.exit(0 if ok else 1)
 
-    # ---------- [1] restore point စာရင်း ----------
-    print("\n[1/5] server ပေါ်က restore point စာရင်း ဆွဲနေသည်...")
+    # ---------- [1] server scripts (bootstrap — ⚠️ စာရင်း **မဆွဲမီ**) ----------
+    # ⚠️ မူလ bug — ဤ refresh သည် အရင် [2/5] တွင်သာ ဖြစ်သဖြင့် scripts မရှိသေးသည့် (သို့)
+    # အဟောင်း ဖြစ်နေသည့် server ပေါ်တွင် [1/5] က "restore point မရှိသေး" ဖြင့် ချက်ချင်း
+    # ရပ်သွားသည် — script refresh (bootstrap) အဆင့်သို့ လုံးဝ မ‌ ရောက်တော့ပါ (ထို့ကြောင့်
+    # အသုံးပြုသူသည် ဘာကြောင့် ကျရှုံးသည်ကို မ‌ သိနိုင်)။
+    print("\n[1/5] server ပေါ်က script များ စစ်/refresh လုပ်နေသည်...")
+    try:
+        refresh_server_scripts(host, password, force=False)
+    except Exception as e:
+        sys.exit(f"[FAIL] server သို့ ဆက်သွယ် မရ: {e}")
+
+    # ---------- [2] restore point စာရင်း ----------
+    print("\n[2/5] server ပေါ်က restore point စာရင်း ဆွဲနေသည်...")
     try:
         cur = server_commit(host, password)
         points = read_points(host, password)
+        if not points:
+            # bootstrap က ဖိုင် အသစ် တင်လိုက်ပြီးမှ တစ်ခါ ထပ် စမ်း (server ပေါ် update.sh အသစ်)
+            points = read_points(host, password)
     except Exception as e:
         sys.exit(f"[FAIL] server သို့ ဆက်သွယ် မရ: {e}")
 
     if not points:
-        print("  (restore point မရှိသေး — deploy တစ်ကြိမ် run ရင် update.sh က အလိုအလျောက် ယူမည်)")
-        sys.exit(1)
+        # မူလက ဤနေရာတွင် "deploy တစ်ကြိမ် run ရင် update.sh က ယူမည်" ဆိုသည့် စာသားသာ ပြသည် —
+        # အမှန်တကယ် အကြောင်းရင်း (snapshot script မရှိ · update.sh အဟောင်း · 1/6 ကျရှုံး) ကို
+        # မပြသဖြင့် အသုံးပြုသူ ထပ်ခါတလဲလဲ နှိပ်နေခဲ့ရသည်။ ယခု server ပေါ် အခြေအနေ ကို စစ်၍ ပြသည်။
+        print("  (restore point မရှိသေး — အကြောင်းရင်း စစ်နေသည်...)")
+        explain_no_points(preflight(host, password))
+        if not do_list:
+            # 🛟 "ဘာကြောင့် မ ဖန်တီးနိုင်ခဲ့သလဲ" ကို အသေအချာ သိရန် — တကယ် ဖန်တီးကြည့်နိုင်သည်
+            # (deploy တိုင်း မတိုင်မီ ယူသည့် အလုပ်ကိုပင် — DB dump + uploads hardlink၊ ဒေတာ မ ထိ)
+            want_test = do_snapshot_test
+            if not want_test and sys.stdin.isatty():
+                try:
+                    ans = input("  🛟 အခု restore point တစ်ခု ဖန်တီးကြည့်မလား? (DB dump — ဒေတာ မ ထိ) [y/N]: ").strip().lower()
+                except (EOFError, KeyboardInterrupt):
+                    ans = ""
+                want_test = ans in ("y", "yes", "1")
+            if want_test:
+                try:
+                    snapshot_test(host, password)
+                    points = read_points(host, password)
+                except Exception as e:
+                    print(f"  [WARN] snapshot စမ်းသပ်မှု ဆက်သွယ်ချင်း ကျရှုံး: {e}")
+        if not points:
+            sys.exit(1)
 
     show_points(points, cur)
     if do_list:
@@ -335,11 +531,7 @@ def main():
         if ans != "ROLLBACK":
             sys.exit("  → ပယ်ဖျက်လိုက်သည်")
 
-    # ---------- [3] ဆက်သွယ်မှု + server scripts ရှိမှု ----------
-    print("\n[2/5] server ပေါ်က script များ စစ်နေသည်...")
-    refresh_server_scripts(host, password, force=False)
-
-    # ---------- [4] rollback run ----------
+    # ---------- [3] rollback run ----------
     print(f"\n[3/5] rollback run — bash /root/rollback.sh --id {target['id']}{remote_flags} --yes")
     print("       (code ပြန် · build · pm2 · health check — 2-6 min ကြာနိုင်သည်...)")
     try:
@@ -358,6 +550,7 @@ def main():
 
     # ---------- [5] verify ----------
     print("\n[4/5] ရလဒ် စစ်နေသည် (server commit)...")
+    # (server commit ဖတ်ရန် ချိတ်ဆက်မှု ကျရှုံးလျှင် — အထက်တွင် ၄ ကြိမ် အောင်ပြီးသား)
     new_cur = server_commit(host, password)
     want = target["prev"]
     print(f"       ရည်ရွယ် = {want[:12]}")

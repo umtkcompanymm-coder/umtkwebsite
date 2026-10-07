@@ -253,6 +253,12 @@ bash /root/rollback.sh --id <pre-rollback-id> --with-db --with-uploads --yes   #
 
 **Windows driver (`rollback-zcom.py`)** — mode ကို `--mode code|code+db|uploads|code+db+uploads` နဲ့ တိုင်းရိုင်းပေးနိုင် (BAT က အဆင့် ၁ တွင် ရွေးပြီး ပို့ပါတယ် · interactive prompt ထပ်မဖြင့်) · `--list` က restore point စာရင်းပဲ ပြသပြီး ဘာမှ မလုပ်ပါ
 
+> 🛟 **restore point မရှိသေးဟု ပြလျှင်** — driver က server ပေါ်မှာ အကြောင်းရင်းကို အလိုအလျောက် စစ်ပြသည်
+> (deploy-snapshot.sh · /root/update.sh အဟောင်း/အသစ် · index.tsv · **disk နေရာ 512MB ကန့်သတ်ချက်** · pg_dump · DATABASE_URL · server commit ရက်စွဲ)။
+> ထို့နောက် restore point တစ်ခု ဖန်တီးကြည့်မလား ဟု မေးလျှင် `y` ဖြင့် `deploy-snapshot.sh` ကို တကယ် run ကြည့်နိုင်သည်
+> (DB dump + uploads hardlink — deploy မတိုင်မီ လုပ်သည့် အလုပ်အတိုင်း၊ လက်ရှိ ဒေတာ/ကုဒ်ကို မထိ) → ကျရှုံးလျှင် အမှား အတိအကျ မြင်ရသည်။
+> non-interactive အတွက် — `deploy/rollback-zcom.bat --snapshot-test` (သို့) `python deploy/rollback-zcom.py --snapshot-test`။
+
 **တစ်ကြိမ် rollback လုပ်တိုင်း လုပ်ဆောင်သည့် အစီအစဉ်:**
 
 1. app ရပ် (`pm2 stop re-app`) — DB/uploads မပြောင်းနိုင်ရန်
@@ -268,6 +274,7 @@ bash /root/rollback.sh --id <pre-rollback-id> --with-db --with-uploads --yes   #
 ### Deploy script (`update-zcom.py`) နှင့် တွဲထားသည့် အချက်
 
 * deploy တိုင်း — `/root/update.sh` · `/root/rollback.sh` · `/root/deploy-snapshot.sh` ကို repo ထဲက version ဖြင့် **refresh** လုပ်သည် (server ပေါ်က အဟောင်း ဖြစ်နေလျှင် feature မ လုပ်ဆောင်သဖြင့်)
+  * `deploy-zcom.py` လည်း ထို script ၃ ဖိုင်ကို တင်သည် — မတင်လျှင် `update.sh` သည် **1/6 (restore point)** တွင် fail-closed ရပ်၍ restore point တစ်ခုမှ မ ဖန်တီးနိုင် (rollback လုံးဝ လုပ်မရ)
 * deploy ကျရှုံး (update.sh non-zero / commit မ ကိုက် / health မ ရ) — `update-zcom.py` က **rollback လုပ်မလား မေးသည်** (`[1]` code / `[2]` code+db)
 * non-interactive အတွက်: `python deploy/update-zcom.py --auto-rollback=code` (သို့) `--auto-rollback=code+db`
 
