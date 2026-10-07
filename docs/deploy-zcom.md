@@ -230,6 +230,19 @@ bash /root/update.sh
 * ⚠️ ဤ restore point များသည် **server disk တစ်ခုတည်းပေါ်** ရှိသည် — ပျက်စီးမှုကြီး (disk ကျ/IDC ပျက်) အတွက် **Admin → Backup & Restore** (Telegram/MEGA cloud) နှင့် နေ့စဉ် 02:30 cron ကို ဆက်သုံးပါ။
 * ⚠️ `server/.env` ဤ backup ထဲ **မ ပါ** — `SETTINGS_ENCRYPTION_KEY` ပျောက်လျှင် စာဝှက်ထားသော secret များ ပြန်ဖတ် မရနိုင်သဖြင့် key ကို သီးသန့် လုံခြုံစွာ သိမ်းထားပါ။
 
+### 🎯 ဘယ်ခလုတ် ဘယ်အခါ (ရိုးရှင်း — ၂၀၂၆-၁၀-၀၇ တိုင်ချက်)
+
+| ဘာလုပ်ချင်လဲ | double-click လုပ်သည့် ဖိုင် | ဒေတာ (DB / uploads) |
+|---|---|---|
+| **ပုံမှန် update** — code အသစ် တင် (DB structure လိုအပ်လျှင် အလိုအလျောက် ပြောင်း) | `deploy/update-zcom.bat` | **လုံးဝ မ ထိ** |
+| **အရေးပေါ် ပြန်တင်** — deploy ကျ / site ပြဿနာ တက် | `deploy/rollback-zcom.bat` | mode `[1]` = မ ထိ · `[2]`/`[3]` = ပြန် (ထို့နောက်ပိုင်း ဒေတာ ဆုံးရှုံး) |
+
+* Update ၏ **4/6** အဆင့်က `npm run setup` → migrations (idempotent) ကို run သဖြင့် **DB structure အသစ် အလိုအလျောက် ပြောင်းသည်** — data/admin setting ကို မ ထိ (update.sh ၏ ထိပ်တွင် “ဒေတာ မ ထိပါ — code သာပြောင်းသည်”)။
+* `ROLLBACK` ဟု မ ရိုက်မိလျှင် / Enter နှိပ်လျှင် — **ဘာမှ မ ဖြစ်ပါ** (server ဘက် လုံးဝ မ ထိ၊ restore point/ကုဒ်/ဒေတာ ယခင် အတိုင်း)။
+  driver က ရိုက်ထားသည့် စာသားကို ပြန်ပြ၍ **exit 0** ဖြင့် ဆုံးသဖြင့် ကျရှုံးမှု မ ဟုတ်ပါ — ထို့ကြောင့်
+  `.bat` က `[FAIL] Rollback failed or aborted` ကို ယခု **မ ပြတော့ပါ** (`[STOP] … did not finish` + “if you cancelled, nothing was changed” သာ)။
+  (စာလုံး အကြီး/အသေး + ပိုလျှံ ကွက်လပ် သည်းခံသည် — `rollback` လည် ရ)
+
 ### Rollback လုပ်နည်း — Windows (ခလုတ်တစ်ချက်)
 
 `deploy/rollback-zcom.bat` ကို **double-click** ပါ — အစဉ်က မေးခွန်း ၃ မျိုး:
@@ -238,7 +251,7 @@ bash /root/update.sh
 2. **Server (အဆင့် ၂/၃)** — IP ထည့်ရန် · Enter နိုင်လည်း (default `118.27.151.191`)
 3. **Root password (အဆင့် ၃/၃)** — ရိုက်တိုင်း * မပေါ်ဘူး* (ပုံမှန်ပါ) · မထည့်လျှင် `[FAIL] Root password is empty` နဲ့ ရပ်
 4. **restore point စာရင်း** ပြ → ★ မှာ အကြံပြု (Enter နိုင်) — အဆင့် ၁ မှာ mode ရွေးထားသောကြောင့် ထပ်မေးမြန်းခြင်း မလုပ်
-5. `ROLLBACK` ဟု ရိုက်၍ အတည်ပြု (Enter နိုင် = ပယ်ဖျက်) → server ပေါ် အလိုအလျောက် run → ပြီးရင် commit + health ပြန်စစ်
+5. `ROLLBACK` ဟု ရိုက်၍ အတည်ပြု (Enter = ပယ်ဖျက် — ဘာမှ မ ဖြစ်၊ `[STOP]` သာ ပြ) → server ပေါ် အလိုအလျောက် run → ပြီးရင် commit + health ပြန်စစ်
 
 ### Rollback လုပ်နည်း — Server (root)
 

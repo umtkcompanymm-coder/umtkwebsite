@@ -8,6 +8,8 @@
 //     count · ပေါင်းစပ် bbox · ring များ ပြန်သည် (မြေပုံကို ထိုနေရာသို့ ချဲ့နိုင်ရန်)
 //   · အဆင့် — အတိအကျ တူ > query ဖြင့် စ > ပါဝင်
 //   · limit အတိုင်း ဖြတ် · geojson မမှန်/အလွတ် → crash မဖြစ်
+//   · 🏘 တွဲရှာမှု — "16B 103" သာမက **"16,103" · "16 , 103" · "16၊103"** လည်း တူညီစွာ
+//     (ကော်မာ/မြန်မာကော်မာ = အကွက်လပ်) · `16` သည် `16A`/`16B` ကို မ ဆွဲယူရ
 // ============================================================
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,12 +17,16 @@ import {
   AREA_FIELD,
   MAX_RESULT_RINGS,
   attachAreas,
+  leadingKeyOf,
+  normalizeQuery,
   normalizeSearchText,
   packLayer,
   ringBBox,
   searchPlotLayers,
   searchableProps,
+  stripNoiseTokens,
   unionBBox,
+  valueMatchScore,
 } from '../src/lib/plotSearch.js';
 
 /** စတုဂံ အကွက် — [lng,lat] ring */
@@ -239,6 +245,163 @@ describe('🏘 plotSearch — attachAreas (ရပ်ကွက် ချိတ်
     assert.equal(plotHit.count, 1);
     assert.deepEqual(plotHit.ringWards, ['16B Ward']);
     assert.equal(plotHit.rings.length, 1);
+  });
+
+  // ============================================================
+  //  🔎 "16,102" ကဲ့သို့ **ကော်မာ ဖြင့် တွဲရှာမှု** (၂၀၂၆-၁၀-၀၇ အသုံးပြုသူ တောင်းဆိုချက်)
+  //    · "16,102" · "16 , 102" · "16၊102" · "16 102" — လေးမျိုးလုံး တူညီရမည်
+  //    · ရပ်ကွက် token သည် **key အလိုက် အတိအကျ** ကိုက်ရမည် — "16" သည် "16 Ward" ကိုသာ
+  //      ("16A Ward"/"16B Ward" ကို မ ဆွဲယူရ)
+  //    · တစ်လုံးတည်း "102" ရှာမှု (ယခင် အပြုအမူ) မ ပျောက်ရ — ရပ်ကွက် chip ၃ ခု ဆက်ပြရမည်
+  // ============================================================
+  describe('🔎 ကော်မာ/space ဖြင့် ရပ်ကွက် + အကွက် တွဲရှာခြင်း', () => {
+    const areaOf = (name, lng, lat) => packLayer({
+      setId: 'wards', label: 'Wards', kind: 'area',
+      geojson: {
+        type: 'FeatureCollection',
+        features: [{
+          type: 'Feature', properties: { Ward: name },
+          geometry: { type: 'Polygon', coordinates: [[[lng, lat], [lng + 0.004, lat], [lng + 0.004, lat + 0.005], [lng, lat + 0.005], [lng, lat]]] },
+        }],
+      },
+    });
+    const p102 = (lng, lat) => ({
+      type: 'Feature', properties: { Plot_No: 102 },
+      geometry: { type: 'Polygon', coordinates: box(lng, lat) },
+    });
+    const p1024 = (lng, lat) => ({
+      type: 'Feature', properties: { Plot_No: 1024 },
+      geometry: { type: 'Polygon', coordinates: box(lng, lat) },
+    });
+    // 102 သည် 16A · 16B · 16 Ward သုံးခုလုံးတွင် ရှိသည် (1024 က ရပ်ကွက် အတွင်း မ ဝင်)
+    const plotsLayer = packLayer({
+      setId: 'ND1', label: 'NorthDagon_1', kind: 'plot',
+      geojson: {
+        type: 'FeatureCollection',
+        features: [p102(96.213, 16.873), p102(96.220, 16.867), p102(96.224, 16.862), p1024(96.226, 16.900)],
+      },
+    });
+    const layers = [
+      areaOf('16A Ward', 96.212, 16.872),
+      areaOf('16B Ward', 96.219, 16.866),
+      areaOf('16 Ward', 96.223, 16.861),
+      plotsLayer,
+    ];
+    attachAreas(layers);
+    const plotGroup = (q) => searchPlotLayers(layers, q).find((h) => h.field === 'Plot_No');
+
+    it('normalizeQuery — ကော်မာ/မြန်မာကော်မာ/အပြည့်ကော်မာ → အကွက်လပ်', () => {
+      assert.equal(normalizeQuery('16,102'), '16 102');
+      assert.equal(normalizeQuery('16 , 102'), '16 102');
+      assert.equal(normalizeQuery('16၊102'), '16 102');
+      assert.equal(normalizeQuery('16，102'), '16 102');
+      assert.equal(normalizeQuery('  16  ,  102 '), '16 102');
+      // တန်ဖိုးများ၏ ကော်မာ မထိ (query အတွက်သာ)
+      assert.equal(normalizeSearchText('1,234'), '1,234');
+    });
+
+    // 🆕 ရှာနည်း အသစ် (၂၀၂၆-၁၀-၀၇) — “မည်သည့်နည်းနဲ့ Space ပါပါ ပြစေချင်”
+    //    ကော်မာ တစ်မျိုးတည်း မဟုတ်တော့ — `/` `-` `:` `;` `_` `|` `\` `~` အားလုံး အကွက်လပ် အဖြစ်
+    it('normalizeQuery — ကော်မာ အပြင် အမှတ်အသား အသစ် အားလုံးလည် အကွက်လပ်', () => {
+      for (const q of ['16/102', '16-102', '16–102', '16—102', '16:102', '16;102',
+        '16_102', '16|102', '16\\102', '16~102', '16。102', '16；102', '16：102', '16／102', '16、102']) {
+        assert.equal(normalizeQuery(q), '16 102', q);
+      }
+      // မြန်မာ ဂဏန်း + မြန်မာ အမှတ်အသား (၊ · ။) လည် ရ
+      assert.equal(normalizeQuery('၁၆၊၁၀၂'), '16 102');
+      assert.equal(normalizeQuery('၁၆။၁၀၂'), '16 102');
+      // ⚠️ `+` သည် အမှတ်အသား မဟုတ် — မြန်မာ အကွက် အမှတ်တွင် “499+498” ကဲ့သို့ တွဲနံပါတ်
+      //    (စိတ်ပိုင်းအကွက် ၂ ခု) တကယ် ရှိသဖြင့် အတိအကျ ရှာနိုင်ရမည်
+      assert.equal(normalizeQuery('499+498'), '499+498');
+      assert.equal(normalizeSearchText('499+498'), '499+498');
+    });
+
+    it('"102" (တစ်လုံးတည်း — ယခင် အပြုအမူ) — အကွက် ၃ ကွက် + ရပ်ကွက် chip ၃ ခု ဆက်ပြရမည်', () => {
+      const g = plotGroup('102');
+      assert.ok(g, 'Plot_No အုပ်စု ရရမည်');
+      assert.equal(g.count, 3);
+      assert.deepEqual([...new Set(g.ringWards)].sort(), ['16 Ward', '16A Ward', '16B Ward']);
+    });
+
+    for (const q of ['16,102', '16 , 102', '16 ,102', '16၊102', '16 102',
+      '16/102', '16-102', '16၊ 102', '16;102', '16:102', '16|102', '16_102',
+      '၁၆၊၁၀၂', '၁၆။၁၀၂', '16- 102']) {
+      it(`"${q}" → 16 Ward ထဲက 102 ကိုသာ (16A/16B မ ဆွဲယူရ)`, () => {
+        const g = plotGroup(q);
+        assert.ok(g, `Plot_No အုပ်စု ရရမည် — ${q}`);
+        assert.equal(g.count, 1);
+        assert.deepEqual(g.ringWards, ['16 Ward']);
+        assert.equal(g.rings.length, 1);
+      });
+    }
+
+    it('"16a,102" → 16A Ward ထဲက 102 (key ဖြင့် တိကျစွာ တိုက်စစ်သည်)', () => {
+      const g = plotGroup('16a,102');
+      assert.ok(g);
+      assert.equal(g.count, 1);
+      assert.deepEqual(g.ringWards, ['16A Ward']);
+    });
+
+    // 🆕 ရှာနည်း အသစ် — **ကော်လံ အမည်ပါ** ရိုက်တတ်သူများအတွက် ("ရပ်ကွက် ၁၆ အကွက် ၁၀၂")
+    //    · ဒုတိယ အလှည့် (ရလဒ် မ ရလျှင်သာ) တွင် အဓိပ္ပာယ် မပါသည့် စကားလုံး ဖယ်၍ ပြန်ရှာသည်
+    //    · "59 ward" ကဲ့သို့ ရလဒ် ရပြီးသား query ကို လုံးဝ မ ထိ (ပထမ အလှည့်တွင် ရသည်)
+    it('🗣 stripNoiseTokens — အဓိပ္ပာယ် မပါသည့် စကားလုံး ဖယ်ခြင်း (အားလုံး ဖြစ်လျှင် ဗလာ)', () => {
+      assert.deepEqual(stripNoiseTokens(['ရပ်ကွက်', '16', 'အကွက်', '102']), ['16', '102']);
+      assert.deepEqual(stripNoiseTokens(['ward', '16', 'plot', '102']), ['16', '102']);
+      assert.deepEqual(stripNoiseTokens(['plot', 'no', '102']), ['102']);
+      // အားလုံး ဖယ်သွားလျှင် [] — caller က ထိုအခါ fallback မ လုပ် (ဗလာ query ဖြစ်မသွားစေရ)
+      assert.deepEqual(stripNoiseTokens(['ward', 'ရပ်ကွက်']), []);
+      assert.deepEqual(stripNoiseTokens(['16A', '102']), ['16A', '102']);
+    });
+
+    it('🗣 ကော်လံ အမည်ပါ ရိုက်လျှင်လည် ရ — “ရပ်ကွက် ၁၆ အကွက် ၁၀၂” · “ward 16 plot 102”', () => {
+      for (const q of ['ရပ်ကွက် ၁၆ အကွက် ၁၀၂', 'ward 16 plot 102', 'plot no 102 ward 16', 'ရပ်ကွက် 16၊ အကွက် 102']) {
+        const g = plotGroup(q);
+        assert.ok(g, `Plot_No အုပ်စု ရရမည် — ${q}`);
+        assert.equal(g.count, 1, `${q} → 16 Ward ထဲက 102 တစ်ကွက်တည်း`);
+        assert.deepEqual(g.ringWards, ['16 Ward'], q);
+      }
+      // ရပ်ကွက် အမည်သာ ရိုက်လျှင်လည် ထို ရပ်ကွက် ၏ အကွက် အားလုံး (fallback ဖြင့်) ရသည်
+      const ward = searchPlotLayers(layers, 'ရပ်ကွက် 16 Ward').find((h) => h.field === 'Ward');
+      assert.ok(ward);
+      assert.equal(ward.value, '16 Ward');
+      assert.equal(ward.count, 1);
+      // စကားလုံး တစ်လုံးတည်း (noise တစ်ခုတည်း) ရိုက်လျှင် fallback မ လုပ် — တန်ဖိုးထဲ ပါသည့်
+      // ရပ်ကွက် အုပ်စု များ ယခင် အတိုင်း ရ (area layer ၃ + အကွက် layer ၏ @area ၃)
+      const only = searchPlotLayers(layers, 'ward');
+      assert.ok(only.length >= 3);
+      assert.ok(only.every((h) => h.value.toLowerCase().includes('ward')));
+    });
+
+    it('🗣 fallback လည် ရလဒ် မ ရှိလျှင် ဗလာ — အလကား ရလဒ် မ ဖန်တီးရ ("ward 999999")', () => {
+      assert.equal(searchPlotLayers(layers, 'ward 999999').length, 0);
+      // ပထမ အလှည့်တွင် ရလျှင် ဒုတိယ အလှည့် မ လုပ် — "59 ward" သည် ယခင် အပြုအမူ အတိုင်း
+      // (noise ဖယ်လျှင် "59" ဖြစ်သွားသဖြင့် Plot_No 59 က ဦးစားရောက်နိုင်သည် — ထို အပြုအမူ မ ဖြစ်ရ)
+      const l2 = packLayer({
+        setId: 'L2', label: 'L2', kind: 'plot',
+        geojson: {
+          type: 'FeatureCollection',
+          features: [395, 771].map((n, i) => ({
+            type: 'Feature', properties: { Plot_No: n, Ward: '59 Ward' },
+            geometry: { type: 'Polygon', coordinates: box(96.2500 + i * 0.002, 16.8350 + i * 0.001) },
+          })),
+        },
+      });
+      const exact = searchPlotLayers([l2], '59 ward');
+      assert.equal(exact.length, 1);
+      assert.equal(exact[0].field, 'Ward');
+      assert.equal(exact[0].value, '59 Ward');
+      assert.equal(exact[0].count, 2);
+    });
+
+    it('ကိန်း token သည် တန်ဖိုး အတွင်း ပါဝင်ရုံဖြင့် မ ကိုက်ရ — "16,102" သည် 1024 ကို မ ဆွဲယူရ', () => {
+      assert.equal(valueMatchScore('102', '1024'), null);
+      assert.equal(valueMatchScore('102', '102'), 0);
+      assert.equal(valueMatchScore('16', '16 ward'), 0);
+      assert.equal(valueMatchScore('16', '16a ward'), null);
+      assert.equal(leadingKeyOf('16a ward'), '16a');
+      assert.equal(plotGroup('16,1024'), undefined);
+    });
   });
 
   it('တစ်ကွက်တည်း မကိုက်လျှင် — စကားလုံး ၂ လုံး ဖြင့် ဗလာ (AND ဖြစ်သည်)', () => {

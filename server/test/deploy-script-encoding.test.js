@@ -37,6 +37,15 @@ const PY = listByExt('.py');
 const readBytes = (f) => fs.readFileSync(path.join(DEPLOY_DIR, f));
 
 // non-ASCII byte တွေရှိတဲ့ line ကို ဖတ်နိုင်အောင် ကူညီပေးခြင်း
+/** `def <name>(` မှ နောက် top-level `def`/`class`/EOF အထိ — driver ဖိုင်များ၏ function body ကို ဖြတ်ယူရန် */
+const funcBody = (src, name) => {
+  const start = src.indexOf(`def ${name}(`);
+  if (start < 0) return '';
+  const rest = src.slice(start + 1);
+  const next = rest.search(/\ndef |\nclass /);
+  return next < 0 ? rest : rest.slice(0, next);
+};
+
 const offendingLines = (buf) =>
   buf
     .toString('utf8')
@@ -138,14 +147,6 @@ describe('deploy/*.sh + *.py — server သို့ SFTP တင်သည့်�
 // ============================================================
 describe('🛟 restore point / rollback — deploy chain ချိတ်ဆက် မှန်ရမည်', () => {
   const read = (f) => fs.readFileSync(path.join(DEPLOY_DIR, f), 'utf8');
-  /** `def <name>` မှ နောက် top-level `def`/EOF အထိ */
-  const funcBody = (src, name) => {
-    const start = src.indexOf(`def ${name}(`);
-    if (start < 0) return '';
-    const rest = src.slice(start + 1);
-    const next = rest.search(/\ndef |\nclass /);
-    return next < 0 ? rest : rest.slice(0, next);
-  };
 
   it('deploy-zcom.py — update.sh သာမက rollback.sh + deploy-snapshot.sh ပါ တင်ရမည်', () => {
     const src = read('deploy-zcom.py');
@@ -225,5 +226,77 @@ describe('.gitattributes — deploy eol စည်းမျဉ်း ရှိရ
 
   it('deploy/*.bat → text eol=crlf (cmd.exe)', () => {
     assert.match(ga, /deploy\/\*\.bat\s+text\s+eol=crlf/);
+  });
+});
+
+// ============================================================
+//  🙅 ပယ်ဖျက်လျှင် "[FAIL]" မ ပြရ (2026-10-07 bug)
+// ------------------------------------------------------------
+//  ဖြစ်ခဲ့သည် — rollback-zcom.bat ကို run ပြီး 'ROLLBACK' ဟု မ ရိုက်မိဘဲ Enter (သို့)
+//  မြန်မာ keyboard ဖြင့် ရိုက်မိလျှင် driver က exit code **1** ဖြင့် ဆုံးသဖြင့်
+//  .bat က "[FAIL] Rollback failed or aborted" ကို ပြခဲ့သည်။ အမှန်က **ဘာမှ မ လုပ်ခြင်း**
+//  (server ဘက် လုံးဝ မ ထိ — restore point/ကုဒ်/ဒေတာ ယခင် အတိုင်း) ဖြစ်သဖြင့်
+//  အသုံးပြုသူက ကျရှုံးသည်ဟု ထင်ရသည်။ Cancel သည် failure မ ဟုတ်သဖြင့် exit 0
+//  ဖြင့်သာ ဆုံးရမည် + ဘာဖြစ်သည်ကို ရှင်းရမည်။
+// ============================================================
+describe('🙅 rollback cancel — FAIL မ ပြရ · exit 0 · ရိုက်ထားသည့် စာသား ပြရ', () => {
+  const read = (f) => fs.readFileSync(path.join(DEPLOY_DIR, f), 'utf8');
+
+  it('rollback-zcom.py — cancel() သည် exit 0 ဖြစ်ရမည် (failure မ ဟုတ်) + ရှင်းလင်းသည့် စာသား', () => {
+    const src = read('rollback-zcom.py');
+    const body = funcBody(src, 'cancel');
+    assert.ok(body, 'cancel() helper မ တွေ့ပါ — cancel လမ်းကြောင်း အားလုံး ဤတစ်နေရာတည်းမှ ဆုံးသင့်သည်');
+    assert.match(body, /sys\.exit\(0\)/, 'cancel() သည် exit 0 မ ဖြစ်ပါ — .bat က [FAIL] ပြမည်');
+    assert.match(body, /server/, 'cancel() သည် "server ဘက် ဘာမှ မ လုပ်" ကို မ ပြပါ');
+    // ယခင် non-zero cancel လမ်းကြောင်း လုံးဝ မ ကျန်ရ (string exit = code 1)
+    assert.equal(
+      /sys\.exit\(\s*["']\s*→\s*ပယ်ဖျက်လိုက်သည်/.test(src),
+      false,
+      'exit code 1 ဖြင့် ဆုံးသည့် cancel လမ်းကြောင်း ကျန်နေသည် — .bat က [FAIL] ပြမည်'
+    );
+    // cancel လမ်းကြောင်း (restore point ရွေးချယ်မှု · mode ရွေးချယ်မှု · အတည်ပြုမှု) အားလုံး helper ကို ခေါ်ရမည်
+    assert.ok(
+      (src.match(/^\s*cancel\(/gm) || []).length >= 3,
+      'cancel() ကို cancel လမ်းကြောင်း (၃ နေရာ) လုံးတွင် မ ခေါ်ပါ'
+    );
+  });
+
+  it('rollback-zcom.py — ROLLBACK အတည်ပြုချက် case-insensitive + ရိုက်ထားသည့် စာသား ပြရမည်', () => {
+    const src = read('rollback-zcom.py');
+    const body = funcBody(src, 'confirm_rollback');
+    assert.ok(body, 'confirm_rollback() မ တွေ့ပါ');
+    assert.match(body, /\.upper\(\)/, 'confirm_rollback() သည် စာလုံး အကြီး/အသေး သည်းခံမ ပါ');
+    assert.match(src, /confirm_rollback\(ans\)/, 'main() သည် confirm_rollback() ကို မ သုံးပါ (အတိအကျ String နှိုင်းယှဉ်မှု ပြန်ဖြစ်မည်)');
+    assert.match(src, /'\{ans\}'/, 'မ ကိုက်လျှင် ရိုက်ထားသည့် စာသား ကို ပြန်မ ပြပါ (ဘာဖြစ်သည်ကို အသုံးပြုသူ မ သိနိုင်)');
+    // အတည်ပြုရန် စကားလုံး — English keyboard ဖြင့် ရိုက်ရန် လမ်းညွှန် ပါရမည်
+    assert.match(src, /English keyboard/, 'အတည်ပြုရန် လမ်းညွှန် (English keyboard) မ ပါပါ');
+  });
+
+  it('rollback-zcom.bat — cancel ကို "failed or aborted" လို့ မ ပြရ · ပုံမှန် update လမ်း ပြရမည်', () => {
+    const bat = read('rollback-zcom.bat');
+    assert.equal(/failed or aborted/i.test(bat), false,
+      '.bat သည် cancel ကို ကျရှုံးမှု လို့ ဆက်ပြနေသည် — အသုံးပြုသူ လန့်သွားစေခဲ့သည်');
+    assert.match(bat, /did not finish/i, '.bat တွင် ဘာဖြစ်သည်ကို ရှင်းသည့် စာသား ([STOP] …) မ ပါပါ');
+    assert.match(bat, /update-zcom\.bat/, 'rollback-zcom.bat သည် "ပုံမှန် update = update-zcom.bat" ကို မ ပြပါ');
+  });
+
+  it('update-zcom.bat — ပုံမှန် update (ဒေတာ မ ထိ) ဖြစ်ကြောင်း ရှင်းရမည် · [FAIL] မ ပြရ', () => {
+    const bat = read('update-zcom.bat');
+    assert.match(bat, /data is never touched/i,
+      'update-zcom.bat သည် "ဒေတာ မ ထိ" ကို မ ပြပါ (အသုံးပြုသူ စိတ်မ ချမ်းသာဖြစ်နေသည်)');
+    // driver ကိုယ်တိုင် အမှား အတိအကျ (update.sh ဘယ်အဆင့်တွင် ရပ် · commit မ ကိုက်) ကို ပြသဖြင့်
+    // .bat က "Update failed" ဟု ထပ်ဆင့် မ လန့်စေရ (အသုံးပြုသူ ဒေတာ မ ထိကြောင်း ရှင်းစေရ)
+    assert.match(bat, /\[STOP\]/, 'update-zcom.bat တွင် [STOP] (ဘာဖြစ်သည်ကို ရှင်းသည့် စာသား) မ ပါပါ');
+  });
+
+  it('bat ၃ ခုစလုံး — "failed" မ သုံးရ (အသုံးပြုသူ လန့်စေခဲ့သည့် စာသား)', () => {
+    for (const f of ['deploy-zcom.bat', 'update-zcom.bat', 'rollback-zcom.bat']) {
+      const src = read(f);
+      // အသုံးပြုသူ မြင်ရသည့် echo စာသားများသာ — `:failed` လို goto label များ မပါရ (၎င်းသည် ကုဒ် အတွင်းသာ)
+      const echoes = src.split(/\r?\n/).filter((l) => /^\s*echo/i.test(l)).join('\n');
+      assert.equal(/failed/i.test(echoes), false,
+        `${f} ၏ echo စာသားတွင် "failed" ကျန်နေသည် — driver ကိုယ်တိုင် အမှား အသေးစိတ် ပြပြီးသား ဖြစ်သဖြင့် ထပ်ဆင့် လန့်စရာ မ လိုပါ`);
+      assert.match(src, /\[STOP\]/, `${f} တွင် [STOP] (ရပ်သည့် အကြောင်းရင်း ပြသည့် စာသား) မ ပါပါ`);
+    }
   });
 });

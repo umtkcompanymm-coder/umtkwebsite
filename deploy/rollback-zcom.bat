@@ -6,6 +6,7 @@ cd /d "%~dp0.."
 echo ============================================================
 echo    UMTK Real Estate - One-Click Rollback
 echo    (go back to the restore point taken before the last deploy)
+echo    (emergency only - for a normal update use update-zcom.bat)
 echo ============================================================
 echo.
 echo    STEP 1/3 - what should be rolled back?
@@ -72,7 +73,8 @@ echo.
 python deploy\rollback-zcom.py --server "%SERVER%" --mode "%MODE%" %*
 if errorlevel 1 (
   echo.
-  echo  [FAIL] Rollback failed or aborted - screenshot the output above
+  echo  [STOP] Rollback did not finish - see the message printed above
+  echo         if you cancelled, nothing was changed on the server
   echo         server side:  bash /root/rollback.sh --list
 )
 pause

@@ -706,7 +706,7 @@ export default {
   'ရှာဖွေရန် မအောင်မြင်ပါ — အင်တာနက်ကို စစ်ပါ': '搜索失败 —— 请检查网络',
   'နေရာရှာရန်… ဥပမာ မရမ်းကုန်း': '搜索地点… 例如 Mayangone',
   'နေရာရှာရန်': '搜索地点',
-  'မြေပုံ ဒေတာ (အကွက် · ရပ်ကွက်) — 16B 103 ကဲ့သို့ တွဲရှာနိုင်': '地图数据（地块 · 街区）—— 可组合搜索，如 16B 103',
+  'မြေပုံ ဒေတာ (အကွက် · ရပ်ကွက်) — 16B 103 · 16,103 · 16 103 · 16/103 · 16-103 ကဲ့သို့ တွဲရှာနိုင်': '地图数据（地块 · 街区）—— 可组合搜索，如 16B 103 · 16,103 · 16 103 · 16/103 · 16-103',
   'ဤ ရပ်ကွက် ထဲက အကွက်သာ ချဲ့ပြရန်': '仅放大该街区内的地块',
   'နေရာ · လိပ်စာ': '地点 · 地址',
   'အဖြည့် ပုံစံ (QGIS Fill style)': '填充样式（QGIS）',
@@ -1593,4 +1593,18 @@ export default {
   'ငှားရငွေ': '租金收入',
   'စုစုပေါင်း': '合计',
   'အရောင်း/ငှား မှတ်တမ်း မရှိပါ': '暂无买卖／出租记录',
+
+  // 🔀 AI API Keys hub (AdminPanel → ဆက်တင် → 🔑 API Keys) — 2026-10-07 i18n ratchet
+  'AI — Provider အစဉ် (failover)': 'AI — 提供商顺序（故障转移）',
+  'Groq မရ/ကျသွားသောအခါ အလိုအလျောက် ရွှေ့သည်': 'Groq 不可用或额度用尽时自动切换到下一个',
+  'Script Studio · FB/TikTok Script · AI ဖော်ပြချက် · Smart Search · ⚠️ ဒီ network ကနေ မခေါ်နိုင် — Groq/OpenRouter သုံးပါ': 'Script Studio · FB/TikTok 脚本 · AI 描述 · 智能搜索 · ⚠️ 此网络无法调用 — 请使用 Groq/OpenRouter',
+  'Website AI Chatbot · Script Studio · FB/TikTok Script · AI ဖော်ပြချက်': '网站 AI 聊天机器人 · Script Studio · FB/TikTok 脚本 · AI 描述',
+  'Website AI Chatbot နဲ့ Admin AI feature များ — key မရှိသောအဆင့်တိုင်း နောက်တစ်ခုသို့ အလိုအလျောက်ရွှေ့': '网站 AI 聊天机器人与后台 AI 功能 —— 任何缺少密钥的环节都会自动转到下一个提供商',
+  'console.groq.com/keys — အခမဲ့ key · နေ့စဉ် ၁,၀၀၀ ခေါ် · server/.env → GROQ_API_KEY လည်း အလုပ်လုပ်သည် (ဤနေရာက ဦးစားပေး)': 'console.groq.com/keys —— 免费密钥 · 每日 1,000 次 · server/.env → GROQ_API_KEY 也可用（此处优先）',
+  'env AI_PROVIDER_CHAIN မရှိလျှင် ဤတန်ဖိုး သုံးမည်': '未设置 env AI_PROVIDER_CHAIN 时使用此值',
+  'openrouter.ai/keys — card မလို · server/.env → OPENROUTER_API_KEY လည်း အလုပ်လုပ်သည်': 'openrouter.ai/keys —— 无需信用卡 · server/.env → OPENROUTER_API_KEY 也可用',
+  'ဗလာထားလျှင် အပေါ်က default (free) သုံးမည် · စာရင်း — openrouter.ai/models (":free")': '留空则使用上方的默认（免费）模型 · 列表 — openrouter.ai/models (":free")',
+  'အစဉ်': '顺序',
+  'ဗလာထားလျှင် အပေါ်က default သုံးမည် · အခြား model စာရင်း — console.groq.com/docs/models': '留空则使用上方默认值 · 其他模型 — console.groq.com/docs/models',
+  '⚠️ gemini-2.5-flash ကို Google က ပိတ်ပြီးပါပြီ (no longer available) · env GEMINI_MODEL မရှိလျှင် ဤတန်ဖိုး သုံးမည် · ⚠️ မြန်မာ/တရုတ် network ကနေ API ကို မခေါ်နိုင်ပါ': '⚠️ gemini-2.5-flash 已被 Google 停用 · 未设置 env GEMINI_MODEL 时使用此值 · ⚠️ 缅甸/中国网络无法调用该 API',
 };

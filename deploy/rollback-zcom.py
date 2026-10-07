@@ -7,7 +7,8 @@
 #
 #   [1] server ပေါ်က restore point စာရင်း ဆွဲ (index.tsv)
 #   [2] ယူလိုသည့် restore point + mode ရွေး (code သာ | code+database | +uploads)
-#   [3] 'ROLLBACK' ဟု ရိုက်၍ အတည်ပြု
+#   [3] 'ROLLBACK' ဟု ရိုက်၍ အတည်ပြု (မ ရိုက်ဘဲ Enter/အခြား စာသား ရိုက်လျှင် **ဘာမှ မ လုပ်** —
+#       exit 0 · server ဘက် လုံးဝ မ ထိ · .bat က [FAIL] မ ပြ — ၂၀၂၆-၁၀-၀၇ တိုင်ချက်)
 #   [4] bash /root/rollback.sh ... ကို run (server ပေါ် အလိုအလျောက် safety
 #       snapshot ယူပြီး — code ပြန် ↔ DB/uploads ပြန် ↔ build ↔ pm2 ↔ health check)
 #   [5] server commit + site health ပြန်စစ် → ရလဒ် ပြ
@@ -53,6 +54,36 @@ try:
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 except Exception:
     pass
+
+# ============================================================
+#  🙅 အသုံးပြုသူ ကိုယ်တိုင် ပယ်ဖျက်ခြင်း (cancel) — **failure မ ဟုတ်**
+# ------------------------------------------------------------
+#  ဖြစ်ခဲ့သည် (2026-10-07 အသုံးပြုသူ တိုင်ချက်) — 'ROLLBACK' ဟု မ ရိုက်မိဘဲ Enter (သို့)
+#  အခြား စာသား ရိုက်လိုက်လျှင် ဤ script သည် exit code **1** ဖြင့် ဆုံးသဖြင့်
+#  rollback-zcom.bat က "[FAIL] Rollback failed or aborted" ကို ပေါ်စေသည်။
+#  အမှန်က **ဘာမှ မ လုပ်ခြင်း** (server ဘက် လုံးဝ မ ထိ) ဖြစ်သဖြင့် အသုံးပြုသူက
+#  ကျရှုံးသည်ဟု ထင်ရသည်။ ယခု — cancel လမ်းကြောင်း အားလုံး ရှင်းလင်းသည့်
+#  စာသား + **exit 0** ဖြင့် ဆုံးသည် (failure မ ဟုတ်)။
+# ============================================================
+ROLLBACK_WORD = "ROLLBACK"
+
+
+def confirm_rollback(answer):
+    """'ROLLBACK' အတည်ပြုချက် — စာလုံး အကြီး/အသေး + ပိုလျှံ ကွက်လပ် သည်းခံသည်။
+
+    (မြန်မာ keyboard ဖြင့် ရိုက်မိလျှင် မ ကိုက်နိုင် — main() က ရိုက်ထားသည့်
+    စာသားကို ပြန်ပြ၍ English keyboard ဖြင့် ရိုက်ရန် လမ်းညွှန်ပေးသည်)
+    """
+    return str(answer or "").strip().upper() == ROLLBACK_WORD
+
+
+def cancel(reason=""):
+    """အသုံးပြုသူ ကိုယ်တိုင် ပယ်ဖျက်ခြင်း — ရှင်းလင်းစွာ ပြပြီး **exit 0** ဖြင့် ဆုံးသည်
+    (failure မ ဟုတ်သဖြင့် .bat က [FAIL] မ ပေါ်ရ — server ဘက် ဘာမှ မ ထိပါ)။"""
+    if reason:
+        print(f"\n  {reason}")
+    print("  → ပယ်ဖျက်လိုက်သည် — server ဘက် ဘာမှ မ လုပ်ပါ (restore point/ကုဒ်/ဒေတာ ယခင် အတိုင်း)")
+    sys.exit(0)
 
 
 def ensure_paramiko():
@@ -447,6 +478,8 @@ def main():
                 except Exception as e:
                     print(f"  [WARN] snapshot စမ်းသပ်မှု ဆက်သွယ်ချင်း ကျရှုံး: {e}")
         if not points:
+            print("\n  ⚠️  ပြန်တင်ရန် restore point လုံးဝ မ ရှိသဖြင့် ဆက်လုပ်၍ မ ရပါ —")
+            print("      အထက်က အကြောင်းရင်း/လမ်းညွှန် ကို ဖတ်ပါ (server ဘက် ဘာမှ မ ပြောင်း)")
             sys.exit(1)
 
     show_points(points, cur)
@@ -469,7 +502,7 @@ def main():
             try:
                 ans = input(f"  မည်သည့် restore point သို့ ပြန်တင်မလဲ? [{rec_index}]: ").strip()
             except (EOFError, KeyboardInterrupt):
-                sys.exit("  → ပယ်ဖျက်လိုက်သည်")
+                cancel()
             if not ans:
                 ans = str(rec_index)
             if ans.isdigit() and 1 <= int(ans) <= len(points):
@@ -499,7 +532,7 @@ def main():
         try:
             ans = input("  ရွေး [1]: ").strip() or "1"
         except (EOFError, KeyboardInterrupt):
-            sys.exit("  → ပယ်ဖျက်လိုက်သည်")
+            cancel()
         mode = {"1": "code", "2": "code+db", "3": "code+db+uploads"}.get(ans, "code")
     if mode is None:
         mode = "code"
@@ -525,11 +558,14 @@ def main():
         if not sys.stdin.isatty():
             sys.exit("  [FAIL] non-interactive — --yes ဖြင့် run ပါ")
         try:
-            ans = input("\n  ဆက်လုပ်ရန် 'ROLLBACK' ဟု ရိုက်ပါ (ပယ်ဖျက်ရန် Enter): ").strip()
+            ans = input(f"\n  ဆက်လုပ်ရန် {ROLLBACK_WORD} ဟု ရိုက်ပါ (English keyboard · အကြီး/အသေး ရ) — ပယ်ဖျက်ရန် Enter: ").strip()
         except (EOFError, KeyboardInterrupt):
-            sys.exit("  → ပယ်ဖျက်လိုက်သည်")
-        if ans != "ROLLBACK":
-            sys.exit("  → ပယ်ဖျက်လိုက်သည်")
+            cancel()
+        if not confirm_rollback(ans):
+            cancel(
+                f"⚠️  '{ans}' ဟု ရိုက်ထားသည် — {ROLLBACK_WORD} နှင့် မ ကိုက်သဖြင့် မ လုပ်ပါ"
+                " (English keyboard ဖြင့် ရိုက်ရန်)"
+            )
 
     # ---------- [3] rollback run ----------
     print(f"\n[3/5] rollback run — bash /root/rollback.sh --id {target['id']}{remote_flags} --yes")

@@ -42,7 +42,8 @@ exit /b 1
 
 :failed
 echo.
-echo  [FAIL] Update failed - screenshot the output above
+echo  [STOP] Deploy did not finish - see the message printed above
+echo         (a deploy never touches your data - code only)
 echo         include the temp work folder path and send it to the developer
 pause
 exit /b 1

@@ -147,6 +147,71 @@ describe('🗺 MapSearchBox — ရှာဖွေရေး (Overpass mirror fal
     expect(document.querySelector('.map-search-results')).toBeNull(); // dropdown ပိတ်
   }, 10000);
 
+  // ============================================================
+  //  🔎 "16,102" — ရပ်ကွက် + အကွက် **ကော်မာ/space** ဖြင့် တွဲရှာခြင်း (၂၀၂၆-၁၀-၀၇ တောင်းဆိုချက်)
+  //   · အသုံးပြုသူ ရိုက်သည့် အတိုင်း server သို့ ပို့သည် (ကော်မာ → အကွက်လပ် ပြောင်းခြင်းက server ၏ တာဝန်)
+  //   · ရလဒ် ခေါင်းစီးတွင် သုံးမျိုးလုံး ("16B 103" · "16,103" · "16 103") ဖြင့် ရှာနိုင်ကြောင်း ကြိုပြရမည်
+  // ============================================================
+  it('🔎 "16,102" — ကော်မာအတိုင်း server သို့ ပို့သည် · 16 Ward ထဲက 102 ကို ပြသည်', async () => {
+    const urls = [];
+    const narrowed = { ...plotHit, value: '102', count: 1, ringWards: ['16 Ward'] };
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      const u = String(url);
+      urls.push(u);
+      if (u.startsWith('/plots/search')) return { ok: true, json: async () => ({ results: [narrowed] }) };
+      if (u.includes('overpass')) return { ok: true, json: async () => ({ elements: [] }) };
+      return { ok: true, json: async () => ([]) };
+    }));
+
+    renderBox();
+    type('16,102');
+
+    await waitFor(() => {
+      expect(document.querySelectorAll('.map-search-item').length).toBeGreaterThan(0);
+    }, { timeout: 4000 });
+
+    // ရိုက်ထားသည့် အတိုင်း (ကော်မာ ပါ) server သို့ ရောက်သည် — normalize ကို server က လုပ်သည်
+    expect(urls.some((u) => u.startsWith('/plots/search?q=16%2C102'))).toBe(true);
+    // ရလဒ် — 102 (Plot_No · NorthDagon_1) နှင့် သတိပေးချက် မလာ
+    const item = document.querySelector('.map-search-item');
+    expect(item.querySelector('.msi-main').textContent).toBe('102');
+    expect(item.querySelector('.msi-sub').textContent).toContain('DagonSeikkan_0');
+    expect(document.querySelector('.map-search-msg')).toBeNull();
+    // ခေါင်းစီး — ကော်မာ/space များဖြင့်ပါ ရှာနိုင်ကြောင်း ကြိုပြထားသည်
+    const head = document.querySelector('.map-search-head')?.textContent || '';
+    expect(head).toContain('16,103');
+    expect(head).toContain('16 103');
+    expect(head).toContain('16/103');
+    expect(head).toContain('16-103');
+  }, 10000);
+
+  // 🆕 ရှာနည်း အသစ် (၂၀၂၆-၁၀-၀၇) — ကော်မာ တစ်မျိုးတည်း မဟုတ်တော့
+  // `/` `-` `:` `;` `_` `|` `၊` `။` အားလုံး ရပ်ကွက် + အကွက် တွဲရှာမှု အဖြစ် server က ဖတ်သည်
+  // (client က ရိုက်သည့် အတိုင်း ပို့သည် — normalize ကို server က လုပ်သည်)
+  it('🔎 “16/102” ကဲ့သို့ အခြား အမှတ်အသား ဖြင့် ရိုက်လည် ရလဒ် ရသည် (တိမ်းတူ ပို့)', async () => {
+    const urls = [];
+    const narrowed = { ...plotHit, value: '102', count: 1, ringWards: ['16 Ward'] };
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      const u = String(url);
+      urls.push(u);
+      if (u.startsWith('/plots/search')) return { ok: true, json: async () => ({ results: [narrowed] }) };
+      if (u.includes('overpass')) return { ok: true, json: async () => ({ elements: [] }) };
+      return { ok: true, json: async () => ([]) };
+    }));
+
+    renderBox();
+    type('16/102');
+
+    await waitFor(() => {
+      expect(document.querySelectorAll('.map-search-item').length).toBeGreaterThan(0);
+    }, { timeout: 4000 });
+
+    // ရိုက်ထားသည့် အတိုင်း server သို့ ရောက်သည် (normalize ကို server က လုပ်သည်)
+    expect(urls.some((u) => u.startsWith('/plots/search?q=16%2F102'))).toBe(true);
+    expect(document.querySelector('.map-search-item .msi-main').textContent).toBe('102');
+    expect(document.querySelector('.map-search-msg')).toBeNull();
+  }, 10000);
+
   it('Overpass မခေါ်ရ — ဂဏန်းမဟုတ်သော input တွင် overpass host မပါ', async () => {
     const urls = [];
     vi.stubGlobal('fetch', vi.fn(async (url) => {

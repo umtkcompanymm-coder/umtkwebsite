@@ -54,6 +54,88 @@ export function normalizeSearchText(v) {
 }
 
 /**
+ * 🔎 **query** ထဲက တွဲရန် အမှတ်အသား — **မည်သည့်** အမှတ်အသား ဖြစ်ပါစေ အကွက်လပ် သို့ ပြောင်းသည်
+ * (၂၀၂၆-၁၀-၀၇ အသုံးပြုသူ တောင်းဆိုချက် — “မည်သည့်နည်းနဲ့ Space ပါပါ ပြစေချင်”)။
+ *
+ *   ကော်မာ    `,` `，` `、` `。` `၊` `။`
+ *   အခြား    `/` `／` `-` `–` `—` `_` `|` `\` `;` `；` `:` `：` `~`
+ *   (space · tab များကို `normalizeSearchText` က ဆက်လက် စုသည်)
+ *
+ * ဥပမာ — `16,102` · `16/102` · `16-102` · `16:102` · `16 ; 102` · `၁၆။၁၀၂`
+ * အားလုံး `16 102` ဖြစ်သွားသဖြင့် **ရပ်ကွက် + အကွက်** တွဲရှာမှု တစ်မျိုးတည်း ဖြစ်သည်။
+ *
+ * ⚠️ ဤသည် **query အတွက်သာ** — တန်ဖိုး (property value) များထဲက ကော်မာ/အမှတ်အသားများကို မထိ
+ * (ဥပမာ "1,234" ဆိုသည့် တန်ဖိုးကို အတိအကျ ရှာနိုင်ရမည် — တိတိကျကျ မ ကိုက်လျှင်
+ *  အောက်တွင် ရှင်းထားသည့် အနုညာတ fallback (`includes`) က ဖမ်းဆဲ ဖြစ်သည်)။
+ */
+export const QUERY_SEP_RE = /[,，、。;；:：\/／\\|_~\-–—၊။]+/g;
+
+/**
+ * 🔎 ရှာဖွေရန် query ကို normalize — `"16,102"` · `"16 , 102"` · `"16၊102"` · `"16 102"`
+ * အားလုံး `"16 102"` ဖြစ်သွားသဖြင့် **ရပ်ကွက် + အကွက် နံပါတ်** တွဲရှာမှု တစ်မျိုးတည်း ဖြစ်သည်။
+ * @param {unknown} q အသုံးပြုသူ ရိုက်သည့် စာသား
+ * @returns {string} normalize ပြီး query (ဗလာ လျှင် '')
+ */
+export function normalizeQuery(q) {
+  return normalizeSearchText(String(q ?? '').replace(QUERY_SEP_RE, ' '));
+}
+
+/**
+ * 🗣 ရှာဖွေမှုတွင် **အဓိပ္ပာယ် မပါသည့်** စကားလုံးများ — ရပ်ကွက် · အကွက် · `ward` · `plot` …။
+ * အသုံးပြုသူ သည် “ရပ်ကွက် ၁၆ အကွက် ၁၀၂” ကဲ့သို့ ကော်လံ အမည်ပါ ရိုက်တတ်သည် — ထို စကားလုံး
+ * များကို တန်ဖိုး ထဲတွင် ရှာ၍ မ ရသဖြင့် ရလဒ် လုံးဝ မပေါ်ခြင်း ဖြစ်သည်။
+ * (ဤ စာရင်းကို **ရလဒ် မရလျှင်** ဒုတိယ အလှည့်တွင်သာ သုံးသည် — ယခင် အပြုအမူ မ ပျောက်စေရ)
+ */
+export const SEARCH_NOISE_TOKENS = new Set([
+  'ရပ်ကွက်', 'အကွက်', 'ကွက်', 'အမှတ်', 'နံပါတ်', 'ဇုန်', 'ဘလောက်',
+  'ward', 'wards', 'plot', 'plots', 'lot', 'no', 'block', 'zone', 'quarter',
+]);
+
+/**
+ * အဓိပ္ပာယ် မပါသည့် စကားလုံးများကို ဖယ်သည် — `["ရပ်ကွက်","16","အကွက်","102"]` → `["16","102"]`။
+ * အားလုံး ဖယ်သွားလျှင် `[]` ပြန်သဖြင့် caller က fallback မ လုပ်ရ (ဗလာ query ဖြစ်မသွားစေရ)။
+ * @param {string[]} tokens normalize ပြီး query ၏ token များ
+ * @returns {string[]}
+ */
+export const stripNoiseTokens = (tokens) => (Array.isArray(tokens)
+  ? tokens.filter((tk) => tk && !SEARCH_NOISE_TOKENS.has(tk))
+  : []);
+
+/** အကွက်/ရပ်ကွက် key ပုံစံ — `16` · `16A` · `102` (ကိန်းမှ စ၍ အက္ခရာ တစ်လုံး ဖြစ်နိုင်) */
+const KEY_TOKEN_RE = /^[0-9]+[a-z]?$/;
+
+/**
+ * တန်ဖိုး တစ်ခု၏ **ထိပ်စွန်း key** — `"16a ward"` → `"16a"` · `"102"` → `"102"` · `"ward 16"` → null။
+ * ရပ်ကွက် အမည်များတွင် ကိန်းနှင့် အက္ခရာ ကပ်နေသဖြင့် ("16A" · "16B") `includes()` ဖြင့်
+ * ရှာလျှင် `16` သည် `16A`/`16B` ကိုပါ မိသွားသည် — ထို မိလွယ်မှုကို ဖြေရန် key ဖြင့် တိုက်စစ်သည်။
+ * @param {string} norm normalize ပြီး တန်ဖိုး
+ */
+export const leadingKeyOf = (norm) => {
+  const m = /^([0-9]+[a-z]?)(?![0-9a-z])/.exec(String(norm || ''));
+  return m ? m[1] : null;
+};
+
+/**
+ * token တစ်လုံး ↔ တန်ဖိုး တစ်ခု ကိုက်မှု အဆင့် (နည်း = ပိုတိကျ)။
+ *   0 = အတိအကျ (`"102"` ← `102` · ရပ်ကွက် key `"16 ward"` ← `16` · `"16a ward"` ← `16a`)
+ *   1 = စကားလုံး အစ (နောက်တွင် ကိန်း/အက္ခရာ မကပ် — `"16 ward"` ← `16`)
+ *   2 = ပါဝင်သည် (ကိန်းမှ မ စသည့် စာသား — `"plot 16"` ← `16`)
+ *   null = မ ကိုက်
+ * ⚠️ ကိန်း token (`102`) သည် ကိန်းနှင့် စသည့် တန်ဖိုး (`1024`) ထဲတွင် **ပါဝင်ရုံဖြင့်** မ ကိုက်စေရ —
+ * ထို့ကြောင့် **တွဲရှာမှု** တွင် "16,102" သည် 1024 ကို မ ဆွဲယူတော့ပါ (တစ်လုံးတည်း "102" ရှာမှုတွင်မူ
+ * ယခင် အတိုင်း ပါဝင်မှု ခွင့်ပြုသည် — အသုံးပြုသူ ည့်သည့် ရလဒ် မ ပျောက်စေရ)။
+ */
+export function valueMatchScore(tk, norm) {
+  const v = String(norm || '');
+  if (v === tk) return 0;
+  if (!KEY_TOKEN_RE.test(tk)) return v.includes(tk) ? 2 : null;
+  if (leadingKeyOf(v) === tk) return 0;
+  if (v.startsWith(tk) && !/[0-9a-z]/.test(v.charAt(tk.length))) return 1;
+  if (!/^[0-9]/.test(v) && v.includes(tk)) return 2;
+  return null;
+}
+
+/**
  * ring ([lng,lat] အစု) ၏ bbox — `[minLat, minLng, maxLat, maxLng]` (client ကို တိုက်ရိုက် ပို့သည့် ပုံစံ)
  * @param {Array<[number,number]>} ring
  */
@@ -194,59 +276,109 @@ export function attachAreas(layers) {
  * @param {{ limit?: number }} [opts]
  */
 export function searchPlotLayers(layers, q, { limit = 8 } = {}) {
-  const nq = normalizeSearchText(q);
-  if (!nq || !Array.isArray(layers)) return [];
-  // 🏘 စကားလုံး ၂ လုံး နှင့် အထက် ("16b 103" · "59 ward 5") — token တိုင်း **တစ်ကွက် တည်း**
-  // ၏ တန်ဖိုး တစ်ခုခုထဲ ပါရမည် (ကော်လံ မတူလည်း ရ — ရပ်ကွက် + အကွက်နံပါတ် တွဲရှာရန်)
-  const tokens = nq.split(' ').filter(Boolean);
-  const multi = tokens.length > 1;
-  const groups = new Map();
-  for (const layer of layers) {
-    if (!layer || !Array.isArray(layer.items)) continue;
-    for (const it of layer.items) {
-      if (multi && !tokens.every((tk) => it.search.some(([, , v]) => v.includes(tk)))) continue;
-      for (const [field, value, norm] of it.search) {
-        if (!norm.includes(nq) && !tokens.some((tk) => norm.includes(tk))) continue;
-        // key — တူညီသည့် layer + ကော်လံ + တန်ဖိုး ကို တစ်အုပ်စု တည်း စု
-        const key = `${layer.setId}\u0000${field}\u0000${norm}`;
-        let g = groups.get(key);
-        if (!g) {
-          g = {
-            kind: 'plot',
-            setId: layer.setId,
-            setLabel: layer.label,
-            setKind: layer.kind,
-            field,
-            value,
-            norm,
-            count: 0,
-            bbox: null,
-            rings: [],
-            ringWards: [],
-            minZoom: layer.minZoom,
-            maxZoom: layer.maxZoom,
-            fill: layer.fill,
-            selectColor: layer.selectColor,
-          };
-          groups.set(key, g);
-        }
-        g.count += 1;
-        g.bbox = unionBBox(g.bbox, it.bbox);
-        // rings နှင့် ringWards သည် index အလိုက် တွဲနေရမည် (client က ရပ်ကွက် အလိုက် ခွဲရန်)
-        if (g.rings.length < MAX_RESULT_RINGS) {
-          g.rings.push(it.ring);
-          g.ringWards.push(it.area || null);
+  // 🔎 အမှတ်အသား/ကော်မာ အားလုံး = အကွက်လပ် ("16,102" · "16/102" · "16-102" · "16 102" တူညီစွာ)
+  const nq0 = normalizeQuery(q);
+  if (!nq0 || !Array.isArray(layers)) return [];
+
+  /**
+   * query တစ်မျိုးအတွက် အုပ်စု (groups) များ စု၍ အဆင့်သတ်မှတ်ပြီး ပြန်သည်။
+   * ခွဲထားသည့် အကြောင်း — query မျိုးစုံ (မူရင်း · အဓိပ္ပာယ်မပါ စကားလုံး ဖယ်ပြီး) ကို
+   * တူညီသည့် ယုတ္တိဖြင့် စမ်းနိုင်ရန် (၂၀၂၆-၁၀-၀၇ ရှာနည်း အသစ်)။
+   * @param {string} nq normalize ပြီး query (token များကို space ဖြင့် ခွဲထားသည်)
+   */
+  const collect = (nq) => {
+    // 🏘 စကားလုံး ၂ လုံး နှင့် အထက် ("16b 103" · "16,103" · "59 ward 5") — token တိုင်း **တစ်ကွက် တည်း**
+    // ၏ တန်ဖိုး တစ်ခုခုထဲ ပါရမည် (ကော်လံ မတူလည်း ရ — ရပ်ကွက် + အကွက်နံပါတ် တွဲရှာရန်)
+    const tokens = nq.split(' ').filter(Boolean);
+    const multi = tokens.length > 1;
+    /** တန်ဖိုး တစ်ခုစီ ↔ token အားလုံး — အကောင်းဆုံး (အနည်းဆုံး) အဆင့် */
+    const scoreOf = (norm) => {
+      let best = null;
+      for (const tk of tokens) {
+        const s = multi ? valueMatchScore(tk, norm) : (norm.includes(tk) ? 2 : null);
+        if (s === null) continue;
+        if (best === null || s < best) best = s;
+      }
+      return best;
+    };
+    // 🔎 တွဲရှာမှု (token ၂ လုံး+) — **တိကျသည့် ကိုက်မှု** ရှိသည့် အကွက်များသာ ဦးစား တွက်သည်
+    //    ("16,102" သည် 16A/16B Ward ထဲက 102 ကို မ ဆွဲယူတော့ဘဲ 16 Ward ထဲက 102 ကိုသာ ရသည်)။
+    //    တိကျသည့် ကိုက်မှု တစ်ခုမှ မ ရှိလျှင် ယခင် အတိုင်း ပါဝင်မှု (includes) သို့ ဆင်း —
+    //    အသုံးပြုသူ ရရှိမည့် ရလဒ် လုံးဝ မပျောက်စေရ (ရပ်ကွက် layer မရှိသည့် export များ အပါ)။
+    const matchStrict = (it) => tokens.every((tk) => it.search.some(([, , v]) => valueMatchScore(tk, v) !== null));
+    const matchLoose = (it) => tokens.every((tk) => it.search.some(([, , v]) => v.includes(tk)));
+    const hasStrict = multi && layers.some((l) => l && Array.isArray(l.items) && l.items.some(matchStrict));
+    const groups = new Map();
+    for (const layer of layers) {
+      if (!layer || !Array.isArray(layer.items)) continue;
+      for (const it of layer.items) {
+        if (multi && !(hasStrict ? matchStrict(it) : matchLoose(it))) continue;
+        for (const [field, value, norm] of it.search) {
+          const tokScore = scoreOf(norm);
+          if (tokScore === null && !norm.includes(nq)) continue;
+          // key — တူညီသည့် layer + ကော်လံ + တန်ဖိုး ကို တစ်အုပ်စု တည်း စု
+          const key = `${layer.setId}\u0000${field}\u0000${norm}`;
+          let g = groups.get(key);
+          if (!g) {
+            g = {
+              kind: 'plot',
+              setId: layer.setId,
+              setLabel: layer.label,
+              setKind: layer.kind,
+              field,
+              value,
+              norm,
+              count: 0,
+              bbox: null,
+              rings: [],
+              ringWards: [],
+              minZoom: layer.minZoom,
+              maxZoom: layer.maxZoom,
+              fill: layer.fill,
+              selectColor: layer.selectColor,
+            };
+            g.best = tokScore;
+            groups.set(key, g);
+          }
+          if (tokScore !== null && (g.best === null || tokScore < g.best)) g.best = tokScore;
+          g.count += 1;
+          g.bbox = unionBBox(g.bbox, it.bbox);
+          // rings နှင့် ringWards သည် index အလိုက် တွဲနေရမည် (client က ရပ်ကွက် အလိုက် ခွဲရန်)
+          if (g.rings.length < MAX_RESULT_RINGS) {
+            g.rings.push(it.ring);
+            g.ringWards.push(it.area || null);
+          }
         }
       }
     }
+    // အဆင့် ① (ယခင် အတိုင်း) — query အပြည့်နှင့် အတိအကျ တူ > query ဖြင့် စ > ပါဝင်
+    const rank = (g) => (g.norm === nq ? 0 : g.norm.startsWith(nq) ? 1 : 2);
+    // အဆင့် ② (အသစ်) — အဆင့် ① တူလျှင် **token နှင့် ပိုတိကျစွာ ကိုက်သည့်** အုပ်စု ဦးစား
+    //   ("16,102" တွင် Plot_No = "102" နှင့် ရပ်ကွက် "16 Ward" နှစ်ခုလုံး အတိအကျ ကိုက် (0) ဖြစ်သဖြင့်
+    //    ထို အဆင့်တွင် တူ — ထို့နောက် တန်ဖိုး တို/ရှည် (value length) က ဆုံးဖြတ်သဖြင့် **အကွက် အုပ်စု**
+    //    "102" က ရပ်ကွက် အုပ်စု "16 Ward" အပေါ် ရောက်သည် — အသုံးပြုသူ လိုချင်သည်လည်း အကွက်)
+    //   ⚠️ ဤသည် အဆင့် ① ကို မ ကျော်လွန်ရ — "59 ward" ရှာလျှင် တန်ဖိုးတစ်ခုလုံး တူသည့်
+    //   Ward အုပ်စု (count ကြီး) သည် Plot_No = "59" (အတိအကျ ကိုက်သော်လည်း query ၏ တစ်စိတ်တစ်ပိုင်းသာ)
+    //   ထက် ဦးစားဆဲ ဖြစ်ရမည် (၂၀၂၆-၁၀-၀၇ မတိုင်မီ အပြုအမူ မ ပျောက်စေရ)။
+    return [...groups.values()].sort(
+      (a, b) => rank(a) - rank(b)
+        || (a.best ?? 2) - (b.best ?? 2)
+        || a.value.length - b.value.length
+        || b.count - a.count
+        || String(a.setId).localeCompare(String(b.setId)),
+    );
+  };
+
+  let sorted = collect(nq0);
+  // 🗣 ရှာနည်း ② — ရလဒ် လုံးဝ မ ရလျှင် **အဓိပ္ပာယ် မပါသည့် စကားလုံး** ("ရပ်ကွက်" · "အကွက်" ·
+  //   `ward` · `plot` · `no`) ကို ဖယ်၍ ပြန်စမ်းသည် — "ရပ်ကွက် ၁၆ အကွက် ၁၀၂" ကဲ့သို့
+  //   ကော်လံ အမည်ပါ ရိုက်တတ်သူများအတွက် (၂၀၂၆-၁၀-၀၇)။
+  //   ⚠️ ဒုတိယ အလှည့်တွင်သာ — ပထမ အလှည့် ရလဒ် ရှိလျှင် ယခင် အပြုအမူ လုံးဝ မ ပြောင်း။
+  if (!sorted.length) {
+    const all = nq0.split(' ').filter(Boolean);
+    const kept = stripNoiseTokens(all);
+    if (kept.length && kept.length < all.length) sorted = collect(kept.join(' '));
   }
-  const rank = (g) => (g.norm === nq ? 0 : g.norm.startsWith(nq) ? 1 : 2);
-  const sorted = [...groups.values()].sort(
-    (a, b) => rank(a) - rank(b)
-      || a.value.length - b.value.length
-      || b.count - a.count
-      || String(a.setId).localeCompare(String(b.setId)),
-  );
   return sorted.slice(0, Math.max(1, limit)).map((g) => ({
     kind: 'plot',
     setId: g.setId,

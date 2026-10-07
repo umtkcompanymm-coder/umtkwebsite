@@ -515,8 +515,9 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
           {error && <div className="map-search-msg">{error}</div>}
           {!error && !loading && results && results.length === 0 && !local.length && <div className="map-search-msg">{t('ရှာမတွေ့ပါ')}</div>}
           {/* 🗺 မြေပုံ ကိုယ်တိုင်၏ ဒေတာ (QGIS layer) — OSM ရလဒ် အပေါ်တွင် သီးခြား စု */}
-          {/* ခေါင်းစီး — ရပ်ကွက် + အကွက်နံပါတ် တွဲ၍ ရှာနိုင်ကြောင်း ကြိုပြ ("16B 103") */}
-          {local.length > 0 && <div className="map-search-head">{t('မြေပုံ ဒေတာ (အကွက် · ရပ်ကွက်) — 16B 103 ကဲ့သို့ တွဲရှာနိုင်')}</div>}
+          {/* ခေါင်းစီး — ရပ်ကွက် + အကွက်နံပါတ် တွဲ၍ ရှာနိုင်ကြောင်း ကြိုပြ ("16B 103" · "16,103" · "16 103"
+              ငါးမျိုးလုံး တူညီစွာ အလုပ်လုပ်သည် — ကော်မာ/မြန်မာကော်မာ/`/`/`-`/space ရော ရ) */}
+          {local.length > 0 && <div className="map-search-head">{t('မြေပုံ ဒေတာ (အကွက် · ရပ်ကွက်) — 16B 103 · 16,103 · 16 103 · 16/103 · 16-103 ကဲ့သို့ တွဲရှာနိုင်')}</div>}
           {local.map((r, i) => {
             // 🏘 ရပ်ကွက် မတူ ၂ ခု အထက် ပါသည့် ရလဒ် ("103" ကဲ့သို့) — ရပ်ကွက် အလိုက်
             // chip များ ထည့်၍ တိုက်ရိုက် ရွေးနိုင်စေရ (၂၀၂၆-၁၀-၀၇)

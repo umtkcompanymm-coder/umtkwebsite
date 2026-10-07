@@ -2867,7 +2867,7 @@ const EN = {
   'ရှာဖွေရန် မအောင်မြင်ပါ — အင်တာနက်ကို စစ်ပါ': 'Search failed — check your internet connection',
   'နေရာရှာရန်… ဥပမာ မရမ်းကုန်း': 'Search a place… e.g. Mayangone',
   'နေရာရှာရန်': 'Search a place',
-  'မြေပုံ ဒေတာ (အကွက် · ရပ်ကွက်) — 16B 103 ကဲ့သို့ တွဲရှာနိုင်': 'Map data (plots · wards) — combine like 16B 103',
+  'မြေပုံ ဒေတာ (အကွက် · ရပ်ကွက်) — 16B 103 · 16,103 · 16 103 · 16/103 · 16-103 ကဲ့သို့ တွဲရှာနိုင်': 'Map data (plots · wards) — combine like 16B 103 · 16,103 · 16 103 · 16/103 · 16-103',
   'ဤ ရပ်ကွက် ထဲက အကွက်သာ ချဲ့ပြရန်': 'Zoom to the plot in this ward only',
   'နေရာ · လိပ်စာ': 'Places · addresses',
   'အဖြည့် ပုံစံ (QGIS Fill style)': 'Fill style (QGIS)',
@@ -3556,5 +3556,19 @@ const EN = {
   'ယခင်လနှင့် ပြောင်းလဲမှု': 'Change vs previous month',
   'မှတ်တမ်းမရှိသော လများကို ၀ ဖြင့် ပြထားပါသည်': 'Months with no records are shown as 0',
   'မှတ်တမ်း': 'Records',
+
+  // 🔀 AI API Keys hub (AdminPanel → ဆက်တင် → 🔑 API Keys) — 2026-10-07 i18n ratchet
+  'AI — Provider အစဉ် (failover)': 'AI — Provider order (failover)',
+  'Groq မရ/ကျသွားသောအခါ အလိုအလျောက် ရွှေ့သည်': 'Falls back automatically when Groq is unavailable or over quota',
+  'Script Studio · FB/TikTok Script · AI ဖော်ပြချက် · Smart Search · ⚠️ ဒီ network ကနေ မခေါ်နိုင် — Groq/OpenRouter သုံးပါ': 'Script Studio · FB/TikTok Script · AI description · Smart Search · ⚠️ cannot be called from this network — use Groq/OpenRouter',
+  'Website AI Chatbot · Script Studio · FB/TikTok Script · AI ဖော်ပြချက်': 'Website AI Chatbot · Script Studio · FB/TikTok Script · AI description',
+  'Website AI Chatbot နဲ့ Admin AI feature များ — key မရှိသောအဆင့်တိုင်း နောက်တစ်ခုသို့ အလိုအလျောက်ရွှေ့': 'Website AI Chatbot and Admin AI features — any step without a key falls through to the next provider',
+  'console.groq.com/keys — အခမဲ့ key · နေ့စဉ် ၁,၀၀၀ ခေါ် · server/.env → GROQ_API_KEY လည်း အလုပ်လုပ်သည် (ဤနေရာက ဦးစားပေး)': 'console.groq.com/keys — free key · 1,000 calls/day · server/.env → GROQ_API_KEY also works (this setting takes priority)',
+  'env AI_PROVIDER_CHAIN မရှိလျှင် ဤတန်ဖိုး သုံးမည်': 'Used when env AI_PROVIDER_CHAIN is not set',
+  'openrouter.ai/keys — card မလို · server/.env → OPENROUTER_API_KEY လည်း အလုပ်လုပ်သည်': 'openrouter.ai/keys — no card needed · server/.env → OPENROUTER_API_KEY also works',
+  'ဗလာထားလျှင် အပေါ်က default (free) သုံးမည် · စာရင်း — openrouter.ai/models (":free")': 'Leave empty to use the default (free) model above · list — openrouter.ai/models (":free")',
+  'အစဉ်': 'Order',
+  'ဗလာထားလျှင် အပေါ်က default သုံးမည် · အခြား model စာရင်း — console.groq.com/docs/models': 'Leave empty to use the default above · other models — console.groq.com/docs/models',
+  '⚠️ gemini-2.5-flash ကို Google က ပိတ်ပြီးပါပြီ (no longer available) · env GEMINI_MODEL မရှိလျှင် ဤတန်ဖိုး သုံးမည် · ⚠️ မြန်မာ/တရုတ် network ကနေ API ကို မခေါ်နိုင်ပါ': '⚠️ gemini-2.5-flash has been retired by Google (no longer available) · used when env GEMINI_MODEL is not set · ⚠️ the API cannot be called from Myanmar/China networks',
 };
 export default EN;
