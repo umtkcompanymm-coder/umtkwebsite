@@ -548,7 +548,7 @@ function SalesStatFormModal({ open, onClose, editing, locs, onSaved }) {
           </div>
           <div className="hint">
             {form.currency === 'MMK'
-              ? 'သိန်း 1500 ထည့်လျှင် ကျပ် 150,000,000 အဖြစ် သိမ်းသည် — ပြသရာတွင် ရွေးထားသော ယူနစ် (သိန်း/သန်း/ကုဋေ) အတိုင်း ပြ ပါမည်'
+              ? 'သိန်း 1500 ထည့်လျှင် ကျပ် 150,000,000 အဖြစ် သိမ်းသည် — ပြသရာတွင် ရွေးထားသော ယူနစ် (ကျပ်/သိန်း) အတိုင်း ပြ ပါမည်'
               : `တန်ဖိုးကို ${form.currency} ဖြင့် တိုက်ရိုက် ရိုက်ပါ`}
             {form.amount && form.amount !== '' && (
               <span> — သိမ်းတန်ဖိုး: <b>{fmtMoney(toStoredAmount(form.amount, form.currency, form.currency === 'MMK' ? form.amount_unit : 'kyat'), form.currency)}</b></span>

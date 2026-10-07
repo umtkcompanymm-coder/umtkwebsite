@@ -114,7 +114,7 @@ Format: **Critical/High** findings get the full 12-field block; Medium/Low are c
 - **Problem:** `router.use(authUnlessSigned)` skips `requireAuth` whenever `req.query.sig` is **present**, not when it is **valid**. Today this is not exploitable — the download handler verifies the HMAC and every other route carries `requirePerm` (which 401s without a user) — but the pattern is fragile: any future route added under `media.js` without an inline guard would silently become reachable with `?sig=x`.
 - **Impact:** latent; a one-line future mistake turns into unauthenticated media access.
 - **Fix:** narrow the bypass to the exact route (`GET /document/:table/:id`) and keep `requireAuth` for everything else; or make `authUnlessSigned` verify the signature before skipping.
-- **Confidence:** High · **Status:** Confirmed (design risk, not currently exploitable).
+- **Confidence:** High · **Status:** Confirmed (design risk, not currently exploitable) — **fixed 2026-09-29, uncommitted working tree (see Fix log)**.
 
 ### M-3 — Unsubscribe is a GET with a token in the URL (Medium)
 
@@ -122,7 +122,7 @@ Format: **Critical/High** findings get the full 12-field block; Medium/Low are c
 - **Problem:** e-mail scanners, link prefetchers and chat previews open links automatically → users can be unsubscribed without consent; the token also lands in access logs, `Referer` and browser history.
 - **Impact:** silent loss of alert subscribers (business), token leakage (low).
 - **Fix:** make the e-mail link open a confirmation page (POST with CSRF) or at minimum require a POST from that page.
-- **Confidence:** High · **Status:** Confirmed.
+- **Confidence:** High · **Status:** Confirmed — **fixed 2026-09-29, uncommitted working tree (see Fix log)**.
 
 ### M-4 — `nodemailer` moderate advisory; CI audit job will fail (Medium)
 
@@ -325,9 +325,9 @@ Permission groups: 33 groups in `shared/permissions-catalog.js`; client and serv
 - Public **write** endpoints follow suit: `/api/public/wanted` and `/api/public/inquiries` no longer `RETURNING *` (explicit column lists; `routed_to`/`client_id` still resolved where the handler uses them), and the detail route's media query dropped `SELECT *` from `property_media` (excludes `created_by` and the base64 `data` column).
 - New regression tests: `server/test/api.test.js` → `describe('Public property payload — PII guard (H-1)')` (4 tests: phone keys **and** phone values absent from detail; staff/internal fields absent; same for the list; UI-required fields still present so the allow-list cannot be over-trimmed).
 - Verified: mutation check (re-introducing `SELECT p.*` turns 2 of the 4 tests red), live dev API for property 1 → 65 keys with `owner_phone`/`agent_phone`/`agent_phone2` **before**, 57 keys and zero phone keys/values **after**; public detail page renders unchanged (title, price, area, views, map, related strip). Server 599/599 ✓ · client 631/631 ✓.
-- Still open from the audit: **H-2** (`SETTINGS_ENCRYPTION_KEY` + secret rotation) and **H-3** (verify the Email/SMS channel before applying migration 032), plus M-2…M-11 / L-1…L-6.
+- Still open from the audit: **H-2** (`SETTINGS_ENCRYPTION_KEY` + secret rotation) and **H-3** (verify the Email/SMS channel before applying migration 032), plus M-4…M-11 / L-1…L-6.
 
-### 2026-09-30 — H-2 fixed — fail-closed encryption + unchanged-secret passthrough (commit pending)
+### 2026-09-30 — H-2 fixed — fail-closed encryption + unchanged-secret passthrough (uncommitted working tree)
 
 - **`server/src/lib/secretCrypto.js`** — when `SETTINGS_ENCRYPTION_KEY` is absent, `encryptSecret` no longer silently stores plaintext: it throws `SecretsKeyError` (fail-closed). `decryptSecret` still reads both legacy plaintext and `enc:v1§§` ciphertext so the app keeps working on existing secrets; `encryptionKeyConfigured()` exposes the state.
 - **`server/src/routes/settings.js`** — `PUT /api/settings` now encrypts only **new/changed** secrets. The admin form round-trips the GET-returned secrets on every save, so previously *any* save (e.g. the Cloud Auto Backup toggle) re-encrypted unchanged values and failed closed with 409 `secrets_key_missing`. Now: stored value fetched and compared in plaintext — unchanged + (already encrypted **or** no key configured) → the key is dropped from the UPDATE, stored row untouched; unchanged + key configured + legacy plaintext → at-rest upgrade to `enc:v1§§`; **new/changed** secret + no key → 409 (fail-closed preserved).
@@ -335,6 +335,13 @@ Permission groups: 33 groups in `shared/permissions-catalog.js`; client and serv
 - User-visible bug this closed: Telegram **Cloud Backup Test / Auto Backup toggle** 409'd with `secrets_key_missing` whenever the key was unset, because every settings save carried unchanged secrets. Unchanged secrets now save without a key; only *new/changed* secrets require one.
 - New regression tests: `server/test/env-failfast.test.js` → H-2 describe now 7 tests (prod fail-fast, weak key, dev boot continues, changed secret → 409 + no DB write, **unchanged secret → 200 + toggle saves without key**, **legacy plaintext unchanged → at-rest upgrade**, source guard).
 - Verified: full server suite **626/626 ✓**. Still owner-run: set the key on the VPS, run `secrets:encrypt --apply`, then rotate the 4 previously-plaintext dev secrets (`smtp_pass`, `tg_token`, `mega_password`, `gemini_api_key`).
+
+### 2026-09-29 — M-2 + M-3 fixed (uncommitted working tree)
+
+- **M-2** (`server/src/routes/media.js`) — `authUnlessSigned` no longer skips auth just because `?sig=` is **present**: the bypass is now scoped to exactly `GET /document/:table/:id` (the three media tables) and the HMAC signature is **verified** before it counts (tampered/expired/garbage signatures → `401`, not a silent fall-through). All other media endpoints require a session regardless of `?sig=` — a future route added under this router can no longer be silently exposed.
+- **M-3** (`server/src/routes/public.js`, `server/src/index.js`, `server/src/middleware/csrf.js`) — `GET /api/public/alerts/unsubscribe?token=…` no longer mutates anything: it renders a **confirmation page** (Myanmar-language HTML form, `no-store`) embedding a **60-second one-time CSRF token**; `POST /api/public/alerts/unsubscribe` (form-urlencoded, exempted from double-submit CSRF because browser HTML forms cannot set headers — OWASP synchronizer-token pattern) performs the unsubscribe. Token replay → 403; reopening a used link → 404 page (`unsubscribeAlert` clears the token, making links single-use). New `express.urlencoded` parser for the form. Alert emails updated to "အကြောင်းကြားချက် ဖြုတ်ရန် (နှိပ်ပြီး အတည်ပြုပါ)".
+- New regression suites: `server/test/signed-doc-urls.test.js` (5 new M-2 tests — garbage sig → 401, sig on non-document route → still 401, tampered/swapped/expired → 401) and `server/test/public-unsubscribe.test.js` (7 tests — GET does not mutate, POST requires one-time token, replay 403, cookie-carrying browser still works, single-use link). Both wired into `npm test` / `test:guards`.
+- Verified: mutation check — reverting M-2 to the old `?sig=`-presence bypass turns 4 of the 5 M-2 tests red, restored → green. Full server suite **624/624 ✓**.
 
 ---
 

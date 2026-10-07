@@ -4,22 +4,28 @@ import { api, fmtMoney, timeAgoShort, thumbUrl } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
 import { EmptyState } from '../../components/EmptyState.jsx';
+// 📊 ကိုယ့်စာရင်း ဇယားများ (views · leads · လအလိုက် + MoM %) — agent-scoped data သာ
+import PortalCharts from '../../components/portal/PortalCharts.jsx';
 
 export default function PortalDashboard() {
   const { t } = useLang();
   const [me, setMe] = useState(null);
   const [recent, setRecent] = useState([]);
+  const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     (async () => {
       try {
-        const [m, list] = await Promise.all([
+        const [m, list, a] = await Promise.all([
           api.get('/api/agent/me'),
           api.get('/api/agent/properties?per_page=5'),
+          // 📊 ဇယားများ — မရှိလျှင် dashboard ကို မထိခိုက်စေရ
+          api.get('/api/agent/stats/analytics?months=12').catch(() => null),
         ]);
         setMe(m);
         setRecent(list.items || []);
+        setAnalytics(a);
       } catch (e) { console.error(e); }
       finally { setLoading(false); }
     })();
@@ -72,6 +78,8 @@ export default function PortalDashboard() {
           </div>
         </div>
       )}
+
+      <PortalCharts data={analytics} months={12} />
 
       <div className="chart-card mb-4">
         <div className="row-between mb-2">

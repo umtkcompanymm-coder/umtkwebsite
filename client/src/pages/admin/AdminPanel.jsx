@@ -539,6 +539,34 @@ export function ResetModal({ user, onClose }) {
   );
 }
 
+/* ---------------- 📱 SMS provider status (server env ချိတ်မှု) ---------------- */
+// "📱 OTP via SMS" checkbox တစ်ခုတည်း ဖွင့်ထားလည်း SMS code ပို့မည် မဟုတ်သေး — provider (server .env
+// SMS_HTTP_URL / SMS_DEV_CONSOLE) မချိတ်ရသေးဆိုလျှင် server က fail-closed ဖြစ်ပြီး email သို့ ပြန်ကျသည်။
+// ဒါကြောင့် admin က "ဖွင့်ပြီးပြီ ပေမယ့် SMS မရောက်တာ" ဟု မမြင်အောင် — status ကို ဤနေရာတွင် ပါ ပြသည်။
+// GET /api/admin/otp-channel-audit → channels.sms (server တွင် isSmsEnabled()) · perm မရှိသူအတွက် ဘာမှပြမည် မဟုတ်
+function SmsProviderBadge() {
+  const { t } = useLang();
+  const [ready, setReady] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    api.get('/api/admin/otp-channel-audit')
+      .then((d) => { if (alive) setReady(Boolean(d?.channels?.sms)); })
+      .catch(() => { if (alive) setReady(null); });
+    return () => { alive = false; };
+  }, []);
+  if (ready === null) return null;
+  return ready ? (
+    <div className="hint" style={{ marginTop: 6, color: '#15803d', fontWeight: 600 }}>
+      ✅ {t('SMS provider ချိတ်ပြီး — code ပို့နိုင်ပါသည်')}
+    </div>
+  ) : (
+    <div className="hint" style={{ marginTop: 6, color: '#b45309', fontWeight: 600 }}>
+      ⚠️ {t('SMS provider မချိတ်သေး — checkbox ဖွင့်ထားလည်း code မပို့နိုင်ပါ (email သို့ ပြန်သွားမည်)')}
+      <br />{t('ချိတ်ရန် — server/.env တွင် SMS_HTTP_URL (+ SMS_API_KEY · SMS_SENDER) သတ်မှတ်ပါ · အသေးစိတ် docs/PHONE-OTP-PLAN.md')}
+    </div>
+  );
+}
+
 /* ---------------- Brand (Logo & Company) / Settings (Units & Dropdowns) ---------------- */
 // BrandTab နဲ့ SettingsTab နှစ်ခုလုံး အတူတူ form/actions ကို သုံးကြသည်
 // ⚠️ OTP မရနိုင်သော အကောင့်များ — Admin သတိပေးချက်
@@ -562,11 +590,11 @@ function OtpChannelWarning({ enabled }) {
   const roleExempt = (info.at_risk || []).filter((u) => String(u.skip_reason).startsWith('role:'));
   return (
     <div style={{ gridColumn: '1 / -1', marginTop: 10, background: '#fef3c7', color: '#92400e', border: '1px solid #fcd34d', borderRadius: 10, padding: '10px 14px' }}>
-      <b>⚠️ {t('OTP မမေးဘဲ ဝင်ခွင့်ရသော အကောင့်')} — {info.at_risk_count} {t('ခု')}</b>
+      <b>⚠️ {t('OTP ပို့နိုင်သော လမ်း မရှသော အကောင့်')} — {info.at_risk_count} {t('ခု')}</b>
       <div className="hint" style={{ marginTop: 6, color: 'inherit' }}>
         {t('လမ်းကြောင်း အခြေအနေ')}: Email {ch.email ? '✅' : '✕'} · SMS {ch.sms ? '✅' : '✕'} · Telegram {ch.telegram ? '✅' : '✕'}
         {' · '}
-        {noChannel.length > 0 && <>{t('code ပို့နိုင်သော လမ်း မရှိသော အကောင့်')} <b>{noChannel.length}</b>{t(' ခု — email/ဖုန်း ထည့်ပေးပါ (သို့) Email/SMS ဆက်တင် ဖွင့်ပါ')}</>}
+        {noChannel.length > 0 && <>{t('code ပို့နိုင်သော လမ်း မရှိသော အကောင့်')} <b>{noChannel.length}</b>{t(' ခု — ဝင်ခွင့် မရှိပါ (စကားဝှက်ဖြင့်သာလည်း ၄၀၃) — email/ဖုန်း ထည့်ပေးပါ (သို့) Email/SMS ဆက်တင် ဖွင့်ပါ')}</>}
         {noChannel.length > 0 && roleExempt.length > 0 && ' · '}
         {roleExempt.length > 0 && <>{t('ကုမ္ပဏီ/အကျိုးဆောင် + ဝယ်သူ/ငှားသူ')} <b>{roleExempt.length}</b>{t(' ခု — ရည်ရွယ်ချက်အတိုင်း OTP မမေးသည်')}</>}
       </div>
@@ -585,7 +613,7 @@ function OtpChannelWarning({ enabled }) {
                   <td>{u.full_name || u.username}<div className="text-xs muted">{u.username}</div></td>
                   <td><span className="badge" style={{ background: 'var(--surface-2)' }}>{u.role}</span></td>
                   <td className="text-xs">{u.email || '—'}<br />{u.phone || '—'}</td>
-                  <td className="text-xs">{u.skip_reason === 'no_delivery_channel' ? t('code ပို့နိုင်သော လမ်း မရှိပါ') : t('role အရ OTP မမေးပါ')}</td>
+                  <td className="text-xs">{u.skip_reason === 'no_delivery_channel' ? t('ဝင်ခွင့် မရှိပါ — code ပို့နိုင်သော လမ်း မရှိပါ') : t('role အရ OTP မမေးပါ')}</td>
                 </tr>
               ))}
             </tbody>
@@ -810,7 +838,7 @@ function useBrandForm() {
     } catch (e) { toast(e.message, 'error'); }
   };
 
-  // ငွေပမာဏ ပြသယူနစ် (သိန်း/သန်း/ကုဋေ) — ရွေးတာနဲ့ တစ်စနစ်လုံး ချက်ချင်း သက်ရောက်ပြီး သိမ်းသည်
+  // ငွေပမာဏ ပြသယူနစ် (သိန်း / ကျပ်) — ရွေးတာနဲ့ တစ်စနစ်လုံး ချက်ချင်း သက်ရောက်ပြီး သိမ်းသည်
   const applyMoneyUnit = async (v) => {
     set('money_unit', v);
     setMoneyUnit(v);
@@ -1383,9 +1411,87 @@ const SETTINGS_TABS = [
   { key: 'brand', label: 'အမှတ်တံဆိပ်', icon: '🏢' },
   { key: 'theme', label: 'Theme', icon: '🎨' },
   { key: 'system', label: 'စနစ် ဆက်တင်များ', icon: '⚙️' },
+  { key: 'security', label: 'လုံခြုံရေး · OTP', icon: '🔐' },
   { key: 'api', label: 'API Keys (AI)', icon: '🔑' },
   { key: 'markers', label: 'မြေပုံ marker အရောင်များ', icon: '📍' },
 ];
+
+/* ---------------- 🔐 လုံခြုံရေး · OTP (SecurityTab — /app/settings?tab=security) ---------------- */
+// 2026-10-04 — ယခင် ဤ security ဆက်တင်များ (စကားဝှက်အတည်ပြု · OTP/2FA · register OTP · Telegram bot name ·
+// OTP via SMS · Trusted IP) ကို "⚙️ စနစ် ဆက်တင်များ" tab ထဲတွင် ငွေကြေး/ဖော်ပုံစံဆက်တင်များနှင့် ရောက်မြန်နေသည်ကို
+// သီးသန့် tab သို့ ရွှေ့ပြီး — ၁) SMS/OTP ဆက်တင်ကို ရှာရလွယ်အောင် ၂) သိမ်းရန် ခလုတ်ကို ပြောင်းလဲမှုများအနားတွင် ရှိအောင်။
+// (ယခင် "💾 စနစ်ဆက်တင်များ သိမ်းမည်" ခလုတ်သည် ဤ checkbox များအောက်မှ Portal Plan အဆုံးတွင်သာ ရှိသဖြင့် ရှေ့သို့လှမ်း
+//  ပြီး လိုက်ရှာရလွယ်မှု မရှိသည်။ ယခု tab အတွင်းပါ ခလုတ်ဖြင့် တိုင်းရှင်းလင်းပါသည်။)
+function SecurityTab({ form, set, save }) {
+  const { t } = useLang();
+  return (
+    <section>
+      <div className="section-title"><span className="s-icon">🔐</span> {t('လုံခြုံရေး · OTP ဝင်ရောက်မှု')}
+        <span className="section-sub">{t('စကားဝှက်အတည်ပြု · Login OTP · SMS · Trusted IP')}</span>
+      </div>
+      <div className="card card-pad">
+        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
+          <div className="field" style={{ gridColumn: '1 / -1' }}>
+            <label className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'center' }}>
+              <input type="checkbox" checked={form.require_password_on_save === '1'} onChange={(e) => set('require_password_on_save', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
+              <b>{t('🔒 ဒေတာပြောင်းလဲမှုတိုင်း စကားဝှက် အတည်ပြုရန်')}</b>
+            </label>
+            <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — ဝန်ထမ်းတစ်ဦးဦး ဒေတာ ထည့်/ပြင်/ဖျက် လုပ်တိုင်း မိမိစကားဝှက် ပြန်ရိုက်ရမည်။ လုပ်ဆောင်ချက် အားလုံးကို မှတ်တမ်း (မှတ်တမ်းများ) တွင် မှတ်တမ်းတင်ပါမည်')}</div>
+          </div>
+          <div className="field" style={{ gridColumn: '1 / -1' }}>
+            <label className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'center' }}>
+              <input type="checkbox" checked={form.otp_enabled === '1'} onChange={(e) => set('otp_enabled', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
+              <b>{t('🔐 ဝင်ရောက်မှု OTP / 2FA (Email Code)')}</b>
+            </label>
+            <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — စကားဝှက်ဖြင့် ဝင်ပြီးနောက် ၎င်းတို့၏ email (သို့) SMS သို့ ပို့ပေးသော 6 လုံးကုဒ်ကို ထပ်ထည့်ရမည် (အကောင့် တိုင်း မဟုတ် — ဤအချက်များသာ)။ 🏪 ကုမ္ပဏီ/အကျိုးဆောင် (agent) နှင့် ဝယ်သူ/ငှားသူ (customer) အကောင့်များ — OTP လုံးဝ မမေးပါ (website မှ ဝင်သည်)။ 🛡️ Admin/Manager/Staff/Viewer — **စကားဝှက်ဖြင့်သာ မဝင်နိုင်ပါ** · code ပို့နိုင်သော လမ်း (Email · SMS · Telegram · Authenticator) မရှိပါက 403 ဖြင့် ပိတ်ပါမည် (စကားဝှက်သာလျှင် ဝင်ခွင့် မပေးပါ) — ထို့ကြောင့် အီးမေးလ်/SMS ကို အရင် ဖွင့်ပြီး email/ဖုန်း ပြည့်ပေးထားရန် လိုအပ်ပါသည်။ ⚠️ အရေးကြီးဝင်မှု — SMTP/SMS ချိတ်ဆက်ပျက်သွားလျှင် 🛡️ Trusted IP (အောက်တွင်) သာ emergency အဖြစ် အလုပ်လုပ်ပါမည် · အရေးေပါ် ပြန်ပိတ်ရန် (server ထဲမှ) npm run otp:off')}</div>
+            <OtpChannelWarning enabled={form.otp_enabled === '1'} />
+          </div>
+          <div className="field" style={{ gridColumn: '1 / -1' }}>
+            <label className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'center' }}>
+              <input type="checkbox" checked={form.register_otp_enabled === '1'} onChange={(e) => set('register_otp_enabled', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
+              <b>{t('📝 အကောင့်အသစ်ဖွင့်ချိန် OTP (Email Code)')}</b>
+            </label>
+            <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — အကောင့်အသစ် **၂ မျိုးလုံး** (ကုမ္ပဏီ/အကျိုးဆောင် · ဝယ်သူ/ငှားသူ) ဖွင့်လိုက်လျှင် SMS (သို့) email သို့ ပို့ပေးသော 6 လုံးကုဒ် အတည်ပြုပြီးမှသာ session ရမည်။ ⚠️ code ပို့ရန် နည်းလမ်း (SMS/Email) မရှိလျှင် အကောင့်ဖွင့်ခွင့် လုံးဝ မပြုတော့ပါ — အီးမေးလ်/SMS ဆက်တင် အရင် ဖွင့်ထားရန် လိုသည် (မဟုတ်လျှင် ဖုန်းသီးသန့် အကောင့်ဖွင့်သူများ ငြင်းခံရမည်)')}</div>
+            <RegisterOtpWarning enabled={form.register_otp_enabled === '1'} />
+          </div>
+          {form.otp_enabled === '1' && (
+            <div className="field" style={{ gridColumn: '1 / -1' }}>
+              <label>🤖 Telegram Bot Name (optional — OTP ပို့ရန်)</label>
+              <input className="input" value={form.telegram_bot_name || ''} onChange={(e) => set('telegram_bot_name', e.target.value)} placeholder="@YourBotName" style={{ maxWidth: 300 }} />
+              <div className="hint">{t('Telegram Bot @username — ဝန်ထမ်းများကို Telegram ဖြင့် OTP code ပို့ရန် Bot token ကို အောက်က "💬 Telegram အသိပေးချက်" အပိုင်းတွင် ထည့်ပါ (tg_token) — ထိုအခါ webhook ကို အလိုအလျောက် မှတ်ပုံတင်ပေးသည်')}</div>
+
+            </div>
+          )}
+          {form.otp_enabled === '1' && (
+            <div className="field" style={{ gridColumn: '1 / -1' }}>
+              <label className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'center' }}>
+                <input type="checkbox" checked={form.otp_sms_enabled === '1'} onChange={(e) => set('otp_sms_enabled', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
+                <b>{t('📱 OTP via SMS (ဖုန်းနံပါတ်)')}</b>
+              </label>
+              <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — user ၏ 2FA က sms ရွေးထားလျှင် login OTP ကို SMS ဖြင့် ပို့သည် · register OTP ဖွင့်ထားလျှင်လည်း SMS သို့ ပို့သည်။ Provider ချိတ်ရန် server .env တွင် SMS_HTTP_URL (+ SMS_API_KEY · SMS_SENDER) — မချိတ်ရသေး dev/test အတွက် SMS_DEV_CONSOLE=1 ထားလျှင် code ကို server log တွင် ပြသည်။ အသေးစိတ် — docs/PHONE-OTP-PLAN.md')}</div>
+              <SmsProviderBadge />
+            </div>
+          )}
+          {/* 🛡️ Trusted login IP — OTP ပို့မှု fail အခါ admin lockout မဖြစ်စေရန် */}
+          {form.otp_enabled === '1' && (
+            <div className="field" style={{ gridColumn: '1 / -1' }}>
+              <label>🛡️ {t('Trusted IP (OTP မပို့နိုင်သောအခါ အရေးကြီးဝင်ခွင့်ပြုသည့် network)')}</label>
+              <input className="input" value={form.login_trusted_ips || ''} onChange={(e) => set('login_trusted_ips', e.target.value)} placeholder="192.168.1.50, 192.168.1.0/24" />
+              <div className="hint">{t('ဗလာထားထားလျှင် ပိတ်ပါမည် (ပုံမှန်)။ ဤ IP/CIDR များမှ လာသည့် request တွေတွင်သာ OTP ပို့မှု မအောင်မြင်သည့်အခါ (Gmail App Password မှန်မမှန် · SMS credit ကုန်) စကားဝှက်ဖြင့် ဝင်နိုင်ပါမည် — အခြား IP များအတွက် OTP အကာအကွယ် ဆက်လက်ရှိပါမယ်။ ပုံစံ — `192.168.1.50` (တစ်ခုတည်း) · `192.168.1.0/24` (အတုန်း) · `127.0.0.1` · `*` (အားလုံး — ⚠️ မသုံးပါနှင့်)။')}</div>
+            </div>
+          )}
+        </div>
+        {/* 💾 သိမ်းရန် — ဤ tab တစ်ခုတည်းသော ပြောင်းလဲမှုများကို သိမ်းမည် (password မမေး — Theme tab နည်းတူ) */}
+        <div className="card card-pad" style={{ border: '1px dashed var(--border-2)', background: 'var(--surface-2)', marginTop: 12 }}>
+          <div className="row" style={{ gap: 10, justifyContent: 'space-between', flexWrap: 'wrap' }}>
+            <div className="text-sm muted">{t('လုံခြုံရေး ဆက်တင်များ ပြောင်းလဲပြီး အောက်ပါ ခလုတ်ကို မမနှိပ်မီ မသက်ရောက်ပါ')}</div>
+            <button className="btn btn-primary" onClick={() => save({ skipGuard: true })}>{t('💾 လုံခြုံရေး ဆက်တင်များ သိမ်းမည်')}</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
 
 export function SettingsTab() {
   const { t } = useLang();
@@ -1422,6 +1528,16 @@ export function SettingsTab() {
         ))}
       </div>
 
+      {/* 🧭 OTP/SMS မှတ်ချက် — tab များ များလာသဖြင့် ရှာရလွယ်မှု လျော့မြောင်းရန် (2026-10-04)။
+          "🔐 လုံခြုံရေး · OTP" tab တွင် OTP · Email · SMS · Trusted IP ဆက်တင်များ ရှိသည် — */}
+      {tab !== 'security' && (
+        <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center', margin: '0 0 14px', padding: '8px 12px', border: '1px dashed var(--border-2)', borderRadius: 10, background: 'var(--surface-2)' }}>
+          <span className="text-sm">{t('🔐 OTP · Email · SMS · Trusted IP ဆက်တင်များ ဤတွင် ရှိပါသည်')}</span>
+          <button className="btn btn-outline" onClick={() => switchTab('security')}>{t('ဖွင့်ကြည့်ရန်')} →</button>
+        </div>
+      )}
+
+      {tab === 'security' && <SecurityTab form={form} set={set} save={save} />}
       {tab === 'brand' && <BrandTab />}
       {tab === 'theme' && <ThemeTab />}
       {tab === 'system' && (
@@ -1438,8 +1554,9 @@ export function SettingsTab() {
             </div>
             <div className="field">
               <label>{t('ငွေပမာဏ ပြသယူနစ်')}</label>
-              <SearchableSelect options={[{ value: 'lakh', label: t('သိန်း (100,000 ကျပ်)') }, { value: 'million', label: t('သန်း (1,000,000 ကျပ် = သိန်း ၁၀)') }, { value: 'crore', label: t('ကုဋေ (10,000,000 ကျပ် = သိန်း ၁၀၀)') }]} value={form.money_unit || 'lakh'} onChange={applyMoneyUnit} placeholder={t("ယူနစ်")} />
-              <div className="hint">{t('ရွေးတာနဲ့ တစ်စနစ်လုံး (Dashboard / ဇယား / ကတ်များ) ချက်ချင်း ပြောင်းသည် — ဥပမာ 1,930,000,000 ကျပ် →')}<b>{t('19,300 သိန်း')}</b> / <b>{t('1,930 သန်း')}</b> / <b>{t('193 ကုဋေ')}</b></div>
+              {/* ရွေးနိုင်သည့် ယူနစ် — သိန်း / ကျပ် သာ (သန်း/ကုဋေ ဖြုတ်ပြီး · ဆက်တင်ဟောင်း ဆိုလျှင် သိန်း အဖြစ်) */}
+              <SearchableSelect options={[{ value: 'lakh', label: t('သိန်း (100,000 ကျပ်)') }, { value: 'kyat', label: t('ကျပ်') }]} value={form.money_unit === 'kyat' ? 'kyat' : 'lakh'} onChange={applyMoneyUnit} placeholder={t("ယူနစ်")} />
+              <div className="hint">{t('ရွေးတာနဲ့ တစ်စနစ်လုံး (Dashboard / ဇယား / ကတ်များ) ချက်ချင်း ပြောင်းသည် — ဥပမာ 1,930,000,000 ကျပ် →')}<b>{t('19,300 သိန်း')}</b></div>
             </div>
             <div className="field">
               <label>{t('အိမ်ခြံမြေ ကုဒ် Prefix')}</label>
@@ -1500,46 +1617,6 @@ export function SettingsTab() {
               </label>
               <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — Admin ရော Website ရော မျက်နှာပြင်တစ်ခုလုံး အမှောင်ပုံစံ ဖြစ်သွားသည်။ Glass Effect ဖွင့်ထားရင် ဖန်သားပြင်အရောင်တွေလဲ အမှောင်ပုံစံနဲ့ လိုက်ဖက်အောင် အလိုအလျောက် ပြောင်းသည်။')}<b>{t('ရွေးတာနဲ့ ချက်ချင်း သက်ရောက်သည်')}</b>{t('(အသွင်အပြင်ဆက်တင်ဖြစ်၍ password မလို)')}</div>
             </div>
-            <div className="field" style={{ gridColumn: '1 / -1' }}>
-              <label className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'center' }}>
-                <input type="checkbox" checked={form.require_password_on_save === '1'} onChange={(e) => set('require_password_on_save', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
-                <b>{t('🔒 ဒေတာပြောင်းလဲမှုတိုင်း စကားဝှက် အတည်ပြုရန်')}</b>
-              </label>
-              <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — ဝန်ထမ်းတစ်ဦးဦး ဒေတာ ထည့်/ပြင်/ဖျက် လုပ်တိုင်း မိမိစကားဝှက် ပြန်ရိုက်ရမည်။ လုပ်ဆောင်ချက် အားလုံးကို မှတ်တမ်း (မှတ်တမ်းများ) တွင် မှတ်တမ်းတင်ပါမည်')}</div>
-            </div>
-            <div className="field" style={{ gridColumn: '1 / -1' }}>
-              <label className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'center' }}>
-                <input type="checkbox" checked={form.otp_enabled === '1'} onChange={(e) => set('otp_enabled', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
-                <b>{t('🔐 ဝင်ရောက်မှု OTP / 2FA (Email Code)')}</b>
-              </label>
-              <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — စကားဝှက်ဖြင့် ဝင်ပြီးနောက် ၎င်းတို့၏ email (သို့) SMS သို့ ပို့ပေးသော 6 လုံးကုဒ်ကို ထပ်ထည့်ရမည် (အကောင့် တိုင်း မဟုတ် — ဤအချက်များသာ)။ 🏪 ကုမ္ပဏီ/အကျိုးဆောင် (agent) နှင့် ဝယ်သူ/ငှားသူ (customer) အကောင့်များ — OTP လုံးဝ မမေးပါ (website မှ ဝင်သည်)။ 🛡️ Admin/Manager/Staff/Viewer — code ပို့နိုင်သော လမ်း (Email · SMS · Telegram · Authenticator) မရှိလျှင် OTP မမေးဘဲ ဝင်ခွင့်ပြုသည် (မှတ်တမ်းတွင် login_otp_skipped ဖြင့် မှတ်ထား) — ထို့ကြောင့် 2FA ကို အမှန်တကယ် အလုပ်လုပ်စေလိုလျှင် Admin ဆက်တင်တွင် အီးမေးလ်/SMS ကို အရင် ဖွင့်ထားပါ။ အရေးေပါ် ပြန်ပိတ်ရန် (server ထဲမှ) npm run otp:off')}</div>
-              <OtpChannelWarning enabled={form.otp_enabled === '1'} />
-            </div>
-            <div className="field" style={{ gridColumn: '1 / -1' }}>
-              <label className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'center' }}>
-                <input type="checkbox" checked={form.register_otp_enabled === '1'} onChange={(e) => set('register_otp_enabled', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
-                <b>{t('📝 အကောင့်အသစ်ဖွင့်ချိန် OTP (Email Code)')}</b>
-              </label>
-              <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — အကောင့်အသစ် **၂ မျိုးလုံး** (ကုမ္ပဏီ/အကျိုးဆောင် · ဝယ်သူ/ငှားသူ) ဖွင့်လိုက်လျှင် SMS (သို့) email သို့ ပို့ပေးသော 6 လုံးကုဒ် အတည်ပြုပြီးမှသာ session ရမည်။ ⚠️ code ပို့ရန် နည်းလမ်း (SMS/Email) မရှိလျှင် အကောင့်ဖွင့်ခွင့် လုံးဝ မပြုတော့ပါ — အီးမေးလ်/SMS ဆက်တင် အရင် ဖွင့်ထားရန် လိုသည် (မဟုတ်လျှင် ဖုန်းသီးသန့် အကောင့်ဖွင့်သူများ ငြင်းခံရမည်)')}</div>
-              <RegisterOtpWarning enabled={form.register_otp_enabled === '1'} />
-            </div>
-            {form.otp_enabled === '1' && (
-              <div className="field" style={{ gridColumn: '1 / -1' }}>
-                <label>🤖 Telegram Bot Name (optional — OTP ပို့ရန်)</label>
-                <input className="input" value={form.telegram_bot_name || ''} onChange={(e) => set('telegram_bot_name', e.target.value)} placeholder="@YourBotName" style={{ maxWidth: 300 }} />
-                <div className="hint">{t('Telegram Bot @username — ဝန်ထမ်းများကို Telegram ဖြင့် OTP code ပို့ရန် Bot token ကို အောက်က "💬 Telegram အသိပေးချက်" အပိုင်းတွင် ထည့်ပါ (tg_token) — ထိုအခါ webhook ကို အလိုအလျောက် မှတ်ပုံတင်ပေးသည်')}</div>
-
-              </div>
-            )}
-            {form.otp_enabled === '1' && (
-              <div className="field" style={{ gridColumn: '1 / -1' }}>
-                <label className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'center' }}>
-                  <input type="checkbox" checked={form.otp_sms_enabled === '1'} onChange={(e) => set('otp_sms_enabled', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
-                  <b>{t('📱 OTP via SMS (ဖုန်းနံပါတ်)')}</b>
-                </label>
-                <div className="hint" style={{ marginTop: 6 }}>{t('ဖွင့်ထားပါက — user ၏ 2FA က sms ရွေးထားလျှင် login OTP ကို SMS ဖြင့် ပို့သည် · register OTP ဖွင့်ထားလျှင်လည်း SMS သို့ ပို့သည်။ Provider ချိတ်ရန် server .env တွင် SMS_HTTP_URL (+ SMS_API_KEY · SMS_SENDER) — မချိတ်ရသေး dev/test အတွက် SMS_DEV_CONSOLE=1 ထားလျှင် code ကို server log တွင် ပြသည်။ အသေးစိတ် — docs/PHONE-OTP-PLAN.md')}</div>
-              </div>
-            )}
           </div>
         </div>
       </section>
@@ -1651,7 +1728,7 @@ export function SettingsTab() {
 //   · သိမ်းထားပြီးသားဆို •••••••• + "သိမ်းပြီး" badge သာ ပြ (browser/DOM ထဲ plaintext မကျန်)
 //   · မရိုက်ဘဲ သိမ်းလျှင် ထို key ကို လုံးဝ မပို့ — server က သိမ်းထားပြီးသားကို ထိန်းထားသည်
 //   · "ဖျက်မည်" နှိပ်မှသာ __CLEAR__ sentinel ပို့၍ ရှင်းသည် (ဗလာ = မထိ)
-const HUB_SECRETS = ['gemini_api_key', 'tg_token', 'smtp_pass', 'mail_api_key', 'mega_password', 'google_maps_api_key'];
+const HUB_SECRETS = ['gemini_api_key', 'groq_api_key', 'openrouter_api_key', 'tg_token', 'smtp_pass', 'mail_api_key', 'mega_password', 'google_maps_api_key'];
 const HUB_CLEAR = '__CLEAR__';
 
 export function ApiKeysTab() {
@@ -1734,7 +1811,15 @@ export function ApiKeysTab() {
     setBusy('test:' + g.key);
     try {
       let res = null;
-      if (g.test === 'gemini') {
+      if (g.test === 'ai') {
+        // 🤖 provider တစ်ခုချင်း — server (testProvider) က ပေးပို့ထားသော key/model ဖြင့် စမ်းသည်
+        const b = { provider: g.key };
+        for (const f of g.fields) {
+          if (f.secret) { if (typed[f.k]) b.api_key = String(vals[f.k] || '').trim(); }
+          else b.model = String(val(f) || '').trim() || undefined;
+        }
+        res = await api.post('/api/settings/test-ai-provider', b);
+      } else if (g.test === 'gemini') {
         res = await api.post('/api/settings/test-gemini', {
           gemini_api_key: typed.gemini_api_key ? String(vals.gemini_api_key || '').trim() : undefined,
           gemini_model: String(val({ k: 'gemini_model', secret: false }) || '').trim() || undefined,
@@ -1783,7 +1868,7 @@ export function ApiKeysTab() {
     // secret တစ်ခုတည်း မဟုတ်ဘဲ ရွေးထားသည့် ပို့ပေးနည်း (SMTP ⇄ Mail API) အလိုက် တွက်ရသည်
     // (2026-09-29 ပြဿနာ: Gmail/SMTP သာ ထည့်ထားသူကို `mail_api_key` ဗလာဖြင့် "မသတ်မှတ်ရသေး" ဟု မှားပြခဲ့သည်)
     const ready = typeof g.ready === 'function' ? g.ready(stored) : !!stored(g.secretKey);
-    const TestIcon = { gemini: '🤖', telegram: '💬', email: '📧', mega: '☁️' }[g.test] || '🔌';
+    const TestIcon = { gemini: '🤖', ai: '🔀', telegram: '💬', email: '📧', mega: '☁️' }[g.test] || '🔌';
     return (
       <div key={g.key} style={{ border: '1px solid var(--border)', borderRadius: 10, overflow: 'hidden' }}>
         <button type="button" onClick={() => setOpen(isOpen ? '' : g.key)} className="row-between"
@@ -1869,11 +1954,48 @@ export function ApiKeysTab() {
 
   const GROUPS = [
     {
+      // 🤖 Provider အစဉ် (failover) — အရှေ့က provider က အမှန်တကယ်ဖြစ်ပြီး မရသေး/မခေါ်နိုင်လျှင် နောက်တစ်ခုသို့ အလိုအလျောက်
+      key: 'chain', icon: '🔀', name: t('AI — Provider အစဉ် (failover)'),
+      // secret မဟုတ် — server က default ပေးထားသဖြင့် key ပါလျှင်သာ "သတ်မှတ်ပြီး" ပြမည်
+      ready: (s) => !!s('ai_provider_chain'),
+      use: t('Website AI Chatbot နဲ့ Admin AI feature များ — key မရှိသောအဆင့်တိုင်း နောက်တစ်ခုသို့ အလိုအလျောက်ရွှေ့'),
+      fields: [
+        {
+          k: 'ai_provider_chain', label: t('အစဉ်'), select: [
+            { value: 'groq,openrouter', label: 'Groq → OpenRouter (အကြံပြု)' },
+            { value: 'groq,openrouter,gemini', label: 'Groq → OpenRouter → Gemini' },
+            { value: 'openrouter,groq', label: 'OpenRouter → Groq' },
+            { value: 'groq', label: 'Groq တစ်ခုတည်း' },
+            { value: 'openrouter', label: 'OpenRouter တစ်ခုတည်း' },
+            { value: 'gemini', label: 'Gemini တစ်ခုတည်း (⚠️ ဒီ network ကနေ မခေါ်နိုင်)' },
+          ], hint: t('env AI_PROVIDER_CHAIN မရှိလျှင် ဤတန်ဖိုး သုံးမည်'),
+        },
+      ],
+    },
+    {
+      // ⚡ Groq — free tier ၁,၀၀၀ ခေါ်/နေ့ · အမြန်ဆုံး (chat widget အတွက် အကောင်းဆုံး)
+      key: 'groq', icon: '⚡', name: 'AI — Groq (free · အမြန်)', secretKey: 'groq_api_key', test: 'ai',
+      use: t('Website AI Chatbot · Script Studio · FB/TikTok Script · AI ဖော်ပြချက်'),
+      fields: [
+        { k: 'groq_api_key', label: 'Groq API Key', secret: true, placeholder: 'gsk_…', hint: t('console.groq.com/keys — အခမဲ့ key · နေ့စဉ် ၁,၀၀၀ ခေါ် · server/.env → GROQ_API_KEY လည်း အလုပ်လုပ်သည် (ဤနေရာက ဦးစားပေး)') },
+        { k: 'groq_model', label: t('Model'), placeholder: 'llama-3.3-70b-versatile', hint: t('ဗလာထားလျှင် အပေါ်က default သုံးမည် · အခြား model စာရင်း — console.groq.com/docs/models') },
+      ],
+    },
+    {
+      // 🌐 OpenRouter — free model ၂၀ မျိုး · provider ၂၀၀+ (Groq quota ကျသွားသောအခါ failover)
+      key: 'openrouter', icon: '🌐', name: 'AI — OpenRouter (free models)', secretKey: 'openrouter_api_key', test: 'ai',
+      use: t('Groq မရ/ကျသွားသောအခါ အလိုအလျောက် ရွှေ့သည်'),
+      fields: [
+        { k: 'openrouter_api_key', label: 'OpenRouter API Key', secret: true, placeholder: 'sk-or-v1-…', hint: t('openrouter.ai/keys — card မလို · server/.env → OPENROUTER_API_KEY လည်း အလုပ်လုပ်သည်') },
+        { k: 'openrouter_model', label: t('Model'), placeholder: 'nvidia/nemotron-3-super-120b-a12b:free', hint: t('ဗလာထားလျှင် အပေါ်က default (free) သုံးမည် · စာရင်း — openrouter.ai/models (":free")') },
+      ],
+    },
+    {
       key: 'gemini', icon: '🤖', name: 'AI — Gemini', secretKey: 'gemini_api_key', test: 'gemini',
-      use: t('Script Studio · FB/TikTok Script · AI ဖော်ပြချက် · Smart Search'),
+      use: t('Script Studio · FB/TikTok Script · AI ဖော်ပြချက် · Smart Search · ⚠️ ဒီ network ကနေ မခေါ်နိုင် — Groq/OpenRouter သုံးပါ'),
       fields: [
         { k: 'gemini_api_key', label: 'Gemini API Key', secret: true, placeholder: 'AIza…', hint: t('aistudio.google.com/apikey တွင် အခမဲ့ ရယူနိုင်သည် · server/.env → GEMINI_API_KEY လည်း အလုပ်လုပ်သည် (ဤနေရာက ဦးစားပေး)') },
-        { k: 'gemini_model', label: 'Model', select: [{ value: 'gemini-2.5-flash', label: 'gemini-2.5-flash (အမြန် — မူလ)' }, { value: 'gemini-2.5-flash-lite', label: 'gemini-2.5-flash-lite (အသေး/ဈေးသက်သာ)' }, { value: 'gemini-2.5-pro', label: 'gemini-2.5-pro (ပိုတိကျ)' }], hint: t('env GEMINI_MODEL မရှိလျှင် ဤတန်ဖိုး သုံးမည်') },
+        { k: 'gemini_model', label: 'Model', select: [{ value: 'gemini-3.8-flash', label: 'gemini-3.8-flash (အမြန် — မူလ)' }, { value: 'gemini-flash-latest', label: 'gemini-flash-latest (alias — နောက်ဆုံးသော model အလိုအလျောက်ရောက်မှု)' }, { value: 'gemini-3.8-pro', label: 'gemini-3.8-pro (ပိုတိကျ · ကုန်ကျများ)' }], hint: t('⚠️ gemini-2.5-flash ကို Google က ပိတ်ပြီးပါပြီ (no longer available) · env GEMINI_MODEL မရှိလျှင် ဤတန်ဖိုး သုံးမည် · ⚠️ မြန်မာ/တရုတ် network ကနေ API ကို မခေါ်နိုင်ပါ') },
       ],
     },
     {

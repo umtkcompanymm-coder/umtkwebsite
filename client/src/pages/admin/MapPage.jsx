@@ -253,6 +253,9 @@ export default function MapPage() {
                 onChange={(d) => setDrawn(d)}
                 onArea={(a) => setDrawn((prev) => ({ ...(prev || {}), areas: a }))}
                 onMap={setCalcMap}
+                // 🗺 အကွက် စာရင်းသွင်းစဉ် (ParcelDrawEditor) တွင် QGIS မှ သွင်းထားသည့်
+                // အကွက် နံပါတ်များကို မြင်ရန် — ကြည့်ရှုရန် အလွှာ (ဆွဲခြင်းကို မနှောင့်ယှက်)
+                plots
               />
             </Suspense>
           </div>
@@ -451,9 +454,13 @@ function AllPropertiesMap({ properties, initialView, onViewChange, full, onExitF
         </button>
       )}
       <MapLayerToggle satellite={satellite} onChange={setLayer} />
-      <MapBoundaryToggle mapRef={mapRef} />
-      {/* QGIS မှ သွင်းထားသော အကွက် (plot) များ — client/public/plots/ (npm run plots:import) */}
-      <PlotsLayer mapRef={mapRef} />
+      {/* ညာဘက်အောက်ထောင့် ထိန်းချုပ်ခလုတ်များ — တစ်တန်းတည်း (နယ်နိမိတ် အရောင် အညွှန်း ဖွင့်လျှင်
+          အထက်ရှိ အကွက် ခလုတ်များကို တွန်း၍ မထပ်စေရ — ၂၀၂၆-၁၀-၀၇) */}
+      <div className="map-corner-stack">
+        <MapBoundaryToggle mapRef={mapRef} />
+        {/* QGIS မှ သွင်းထားသော အကွက် (plot) များ — client/public/plots/ (npm run plots:import) */}
+        <PlotsLayer mapRef={mapRef} />
+      </div>
       <LocateButton
         onLocate={(lat, lng) => {
           const map = mapRef.current;

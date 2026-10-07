@@ -1,5 +1,7 @@
 import { formatMMKAmount } from '../api.js';
 import { T } from '../lib/i18nRuntime.js';
+// ⚠️ ဧရိယာ မကိုက်ညီမှု (dim_length×dim_width vs area_value) — စာရင်း/detail တွင် အမှတ်အသား ပြရန်
+import { areaMismatch } from '../lib/areaMismatch.js';
 
 // 🌐 ဘာသာပြန် label ဇယား — value (မြန်မာစာ) ကို ဖတ်ချိန်တွင် T() ဖြင့် ပြန်သည်
 //
@@ -140,18 +142,44 @@ export function fmtAreaNum(v) {
   return n.toLocaleString(undefined, { maximumFractionDigits: 2 });
 }
 
+// ဧရိယာ/အလျားအနံ တန်ဖိုး — 0 နှင့် ဗလာကို မရှိသောအဖြစ် သတ်မှတ်သည်
+// (DB numeric က "0.0000" စာလုံးအတိုင်း ပြန်လာသဖြင့် JS မှာ truthy — "0 ဧက" ကဲ့သို့ ပေါ်နေခြင်း မရှိစေရ)
+function pos(v) {
+  const n = Number(v);
+  return v === null || v === undefined || v === '' || !isFinite(n) || n <= 0 ? null : n;
+}
+
 export function areaText(p) {
   if (!p) return '—';
-  // အနံ × အလျား (dim_width × dim_length) — ဥပမာ 40×60 ပေ
-  const w = p.dim_width, l = p.dim_length;
-  if (w && l) return `${Number(w)}×${Number(l)} ${T('ပေ')}`;
-  if (w) return `${Number(w)} ${T('ပေ')}`;
-  if (l) return `${Number(l)} ${T('ပေ')}`;
-  // dim မရှိရင် ဧရိယာ ပြန်ပြ
-  if (p.area_value) return `${Number(p.area_value).toLocaleString(undefined, { maximumFractionDigits: 3 })} ${UNIT_LABELS[p.area_unit] || p.area_unit}`;
-  if (p.area_computed) return `${Number(p.area_computed).toLocaleString(undefined, { maximumFractionDigits: 3 })} ${T('ဧက')} ${T('(မြေပုံတွက်ချက်)')}`;
-  if (p.polygon_area_acres) return `${Number(p.polygon_area_acres).toLocaleString(undefined, { maximumFractionDigits: 3 })} ${T('ဧက')}`;
+  // အလျား × အနံ (dim_length × dim_width) — form ထည့်သွင်းစဉ် (အလျား → ဘယ် · အနံ → ညာ) နှင့်
+  // အခြား ပြသမှုများ (PropertyDetail · SitePropertyDetail · title generation) အရ တူညီစွာ ပြရန်
+  // (ယခင် — အနံ × အလျား ဟု ပြနေသဖြင့် 40×60 ထည့်ရာ 60×40 ပြခြင်း ဖြစ်ခဲ့သည် — 2026-10-01)
+  const l = pos(p.dim_length), w = pos(p.dim_width);
+  if (l && w) return `${l}×${w} ${T('ပေ')}`;
+  if (l) return `${l} ${T('ပေ')}`;
+  if (w) return `${w} ${T('ပေ')}`;
+  // dim မရှိရင် ဧရိယာ ပြန်ပြ — တန်ဖိုး + စာရင်းသွင်းတုန်း ယူနစ် အတိုင်း (မပြောင်း)
+  const fmt = (n) => n.toLocaleString(undefined, { maximumFractionDigits: 3 });
+  const av = pos(p.area_value);
+  if (av) return `${fmt(av)} ${UNIT_LABELS[p.area_unit] || p.area_unit}`;
+  const ac = pos(p.area_computed);
+  if (ac) return `${fmt(ac)} ${T('ဧက')} ${T('(မြေပုံတွက်ချက်)')}`;
+  const pg = pos(p.polygon_area_acres);
+  if (pg) return `${fmt(pg)} ${T('ဧက')}`;
   return '—';
+}
+
+// ⚠️ ဧရိယာ မကိုက်ညီ အမှတ်အသား — dim_length×dim_width (ပေ²) နှင့် area_value (ယူနစ်အလိုက် ပေ²)
+// မကိုက်ညီသော စာရင်းများတွင် ဧရိယာ စာသား ဘေးမှာ ပြသည်။ ကိုက်ညီ/မစစ်နိုင်လျှင် null (DOM မထုတ်)။
+// စည်းမျဉ်း — client/src/lib/areaMismatch.js (server SQL filter နှင့် တူညီရမည်)
+export function AreaMismatchBadge({ p }) {
+  const m = areaMismatch(p);
+  if (!m) return null;
+  const title = `${T('⚠️ ဧရိယာ မကိုက်ညီ — အလျားအနံနှင့် ဧရိယာ တန်ဖိုး မကိုက်ပါ')} · `
+    + `${fmtAreaNum(p.dim_length)}×${fmtAreaNum(p.dim_width)} ${T('ပေ')} = ${fmtAreaNum(m.dimsSqft)} ${T('စတုရန်းပေ')} · `
+    + `${T('ဧရိယာ')} ${fmtAreaNum(p.area_value)} ${UNIT_LABELS[p.area_unit] || p.area_unit} = ${fmtAreaNum(m.areaSqft)} ${T('စတုရန်းပေ')} `
+    + `(${m.pct.toFixed(1)}% ${T('ကွာ')})`;
+  return <span className="badge badge-pending" style={{ marginLeft: 6, cursor: 'help' }} title={title}>⚠️ {T('ဧရိယာ မကိုက်')}</span>;
 }
 
 export function priceText(p) {
@@ -194,7 +222,7 @@ export function docMeta(name) {
 export const PREVIEWABLE_DOCS = new Set(['pdf', 'svg', 'txt', 'jpg', 'jpeg', 'png', 'gif', 'webp']);
 
 // ---- 1 စတုရန်းပေ ဈေးနှုန်း — မြန်မာ့အလေ့အကျင့်အတိုင်း "သိန်း" ဖြင့်သာ ----
-// (ဈေးနှုန်း အလုံးစုံကဲ့သို့ သန်း/ကုဋေ မလိုအပ် — 1sqft ဈေးက သေးငယ်လို့ သိန်းက ဖတ်ရ အလွယ်ဆုံး)
+// (1sqft ဈေးက သေးငယ်လို့ သိန်းက ဖတ်ရ အလွယ်ဆုံး)
 // 1 သိန်း = 100,000 ကျပ် · ဥပမာ 1,291,667 ကျပ် → 12.92 သိန်း
 export const KYAT_PER_LAKH = 100000;
 // ကျပ် → သိန်း (ဒဿမ ၂ နေရာအထိ) — input အတွက် ကြိုး string (12.916667 → '12.92')
@@ -210,6 +238,42 @@ export function lakhToKyat(v) {
   if (v === '' || v === null || v === undefined || !isFinite(num)) return '';
   return String(Math.round(num * KYAT_PER_LAKH));
 }
+
+// ---- ငွေပမာဏ ထည့်ရာတွင် ယူနစ် ရွေးနိုင်ရန် (MMK) ----
+// ဈေးနှုန်း/ကြော်ငြာဈေး ကဲ့သို့ ထည့်သည့်နေရာများတွင် ဂဏန်း ရှည်ရှည် (1,500,000,000) ရိုက်ရန် မလိုဘဲ
+// ယူနစ် + ဂဏန်း ခွဲထည့်နိုင်သည် — "15000" + "သိန်း" ဟု ဆိုလိုသည့်အတိုင်း (1 သိန်း = 100,000 ကျပ်)။
+// ⚠️ DB/API သို့ **ကျပ် (base) အဖြစ်သာ** ပို့သည် — ဈေးနှိုင်းယှဉ်မှု · trend % · price-alert တွက်ချက်မှုများ မပျက်စေရန်။
+// ရွေးနိုင်သည့် ယူနစ် — **ကျပ် နှင့် သိန်း** သာ (သန်း/ကုဋေ ဖြုတ်ထားသည်)
+export const KYAT_UNITS = [
+  { value: 'kyat', label: 'ကျပ်', factor: 1 },
+  { value: 'lakh', label: 'သိန်း', factor: KYAT_PER_LAKH },
+];
+// ⚠️ ယူနစ်ဟောင်း (million/crore) — ဆက်တင်/ဖောင်ဒေတာတွင် ကျန်နေလျှင် တန်ဖိုး မှားမသွားစေရ။
+// (ရွေးစရာစာရင်းထဲ မပါတော့သော်လည်း အဟောင်းတန်ဖိုး ရောက်လာလျှင် မှန်ကန်စွာ ပြောင်းရမည် —
+//  1 ကျပ် အဖြစ် မှားယူလျှင် ဈေးလမ်းကြောင်း/တန်ဖိုး အလွန်မှား သွားမည်)
+const LEGACY_UNIT_FACTORS = { million: 1e6, crore: 1e7 };
+// ယူနစ်တစ်ခု၏ ကျပ်အချိုး (မသိသော/မပေးထားသော ယူနစ် → 1 = ကျပ်)
+export function kyatUnitFactor(unit) {
+  const u = KYAT_UNITS.find((x) => x.value === unit);
+  if (u) return u.factor;
+  return LEGACY_UNIT_FACTORS[unit] ?? 1;
+}
+// ကျပ် → ရွေးထားသော ယူနစ်၏ ဂဏန်း string (1500000000 + 'lakh' → '15000')
+// ဂဏန်းမပြတ်လျှင် ဒဿမ maxFrac အထိသာ — edit ဖွင့်ချိန် ဖတ်ရလွယ်စေရန်
+// (value မရှိ/မမှန်လျှင် '' — input ကို ဗလာထားနိုင်ရန်)
+export function kyatToUnit(n, unit, maxFrac = 2) {
+  if (n === null || n === undefined || n === '') return '';
+  const num = Number(n);
+  if (!isFinite(num)) return '';
+  return String(Number((num / kyatUnitFactor(unit)).toFixed(maxFrac)));
+}
+// ရွေးထားသော ယူနစ်၏ ဂဏန်း → ကျပ် (ကိန်းပြည့် string) — '15000' + 'lakh' → '1500000000'
+export function unitToKyat(v, unit) {
+  if (v === '' || v === null || v === undefined) return '';
+  const num = Number(String(v).replace(/,/g, ''));
+  if (!isFinite(num)) return '';
+  return String(Math.round(num * kyatUnitFactor(unit)));
+}
 // ပြသရန် စာသား — MMK → "12.92 သိန်း" · အခြားငွေကြေး → မူရင်းအတိုင်း
 export function perSqftText(n, currency = 'MMK') {
   if (n === null || n === undefined || n === '') return '—';
@@ -222,7 +286,7 @@ export function perSqftText(n, currency = 'MMK') {
   return fmtNum(num, currency);
 }
 
-// ငွေပမာဏ ယူနစ် (သိန်း/ကုဋေ) ကို Administration → ဆက်တင်မှ ရွေးထားသည့်အတိုင်း — api.js နှင့် တစ်ပြေးညီ
+// ငွေပမာဏ ယူနစ် (ကျပ်/သိန်း) ကို Administration → ဆက်တင်မှ ရွေးထားသည့်အတိုင်း — api.js နှင့် တစ်ပြေးညီ
 // (formatMMKAmount သည် module-level moneyUnit ကို ဖတ်သည် — နေရာတိုင်း ချက်ချင်း သက်ရောက်)
 export function fmtNum(n, currency = 'MMK') {
   if (n === null || n === undefined || n === '') return '—';

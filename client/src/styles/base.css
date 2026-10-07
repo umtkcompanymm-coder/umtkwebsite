@@ -30,6 +30,9 @@
   --bg: #f1f5f9;
   --surface: #ffffff;
   --surface-2: #f8fafc;
+  /* nested/card အတွင်း ချုံ့ထားသော panel နောက်ခံ — ယခင် var(--card-2, #f8fafc) fallback သာ ရှိခဲ့၍
+     dark mode တွင် အဖြူ box ပေါ် --text-2 (#c7d2e0) ဖြင့် စာမမြင်ရဖြစ်ခဲ့သည် (admin confirm modal preview စသည်) */
+  --card-2: #f8fafc;
   --border: #e2e8f0;
   --border-2: #cbd5e1;
   --grid-line: #cbd5e1; /* chart grid — light တွင် မြင်ရအောင် border-2 ထက် နည်းနည်း နက် */
@@ -1029,6 +1032,7 @@ pre { max-width: 100%; overflow-x: auto; }
   --bg: #0b1220;
   --surface: #131c2e;
   --surface-2: #182338;
+  --card-2: #182338; /* dark mode တွင် အဖြူ box မဖြစ်စေရ — --text/--text-2 (ပေါ့သောအရောင်) နှင့် တွဲဖက် */
   --border: #24344d;
   --border-2: #33465f;
   --grid-line: #2c3d58; /* chart grid — dark တွင် နောက်ခံထက် အနည်းငယ် ပေါ်လွင် */

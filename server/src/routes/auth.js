@@ -31,6 +31,8 @@ import {
 import { parseCookies } from '../lib/cookies.js';
 // 🔐 Login OTP ကို မေးသင့်/မမေးသင့် ဆုံးဖြတ်ချက် — single source of truth (admin audit နှင့် အတူတူ)
 import { otpSkipReason, otpSkipExplanation } from '../lib/otpChannels.js';
+// 🛡️ Trusted-IP fallback — OTP ပို့မှု fail အခါ ယုံကြည်ရိုင်းသော network ကနေ password နဲ့ ဝင်ခွင့်ပြု
+import { isTrustedRequestIp } from '../lib/trustedLoginIps.js';
 
 const router = Router();
 
@@ -96,6 +98,39 @@ function safeEqual(a, b) {
 // prefer === 'sms' | 'email' — user တောင်းထားသော channel သာ သုံးသည် (switch feature) —
 //   ထို channel မရလျှင် error ပြန်သည် (user ကိုယ်တိုင် ရွေးထားသောကြောင့် တစ်ဖက်သို့ တိတ်တိတ် မကျဆင်း)
 // return — { ok:true, method } | { ok:false, error }
+// ⚠️ OTP ပို့မှု မအောင်မြင်သည့် error message ကို **မူရင်းအတိုင်း မပြန်ပါ** —
+//    `Invalid login: 535-5.7.8 … support.google.com/mail/?p=BadCredentials … - gsmtp` စတဲ့
+//    provider internals (လိပ်စာ၊ message-id၊ IPv4 retry) သည် အသုံးပြုသူကို ပြသနိုင်ခြင်းနှင့်
+//    လုံခြုံရေးအချက်အလက် ဖုန်းလာသည်။ server log တွင်မှ အမှန်တကယ်သော error ကို ရေးပါ။
+//    ပို့လိုသည့် channel မှားကြောင်းကို client က သိရန် `channel` ပြန်ပေးသည်။
+function otpDeliveryError(e, channel) {
+  console.error(`[otp] ${channel} delivery failed:`, e?.code || e?.message || e);
+  return {
+    ok: false,
+    channel,
+    error: `${channel === 'email' ? 'Email' : 'SMS'} ပို့၍မရပါ (ဆက်တင်သွားပါပေး) — Admin → ဆက်တင် → Email/SMS ကို စစ်ပါ`,
+  };
+}
+
+// 🔐 Session တစ်ခုတည်းတည်း ပေးပြီး ပြန်ပေးသည် —
+//    (ပုံမှန် password login နှင့် 🛡️ trusted-IP fallback နှစ်လမ်းက ကြိုးပြန်သုံးသည်)
+// ⚠️ token ကို response body ထဲ မထည့်ပါ — httpOnly cookie ဖြင့်သာ ပေးပါသည် (XSS ကာကွယ်)
+async function completeLogin(req, res, user, extra = {}) {
+  await q1('UPDATE users SET last_login = now() WHERE id = $1', [user.id]);
+  await logActivity({ id: user.id, username: user.username }, 'login', 'user', user.id);
+  const permissions = await getEffectivePermissions(user.id);
+  const token = signToken(user);
+  const payload = jwt.decode(token);
+  await q1(
+    `INSERT INTO user_sessions (user_id, token_jti, user_agent, ip) VALUES ($1,$2,$3,$4)`,
+    [user.id, payload.jti, req.headers['user-agent'] || '', req.ip || req.socket?.remoteAddress || '']
+  );
+  setSessionCookie(res, req, token);
+  rotateCsrf(res, req); // login ပြီးတိုင်း CSRF token အသစ်လှည့်သည်
+  return res.json({ user: { ...(await safeUser(user)), permissions }, ...extra });
+}
+
+// return — { ok:true, method } | { ok:false, error }
 async function sendNewOtp(user, req, prefer = null) {
   const companyName = (await getSetting('company_name')) || '';
   // 🔄 switch (SMS⇄Email) — user တောင်းထားသော channel ဖြင့်သာ ပို့သည်
@@ -122,7 +157,7 @@ async function sendNewOtp(user, req, prefer = null) {
         html: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden"><div style="background:#1d4ed8;color:#fff;padding:14px 20px"><b>🔐 Login OTP အတည်ပြုချက်</b></div><div style="padding:20px"><p>မင်္ဂလာပါ <b>${escapeHtml(user.full_name || user.username)}</b>၊</p><p>သင့် login code မှာ:</p><p style="font-size:28px;letter-spacing:8px;font-weight:800;color:#1d4ed8">${code}</p><p style="color:#64748b;font-size:13px">Code သည် ၅ မိနစ်အတွင်း သက်တမ်းကုန်မည်။ သင်မဝင်ခဲ့ပါက ဤ email ကို လျစ်လျူရှုနိုင်ပါသည်။</p></div></div>`,
       });
     } catch (e) {
-      return { ok: false, error: `OTP ပို့၍မရပါ: ${e.message}` };
+      return otpDeliveryError(e, 'email');
     }
     return { ok: true, method: 'email', code };
   }
@@ -161,7 +196,7 @@ async function sendNewOtp(user, req, prefer = null) {
       html: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden"><div style="background:#1d4ed8;color:#fff;padding:14px 20px"><b>🔐 Login OTP အတည်ပြုချက်</b></div><div style="padding:20px"><p>မင်္ဂလာပါ <b>${escapeHtml(user.full_name || user.username)}</b>၊</p><p>သင့် login code မှာ:</p><p style="font-size:28px;letter-spacing:8px;font-weight:800;color:#1d4ed8">${code}</p><p style="color:#64748b;font-size:13px">Code သည် ၅ မိနစ်အတွင်း သက်တမ်းကုန်မည်။ သင်မဝင်ခဲ့ပါက ဤ email ကို လျစ်လျူရှုနိုင်ပါသည်။</p></div></div>`,
     });
   } catch (e) {
-    return { ok: false, error: `OTP ပို့၍မရပါ: ${e.message}` };
+    return otpDeliveryError(e, 'email');
   }
   return { ok: true, method: 'email', code };
 }
@@ -290,40 +325,49 @@ router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
     }
     // SMS default + Email OTP — sendNewOtp() helper သုံးသည် (resend-otp နှင့် တစ်ပြေးညီ ဖြစ်စေရန်)
     const sent = await sendNewOtp(user, req);
-    if (!sent.ok) return res.status(400).json({ error: sent.error });
+    if (!sent.ok) {
+      // 🛡️ Trusted-IP fallback — OTP ပို့ရန် မဖြစ်သော်လည်း (Gmail App Password မှန်မမှန် · SMS credit ကုန်) Admin သတ်မှတ်ထားသော
+      //    ယုံကြည်ရိုင်းသော network ကနေသာ password ဖြင့် ဝင်ခွင့်ပြုသည် — အခြား IP ကနေသေးဆိုလျှင် မဟုတ် (dead-end မဖြစ်စေရ)
+      const trusted = await isTrustedRequestIp(req);
+      logSecurityEvent(req, trusted ? 'login_otp_bypass_trusted_ip' : 'login_otp_delivery_failed', {
+        reason: trusted ? 'trusted_ip_fallback' : 'delivery_failed',
+        channel: sent.channel || '', role: user.role || '',
+        ip: req.ip || req.socket?.remoteAddress || '',
+      });
+      if (!trusted) return res.status(400).json({ error: sent.error });
+      // ↓ trusted IP — password ဖြင့် ဆက်လက်သွားပါမည် (OTP မမေးဘဲ session ပေး)
+      return completeLogin(req, res, user, { otp_bypassed: true, otp_bypass_reason: 'trusted_ip' });
+    }
     // ရွေးနိုင်သော OTP channels (SMS ⇄ Email switch UI အတွက်) — SMS default account များသာ
     const alt = await smsDefaultMethods(user, sent.method);
     return res.json({ otp_required: true, method: sent.method, username: user.username, alt_methods: alt, ...devOtpEcho(sent.code) });
   } else if (otpEnabled) {
-    // 🛟 Safe fallback — setting ဖွင့်ထားသော်လည်း OTP ပို့နိုင်သော လမ်း မရှိသော အကောင့် (နှင့်
-    // agent/customer) များ — 400 dead-end မဖြစ်စေဘဲ စကားဝှက်ဖြင့် ဝင်ခွင့်ပြုသည်။
-    // audit log (login_otp_skipped) + response ၏ otp_skipped_reason ဖြင့် သိသာစေသည် —
-    // Admin က Admin → အသုံးပြုသူ စီမံခန့်ခွဲမှု (OTP status) တွင် စာရင်းအဖြစ် မြင်ရမည်
+    // 🛡️ Strict mode (2026-10-04 — user ဆိုချက်) — OTP ဖွင့်ထားသောအခါ **code ပို့မှသာသောလမ်း** ဖြင့်သာ ဝင်ခွင့်ပေးပါမည်။
+    //   · role:agent / role:customer — website အကောင့်များ → role အရ ကျော် (password ဖြင့်သာ ဝင်သည်)။
+    //     ⚠️ agent/customer အကောင့်တိုင်းအတွက် OTP မမေးခြင်းသည် စနစ်၏ ရည်ရွယ်ချက် (OTP_EXEMPT_ROLES) —
+    //       ဤအခြေအနေကို ပြောင်းလဲလိုပါက otpChannels.js ရှိ OTP_EXEMPT_ROLES ကို လျော့ရိုထားရမည်။
+    //   · no_delivery_channel (staff/admin/manager/viewer) — code မပို့နိုင်သဖြင့် **ဝင်ခွင့် မပေး** (403)။
+    //     ယခင် password ဖြင့်သာ ဝင်ခွင့်ပြုခြင်း (login_otp_skipped) ကို လုံးဝ ပျက်ပစ်ထားပါသည်။
+    if (otpSkip === 'no_delivery_channel') {
+      logSecurityEvent(req, 'login_otp_blocked', {
+        reason: otpSkip, role: user.role || '', otp_method: user.otp_method || '',
+        has_email: Boolean(user.email), has_phone: Boolean(user.phone),
+        ip: req.ip || req.socket?.remoteAddress || '',
+      });
+      return res.status(403).json({
+        error: otpSkipExplanation('no_delivery_channel'),
+        code: 'otp_no_channel',
+        otp_skipped_reason: 'no_delivery_channel',
+      });
+    }
     logSecurityEvent(req, 'login_otp_skipped', {
       reason: otpSkip, role: user.role || '', otp_method: user.otp_method || '',
       has_email: Boolean(user.email), has_phone: Boolean(user.phone),
     });
   }
 
-  await q1('UPDATE users SET last_login = now() WHERE id = $1', [user.id]);
-  await logActivity({ id: user.id, username: user.username }, 'login', 'user', user.id);
-  const permissions = await getEffectivePermissions(user.id);
-  const token = signToken(user);
-  const payload = jwt.decode(token);
-  await q1(
-    `INSERT INTO user_sessions (user_id, token_jti, user_agent, ip) VALUES ($1,$2,$3,$4)`,
-    [user.id, payload.jti, req.headers['user-agent'] || '', req.ip || req.socket?.remoteAddress || '']
-  );
-  // httpOnly session cookie — JWT ကို localStorage မှာ မသိမ်းတော့ဘဲ cookie ဖြင့် သယ်သည် (XSS ကာကွယ်)
-  // ⚠️ token ကို response body ထဲ မထည့်တော့ပါ — browser JS မှ JWT ကို မရနိုင်စေရန်
-  // (API script/client များသည် Set-Cookie header မှ ရယူနိုင်သည်)
-  setSessionCookie(res, req, token);
-  rotateCsrf(res, req); // login ပြီးတိုင်း CSRF token အသစ်လှည့်သည်
   // otp_skipped_reason — OTP မမေးခဲ့သော အကြောင်းရင်း (client/tool များ သိရှိစေရန် · ပုံမှန် login တွင် မပါ)
-  res.json({
-    user: { ...(await safeUser(user)), permissions },
-    ...(otpSkip ? { otp_skipped_reason: otpSkip, otp_skipped_note: otpSkipExplanation(otpSkip) } : {}),
-  });
+  return completeLogin(req, res, user, otpSkip ? { otp_skipped_reason: otpSkip, otp_skipped_note: otpSkipExplanation(otpSkip) } : {});
 });
 
 // OTP code အတည်ပြု → token ထုတ်ပေး (email OTP / Authenticator TOTP / backup code)

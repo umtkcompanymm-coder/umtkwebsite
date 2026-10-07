@@ -184,6 +184,7 @@ MAX_DOC_MB=200                         # ⚠️ 50 မထားပါနှင�
 | Login "များလွန်းသည်" | မိနစ် 15 စောင့်ပါ · `TRUST_PROXY=true` ရှိကြောင်း စစ်ပါ |
 | Site 502 | `pm2 status` (app ပွင့်နေလား) · `sudo systemctl status nginx` · `curl http://localhost:3001/api/health` |
 | Port 3001 မရနိုင် | Firewall မှာ 3001 ဖွင့်ထားလား စစ်ပါ — မဖွင့်သင့်ပါ (Nginx ကသာ လှမ်းပို့ရန်) |
+| `.bat` ပေါ်ချိန် `'…' is not recognized as an internal or external command` | `deploy/*.bat` ထဲ ASCII မဟုတ်သော စာလုံး (မြန်မာ/emoji) ပါနေသည် — bat ထဲ မြန်မာ မထည့်ဘဲ driver `.py` မှာ ရွှေ့ပါ · `cd server && npm run test:guards` ဖြင့် စစ်ပါ |
 
 ---
 
@@ -208,3 +209,80 @@ bash /root/update.sh
 `deploy/update.sh` က: bundle မှ pull → server deps → DB schema (idempotent) → client build → `pm2 restart re-app` အကုန်လုပ်ပေးသည်။ (bundle နေရာ မတူလျှင် `bash /root/update.sh /path/to.bundle`)
 
 > အလွယ်ဆုံးနည်း: ဒီ project ထဲမှာ ကျွန်တော် (Codebuff) နဲ့ပဲ **"app update"** လို့ပြောရုံပဲ — bundle ဆောက် → server သို့ပို့ → rebuild → restart အကုန် လုပ်ပေးပါမယ်။
+
+---
+
+## 🛟 Pre-deploy Backup & One-Click Rollback (deploy ကျရှုံး ချက်ချင်း ပြန်တင်)
+
+> **deploy တိုင်း** — code မ ပြောင်းမီ server ပေါ်တွင် **restore point** တစ်ခု အလိုအလျောက် ယူသည်။
+> deploy ကျရှုံး / site ပြဿနာ တက်ရင် **ခလုတ်တစ်ချက်** နှင့် ထို အခြေအနေသို့ ပြန်တင်နိုင်သည် (code + database + uploads)။
+
+### အလိုအလျောက် ယူသည့် အရာ (deploy မတိုင်မီ — `update.sh` ၏ 1/6 အဆင့်)
+
+| အရာ | ဖိုင်/နေရာ | မှတ်ချက် |
+|---|---|---|
+| **Database** | `<snapshot>/db.dump` | `pg_dump -F c` (pg_restore ဖြင့် ပြန်တင်) |
+| **uploads** | `<snapshot>/uploads/` | `rsync --link-dest` → **hardlink** (မပြောင်းသော ဖိုင် = နေရာ မ ယူ) |
+| **meta + index** | `meta.txt` · `index.tsv` · `events.tsv` | commit, row count, အရွယ်အစား, deploy/rollback မှတ်တမ်း |
+| Root | `/opt/realestate-backups/deploy/` | နောက်ဆုံး **5** ခု သိမ်း (`PRE_DEPLOY_KEEP`) — အဟောင်း အလိုအလျောက် ရှင်း |
+
+* ⛔ **Fail-closed** — DB dump မ ရလျှင် **deploy ကို ရပ်သည်** (backup မရှိဘဲ code မ ပြောင်း)။ emergency သာ: `SKIP_PRE_DEPLOY_BACKUP=1 bash /root/update.sh …`
+* ⚠️ ဤ restore point များသည် **server disk တစ်ခုတည်းပေါ်** ရှိသည် — ပျက်စီးမှုကြီး (disk ကျ/IDC ပျက်) အတွက် **Admin → Backup & Restore** (Telegram/MEGA cloud) နှင့် နေ့စဉ် 02:30 cron ကို ဆက်သုံးပါ။
+* ⚠️ `server/.env` ဤ backup ထဲ **မ ပါ** — `SETTINGS_ENCRYPTION_KEY` ပျောက်လျှင် စာဝှက်ထားသော secret များ ပြန်ဖတ် မရနိုင်သဖြင့် key ကို သီးသန့် လုံခြုံစွာ သိမ်းထားပါ။
+
+### Rollback လုပ်နည်း — Windows (ခလုတ်တစ်ချက်)
+
+`deploy/rollback-zcom.bat` ကို **double-click** ပါ — အစဉ်က မေးခွန်း ၃ မျိုး:
+
+1. **ဘယ်စားလုပ်မလဲ (အဆင့် ၁/၃ — ပထမဆုံး မေးပါမယ်)** — `[1]` code သာ (Enter နိုင် · အန္တရာယ် အနည်းဆုံး) · `[2]` code + database · `[3]` code + database + uploads
+2. **Server (အဆင့် ၂/၃)** — IP ထည့်ရန် · Enter နိုင်လည်း (default `118.27.151.191`)
+3. **Root password (အဆင့် ၃/၃)** — ရိုက်တိုင်း * မပေါ်ဘူး* (ပုံမှန်ပါ) · မထည့်လျှင် `[FAIL] Root password is empty` နဲ့ ရပ်
+4. **restore point စာရင်း** ပြ → ★ မှာ အကြံပြု (Enter နိုင်) — အဆင့် ၁ မှာ mode ရွေးထားသောကြောင့် ထပ်မေးမြန်းခြင်း မလုပ်
+5. `ROLLBACK` ဟု ရိုက်၍ အတည်ပြု (Enter နိုင် = ပယ်ဖျက်) → server ပေါ် အလိုအလျောက် run → ပြီးရင် commit + health ပြန်စစ်
+
+### Rollback လုပ်နည်း — Server (root)
+
+```bash
+bash /root/rollback.sh --list                          # restore point စာရင်း (ကုဒ်→ / မုဒ် စသည်)
+bash /root/rollback.sh                                 # နောက်ဆုံး deploy မတိုင်မီ အခြေအနေသို့ (code သာ)
+bash /root/rollback.sh --with-db                       # database ပါ
+bash /root/rollback.sh --with-db --with-uploads        # uploads ပါ
+bash /root/rollback.sh --id 20261005T120000Z_a1b2c3d --with-db --yes   # တိကျသော restore point
+bash /root/rollback.sh --id <pre-rollback-id> --with-db --with-uploads --yes   # rollback ကို undo
+```
+
+**Windows driver (`rollback-zcom.py`)** — mode ကို `--mode code|code+db|uploads|code+db+uploads` နဲ့ တိုင်းရိုင်းပေးနိုင် (BAT က အဆင့် ၁ တွင် ရွေးပြီး ပို့ပါတယ် · interactive prompt ထပ်မဖြင့်) · `--list` က restore point စာရင်းပဲ ပြသပြီး ဘာမှ မလုပ်ပါ
+
+**တစ်ကြိမ် rollback လုပ်တိုင်း လုပ်ဆောင်သည့် အစီအစဉ်:**
+
+1. app ရပ် (`pm2 stop re-app`) — DB/uploads မပြောင်းနိုင်ရန်
+2. **safety snapshot** (`kind=pre-rollback`) — ထို့ကြောင့် rollback ကိုယ်တိုင် မှားလျှင် **undo လုပ်နိုင်သည်** (summary တွင် command ပြ)
+3. *(mode)* `pg_restore --clean --if-exists --single-transaction` + **row count တိုက်စစ်** (မ ကိုက်လျှင် ရပ် — ကြားထဲ ရပ်မနေရ)
+4. *(mode)* `rsync -a --delete` ဖြင့် uploads ပြန်တင်
+5. `git reset --hard <target commit>` (update.sh နှင့် တူညီသော မူဝါဒ)
+6. `npm install` (root + server) → `client` build
+7. `pm2 restart re-app` + save → `http://localhost:3001/api/health` စစ် → `events.tsv` မှတ်
+
+> ⚠️ `--with-db` / `--with-uploads` သည် ထို restore point နောက်ပိုင်း ရေးထားသော ဒေတာ/ဖိုင်များကို **ဖျက်**သည်။ ထို့ကြောင့် mode `[1] code သာ` သည် အသုံးအများဆုံး (deploy bug ပြန်ပြင်) ဖြစ်သည်။
+
+### Deploy script (`update-zcom.py`) နှင့် တွဲထားသည့် အချက်
+
+* deploy တိုင်း — `/root/update.sh` · `/root/rollback.sh` · `/root/deploy-snapshot.sh` ကို repo ထဲက version ဖြင့် **refresh** လုပ်သည် (server ပေါ်က အဟောင်း ဖြစ်နေလျှင် feature မ လုပ်ဆောင်သဖြင့်)
+* deploy ကျရှုံး (update.sh non-zero / commit မ ကိုက် / health မ ရ) — `update-zcom.py` က **rollback လုပ်မလား မေးသည်** (`[1]` code / `[2]` code+db)
+* non-interactive အတွက်: `python deploy/update-zcom.py --auto-rollback=code` (သို့) `--auto-rollback=code+db`
+
+> ⚠️ **`deploy/*.bat` ဖိုင်များထဲ မြန်မာ/emoji စာလုံး မထည့်ပါနှင့်** — cmd.exe သည် batch ဖိုင်ကို **byte offset** အလိုက် ဖတ်ပြီး `chcp 65001` (UTF-8) နဲ့ multi-byte စာသား ပါရင် character အလယ်မှာ နေရာမှန်မြင့် sync ပျက်သွားလောက် စာကြောင်းအစိတ်အပိုင်းကို **command** လို့ အမှာတ်ထုတ်ပြီး `'…' is not recognized as an internal or external command` ပေါ်ပြီး script ရပ်သွားသည်။
+> * မြန်မာ လိုအပ်သော စာသားများကို `deploy/rollback-zcom.py` (သို့) `deploy/update-zcom.py` တို့မှာပဲ ထားပါ — bat က `chcp 65001` ကြောင့် Python output ကို မြန်မာ မှန်စွာ ပြသည်။
+> * `.bat` = **CRLF**, `.sh` / `.py` = **LF** သာ (`.gitattributes` က ညှိထား) — server သို့ SFTP တင်သည့် `.sh` များ CRLF ဖြစ်ပါက Linux ပေါ် `"$'\r': command not found"` ဖြစ်မည်။
+> * guard: `npm run test:guards --prefix server` အား `test/deploy-script-encoding.test.js` (bat ASCII + CRLF · shell LF · `sftp_put_text` normalizer) က စစ်ပေးသည်။
+
+### Env knobs (server ပေါ် — လိုအပ်လျှင်သာ)
+
+| Env | Default | လုပ်ဆောင်ချက် |
+|---|---|---|
+| `PRE_DEPLOY_KEEP` | 5 | သိမ်းမည့် restore point အရေအတွက် |
+| `BACKUP_ROOT` | `/opt/realestate-backups` | restore point နေရာ |
+| `SKIP_PRE_DEPLOY_BACKUP` | 0 | `1` = backup မ ယူဘဲ deploy (⚠️ rollback လုပ်ရင် DB မရ) |
+| `PM2_NAME=''` | `re-app` | pm2 မ ထိရ (test) |
+| `SKIP_DEPS=1` / `SKIP_BUILD=1` | 0 | rollback စဉ် npm/build ကျော် (အလျင်မြန်ရန်) |
+| `SKIP_HEALTH=1` / `HEALTH_URL=''` | — | health check ကျော် |

@@ -9,23 +9,17 @@
 import { htmlToPdf, logoDataUri, logoBoxHtml, esc } from './pdf-html.js';
 import { getBranding } from './branding.js';
 
-// moneyUnit: 'lakh' (သိန်း) / 'million' (သန်း) / 'crore' (ကုဋေ) — Admin ရွေးထားသည့်အတိုင်း client နှင့် တစ်ပြေးညီ
+// moneyUnit: 'lakh' (သိန်း) / 'kyat' (ကျပ် အလုံးစုံ) — Admin ရွေးထားသည့်အတိုင်း client နှင့် တစ်ပြေးညီ
+// ⚠️ ဆက်တင်ဟောင်း ('million'/'crore') ကျန်နေလျှင် သိန်း အဖြစ်သာ ပြသည် — သန်း/ကုဋေ ဖြုတ်ပြီး
 export function fmtMoney(v, currency = 'MMK', moneyUnit = 'lakh') {
   if (v === null || v === undefined || v === '') return '—';
   const num = Number(v);
   if (isNaN(num)) return '—';
   const sym = currency === 'USD' ? '$ ' : currency === 'THB' ? '฿ ' : currency === 'SGD' ? 'S$ ' : '';
+  // ကျပ် အလုံးစုံ — ကော်မာဖြင့် အတိအကျ
+  if (moneyUnit === 'kyat') return `${sym}${num.toLocaleString()}`;
+  // သိန်း (1 သိန်း = 100,000 ကျပ်) — သိန်း ၁ အောက် ပမာဏများမှာ ကျပ် အတိုင်း
   const abs = Math.abs(num);
-  if (moneyUnit === 'million') {
-    if (abs >= 1e6) return `${sym}${(num / 1e6).toLocaleString('en-US', { maximumFractionDigits: 1 })} သန်း`;
-    return `${sym}${num.toLocaleString()}`;
-  }
-  if (moneyUnit === 'crore') {
-    if (abs >= 1e7) return `${sym}${(num / 1e7).toLocaleString('en-US', { maximumFractionDigits: 2 })} ကုဋေ`;
-    if (abs >= 1e5) return `${sym}${(num / 1e5).toLocaleString('en-US', { maximumFractionDigits: 1 })} သိန်း`;
-    return `${sym}${num.toLocaleString()}`;
-  }
-  // lakh
   if (abs >= 1e5) return `${sym}${(num / 1e5).toLocaleString('en-US', { maximumFractionDigits: 1 })} သိန်း`;
   return `${sym}${num.toLocaleString()}`;
 }

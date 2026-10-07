@@ -27,7 +27,8 @@ const STORED = {
   mega_folder: 'umtk-backups',
   company_name: 'UMTK',
   gemini_api_key: 'STORED-GEMINI-KEY',
-  gemini_model: 'gemini-2.5-flash',
+  gemini_model: 'gemini-3.8-flash',
+  ai_provider_chain: 'groq,openrouter',
   tg_token: 'STORED-TG-TOKEN',
   tg_chat_id: '-100123',
   mail_api: '',
@@ -104,15 +105,15 @@ describe('API Keys Hub — တစ်နေရာတည်းမှ ထည့်/
     });
   });
 
-  it('integration ၅ ခုလုံး ပြပြီး သတ်မှတ်ပြီး/မသတ်မှတ်ရသေး badge မှန်သည်', async () => {
+  it('integration ၈ ခုလုံး ပြပြီး သတ်မှတ်ပြီး/မသတ်မှတ်ရသေး badge မှန်သည်', async () => {
     renderHub();
     await waitFor(() => expect(screen.getByText(/AI — Gemini/)).toBeTruthy());
-    for (const name of [/AI — Gemini/, /Telegram Bot/, /Email \(SMTP \/ Mail API\)/, /MEGA \(Cloud Backup\)/, /Google Maps API Key/]) {
+    for (const name of [/AI — Provider အစဉ်/, /AI — Groq/, /AI — OpenRouter/, /AI — Gemini/, /Telegram Bot/, /Email \(SMTP \/ Mail API\)/, /MEGA \(Cloud Backup\)/, /Google Maps API Key/]) {
       expect(screen.getByRole('button', { name })).toBeTruthy();
     }
-    // key ရှိပြီးသား ၄ ခု → သတ်မှတ်ပြီး (Gemini row က default ဖွင့်ထားသည်)
-    expect(screen.getAllByText('✅ သတ်မှတ်ပြီး').length).toBe(4);
-    expect(screen.getAllByText('⚠️ မသတ်မှတ်ရသေး').length).toBe(1); // Maps key ဗလာ
+    // key ရှိပြီးသား ၅ ခု → သတ်မှတ်ပြီး (Gemini row က default ဖွင့်ထားသည် · provider chain က default သတ်မှတ်ပြီး)
+    expect(screen.getAllByText('✅ သတ်မှတ်ပြီး').length).toBe(5);
+    expect(screen.getAllByText('⚠️ မသတ်မှတ်ရသေး').length).toBe(3); // Groq · OpenRouter · Maps
   });
 
   it('🔐 သိမ်းထားပြီးသား secret များသည် DOM ထဲ လုံးဝ မပေါ်ရ (•••••••• သာ) · input ဗလာ', async () => {
@@ -195,7 +196,7 @@ describe('API Keys Hub — တစ်နေရာတည်းမှ ထည့်/
     await waitFor(() => expect(screen.getByText(/AI — Gemini/)).toBeTruthy());
     // "မသတ်မှတ်ရသေး" ဟု လုံးဝ မပြရ — မဟုတ်လျှင် key ရှိပါလျက် ပြန်ရိုက်မိနိုင်
     expect(screen.queryByText('⚠️ မသတ်မှတ်ရသေး')).toBeNull();
-    expect(screen.getAllByText('🔒 Admin သာ မြင်ရ').length).toBe(5);
+    expect(screen.getAllByText('🔒 Admin သာ မြင်ရ').length).toBe(8);
   });
 
   it('📧 Email badge — Gmail/SMTP သာ ထည့်ထားလျှင် (Mail API key ဗလာ) "သတ်မှတ်ပြီး" ဖြစ်ရသည်', async () => {
@@ -221,7 +222,7 @@ describe('API Keys Hub — တစ်နေရာတည်းမှ ထည့်/
     renderHub();
     await waitFor(() => expect(screen.getByText(/Email \(SMTP \/ Mail API\)/)).toBeTruthy());
     expect(screen.getAllByText('✅ သတ်မှတ်ပြီး').length).toBe(1); // Email သာ
-    expect(screen.getAllByText('⚠️ မသတ်မှတ်ရသေး').length).toBe(4);
+    expect(screen.getAllByText('⚠️ မသတ်မှတ်ရသေး').length).toBe(7);
   });
 
   it('📧 Email badge — Mail API ရွေးထားလျှင် Mail API Key မရှိသေးပါက "မသတ်မှတ်ရသေး"', async () => {
@@ -237,7 +238,7 @@ describe('API Keys Hub — တစ်နေရာတည်းမှ ထည့်/
     renderHub();
     await waitFor(() => expect(screen.getByText(/Email \(SMTP \/ Mail API\)/)).toBeTruthy());
     expect(screen.queryAllByText('✅ သတ်မှတ်ပြီး').length).toBe(0);
-    expect(screen.getAllByText('⚠️ မသတ်မှတ်ရသေး').length).toBe(5);
+    expect(screen.getAllByText('⚠️ မသတ်မှတ်ရသေး').length).toBe(8);
   });
 
   it('🔧 Telegram card — tick များသည် server ဖတ်သည့် key အမည်အတိုင်း သိမ်းရသည် (OTP → otp_method_enabled)', async () => {

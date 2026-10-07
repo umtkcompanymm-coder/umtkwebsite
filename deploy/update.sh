@@ -10,11 +10,31 @@
 #    (bundle နေရာ မတူလျှင်:  bash /root/update.sh /root/some-other.bundle)
 #
 # ဒေတာ (DB + server/uploads) ကို မထိပါ — code သာပြောင်းသည်။
+#
+# 🛟 Pre-deploy backup (restore point) — code မ ပြောင်းမီ အလိုအလျောက်:
+#    · DB dump (pg_dump -F c)   · uploads snapshot (rsync --link-dest)
+#    · meta + index  →  $BACKUP_ROOT/deploy/# deploy ကျရှုံးရင် / ပြဿနာ တက်ရင် **ခလုတ်တစ်ချက်** ပြန်တင်ရန်:
+#      bash /root/rollback.sh --with-db --yes      (Windows: deploy/rollback-zcom.bat)
+#    Env: PRE_DEPLOY_KEEP (default 5) · SKIP_PRE_DEPLOY_BACKUP=1 (emergency)
 # ============================================================
 set -euo pipefail
 
 BUNDLE="${1:-/root/app-update.bundle}"
-APP_DIR="/opt/realestate"
+APP_DIR="${APP_DIR:-/opt/realestate}"
+BACKUP_ROOT="${BACKUP_ROOT:-/opt/realestate-backups}"
+PRE_DEPLOY_KEEP="${PRE_DEPLOY_KEEP:-5}"
+SNAP_ID=""
+
+# deploy ရလဒ်ကို events.tsv သို့ မှတ် (rollback-zcom.py က ဤ မှတ်တမ်းကို ဖတ်သည်)
+record_event() {
+  local dir="$BACKUP_ROOT/deploy"
+  [[ -d "$dir" ]] || return 0
+  [[ -s "$dir/events.tsv" ]] || printf 'at_utc\tkind\tid\tresult\tdetail\n' > "$dir/events.tsv"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" "$3" \
+    "$(printf '%s' "${4:-}" | tr '\n\t' '  ' | cut -c1-200)" >> "$dir/events.tsv" || true
+}
+# ကျရှုံးလျှင် အလိုအလျောက် မှတ်တမ်း (rollback လုပ်ရန် လမ်းညွှန်လည်း ပြသည်)
+trap 'rc=$?; if [[ $rc -ne 0 && -n "${SNAP_ID:-}" ]]; then record_event deploy "$SNAP_ID" failed "exit=$rc at line $LINENO"; fi' EXIT
 
 if [[ $EUID -ne 0 ]]; then echo "❌ run as root:  sudo bash /root/update.sh"; exit 1; fi
 if [[ ! -f "$BUNDLE" ]]; then
@@ -37,7 +57,32 @@ if [[ -z "$BUNDLE_REF" || -z "$BUNDLE_COMMIT" ]]; then
 fi
 echo "   bundle ${BUNDLE_REF#refs/heads/} → $BUNDLE_COMMIT"
 
-echo "==> 1/5 pull updates from bundle"
+# ---------- 1/6 restore point (pre-deploy backup) ----------
+# ⚠️ code မ ပြောင်းမီ ယခု အခြေအနေကို သိမ်းသည် — deploy ကျရှုံးလျှင်
+#    bash /root/rollback.sh --with-db        ဖြင့် ခလုတ်တစ်ချက် ပြန်တင်နိုင်သည်။
+#    DB dump မရလျှင် deploy ကို ရပ်သည် (fail-closed — backup မရှိဘဲ မ deploy)
+PREV_COMMIT="$(git -C "$APP_DIR" rev-parse HEAD 2>/dev/null || echo '')"
+echo "==> 1/6 restore point (pre-deploy backup)"
+if [[ "${SKIP_PRE_DEPLOY_BACKUP:-0}" == "1" ]]; then
+  echo "   ⚠️  SKIP_PRE_DEPLOY_BACKUP=1 — backup မယူဘဲ ဆက်လုပ်သည် (rollback လုပ်ရင် DB ပြန်တင် မရနိုင်)"
+else
+  SNAP_LIB="$(dirname "$0")/deploy-snapshot.sh"
+  [[ -f "$SNAP_LIB" ]] || SNAP_LIB="$APP_DIR/deploy/deploy-snapshot.sh"
+  if [[ ! -f "$SNAP_LIB" ]]; then
+    echo "❌ deploy-snapshot.sh မတွေ့ပါ — deploy ရပ်လိုက်သည် (local မှာ deploy/rollback-zcom.bat ကို refresh run ပါ)"
+    exit 1
+  fi
+  if ! SNAP_DIR="$(KEEP="$PRE_DEPLOY_KEEP" bash "$SNAP_LIB" --kind deploy \
+        --prev-commit "$PREV_COMMIT" --new-commit "$BUNDLE_COMMIT" \
+        --note "deploy ${BUNDLE_COMMIT:0:7}")"; then
+    echo "❌ restore point မယူနိုင်ပါ — deploy ရပ်လိုက်သည် (SKIP_PRE_DEPLOY_BACKUP=1 ဖြင့် သာ ကျော်နိုင်)"
+    exit 1
+  fi
+  SNAP_ID="$(basename "${SNAP_DIR:-}")"
+  echo "   → rollback လုပ်ရန်:  bash /root/rollback.sh --with-db --yes"
+fi
+
+echo "==> 2/6 pull updates from bundle"
 # Server က deploy target သာဖြစ်သည် — ပေါ်မှာ ကိုယ်တိုင်ပြင်ထားသော local changes (ဥပမာ npm install က
 # ထုတ်ပေးသော package-lock.json အပြောင်းအလဲ) ရှိနေလျှင် merge က abort ဖြစ်တတ်သည် —
 # bundle ကို source of truth အဖြစ် အမြဲ ဆွဲရန် working tree ကို အရင် သန့်စင်သည်
@@ -60,7 +105,7 @@ if [[ "$(git rev-parse HEAD)" != "$BUNDLE_COMMIT" ]]; then
 fi
 echo "   ✓ server HEAD = $BUNDLE_COMMIT (bundle နှင့် ကိုက်ညီ)"
 
-echo "==> 2/5 server dependencies"
+echo "==> 3/6 server dependencies"
 # repo root — shared/ မှ import သုံးသော zod (client build rollup + server runtime ESM resolution နှစ်ခုလုံး)
 # shared/schemas.js → 'zod' ကို repo-root node_modules မှ ရှာသည် — မinstall လျှင် build ကျ + server boot ကျမည်
 cd "$APP_DIR"
@@ -71,20 +116,23 @@ npm install --no-audit --no-fund 2>&1 | tail -3
 # libavahi-common.so.3 ကဲ့သို့ library မရှိ၍ PDF export ပျက်ခြင်း မဖြစ်စေရန် (idempotent)
 bash "$APP_DIR/deploy/install-chrome-deps.sh" || echo "⚠️  Chrome deps install မအောင် — PDF export ကျရှုံးနိုင်သည်"
 
-echo "==> 3/5 database schema (idempotent — admin/settings မထိပါ)"
+echo "==> 4/6 database schema (idempotent — admin/settings မထိပါ)"
 npm run setup 2>&1 | tail -2
 
-echo "==> 4/5 client build"
+echo "==> 5/6 client build"
 cd "$APP_DIR/client"
 npm install --no-audit --no-fund 2>&1 | tail -2
 # build ကျပါက အကြောင်းရင်း (error message အပြည့်အစုံ) မြင်ရန် — tail -30 (tail -3 က stack trace အဆုံးပိုင်းသာ ပြသည်)
 npm run build 2>&1 | tail -30
 
-echo "==> 5/5 restart app"
+echo "==> 6/6 restart app"
 pm2 restart re-app
 pm2 save
+
+[[ -n "$SNAP_ID" ]] && record_event deploy "$SNAP_ID" ok "HEAD=$(git -C "$APP_DIR" rev-parse --short HEAD) health=ok"
 
 echo
 echo "✅ Update complete — https://umtkrealestate.com"
 echo "   Server code : $(git -C "$APP_DIR" rev-parse --short HEAD) ($(git -C "$APP_DIR" log -1 --format='%s' | cut -c1-60))"
 echo "   Logs:  pm2 logs re-app"
+echo "   Rollback:  bash /root/rollback.sh --with-db --yes   (restore point: ${SNAP_ID:-—})"

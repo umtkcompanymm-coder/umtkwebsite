@@ -41,6 +41,13 @@ export function csrfProtect(req, res, next) {
   if (process.env.CSRF_DISABLED === '1') return next();
   if ((req.headers.authorization || '').startsWith('Bearer ')) return next();
 
+  // 🔐 M-3 — email unsubscribe form — browser HTML form မှ header ထည့်၍ မရပါ။ ဤ endpoint
+  // တွင် ကိုယ်ပိုင် **one-time CSRF token** (GET confirmation page → POST ၆၀ စက္ကန့်အတွင်း ·
+  // တစ်ကြိမ်သုံး · replay ပိတ်) ရှိပြီးသားဖြစ်သဖြင့် double-submit check ကို ကျော်သည်
+  // (OWASP synchronizer-token pattern — double-submit နှင့် ညီမျှသော ကာကွယ်မှု)
+  const pathOnly = String(req.originalUrl || req.url || '').split('?')[0];
+  if (req.method === 'POST' && pathOnly === '/api/public/alerts/unsubscribe') return next();
+
   const header = req.headers['x-csrf-token'] || '';
   if (!header || header !== token) {
     // 🔐 M-10 — CSRF reject ကို security log တွင် မှတ်သည် (session hijack / cross-site attack အချက်ပြ)

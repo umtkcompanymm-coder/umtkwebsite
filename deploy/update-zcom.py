@@ -7,9 +7,10 @@
 #   [2/7] client regression tests (vitest — incl. modal-dropdown z-index)
 #   [3/7] local commit hash
 #   [4/7] git bundle (လက်ရှိ checkout ထားသော branch — master)
-#   [5/7] upload bundle via SFTP
-#   [6/7] run update.sh on the server
+#   [5/7] upload bundle + server scripts (update/rollback/snapshot) via SFTP
+#   [6/7] run update.sh on the server (restore point ကို အလိုအလျောက် ယူသည်)
 #   [7/7] verify deployed commit == local + health check
+#        └─ ကျရှုံးလျှင် **ခလုတ်တစ်ချက် rollback** (code သာ / code + database) ကို မေးသည်
 #
 # Usage (Windows — double-click deploy/update-zcom.bat, or):
 #   set RE_ROOT_PASSWORD=yourpassword
@@ -19,6 +20,7 @@
 #                       'Deploy <MM-DD HH:MM>' via `git add -A`)
 #   --no-verify         skip the final commit/health verification
 #   --bundle PATH       bundle file name/path (default: app-update.bundle)
+#   --auto-rollback=M   deploy ကျရှုံးလျှင် မေးခြင်းမရှိ rollback (M = code | code+db)
 #
 # Password resolution order: RE_ROOT_PASSWORD env var → getpass prompt.
 # ============================================================
@@ -70,14 +72,159 @@ def git(args, cwd=None, check=True):
     return r.stdout.strip()
 
 
+# ---------------- SSH/SFTP helpers (bundle · server scripts · rollback) ----------------
+def ensure_paramiko():
+    """Import paramiko; pip-install it first if missing (fresh machines)."""
+    try:
+        import paramiko
+        return paramiko
+    except ImportError:
+        print("Installing paramiko...")
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "paramiko"])
+        import paramiko
+        return paramiko
+
+
+def sftp_put(host, password, local_path, remote_path):
+    paramiko = ensure_paramiko()
+    t = paramiko.Transport((host, 22))
+    try:
+        t.connect(username=USER, password=password)
+        sftp = paramiko.SFTPClient.from_transport(t)
+        try:
+            sftp.put(local_path, remote_path)
+            return sftp.stat(remote_path).st_size
+        finally:
+            sftp.close()
+    finally:
+        t.close()
+
+
+def _lf_bytes(path):
+    """ဖိုင်ကို ဖတ်ပြီး CRLF → LF ပြောင်းထားသော bytes ပြန် (temp ဖိုင် မ လိုသည်)"""
+    with open(path, "rb") as f:
+        return f.read().replace(b"\r\n", b"\n")
+
+
+def sftp_put_text(host, password, local_path, remote_path):
+    """shell script များအတွက် — CRLF ဖြစ်နေလျှင် LF သို့ ပြောင်းပြီးမှ တင်
+    (Linux bash က CRLF ကို မ နားလည် — "$'\r': command not found")"""
+    data = _lf_bytes(local_path)
+    paramiko = ensure_paramiko()
+    t = paramiko.Transport((host, 22))
+    try:
+        t.connect(username=USER, password=password)
+        sftp = paramiko.SFTPClient.from_transport(t)
+        try:
+            with sftp.open(remote_path, "wb") as fo:
+                fo.write(data)
+            return sftp.stat(remote_path).st_size
+        finally:
+            sftp.close()
+    finally:
+        t.close()
+
+
+def ssh_run(host, password, cmd, timeout=1200):
+    """Remote command → (exit_code, stdout, stderr)"""
+    paramiko = ensure_paramiko()
+    client = paramiko.SSHClient()
+    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    client.connect(host, username=USER, password=password, timeout=20,
+                   look_for_keys=False, allow_agent=False)
+    try:
+        _, out, err = client.exec_command(cmd, timeout=timeout)
+        o = out.read().decode("utf-8", "replace")
+        e = err.read().decode("utf-8", "replace")
+        return out.channel.recv_exit_status(), o, e
+    finally:
+        client.close()
+
+
+# ⚠️ ဤ script များကို deploy တိုင်း /root/ သို့ refresh လုပ်သည် — server ပေါ်က ဖိုင်
+# အဟောင်း ဖြစ်နေလျှင် pre-deploy backup / rollback feature လုပ်ဆောင်မည် မဟုတ်ပါ
+SERVER_SCRIPTS = ["update.sh", "rollback.sh", "deploy-snapshot.sh"]
+
+
+def upload_server_scripts(host, password):
+    """local deploy/*.sh ကို /root/ သို့ တင် — **LF သေတက် ညှိပြီးမှ**
+
+    ⚠️ Windows checkout (core.autocrlf=true) တွင် CRLF ဖြစ်နိုင်သည် — ထို အတိုင်း
+    SFTP ဖြင့် တင်လျှင် Linux ပေါ် bash က "$'\r': command not found" ဖြင့် ကျမည်။
+    ထို့ကြောင့် temp သို့ LF-only အဖြစ် ကူးပြီးမှ တင်သည် (`.gitattributes` က
+    ကာကွယ်ပေမဲ့ — ဖိုင် local မှာ ပြင်ထားလျှင်/ဖိုင် ဖြစ်နေလျှင် double safety)။
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    tmp = tempfile.mkdtemp(prefix="umtk-scripts-")
+    try:
+        for name in SERVER_SCRIPTS:
+            local = os.path.join(here, name)
+            if not os.path.isfile(local):
+                print(f"       [WARN] deploy/{name} မရှိ — ကျော်")
+                continue
+            size = sftp_put_text(host, password, local, f"/root/{name}")
+            print(f"       ✓ /root/{name} ({size} bytes, LF)")
+        ssh_run(host, password, "chmod 755 /root/update.sh /root/rollback.sh /root/deploy-snapshot.sh", timeout=30)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def offer_rollback(host, password, reason, mode, default_choice="1"):
+    """Deploy ကျရှုံးလျှင် — deploy မတိုင်မီ ယူထားသော restore point သို့ ခလုတ်တစ်ချက် ပြန်တင်
+
+    mode=None → လူကို မေးသည် (tty); mode='code'|'code+db' → မေးခြင်းမရှိ တိုက်ရိုက် run
+    """
+    print("\n" + "=" * 60)
+    print("  [FAIL]", reason)
+    print("=" * 60)
+    print("  server ကို deploy မတိုင်မီ ယူထားသော restore point သို့ ခလုတ်တစ်ချက် ပြန်တင်နိုင်သည်")
+    print("  (restore point စာရင်း — deploy/rollback-zcom.bat · သို့  bash /root/rollback.sh --list)")
+    if mode is None:
+        if not sys.stdin.isatty():
+            print("  → non-interactive run — auto-rollback မ လုပ်ပါ (--auto-rollback=code | code+db ဖြင့် run နိုင်)")
+            return False
+        try:
+            ans = input(f"  ပြန်တင်မလား?  [1] code သာ   [2] code + database   [3] မလုပ်ပါ  → [{default_choice}]: ").strip() or default_choice
+        except (EOFError, KeyboardInterrupt):
+            ans = "3"
+        mode = {"1": "code", "2": "code+db"}.get(ans)
+        if mode is None:
+            print("  → မလုပ်ပါ။ နောက်မှ လုပ်နိုင်သည် — deploy/rollback-zcom.bat (Windows)")
+            return False
+    with_db = " --with-db" if mode == "code+db" else ""
+    print(f"\n  🛟 One-click rollback ({'code + database' if with_db else 'code သာ'}) — ခဏ စောင့်ပါ (2-6 min)...")
+    try:
+        rc, out, err = ssh_run(host, password, f"bash /root/rollback.sh{with_db} --yes", timeout=1800)
+    except Exception as e:
+        print(f"  [FAIL] rollback ဆက်သွယ်မှု ကျရှုံး: {e}")
+        return False
+    if out:
+        print(out[-3500:])
+    if err:
+        print("[stderr]", err[-2000:])
+    if rc != 0:
+        print("  [FAIL] rollback လည်း ကျရှုံး — server ပေါ် ကိုယ်တိုင် စစ်ပါ:  bash /root/rollback.sh --list")
+        return False
+    print("  ✓ rollback ပြီးမြောက် (site ပြန် online စစ်ရန် — browser ဖြင့် စမ်းပါ)")
+    return True
+
+
 def main():
     args = sys.argv[1:]
     do_commit = "--commit" in args
     do_verify = "--no-verify" not in args
     bundle = None
+    auto_rollback = None   # None = မေးသည် · 'code' | 'code+db' = မေးခြင်းမရှိ run
     for i, a in enumerate(args):
         if a == "--bundle" and i + 1 < len(args):
             bundle = args[i + 1]
+        if a == "--auto-rollback" and i + 1 < len(args):
+            auto_rollback = {"code": "code", "code+db": "code+db", "db": "code+db"}.get(args[i + 1].strip().lower())
+        elif a.startswith("--auto-rollback="):
+            auto_rollback = {"code": "code", "code+db": "code+db", "db": "code+db"}.get(a.split("=", 1)[1].strip().lower())
+        elif a == "--rollback-help":
+            print("rollback: deploy/rollback-zcom.bat  (သို့)  bash /root/rollback.sh --list")
+            sys.exit(0)
     bundle = bundle or "app-update.bundle"
 
     # Auto-install paramiko if missing
@@ -96,7 +243,7 @@ def main():
     print("=" * 60)
 
     # ---------- [1/6] guard / optional commit ----------
-    print("\n[1/6] Checking uncommitted changes...")
+    print("\n[1/7] Checking uncommitted changes...")
     status = git(["status", "--porcelain"])
     if status:
         if do_commit:
@@ -145,18 +292,13 @@ def main():
     print(f"       {bundle} ({size / 1024 / 1024:.1f} MB)")
 
     # ---------- [5/7] upload ----------
-    print("\n[5/7] Uploading bundle to server (SFTP)...")
+    print("\n[5/7] Uploading bundle + server scripts (SFTP)...")
     remote_bundle = f"/root/{os.path.basename(bundle)}"
     try:
-        t = paramiko.Transport((HOST, 22))
-        t.connect(username=USER, password=password)
-        sftp = paramiko.SFTPClient.from_transport(t)
-        try:
-            sftp.put(bundle, remote_bundle)
-            print(f"       ✓ uploaded {remote_bundle} ({sftp.stat(remote_bundle).st_size} bytes)")
-        finally:
-            sftp.close()
-            t.close()
+        print(f"       ✓ uploaded {remote_bundle} ({sftp_put(host, password, bundle, remote_bundle)} bytes)")
+        # server ပေါ်က update.sh/rollback.sh/deploy-snapshot.sh ကို local (repo) version ဖြင့် refresh
+        # — မဟုတ်လျှင် pre-deploy backup + rollback feature သည် server ပေါ် မရောက်ပါ
+        upload_server_scripts(host, password)
     except Exception as e:
         print(f"  [FAIL] upload failed: {e}")
         sys.exit(1)
@@ -164,25 +306,17 @@ def main():
     # ---------- [6/7] run update ----------
     print("\n[6/7] Running update.sh on server (10-15 min)...")
     try:
-        client = paramiko.SSHClient()
-        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-        client.connect(HOST, username=USER, password=password, timeout=20,
-                       look_for_keys=False, allow_agent=False)
-        stdin, stdout, stderr = client.exec_command(
-            f"bash /root/update.sh {remote_bundle}", timeout=1200)
-        out = stdout.read().decode("utf-8", "replace")
-        err = stderr.read().decode("utf-8", "replace")
-        code = stdout.channel.recv_exit_status()
+        code, out, err = ssh_run(host, password, f"bash /root/update.sh {remote_bundle}", timeout=1800)
         if out:
             print(out[-3000:])  # last part of the update log
         if err:
             print("[stderr]", err[-2000:])
-        client.close()
-        if code != 0:
-            print("  [FAIL] update.sh exited non-zero — see output above")
-            sys.exit(1)
     except Exception as e:
         print(f"  [FAIL] ssh/update failed: {e}")
+        offer_rollback(host, password, "ssh/update ဆက်သွယ်မှု ကျရှုံး — deploy မ ပြီးမြောက်", auto_rollback)
+        sys.exit(1)
+    if code != 0:
+        offer_rollback(host, password, "update.sh exited non-zero — see output above", auto_rollback)
         sys.exit(1)
 
     # ---------- [7/7] verify ----------
@@ -190,16 +324,12 @@ def main():
         print("\n✅ Update complete (verification skipped)")
         sys.exit(0)
 
-    print("\n[6/6] Verifying deployed commit vs local...")
+    print("\n[7/7] Verifying deployed commit vs local...")
     server_commit = ""
     try:
-        client = paramiko.SSHClient()
-        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-        client.connect(HOST, username=USER, password=password, timeout=20,
-                       look_for_keys=False, allow_agent=False)
-        _, so, _ = client.exec_command(f"git -C {APP_DIR} rev-parse HEAD", timeout=30)
-        server_commit = so.read().decode().strip()
-        client.close()
+        rc, out, _ = ssh_run(host, password, f"git -C {APP_DIR} rev-parse HEAD", timeout=60)
+        if rc == 0 and out.strip():
+            server_commit = out.strip().splitlines()[-1].strip()
     except Exception as e:
         print(f"  [WARN] could not read server commit: {e}")
 
@@ -207,12 +337,9 @@ def main():
     print(f"       local  = {local_commit}")
     print(f"       server = {server_commit}")
     if not ok:
-        print("\n  ############################################################")
-        print("  [WARN] Deployed commit does NOT match local!")
-        print("  ############################################################")
-        print("  The site is running the last deployed code, but the deploy")
-        print("  above did not land as expected. Screenshot this output and")
-        print("  send it to the developer.")
+        offer_rollback(host, password,
+                       "Deployed commit does NOT match local — deploy မ ရောက်ပါ",
+                       auto_rollback)
         sys.exit(1)
 
     # health check — restart ပြီးချိန် app က စတင်နေဆဲဖြစ်၍ 502 ဖြစ်တတ်သည် — ၁၅ စက္ကန့် အထိ ပြန်ကြိုးစား
@@ -230,6 +357,11 @@ def main():
             time.sleep(5)
     if not healthy:
         print("       [WARN] health check still failing after retries — check pm2 logs re-app")
+        if offer_rollback(host, password,
+                          "health check ကျရှုံး — site မ တက်ပါ (server စတင်နေဆဲ ဖြစ်နိုင်)",
+                          auto_rollback, default_choice="3"):
+            print("\n  🛟 ခလုတ်တစ်ချက် rollback ပြီး — ရလဒ်ကို ကိုယ်တိုင် စစ်ဆေးပါ")
+            sys.exit(1)
 
     print("\n" + "=" * 60)
     print("  ✅ Update complete — https://umtkrealestate.com")

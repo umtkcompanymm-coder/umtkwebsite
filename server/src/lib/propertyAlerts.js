@@ -165,7 +165,7 @@ async function notifyOne(a, p) {
               <h3 style="margin:0 0 6px">${escapeHtml(title)}</h3>
               <p style="margin:0 0 4px">📍 ${escapeHtml([p.township, p.region].filter(Boolean).join(', ') || '—')}${price}</p>
               <p><a href="${url}" style="background:#1d4ed8;color:#fff;padding:8px 16px;border-radius:8px;text-decoration:none">စာရင်းကြည့်ရန် →</a></p>
-              <p style="color:#64748b;font-size:12px;margin-top:12px">ဤအကြောင်းကြားချက်ကို မလိုအပ်ပါက — <a href="${SITE_URL()}/api/public/alerts/unsubscribe?token=${a.token}">unsubscribe</a></p>
+              <p style="color:#64748b;font-size:12px;margin-top:12px">ဤအကြောင်းကြားချက်ကို မလိုအပ်ပါက — <a href="${SITE_URL()}/api/public/alerts/unsubscribe?token=${a.token}">အကြောင်းကြားချက် ဖြုတ်ရန် (နှိပ်ပြီး အတည်ပြုပါ)</a></p>
             </div>
           </div>`;
         await sendMail(cfg, { to: a.email, subject: `🏠 ${company} — စာရင်းအသစ်: ${escapeHtml(title)}`, html });

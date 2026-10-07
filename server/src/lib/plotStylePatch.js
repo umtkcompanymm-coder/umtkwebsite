@@ -18,6 +18,8 @@ export const APPEARANCE_FIELDS = [
   'stroke', 'weight',
   'labelColor', 'labelPx',
   'haloColor', 'haloWidth',
+  // 🎨 ရှာဖွေရေး ရလဒ်တွင် အကွက်ကို ဘောင်ခတ်ပြသည့် **ရွေးချယ်မှု အရောင်** (MapSearchBox)
+  'selectColor',
 ];
 
 /** ကိန်း — အပိုင်းအခြား (min..max) အတွင်း မဟုတ်လျှင် undefined (ချုံ့မယူ — အမှား ပြန်ပေးရန်) */
@@ -110,6 +112,14 @@ export function applyAppearancePatch(style, body) {
       next.haloWidth = v;
       if (!v) delete next.haloColor; // အထူ 0 → halo လုံးဝ ပိတ်
     }
+    touched = true;
+  }
+  // 🎨 ရွေးချယ်မှု အရောင် — ရှာဖွေရေးတွင် အကွက်ကို ဘောင်ခတ်သည့် အရောင် (QGIS import panel မှ ချိန်သည်)။
+  // ဗလာ → ဖျက် (client က ပုံသေ အရောင် — SELECT_COLOR_DEFAULT — ပြန်သုံးမည်)
+  if (b.selectColor !== undefined) {
+    if (b.selectColor === null || b.selectColor === '') delete next.selectColor;
+    else if (isColor(b.selectColor)) next.selectColor = b.selectColor.trim();
+    else return { ok: false, error: 'selectColor — အရောင် ပုံစံ မမှန်ပါ' };
     touched = true;
   }
   return { ok: true, style: next, touched };

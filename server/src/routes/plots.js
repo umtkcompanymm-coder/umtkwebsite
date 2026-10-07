@@ -30,7 +30,11 @@ import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
 import { parseQgisExport, toIndexPayload, MAX_ENTRIES, PLOT_KEY_RE } from '../lib/qgisExport.js';
 import { buildManualLayer } from '../lib/manualPlots.js';
-import { packLayer, searchPlotLayers } from '../lib/plotSearch.js';
+import { attachAreas, packLayer, searchPlotLayers } from '../lib/plotSearch.js';
+import {
+  openSession, savePart, statusOf, assemble, closeSession,
+  ImportSessionError, MAX_PART_BYTES, MAX_PART_FILES,
+} from '../lib/importSessions.js';
 import { APPEARANCE_FIELDS, applyAppearancePatch, clampNum, hasNoAppearanceField, isColor } from '../lib/plotStylePatch.js';
 
 /** snapshot များ အများဆုံး ထားသည့် အရေအတွက် (geojson ကြီးသဖြင့် DB အရွယ်အစား ထိန်းရန်) */
@@ -208,6 +212,21 @@ const NOISE_DIR_RE = /(^|\/)(js|css|images|img|legend|markers|webfonts|plugins|f
  * အကွက်အရောင်ပေါ် နံပါတ် ဖတ်၍ မရနိုင်ပါ။
  */
 const CSS_ALLOW_RE = /(^|\/)qgis2web\.css$/i;
+/**
+ * တင်လာသည့် ဖိုင်၏ **နှိုင်းရ path** (QGIS export ဖွဲ့စည်းပုံ ဖတ်ရန်) — `originalname` မှ ယူသည်။
+ * ⚠️ multer `preservePath: true` ဖြင့် ဖိုဒါ ဖိုဒါ ပါလာသဖြင့် `..`/absolute/drive-letter များကို
+ * ဖြတ်၍ **ဘေးကင်းသည့် နှိုင်းရ path** သာ ကျန်စေရ (disk ပေါ် မရေးသော်လည်း path အဖြစ် သုံးသည်)။
+ * @param {string} name `qgis2web…/layers/x.js` (သို့) `C:\\a\\layers\\x.js`
+ */
+function relPathOf(name) {
+  return String(name || '')
+    .replace(/\\/g, '/')
+    .replace(/^[A-Za-z]:/, '')
+    .split('/')
+    .filter((s) => s && s !== '.' && s !== '..')
+    .join('/');
+}
+
 /** ဤ upload တွင် ဖတ်ရမည့် ဖိုင် ဟုတ်/မဟုတ် */
 const keepEntry = (name) => {
   const p = String(name || '').replace(/\\/g, '/');
@@ -227,6 +246,11 @@ const MAX_UPLOAD_FILES = 3000;
 // layer ၏ data/style ကိုသာ ဆွဲထုတ်သည်။
 const uploadMem = multer({
   storage: multer.memoryStorage(),
+  // ⚠️ **preservePath** မဖြစ်မနေ လိုသည် — multer/busboy သည် ပုံသေအားဖြင့် ဖိုင်နာမည်မှ
+  // ဖိုဒါကို ဖျက်လိုက်သည် (`basename`)။ ဖိုဒါ တင်လျှင် `originalname` = `qgis2web…/layers/x.js`
+  // ဖြစ်သဖြင့် ဖျက်လိုက်လျှင် `layers/` · `styles/` · `index.html` တို့ကို **မရှာနိုင်တော့** —
+  // QGIS အရောင် · zoom · label ဆက်တင် အားလုံး ဆုံးရှုံးသည် (zip လမ်းတွင်သာ path ပါသဖြင့် မှန်နေသည်)။
+  preservePath: true,
   limits: { fileSize: MAX_ZIP_MB * 1024 * 1024, files: MAX_UPLOAD_FILES },
 });
 
@@ -262,28 +286,93 @@ async function cachedRows() {
   return rows;
 }
 
-async function saveRows(sets, req) {
+/**
+ * 🎨 zoom ဆက်ထိန်း cache — `loadPrevStyles()` က ဖြည့်သည် · saveRows က ဖတ်သည်
+ * (styleFrom='app' ဖြစ်လျှင် အကွက်/ရပ်ကွက် ချိန်ထားသည့် min/max zoom ဆက်သုံးမည် — 2026-10-07)
+ */
+const prevZooms = new Map();
+
+/**
+ * 🎨 လက်ရှိ DB ထဲရှိ layer များ၏ **style အပြည့်အစုံ** ဖတ်သည် — အသုံးပြုမည့် နေရာ ၂ ခု —
+ *  · `selectColor` — QGIS export ထဲ မပါသဖြင့် (`style = EXCLUDED.style` က ပြန်တင်တိုင်း
+ *    ဖျက်ပစ်မည်) re-import တိုင်း ဆက်ထိန်းရန် (အမြဲ — styleFrom မည်သို့ပင် ဖြစ်စေ)
+ *  · `styleFrom='app'` — Admin က panel တွင် ချိန်ထားသည့် အရောင်/ပုံစံ **အားလုံး**
+ *    (fill · pattern · ဖျော့မှု · stroke · နံပါတ် · halo · selectColor) ဆက်ထိန်းရန်
+ * ဇယား/စာကြောင်း မရှိသေးလျှင် (ပထမ import) Map ဗလာ — app မကျစေရ။
+ * @returns {Promise<Map<string, object>>} set_id → style JSON
+ */
+async function loadPrevStyles() {
+  const out = new Map();
+  prevZooms.clear(); // ယခင် import ၏ zoom cache ရှင်း — အသစ် ဖတ်သည်နှင့် အတိအကျ ဖြစ်ရမည်
+  try {
+    const r = await query(`SELECT set_id, style, min_zoom AS "minZoom", max_zoom AS "maxZoom" FROM plot_layers`);
+    for (const row of r.rows || []) {
+      if (row.style && typeof row.style === 'object') out.set(row.set_id, row.style);
+      if (row.minZoom != null || row.maxZoom != null) prevZooms.set(row.set_id, { minZoom: row.minZoom, maxZoom: row.maxZoom });
+    }
+  } catch { /* plot_layers ဇယား မရှိ — ဆက်သွား (selectColor မရှိသေးသူ) */ }
+  return out;
+}
+
+/**
+ * layer များ သိမ်း — `opts.styleFrom` —
+ *  · `'qgis'` (ပုံသေ) — QGIS export ထဲက အရောင်/ပုံစံ အတိုင်း (selectColor သာ ဆက်ထိန်း)
+ *  · `'app'` — ယခင်က တင်ထားပြီး layer များ၏ **Admin ချိန်ထားသည့် style အားလုံး** ဆက်သုံး
+ *    (ဥပမာ — QGIS မှာ အနီ ဆွဲထားလည်း APP မှာ အပြာ ချိန်ထားလျှင် အပြာ ဆက်ပြမည်)
+ *    layer အသစ် (ယခင် row မရှိ) များက QGIS အရောင် အတိုင်း ပါလာမည်။
+ * @param {Array<object>} sets parse ပြီး layer များ
+ * @param {object} req express request (user)
+ * @param {{ styleFrom?: string, zoomFrom?: string, prevStyles?: Map<string, object> }} [opts]
+ */
+async function saveRows(sets, req, opts = {}) {
   const root = sets[0]?.source?.export || '';
   const keepIds = sets.map((s) => s.id);
+  const styleFrom = opts.styleFrom === 'app' ? 'app' : 'qgis';
+  // 🔍 zoomFrom — styleFrom နှင့် အလားတူ — 'app' = Admin ချိန်ထားသည့် zoom ဆက်သုံး
+  // (styleFrom='app' ဖြစ်လျှင် caller က zoomFrom မပို့လည်း 'app' — storage ပုံစံ တူညီစေရန်)
+  const zoomFrom = opts.zoomFrom === 'qgis' ? 'qgis' : (opts.styleFrom === 'app' ? 'app' : 'qgis');
+  // 🎨 selectColor — QGIS export မှ မလာသည့် app-specific ချိန်ညှိချက် (import တွင် မပျောက်စေရ)
+  const prevStyles = opts.prevStyles || await loadPrevStyles();
   for (const s of sets) {
+    // 🎨 styleFrom='app' — ယခင် row ရှိလျှင် ထို style **အပြည့်အစုံ** ပြန်သုံး (အရောင် မပျက်)
+    const kept = styleFrom === 'app' ? prevStyles.get(s.id) || null : null;
+    // 🎨 zoom ဆက်ထိန်း — Admin ချိန်ထားသည့် min/max zoom (ဆွဲ၍ ချိန်ထားသည့် အတိုင်း —
+    // QGIS export zoom နှင့် **လုံးဝ မတူ** နိုင်သဖြင့်) — ပြန်တင်တိုင်း မပျက်စေရ (2026-10-07)
+    const keptZooms = zoomFrom === 'app' ? prevZooms.get(s.id) || null : null;
+    const prevSelect = prevStyles.get(s.id)?.selectColor;
     await q1(
       `INSERT INTO plot_layers (${COLUMNS})
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15, now())
        ON CONFLICT (set_id) DO UPDATE SET
          kind = EXCLUDED.kind, label = EXCLUDED.label, label_field = EXCLUDED.label_field,
-         sample_label = EXCLUDED.sample_label, min_zoom = EXCLUDED.min_zoom, max_zoom = EXCLUDED.max_zoom,
+         sample_label = EXCLUDED.sample_label,
+         min_zoom = CASE WHEN $16::text = 'keep' THEN plot_layers.min_zoom ELSE EXCLUDED.min_zoom END,
+         max_zoom = CASE WHEN $17::text = 'keep' THEN plot_layers.max_zoom ELSE EXCLUDED.max_zoom END,
          visible = EXCLUDED.visible, style = EXCLUDED.style, bbox = EXCLUDED.bbox,
          feature_count = EXCLUDED.feature_count, content_hash = EXCLUDED.content_hash,
          source = EXCLUDED.source, geojson = EXCLUDED.geojson, label_fields = EXCLUDED.label_fields,
          updated_at = now()`,
       [
         s.id, s.kind, s.label, s.labelField, s.sampleLabel, s.minZoom, s.maxZoom, s.visible !== false,
-        JSON.stringify(s.style || {}), s.bbox ? JSON.stringify(s.bbox) : null, s.count, s.hash,
+        // 🎨 styleFrom='app' → Admin ချိန်ထားသည့် style (အပြည့်အစုံ) · 'qgis' → QGIS အရောင် —
+        // selectColor ကိုမူ နှစ်မျိုးလုံးတွင် ဆက်ထိန်း (QGIS export ထဲ မပါသဖြင့် — 2026-10-06)
+        JSON.stringify(kept || {
+          ...(s.style || {}),
+          ...(prevSelect && !(s.style && s.style.selectColor)
+            ? { selectColor: prevSelect }
+            : {}),
+        }), s.bbox ? JSON.stringify(s.bbox) : null, s.count, s.hash,
         JSON.stringify({ ...s.source, by: req.user?.username || '', at: new Date().toISOString() }),
         s.geojson,
         // export အသစ် ပြန်တင်လျှင် label ကော်လံ ရွေးချယ်မှုကို QGIS အတိုင်း ပြန်ချိန်
         // (style ကိုလည်း ထိုအတိုင်း ပြန်ချိန်သည် — export သည် source of truth)
         null,
+        // 🎨 zoom ဆက်ထိန်း — styleFrom='app' + ယခင် row တွင် zoom ချိန်ထားသည် —
+        // `'keep'` marker ဖြင့် SQL CASE က DB ၏ **ယခင် တန်ဖိုး** (plot_layers.min_zoom)
+        // ကို ဆက်ထားမည် · styleFrom='qgis'/layer အသစ်/zoom မချိန်ထားသူ → NULL →
+        // မူလ အတိုင်း EXCLUDED.min_zoom (QGIS export zoom) ဝင်မည် (2026-10-07)
+        keptZooms && keptZooms.minZoom != null ? 'keep' : null,
+        keptZooms && keptZooms.maxZoom != null ? 'keep' : null,
       ]
     );
   }
@@ -325,6 +414,9 @@ async function searchableLayers() {
   } else {
     layers = await bundleLayers();
   }
+  // 🏘 ရပ်ကွက် (area) အညွှန်း မှ အကွက် တစ်ကွက်ချင်း ဘယ် ရပ်ကွက် ထဲ ကျလဲ ချိတ်သည် —
+  // "16B Ward ထဲက 103" ကဲ့သို့ ရှာနိုင်ရန် (ရလဒ်ကို cache လုပ်သဖြင့် တစ်ကြိမ်သာ တွက်)
+  attachAreas(layers);
   searchCache = { at: Date.now(), layers };
   return layers;
 }
@@ -463,82 +555,120 @@ router.get('/', async (req, res) => {
   });
 });
 
-/** zip (သို့) folder upload → parse → DB ထဲ သိမ်း · `dry=1` = preview သာ */
+/** zip (သို့) folder upload → parse → DB ထဲ သိမ်း · `dry=1` = preview သာ ·
+ *  `styleFrom='app'` = ယခင် Admin ချိန်ထားသည့် အရောင်/ပုံစံ ဆက်သုံး ('qgis' ပုံသေ) */
 router.post('/import', uploadMem.fields([{ name: 'file', maxCount: 1 }, { name: 'files', maxCount: MAX_UPLOAD_FILES }]), async (req, res, next) => {
   try {
-    const zip = (req.files?.file || [])[0];
-    const loose = req.files?.files || [];
-    let entries = [];
-
-    if (zip) {
-      const isZip = /\.zip$/i.test(zip.originalname || '') || (zip.buffer?.[0] === 0x50 && zip.buffer?.[1] === 0x4b);
-      if (!isZip) {
-        const name = String(zip.originalname || 'file');
-        entries = [{ path: name, text: zip.buffer.toString('utf8') }];
-      } else {
-        const reader = new ZipReader(new BlobReader(new Blob([zip.buffer])));
-        const zEntries = await reader.getEntries();
-        try {
-          for (const e of zEntries) {
-            if (e.directory) continue;
-            if (entries.length >= MAX_ENTRIES) {
-              return res.status(400).json({ error: `zip ထဲ ဖိုင် ${MAX_ENTRIES} ခု ကျော်နေသည် — QGIS export ဖိုဒါကိုသာ zip လုပ်ပါ` });
-            }
-            // စာသားဖိုင်များသာ လိုသည် (data/style/layers/index.html) — ပုံ/ဖောင့်/vendored js များ ဖတ်မထုတ်
-            if (!keepEntry(e.filename)) continue;
-            const bytes = await e.getData(new Uint8ArrayWriter());
-            entries.push({ path: e.filename, text: Buffer.from(bytes).toString('utf8') });
-          }
-        } finally {
-          await reader.close();
-        }
-      }
-    } else if (loose.length) {
-      entries = loose.map((f) => ({
-        // Chrome — folder upload (`webkitdirectory`) တွင် `originalname` က နှိုင်းရ path ပါလာသည်
-        path: String(f.originalname || ''),
-        text: f.buffer.toString('utf8'),
-      // ⚠️ client က လိုသည့်ဖိုင်သာ ပို့သည် — သို့သော် အဟောင်း/cache ရှိသည့် client တစ်ခုက
-      // export ဖိုဒါ တစ်ခုလုံး (leaflet.js · labelgun · rbush …) ပို့လာလျှင်လည်း ဤနေရာတွင်
-      // တိတ်ဆိတ်စွာ ချန်လှပ်သည် ("format မမှန်" သတိပေးချက် ထောင်ပေါင်းများစွာ မထွက်စေရ)။
-      })).filter((e) => keepEntry(e.path));
-    }
-
-    if (!entries.length) {
-      return res.status(400).json({ error: 'QGIS export မတွေ့ပါ — qgis2web_… ဖိုဒါကို zip လုပ်၍ တင်ပါ (သို့) ဖိုဒါကို ရွေးတင်ပါ' });
-    }
-
-    const { sets, warnings } = parseQgisExport(entries, {
-      name: req.body?.name || null,
-      label: req.body?.label || null,
+    return await runImport(req, res, {
+      zip: (req.files?.file || [])[0] || null,
+      loose: req.files?.files || [],
     });
+  } catch (e) {
+    if (e?.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: `zip အရွယ်အစား ${MAX_ZIP_MB}MB ကျော်နေသည်` });
+    next(e);
+  }
+});
+/**
+ * တင်ထားသည့် payload (raw buffers) ကို parse → preview (`dry=1`) (သို့) DB ထဲ သိမ်း။
+ *  · `/import` — တစ်ခါတည်း multipart တင်ခြင်း (အဟောင်း/အသေး လမ်း)
+ *  · `/import/session/:id/commit` — အပိုင်းလိုက် တင် (resume ရနိုင်သည်) ပြီးနောက် သွင်းခြင်း
+ * နှစ်ခုလုံး **တူညီသည့် အပြုအမူ** ရရန် ဤတစ်နေရာတည်းမှ သွားသည် (preview · style/zoom badge အားလုံး)။
+ *
+ * @param {import('express').Request} req — `req.user` (snapshot/log) · `req.body.styleFrom|zoomFrom|dry|name|label`
+ * @param {object} payload — `{ zip: {originalname, buffer}|null, loose: Array<{originalname, buffer}> }`
+ */
+async function runImport(req, res, { zip, loose }) {
+  // ⚠️ `let` — ဖိုဒါ (loose) လမ်းသည် `entries = loose.map(...)` ဖြင့် အစားထိုးသည်
+  let entries = [];
 
-    if (!sets.length) {
-      return res.status(400).json({
-        error: 'polygon layer တစ်ခုမှ မသွင်းနိုင်ပါ — QGIS layer များကို စစ်ပါ',
-        warnings,
-      });
+  if (zip) {
+    const isZip = /\.zip$/i.test(zip.originalname || '') || (zip.buffer?.[0] === 0x50 && zip.buffer?.[1] === 0x4b);
+    if (!isZip) {
+      const name = String(zip.originalname || 'file');
+      entries = [{ path: name, text: zip.buffer.toString('utf8') }];
+    } else {
+      const reader = new ZipReader(new BlobReader(new Blob([zip.buffer])));
+      const zEntries = await reader.getEntries();
+      try {
+        for (const e of zEntries) {
+          if (e.directory) continue;
+          if (entries.length >= MAX_ENTRIES) {
+            return res.status(400).json({ error: `zip ထဲ ဖိုင် ${MAX_ENTRIES} ခု ကျော်နေသည် — QGIS export ဖိုဒါကိုသာ zip လုပ်ပါ` });
+          }
+          // စာသားဖိုင်များသာ လိုသည် (data/style/layers/index.html) — ပုံ/ဖောင့်/vendored js များ ဖတ်မထုတ်
+          if (!keepEntry(e.filename)) continue;
+          const bytes = await e.getData(new Uint8ArrayWriter());
+          entries.push({ path: e.filename, text: Buffer.from(bytes).toString('utf8') });
+        }
+      } finally {
+        await reader.close();
+      }
     }
+  } else if (loose.length) {
+    entries = loose.map((f) => ({
+      // Chrome — folder upload (`webkitdirectory`) တွင် `originalname` က နှိုင်းရ path ပါလာသည်
+      // (multer ၏ `preservePath: true` ဖြင့်သာ — မဟုတ်လျှင် `basename` သာ ကျန်သည်)
+      path: relPathOf(f.originalname),
+      text: f.buffer.toString('utf8'),
+    // ⚠️ client က လိုသည့်ဖိုင်သာ ပို့သည် — သို့သော် အဟောင်း/cache ရှိသည့် client တစ်ခုက
+    // export ဖိုဒါ တစ်ခုလုံး (leaflet.js · labelgun · rbush …) ပို့လာလျှင်လည်း ဤနေရာတွင်
+    // တိတ်ဆိတ်စွာ ချန်လှပ်သည် ("format မမှန်" သတိပေးချက် ထောင်ပေါင်းများစွာ မထွက်စေရ)။
+    })).filter((e) => keepEntry(e.path));
+  }
 
-    const preview = String(req.body?.dry || '') === '1';
-    if (!preview) {
-      // 🗺 import မလုပ်မီ snapshot — မှားတင်မိလျှင် တစ်ချက်နှိပ် rollback လုပ်နိုင်ရန်
-      await snapshotBeforeImport(req.user, sets[0]?.source?.export || '', sets.map((s) => ({ id: s.id, kind: s.kind, count: s.count })));
-      await saveRows(sets, req);
-      bust();
-      await logActivity(req.user, 'import_plot_layers', 'plots', sets[0].id, {
-        export: sets[0].source?.export || '',
-        sets: sets.map((s) => ({ id: s.id, kind: s.kind, count: s.count })),
-      });
-    }
+  if (!entries.length) {
+    return res.status(400).json({ error: 'QGIS export မတွေ့ပါ — qgis2web_… ဖိုဒါကို zip လုပ်၍ တင်ပါ (သို့) ဖိုဒါကို ရွေးတင်ပါ' });
+  }
 
-    res.json({
-      ok: true,
-      preview,
+  const { sets, warnings } = parseQgisExport(entries, {
+    name: req.body?.name || null,
+    label: req.body?.label || null,
+  });
+
+  if (!sets.length) {
+    return res.status(400).json({
+      error: 'polygon layer တစ်ခုမှ မသွင်းနိုင်ပါ — QGIS layer များကို စစ်ပါ',
       warnings,
+    });
+  }
+
+  const preview = String(req.body?.dry || '') === '1';
+  // 🎨 styleFrom — 'app' = Admin ချိန်ထားသည့် အရောင်/ပုံစံ ဆက်သုံး · 'qgis' (ပုံသေ) = QGIS အတိုင်း
+  // (client ၏ အကြိုပြ ကဒ်တွင် ခလုတ် ၂ ခုနှင့် ရွေးသည် — "QGIS က အနီ · APP မှာ အပြာ ဆို အပြာအတိုင်း")
+  const styleFrom = String(req.body?.styleFrom || '') === 'app' ? 'app' : 'qgis';
+  // 🔍 zoomFrom — 'app' = Admin ချိန်ထားသည့် min/max zoom ဆက်သုံး ('qgis' ပုံသေ = QGIS zoom)
+  // styleFrom တန်ဖိုး **app** ဖြစ်လျှင် ပုံသေ 'app' — ခလုတ် တစ်ခုတည်းလဲလျှင် နှစ်ခုလုံး အတူ လဲရမည်
+  const zoomFrom = String(req.body?.zoomFrom || (styleFrom === 'app' ? 'app' : '')) === 'app' ? 'app' : 'qgis';
+  // preview တွင်ပါ **တကယ် သိမ်းမည့် style** ပြရန် အရင် ဖတ် (styleFrom='app' ဖြစ်လျှင် ယခင် style)
+  const prevStyles = await loadPrevStyles();
+  if (!preview) {
+    // 🗺 import မလုပ်မီ snapshot — မှားတင်မိလျှင် တစ်ချက်နှိပ် rollback လုပ်နိုင်ရန်
+    await snapshotBeforeImport(req.user, sets[0]?.source?.export || '', sets.map((s) => ({ id: s.id, kind: s.kind, count: s.count })));
+    await saveRows(sets, req, { styleFrom, zoomFrom, prevStyles });
+    bust();
+    await logActivity(req.user, 'import_plot_layers', 'plots', sets[0].id, {
       export: sets[0].source?.export || '',
-      plots: sets.filter((s) => s.kind === 'plot').reduce((n, s) => n + s.count, 0),
-      sets: sets.map((s) => ({
+      styleFrom,
+      zoomFrom,
+      sets: sets.map((s) => ({ id: s.id, kind: s.kind, count: s.count })),
+    });
+  }
+
+  res.json({
+    ok: true,
+    preview,
+    warnings,
+    export: sets[0].source?.export || '',
+    plots: sets.filter((s) => s.kind === 'plot').reduce((n, s) => n + s.count, 0),
+    sets: sets.map((s) => {
+      // 🎨 styleFrom='app' — ယခင် row ရှိလျှင် ထို style (Admin ချိန်ထားသည့် အရောင်) ပြ။
+      // saveRows က သိမ်းမည့် style နှင့် **အတိအကျ တူ** ရမည် — အကြိုပြက မူးယဉ် မဖြစ်စေရ
+      const kept = styleFrom === 'app' ? prevStyles.has(s.id) : false;
+      // 🎨 zoom ဆက်သုံး — zoomFrom='app' + ယခင် row တွင် zoom ချိန်ထားသည် —
+      // saveRows ၏ SQL CASE marker နှင့် **အတိအကျ တူ** (အကြိုပြက မူးယဉ် မဖြစ်စေရ)
+      const prevZoom = zoomFrom === 'app' ? prevZooms.get(s.id) || null : null;
+      const keptZoom = !!prevZoom;
+      return {
         id: s.id,
         kind: s.kind,
         label: s.label,
@@ -546,14 +676,92 @@ router.post('/import', uploadMem.fields([{ name: 'file', maxCount: 1 }, { name: 
         bbox: s.bbox,
         labelField: s.labelField,
         sampleLabel: s.sampleLabel,
-        minZoom: s.minZoom,
-        maxZoom: s.maxZoom,
-        style: s.style,
+        // 🔍 zoom ဆက်သုံးလျှင် **တကယ် သိမ်းမည့် တန်ဖိုး** (APP) ပြ — အကြိုပြက မူးယဉ် မဖြစ်စေရ
+        minZoom: keptZoom && prevZoom.minZoom != null ? prevZoom.minZoom : s.minZoom,
+        maxZoom: keptZoom && prevZoom.maxZoom != null ? prevZoom.maxZoom : s.maxZoom,
+        // 🎨 UI badge — ဤ layer ၏ zoom ကို APP မှ ချိန်ထားသည့်အတိုင်း ဆက်သုံးမည်
+        ...(keptZoom ? { zoomKept: true } : {}),
+        style: kept ? prevStyles.get(s.id) : s.style,
+        // 🎨 UI badge — ဤ layer ၏ အရောင်ကို APP မှ ချိန်ထားသည့်အတိုင်း ဆက်သုံးမည်
+        ...(kept ? { styleKept: true } : {}),
         hash: s.hash,
-      })),
-    });
+      };
+    }),
+  });
+}
+
+// ---------------- 📡 ပြန်စနိုင်သည့် (resumable) တင်သွင်းမှု — session · အပိုင်းလိုက် ----------------
+//  အင်တာနက် ပြတ်ကျလျှင် အစမှ ပြန်မတင်ရဘဲ **ကျန်သည့် အပိုင်းများသာ** ပြန်တင်သည်။
+//   · zip  → ဖိုင်ကို 4MB အပိုင်းများ ဖြတ် (အပိုင်း တစ်ခုစီ = request တစ်ခု)
+//   · ဖိုဒါ → ဖိုင် ≤150 ခု = အပိုင်း တစ်ခု (request အရေအတွက် ချွေတာ · relative path များအတိုင်း)
+//  ⚠️ session ဖိုဒါများသည် `os.tmpdir()` အောက်တွင်သာ — client သို့ တစ်နေရာမှ မပြန်ပို့။
+const partUpload = multer({
+  storage: multer.memoryStorage(),
+  preservePath: true, // ⚠️ folder လမ်း — အပေါ် `uploadMem` နှင့် တူညီသည့် အကြောင်းရင်း (layers/styles path မပျောက်ရ)
+  limits: { fileSize: MAX_PART_BYTES, files: MAX_PART_FILES },
+});
+
+/** session အမှား (400/409/410) ကို သတ်မှတ် status ဖြင့် ပြန် — ကျန်အမှား `next` */
+const sessionFail = (res, e, next) => {
+  if (e && (e instanceof ImportSessionError || e.name === 'ImportSessionError')) {
+    return res.status(e.status || 400).json({ error: e.message });
+  }
+  return next(e);
+};
+
+/** session အသစ် — client က ဖိုင် စာရင်း (manifest) ကို ကြိုတင် ပို့သည် */
+router.post('/import/session', async (req, res, next) => {
+  try {
+    res.json({ ok: true, session: await openSession(req.body || {}, req.user) });
   } catch (e) {
-    if (e?.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: `zip အရွယ်အစား ${MAX_ZIP_MB}MB ကျော်နေသည်` });
+    sessionFail(res, e, next);
+  }
+});
+
+/** session အခြေအနေ — အင်တာနက် ပြတ်ပြီး ပြန်လာချိန် တင်ပြီးသား အပိုင်းများ သိရန် */
+router.get('/import/session/:id', (req, res, next) => {
+  try {
+    res.json({ ok: true, session: statusOf(req.params.id) });
+  } catch (e) {
+    sessionFail(res, e, next);
+  }
+});
+
+/** အပိုင်း တစ်ခု တင် — zip အပိုင်း (`chunk`) (သို့) ဖိုဒါ ဖိုင် အစု (`files`) */
+router.post('/import/session/:id/part/:index', partUpload.fields([{ name: 'chunk', maxCount: 1 }, { name: 'files', maxCount: MAX_PART_FILES }]), async (req, res, next) => {
+  try {
+    const session = await savePart(req.params.id, req.params.index, {
+      chunk: (req.files?.chunk || [])[0] || null,
+      files: req.files?.files || [],
+    });
+    res.json({ ok: true, session });
+  } catch (e) {
+    sessionFail(res, e, next);
+  }
+});
+
+/**
+ * တင်ပြီးသား အပိုင်းများကို စု၍ import လုပ်သည် (runImport ကိုပင် ခေါ် — အပြုအမူ တူညီရမည်)။
+ *  · `dry=1` — အကြိုပြ သာ · session ကို **ဆက်ထား** (တကယ် သွင်းချိန် ပြန်မတင်ရ)
+ *  · `dry` မပါ — တကယ် သွင်း · ပြီးလျှင် session ဖိုဒါ ချက်ချင်း ဖျက်
+ * ⚠️ ဤလမ်းကြောင်းတွင် ဒုတိယအကြိမ် **ဖိုင်တင်စရာ မလိုပါ** — မူလက payload ကို အကြိုပြ/သွင်း
+ * နှစ်ကြိမ် တင်ရသဖြင့် ဒုတိယအကြိမ်တွင် ပြတ်လျှင်လည်း အလုပ်ဆုံးရှုံးသည်။
+ */
+router.post('/import/session/:id/commit', async (req, res, next) => {
+  try {
+    const { zip, loose } = await assemble(req.params.id);
+    await runImport(req, res, { zip, loose });
+    if (String(req.body?.dry || '') !== '1') await closeSession(req.params.id);
+  } catch (e) {
+    sessionFail(res, e, next);
+  }
+});
+
+/** session ပယ် — client က ဖိုင် ပြောင်းရွေး/ဖျက်လျှင် ဆာဗာပေါ်ရှိ ဖိုဒါ ချက်ချင်း ရှင်းရန် */
+router.delete('/import/session/:id', async (req, res, next) => {
+  try {
+    res.json({ ok: true, closed: await closeSession(req.params.id) });
+  } catch (e) {
     next(e);
   }
 });
@@ -562,7 +770,10 @@ router.post('/import', uploadMem.fields([{ name: 'file', maxCount: 1 }, { name: 
  * layer style/zoom ချိန်ညှိချက် (Admin) — QGIS က ပေးလာသည့် တန်ဖိုးများကို App အတွက်
  * လိုက်အောင် ပြင်ယူသည် (ဥပမာ — fill အပြည့်အစား မှိတ်နေသဖြင့် ဖျော့၍ ဂြိုဟ်တု မြေပုံ မြင်ရစေရန်)။
  * ခွင့်ပြုသည့် field များသာ ထိသည် — geojson/hash ကို မထိ (နောက် import တွင် အလိုအလျောက် ပြန်ညှိမည်)။
- * body: { fill?, fillOpacity?, stroke?, weight?, labelColor?, labelPx?, minZoom?, maxZoom?, visible? }
+ * body: { fill?, fillOpacity?, fillStyle?, stroke?, weight?, labelColor?, labelPx?, haloColor?, haloWidth?,
+ *         selectColor?, minZoom?, maxZoom?, visible? }
+ * `selectColor` — ရှာဖွေရေး (MapSearchBox) တွင် အကွက်ကို ဘောင်ခတ်သည့် အရောင်။ QGIS export ထဲ
+ * မပါသဖြင့် re-import တွင် saveRows က လက်ရှိ တန်ဖိုးကို ဆက်ထိန်းသည်။
  */
 // clampNum · isColor — lib/plotStylePatch.js မှ (layer တစ်ခုချင်းနှင့် အုပ်စု တစ်ပြိုင်နက်
 // ချိန်ညှိမှု နှစ်ခုလုံး တူညီသည့် validation သုံးရန် အပြင်တွင် ထားသည်)

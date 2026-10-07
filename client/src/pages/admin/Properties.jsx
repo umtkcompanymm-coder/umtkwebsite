@@ -8,7 +8,7 @@ import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import { SkTableRows } from '../../components/Skeleton.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
-import { TYPE_LABELS, STATUS_LABELS, PURPOSE_LABELS, STATUS_FILTER_OPTIONS, UNIT_LABELS, OPTION_DEFAULTS, mergeDropdowns, areaText, priceText, labelOptions } from '../../components/Labels.jsx';
+import { TYPE_LABELS, STATUS_LABELS, PURPOSE_LABELS, STATUS_FILTER_OPTIONS, UNIT_LABELS, OPTION_DEFAULTS, mergeDropdowns, areaText, AreaMismatchBadge, priceText, labelOptions } from '../../components/Labels.jsx';
 import { looksLikeLakh } from '../../lib/importHints.js';
 import {
   IconSearch, IconPlus, IconDownload, IconUpload, IconCompare, IconEdit, IconTrash, IconHome, IconEye, IconDoc, IconMail,
@@ -228,7 +228,7 @@ export default function Properties() {
   });
   const [data, setData] = useState({ items: [], total: 0 });
   const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState({ q: '', type: '', status: '', purpose: '', land_type: '', doc_type: '', region: '', township: '', ward: '', agent: '', min_price: '', max_price: '', min_area: '', max_area: '' });
+  const [filters, setFilters] = useState({ q: '', type: '', status: '', purpose: '', land_type: '', doc_type: '', region: '', township: '', ward: '', agent: '', min_price: '', max_price: '', min_area: '', max_area: '', area_mismatch: '' });
   const [page, setPage] = useState(1);
   // ကော်လံအလိုက် စီခြင်း — ဈေးနှုန်း (price) · Last Update (updated_at) · ကြည့်ရှုမှု (views) — export အစီအစဉ်ကိုပါ သက်ရောက်သည်
   const [sort, setSort] = useState('created_at');
@@ -327,7 +327,7 @@ export default function Properties() {
   // cascade — ရွေးစာရင်းများ (တိုင်း → မြို့နယ် → ရပ်ကွက်)
   const townshipOpts = filters.region ? (locs.townshipsByRegion[filters.region] || []) : locs.townships;
   const wardOpts = filters.township ? (locs.wardsByTownship[filters.township] || []) : locs.wards;
-  const resetFilters = () => { setQInput(''); setFilters({ q: '', type: '', status: '', purpose: '', land_type: '', doc_type: '', region: '', township: '', ward: '', agent: '', min_price: '', max_price: '', min_area: '', max_area: '' }); setPage(1); };
+  const resetFilters = () => { setQInput(''); setFilters({ q: '', type: '', status: '', purpose: '', land_type: '', doc_type: '', region: '', township: '', ward: '', agent: '', min_price: '', max_price: '', min_area: '', max_area: '', area_mismatch: '' }); setPage(1); };
 
   // စာရင်း row ရွေး/ဖယ် — ကွက် အလွတ် ရှိလျှင် ဖြည့်၊ ပြည့်နေလျှင် တိတ်ဆိတ် no-op မဖြစ်ရ (R5)
   const toggleSelect = (id) => {
@@ -654,6 +654,13 @@ export default function Properties() {
         <input className="input" type="number" min="0" placeholder={t('ဈေး အများဆုံး (သိန်း)')} value={filters.max_price} onChange={(e) => setF('max_price', e.target.value)} style={{ width: 150 }} />
 
         <SearchableSelect options={agents.map((a) => ({ value: a.name, label: a.name }))} value={filters.agent} onChange={(v) => setF('agent', v)} emptyLabel={t('အကျိုးဆောင်အားလုံး')} placeholder={t('အကျိုးဆောင်')} />
+        {/* ⚠️ ဧရိယာ မကိုက်ညီ (dim_length×dim_width ≠ area_value) စာရင်းများသာ စစ်ထုတ်ရန် — ဇယား/ကတ် တွင် ⚠️ badge ဖြင့် ပြသည် */}
+        <label className="row" style={{ gap: 6, fontSize: 13, whiteSpace: 'nowrap', cursor: 'pointer' }}
+          title={t('အလျားအနံ (dim_length×dim_width) နှင့် ဧရိယာ တန်ဖိုး မကိုက်ညီသော စာရင်းများသာ ပြမည်')}>
+          <input type="checkbox" className="checkbox" checked={filters.area_mismatch === '1'}
+            onChange={(e) => setF('area_mismatch', e.target.checked ? '1' : '')} />
+          {t('⚠️ ဧရိယာ မကိုက်ညီ')}
+        </label>
         <button className="btn btn-ghost btn-sm" onClick={resetFilters}>
           {activeFilterCount ? `${t('ရှင်းမည်')} (${activeFilterCount})` : t('ရှင်းမည်')}
         </button>
@@ -710,7 +717,7 @@ export default function Properties() {
                   <td><span className={`badge badge-${p.status}`}>{p.status === 'available' ? (PURPOSE_LABELS[p.purpose] || STATUS_LABELS[p.status]) : STATUS_LABELS[p.status] || p.status}</span></td>
                   <td style={{ whiteSpace: 'nowrap' }}>{p.township || '—'}</td>
                   <td className="text-sm">{p.ward_village || '—'}</td>
-                  <td className="text-sm">{areaText(p)}</td>
+                  <td className="text-sm">{areaText(p)}<AreaMismatchBadge p={p} /></td>
                   <td className="bold" style={{ whiteSpace: 'nowrap' }}>{priceText(p)}</td>
                   <td>
                     <span className={`badge ${p.transaction_count ? 'badge-completed' : 'badge-pending'}`}>
@@ -751,7 +758,7 @@ export default function Properties() {
               <div className="tc-row"><span className="k">{t('ကုဒ်')}</span><span className="mono">{p.code}</span></div>
               <div className="tc-row"><span className="k">{t('အမျိုးအစား')}</span><span>{TYPE_LABELS[p.type]}</span></div>
               <div className="tc-row"><span className="k">{t('မြို့နယ်')}</span><span>{p.township || '—'}{p.ward_village ? ` · ${p.ward_village}` : ''}</span></div>
-              <div className="tc-row"><span className="k">{t('ဧရိယာ')}</span><span>{areaText(p)}</span></div>
+              <div className="tc-row"><span className="k">{t('ဧရိယာ')}</span><span>{areaText(p)}<AreaMismatchBadge p={p} /></span></div>
               <div className="tc-row"><span className="k">{t('ဈေး')}</span><span className="bold">{priceText(p)}</span></div>
               <div className="tc-row"><span className="k">{t('အရောင်း')}</span>
                 <span onClick={(e) => e.stopPropagation()}>

@@ -12,6 +12,11 @@ import MapLayerToggle from './MapLayerToggle.jsx';
 import LocateButton from './LocateButton.jsx';
 import MapSearchBox from './MapSearchBox.jsx';
 import MapBoundaryToggle from './MapBoundaryToggle.jsx';
+// 🗺 QGIS မှ သွင်းထားသည့် အကွက် (plot) layer — `plots` prop ပေးမှသာ ဆွဲသည်။
+// ဤမြေပုံသည် စာရင်းသွင်းရန် (နေရာရွေး/ခြံကွက်ဆွဲ) ဖြစ်သဖြင့် **ကြည့်ရှုရန် အလွှာ**
+// (interactive=false) အဖြစ်သာ ပြသည် — click များက မြေပုံသို့ ရောက်၍ နေရာရွေးခြင်း/
+// ဆွဲခြင်းကို မနှောင့်ယှက်ပါ။
+import PlotsLayer from './PlotsLayer.jsx';
 import { createGuardedMap, createBaseLayers, swapBaseLayer } from '../lib/mapLayers.js';
 import { addLocateDot } from '../lib/mapMarkers.jsx';
 
@@ -442,6 +447,10 @@ export default function MapDrawer({
   // မိဘ component က မြေပုံ instance ကို ရယူရန် (ဥပမာ — Grid အကွက်များ အကြိုပြရန်)။
   // မြေပုံ ဖန်တီးပြီးချိန် map · ဖျက်ချိန် null ဖြင့် ခေါ်သည်။
   onMap = null,
+  // 🗺 QGIS မှ တင်ထားသည့် အကွက် (plot) layer များကို ဤမြေပုံပေါ်တွင်ပါ ကြည့်ရန်
+  // (စာရင်းသွင်းစဉ် ကိုး/ကွက် နံပါတ်များ မြင်ရရန်) — ကိုယ်ပိုင် ဖိုင်များ မရှိလျှင်
+  // ခလုတ် လုံးဝ မပေါ်ပါ (backward compatible · default false)
+  plots = false,
 }) {
   const { t, lang } = useLang();
   const mapRef = useRef(null);
@@ -1081,7 +1090,13 @@ export default function MapDrawer({
           />
         )}
         <MapLayerToggle satellite={satellite} onChange={setLayer} />
-        <MapBoundaryToggle mapRef={mapRef} />
+        {/* ညာဘက်အောက်ထောင့် ထိန်းချုပ်ခလုတ်များ — တစ်တန်းတည်း (နယ်နိမိတ် အရောင် အညွှန်း ဖွင့်လျှင်
+            အထက်ရှိ အကွက် ခလုတ်များကို တွန်း၍ မထပ်စေရ — ၂၀၂၆-၁၀-၀၇) */}
+        <div className="map-corner-stack">
+          <MapBoundaryToggle mapRef={mapRef} />
+          {/* QGIS မှ သွင်းထားသည့် အကွက် (plot) — ကြည့်ရှုရန် အလွှာ (popup/click မပါ) */}
+          {plots && <PlotsLayer mapRef={mapRef} interactive={false} />}
+        </div>
         <LocateButton
           onLocate={(lat, lng) => {
             const map = mapRef.current;

@@ -66,6 +66,31 @@ export function SimpleBarChart({ data, xKey = 'label', barKey = 'n', color = BRA
 
 // DealsHBar အတွက် ကွန်တိန်နာ အမြင့် — row အရေအတွက်နဲ့ အလိုက် (မြို့နယ် ၂၇ ခု စသည်တို့ အကုန် မြင်ရရန် —
 // ပုံသေ 300px မှာ ဖြတ်ခံပြီး နာမည်တွေ ပျောက်နေတာ ကာကွယ်)
+/**
+ * Generic grouped (multi-series) vertical bar chart — Portal “ကိုယ့်စာရင်း လအလိုက်” ဇယားများအတွက်
+ * (views + inquiries တို့ကို တစ်ဇယားတည်းတွင် နှိုင်းယှဉ်ရန် — AreaTimeChart သည် ငွေပမာဏအတွက်သာ)
+ */
+export function GroupedBarChart({ data, xKey = 'period', series = [], money = false, legend = true }) {
+  const { t } = useLang();
+  const named = series.map((s) => ({ ...s, name: t(s.name) }));
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <BarChart data={data} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="var(--grid-line)" vertical={false} />
+        <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} axisLine={{ stroke: '#cbd5e1' }} />
+        <YAxis tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} axisLine={false} width={48} allowDecimals={false}
+          tickFormatter={(v) => (money ? fmtMoney(v) : v)} />
+        <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'color-mix(in srgb, var(--brand) 6%, transparent)' }}
+          formatter={(v, n) => [money ? fmtMoney(v) : v, n]} />
+        {legend && <Legend wrapperStyle={{ fontSize: 12 }} />}
+        {named.map((s) => (
+          <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} radius={[6, 6, 0, 0]} maxBarSize={26} />
+        ))}
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
 export function barChartHeight(rows, rowH = 30, min = 300) {
   return Math.max(min, (rows || []).length * rowH);
 }

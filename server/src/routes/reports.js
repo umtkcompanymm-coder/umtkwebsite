@@ -5,6 +5,8 @@ import { requirePerm } from '../lib/permissions.js';
 import { buildBrandedPdf } from '../lib/pdf.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
 import { xlsxBuffer } from '../lib/excel.js';
+// 📐 ဧရိယာ ပြသမှု — စာရင်းသွင်းတုန်း တန်ဖိုးအတိုင်း (40×60 ပေ / 2,400 စတုရန်းပေ · ယူနစ် မပြောင်း) — lib/areaDisplay.js
+import { areaDisplay } from '../lib/areaDisplay.js';
 import { FIELD_LABELS, formatChangeValue } from '../lib/history.js';
 
 const router = Router();
@@ -372,7 +374,8 @@ router.get('/properties', async (req, res) => {
   if (agent) { where.push(`p.agent_name ILIKE $${params.length+1}`); params.push(`%${agent}%`); }
   const rows = await query(
     `SELECT p.id, p.code, p.title, p.type, p.status, p.purpose, p.currency,
-       p.price, p.rent_price, p.area_value, p.area_unit, p.township, p.region, p.agent_name,
+       p.price, p.rent_price, p.area_value, p.area_unit, p.dim_length, p.dim_width,
+       p.polygon_area_acres, p.township, p.region, p.agent_name,
        p.entry_date, p.updated_at, p.views,
        (SELECT COUNT(*)::int FROM transactions t WHERE t.property_id = p.id AND t.status='completed') AS deals,
        (SELECT COUNT(*)::int FROM property_media m WHERE m.property_id = p.id) AS media_count
@@ -625,13 +628,17 @@ async function fetchTabRows(tab, req) {
     if (agent) { where.push(`p.agent_name ILIKE $${params.length+1}`); params.push(`%${agent}%`); }
     const rows = await query(
       `SELECT p.code, p.title, p.type, p.status, p.purpose, p.currency, p.price, p.rent_price,
-         p.area_value, p.area_unit, p.township, p.region, p.agent_name, p.entry_date, p.updated_at, p.views,
+         p.area_value, p.area_unit, p.dim_length, p.dim_width, p.polygon_area_acres,
+         p.township, p.region, p.agent_name, p.entry_date, p.updated_at, p.views,
          (SELECT COUNT(*)::int FROM transactions t WHERE t.property_id = p.id AND t.status='completed') AS deals,
          (SELECT COUNT(*)::int FROM property_media m WHERE m.property_id = p.id) AS media_count
        FROM properties p WHERE ${where.join(' AND ')} ORDER BY p.updated_at DESC`, params);
     return rows.rows.map((r) => ({
       code: r.code, title: r.title, type: r.type, status: r.status, purpose: r.purpose, currency: r.currency,
-      price: r.price, rent_price: r.rent_price, area_value: r.area_value, area_unit: r.area_unit,
+      price: r.price, rent_price: r.rent_price,
+      // ဧရိယာ — စာရင်းသွင်းတုန်း တန်ဖိုးအတိုင်း (40×60 ပေ · 2,400 စတုရန်းပေ · 0.5 ဧက)
+      // (ယခင် area_value + area_unit raw key 'sqft' ဖြင့် ပြခဲ့သည် — ပြောင်းလဲတွက်ချက်ခြင်း မလုပ်ပါ)
+      'ဧရိယာ': areaDisplay(r, ''),
       township: r.township, region: r.region, agent_name: r.agent_name,
       entry_date: r.entry_date ? fmtYmd(r.entry_date) : '', updated_at: r.updated_at ? fmtYmd(r.updated_at) : '',
       views: r.views, deals: r.deals, media_count: r.media_count,
@@ -783,6 +790,7 @@ async function buildReportPdf(req, from, to, kind, tab = 'transactions') {
       { header: 'အမျိုးအစား', width: 50, key: 'type', align: 'center' },
       { header: 'အခြေအနေ', width: 50, key: 'status', align: 'center' },
       { header: 'မြို့နယ်', width: 52, key: 'township' },
+      { header: 'ဧရိယာ', width: 62, key: 'area' },
       { header: 'ဈေးနှုန်း', width: 64, key: 'price', money: true, align: 'right' },
       { header: 'အကျိုးဆောင်', width: 64, key: 'agent_name' },
       { header: 'Data သွင်းနေ့', width: 56, key: 'entry_date', align: 'center' },
@@ -793,6 +801,7 @@ async function buildReportPdf(req, from, to, kind, tab = 'transactions') {
       ...r,
       type: TYPE_LABELS[r.type] || r.type || '—',
       status: STATUS_LABELS[r.status] || r.status || '—',
+      area: r['ဧရိယာ'] || areaDisplay(r, '—'),
       price: r.price ?? '',
     }));
     totals = [{ col: 0, label: `စုစုပေါင်း ${rows.length} ခု` }];

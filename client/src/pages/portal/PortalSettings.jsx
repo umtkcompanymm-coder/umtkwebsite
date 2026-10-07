@@ -5,6 +5,10 @@ import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
+// 📧📞 English-only — email တွင် @ လိုအပ် · မြန်မာဂဏန်း → အင်္ဂလိပ် (lib/contactInput.js)
+import { sanitizeEmailInput, sanitizePhoneInput } from '../../lib/contactInput.js';
+// 💳 Plan / quota — server /api/agent/me (plan · quota · overrides) မှ display model (pure)
+import { planSummary, formatPrice, quotaText } from '../../lib/planQuota.js';
 
 export default function PortalSettings() {
   const { t } = useLang();
@@ -18,6 +22,11 @@ export default function PortalSettings() {
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ full_name: '', phone: '', email: '', agency_name: '' });
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  // 📧📞 email/ဖုန်း — ခွင့်မပြုသော စာလုံး ရိုက်/ကူးထည့်လျှင် ချက်ချင်း ဖြုတ် (မြန်မာစာ မရိုက်နိုင်)
+  const setContact = (k) => (e) => setForm((f) => ({
+    ...f,
+    [k]: k === 'email' ? sanitizeEmailInput(e.target.value) : sanitizePhoneInput(e.target.value),
+  }));
 
   useEffect(() => {
     (async () => {
@@ -77,10 +86,19 @@ export default function PortalSettings() {
 
   const s = me?.stats || {};
   const mcfg = me?.monetization || { mode: 'free' };
+  // 💳 Plan/ကျန်ရှိ — lib/planQuota.js (pure · စမ်းသပ်လွယ် · JSX မှု မရှိ)
+  const p = planSummary(me);
+  // ✎ = ဤအကောင့်အတွက်သီးသန့် သတ်မှတ်ထားခြင်း (Plan default မဟုတ်)
+  const Override = () => (
+    <span title={t('✎ သင့်အကောင့်အတွက် သီးသန့် သတ်မှတ်ထားခြင်း (Plan မဟုတ်)')} style={{ color: '#b45309', fontWeight: 700 }}>✎</span>
+  );
+  // 📊 quota progress bar (0–100% · ကုန်သွားလျှင် အနီ)
+  const QuotaBar = ({ q, color }) => (
+    <div className="portal-quota-bar" style={{ marginTop: 6 }} aria-hidden="true">
+      <div className="portal-quota-fill" style={{ width: `${q.pct}%`, background: q.atLimit ? '#d97706' : (color || 'var(--primary, #14532d)') }} />
+    </div>
+  );
   const planPaid = me?.user?.plan_tier === 'paid' && (!me?.user?.plan_until || new Date(me.user.plan_until) > new Date());
-  // 💳 Plan — listing limit (Free = ၃ ခု · Paid = အကန့်အသတ်မဲ့) — server /api/agent/me ၏ plan.features မှ
-  const listingLimit = Number.isFinite(me?.plan?.listing_limit) ? me.plan.listing_limit : Infinity;
-  const limitUnlimited = !Number.isFinite(listingLimit);
   const modeLabel =
     mcfg.mode === 'paid' ? t('လစဉ်ကြေးစနစ် (Paid)') :
     mcfg.mode === 'trial' ? `${t('အခမဲ့ကာလ (Free Trial)')}${mcfg.free_until ? ` — ${String(mcfg.free_until).slice(0, 10)} အထိ` : ''}` :
@@ -94,8 +112,8 @@ export default function PortalSettings() {
           <div className="card-title mb-2">👤 {t('ပရိုဖိုင် အချက်အလက်')}</div>
           <div className="field"><label>{t('အမည်')}</label><input className="input" value={form.full_name} onChange={set('full_name')} /></div>
           <div className="field"><label>{t('ကုမ္ပဏီ/အေဂျင်စီ အမည်')}</label><input className="input" value={form.agency_name} onChange={set('agency_name')} /></div>
-          <div className="field"><label>{t('ဖုန်းနံပါတ်')}</label><input className="input" value={form.phone} onChange={set('phone')} /></div>
-          <div className="field"><label>{t('Email')}</label><input className="input" type="email" value={form.email} onChange={set('email')} /></div>
+          <div className="field"><label>{t('ဖုန်းနံပါတ်')}</label><input className="input" value={form.phone} onChange={setContact('phone')} placeholder="09xxxxxxxxx" /></div>
+          <div className="field"><label>{t('Email')}</label><input className="input" type="email" value={form.email} onChange={setContact('email')} placeholder="you@example.com" /></div>
           <button className="btn btn-primary" disabled={busy} type="submit">{busy ? t('သိမ်းနေသည်…') : t('💾 သိမ်းမည်')}</button>
 
           <div className="field" style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
@@ -132,26 +150,75 @@ export default function PortalSettings() {
             <span className="muted">{t('လက်ရှိ ငွေကောက်ခံမှုပုံစံ')}</span>
             <b>{modeLabel}</b>
           </div>
+          {/* 🎫 လက်ရှိ Plan · ဈေး · သက်တမ်း — server /api/agent/me (plan + overrides) */}
+          <div className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
+            <span className="muted">{t('လက်ရှိ Plan')}</span>
+            <b>🎫 {p.label}{p.expired ? ` · ${t('ကုန်သွားပါပြီ')}` : ''}</b>
+          </div>
+          <div className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
+            <span className="muted">{t('လစဉ်ကြေး (သင့်အတွက်)')}</span>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <b>💰 {p.priceMonthly > 0 ? `${formatPrice(p.priceMonthly)} ${t('ကျပ်')} / ${t('လ')}` : t('အခမဲ့')}</b>
+              {p.priceOverridden && <Override />}
+            </span>
+          </div>
+          {p.planUntil && (
+            <div className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
+              <span className="muted">{t('သက်တမ်းအဆုံး')}</span>
+              <b style={p.expired ? { color: '#d97706' } : undefined}>📅 {String(p.planUntil).slice(0, 10)}</b>
+            </div>
+          )}
           <div className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
             <span className="muted">{t('ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်မှု')}</span>
-            {me?.direct_contact
-              ? <b style={{ color: '#16a34a' }}>✅ {t('ရနိုင်သည်')}</b>
-              : <b style={{ color: '#d97706' }}>🛡️ {t('UMTK မှတဆင့်သာ')}</b>}
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {p.direct.on
+                ? <b style={{ color: '#16a34a' }}>✅ {t('ရနိုင်သည်')}</b>
+                : <b style={{ color: '#d97706' }}>🛡️ {t('UMTK မှတဆင့်သာ')}</b>}
+              {p.direct.overridden && <Override />}
+            </span>
           </div>
           <div className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
             <span className="muted">{t('စာရင်းတင်ခြင်း (Plan)')}</span>
-            <b>{limitUnlimited ? t('🎫 အခမဲ့ · အကန့်အသတ်မဲ့') : `🎫 Free — ${t('အများဆုံး')} ${listingLimit} ${t('ခု')}`}</b>
+            <b>🎫 {p.listing.unlimited ? t('🎫 အခမဲ့ · အကန့်အသတ်မဲ့') : `${t('အများဆုံး')} ${p.listing.limit} ${t('ခု')}`}</b>
           </div>
           <div className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
             <span className="muted">{t('စုစုပေါင်း စာရင်း')}</span>
-            <b>{s.total ?? 0}{limitUnlimited ? ` · ${t('အကန့်အသတ်မဲ့')}` : ` / ${listingLimit}`}</b>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <b>{s.total ?? 0}{p.listing.unlimited ? ` · ${t('အကန့်အသတ်မဲ့')}` : ` / ${p.listing.limit}`}</b>
+              {p.listing.overridden && <Override />}
+            </span>
           </div>
+          {/* 📊 စာရင်း ကျန်ရှိ — progress bar + ကျန်ရှိနေရာ (server /api/agent/me quota) */}
+          {!p.listing.unlimited && !p.listing.blocked && (
+            <>
+              <QuotaBar q={p.listing} />
+              <div className="portal-quota-text" style={p.listing.atLimit ? { color: '#d97706', fontWeight: 700 } : undefined}>
+                {p.listing.atLimit
+                  ? `⚠️ ${t('ကုန်သွားပါပြီ')}`
+                  : `${t('ကျန်ရှိသေး')} ${p.listing.remaining} ${t('ခု')}`}
+              </div>
+            </>
+          )}
           <div className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
             <span className="muted">{t('ထိပ်တန်း (Featured)')}</span>
-            {me?.plan?.featured_limit === 0
-              ? <b>⭐ {t('မရ')}</b>
-              : <b style={{ color: '#b45309' }}>⭐ {Number.isFinite(me?.plan?.featured_limit) ? `${t('အများဆုံး')} ${me.plan.featured_limit} ${t('ခု')}` : t('အကန့်အသတ်မဲ့')}</b>}
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {p.featured.blocked
+                ? <b>⭐ {t('မရ')}</b>
+                : <b style={{ color: '#b45309' }}>⭐ {p.featured.unlimited ? t('အကန့်အသတ်မဲ့') : `${t('အများဆုံး')} ${p.featured.limit} ${t('ခု')}`}</b>}
+              {p.featured.overridden && <Override />}
+            </span>
           </div>
+          {/* ⭐ ထိပ်တန်း ကျန်ရှိ */}
+          {!p.featured.unlimited && !p.featured.blocked && (
+            <>
+              <QuotaBar q={p.featured} color="#b45309" />
+              <div className="portal-quota-text" style={p.featured.atLimit ? { color: '#d97706', fontWeight: 700 } : undefined}>
+                {p.featured.used} / {p.featured.limit} · {p.featured.atLimit
+                  ? `⚠️ ${t('ကုန်သွားပါပြီ')}`
+                  : `${t('ကျန်ရှိသေး')} ${p.featured.remaining} ${t('ခု')}`}
+              </div>
+            </>
+          )}
           <div className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
             <span className="muted">{t('စုစုပေါင်း ကြည့်ရှုမှု')}</span>
             <b>{s.views ?? 0}</b>
@@ -161,13 +228,18 @@ export default function PortalSettings() {
             <b>{s.new_inquiries ?? 0}</b>
           </div>
           <div className="muted text-sm mt-3">
-            🎫 {limitUnlimited
+            🎫 {p.listing.unlimited
               ? t('စာရင်းတင်ခြင်း လုံးဝ အခမဲ့ — အကန့်အသတ်မဲ့ စာရင်း တင်နိုင်သည်')
-              : `${t('စာရင်းတင်ခြင်း — Free plan အတွက် တက်ကြွသော စာရင်း အများဆုံး')} ${listingLimit} ${t('ခု')}`}
+              : `${t('စာရင်းတင်ခြင်း — လက်ရှိ Plan အတွက် တက်ကြွသော စာရင်း အများဆုံး')} ${p.listing.limit} ${t('ခု')}`}
             {mcfg.mode === 'paid' && !planPaid && (
               <div style={{ marginTop: 8 }}>💡 {t('ဖောက်သည်က သင့်ကို တိုက်ရိုက် ဆက်သွယ်နိုင်ရန် — လစဉ်ကြေး plan လိုအပ်ပါသည် (Admin မှ သတ်မှတ်ပေးမည်)')}</div>
             )}
             {mcfg.price_monthly && <div style={{ marginTop: 8 }}>💰 {t('လစဉ်ကြေး')}: {Number(mcfg.price_monthly).toLocaleString()} {t('ကျပ်')}</div>}
+            {p.hasOverrides && (
+              <div style={{ marginTop: 10, padding: '8px 10px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8 }}>
+                ✎ {t('✎ သည်မှာ သင့်အကောင့်အတွက်သီးသန့် သတ်မှတ်ထားခြင်းဖြစ်ပါသည် — Plan ကို ကျော်၍ သင့်အတွက်သာ သက်ရောက်ပါသည်')}
+              </div>
+            )}
           </div>
         </div>
       </div>

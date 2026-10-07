@@ -175,10 +175,11 @@ async function leafletZip(root = 'qgis2web_2026_09_24-10_00_00') {
   return Buffer.from(await blob.arrayBuffer());
 }
 
-/** multipart FormData — zip */
-function zipForm(buf) {
+/** multipart FormData — zip · `extra` = စာသား field အပို (dry · styleFrom …) */
+function zipForm(buf, extra = {}) {
   const form = new FormData();
   form.append('file', new Blob([buf]), 'qgis.zip');
+  for (const [k, v] of Object.entries(extra)) form.append(k, String(v));
   return form;
 }
 
@@ -307,6 +308,12 @@ describe('🗺 /api/plots — QGIS export import', () => {
     });
     assert.equal(r.status, 200);
     assert.equal(r.body.plots, 1);
+    // ⚠️ ဖိုဒါ တင်လျှင် **နှိုင်းရ path** (`q/styles/…` · `q/layers/layers.js`) မပျောက်ရ —
+    // multer ၏ ပုံသေ `preservePath: false` က ဖိုဒါကို ဖျက်လိုက်သဖြင့် အရောင်/zoom ဆုံးရှုံးခဲ့သည်။
+    const olPlot = r.body.sets.find((s) => s.kind === 'plot');
+    assert.equal(olPlot.style.fill, 'rgba(15,225,0,0.807843137254902)');
+    assert.equal(olPlot.style.stroke, 'rgba(27,197,27,1.0)');
+    assert.equal(olPlot.minZoom, 17); // layers/layers.js ၏ maxResolution 1.4 မှ
     // အရင် import (zip — name=`ဒဂုံဆိပ်ကမ်း`) မှ layer နှစ်ခုသည် root ကွဲပြားသဖြင့် မဖျက်ဘဲ ကျန်ရစ်သည်
     // (folder root `q` + zip root `export`) → စုစုပေါင်း ၃ ခု
     const list = await request(port, '/api/plots', { cookie: admin });
@@ -434,10 +441,12 @@ describe('🗺 /api/plots — QGIS export import', () => {
 
     const r = await request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
       method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
-      body: { fill: '#22c55e', fillOpacity: 0.45, stroke: '#15803d', weight: 2, labelColor: '#111827', labelPx: 15, minZoom: 16, maxZoom: 20, fillStyle: 'cross' },
+      body: { fill: '#22c55e', fillOpacity: 0.45, stroke: '#15803d', weight: 2, labelColor: '#111827', labelPx: 15, minZoom: 16, maxZoom: 20, fillStyle: 'cross', selectColor: '#00ffff' },
     });
     assert.equal(r.status, 200);
     assert.equal(r.body.set.style.fill, '#22c55e');
+    // 🎨 ရွေးချယ်မှု အရောင် — ရှာဖွေရေး (MapSearchBox) တွင် အကွက် ဘောင်ခတ်ရန် (2026-10-06)
+    assert.equal(r.body.set.style.selectColor, '#00ffff');
     assert.equal(r.body.set.style.fillOpacity, 0.45);
     assert.equal(r.body.set.style.labelPx, 15);
     assert.match(r.body.set.style.labelFont, /^15px /); // labelFont ပါ ဆွဲပြင် (parser sync)
@@ -451,7 +460,22 @@ describe('🗺 /api/plots — QGIS export import', () => {
     assert.equal(served.style.fill, '#22c55e');
     assert.equal(served.style.fillOpacity, 0.45);
     assert.equal(served.style.fillStyle, 'cross');
+    assert.equal(served.style.selectColor, '#00ffff');
     assert.equal(served.minZoom, 16);
+
+    // 🔎 ရှာဖွေရေး ရလဒ်တွင်လည်း ပါရမည် — client က ထို အရောင်ဖြင့် အကွက် ဘောင်ခတ်သည်
+    const found = await request(port, '/plots/search?q=773');
+    const hit = found.body.results.find((x) => x.setId === plot.id);
+    assert.ok(hit, 'Plot_No ရလဒ် ရှိရမည်');
+    assert.equal(hit.selectColor, '#00ffff');
+    // ⚠️ fit zoom အတွက် maxZoom 20 ကို client က မယုံ — lib/plots.js fitMaxZoom က ကန့်သတ်သည်
+    assert.equal(hit.maxZoom, 20);
+
+    // မမှန် အရောင် → 400 (Leaflet ထဲ ကျပန်း စာသား မရောက်စေရ)
+    const badSel = await request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body: { selectColor: 'red' },
+    });
+    assert.equal(badSel.status, 400);
 
     // 'solid' (သို့) ဗလာ ပြန်ပို့လျှင် ဖျက် (အရောင် တစ်မျိုးတည်း ပြန်) · မမှန် → 400
     const back = await request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
@@ -561,6 +585,28 @@ describe('🗺 /api/plots — QGIS export import', () => {
       method: 'PATCH', cookie: staff, csrfCookie: staffCsrf, csrfHeader: staffCsrf, body: { fill: '#000000' },
     });
     assert.ok([401, 403].includes(forbidden.status));
+
+    // ⑤ 🎨 ရွေးချယ်မှု အရောင် **တစ်ခုတည်း** ပို့လျှင် လက်ခံရမည် (scope + selectColor = field ၂ ခု)
+    //    ⚠️ မူလ server (APPEARANCE_FIELDS တွင် selectColor မပါ) က body ကို "ပြောင်းလဲရန် တန်ဖိုး မပါပါ"
+    //    ဖြင့် ငြင်းခဲ့သည် — 2026-10-06 အသုံးပြုသူ တိုင်ချက် (Admin → အုပ်စု ဖောင် → ရွေးချယ်မှု အရောင်)
+    const sel = await request(port, '/api/plots/style', {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { scope: 'plot', selectColor: '#00e5ff' },
+    });
+    assert.equal(sel.status, 200);
+    idx = await request(port, '/plots/index.json');
+    assert.equal(idx.body.sets.find((s) => s.id === plot.id).style.selectColor, '#00e5ff');
+    assert.notEqual(idx.body.sets.find((s) => s.id === area.id).style.selectColor, '#00e5ff'); // scope=plot — ရပ်ကွက် မထိ
+    // ရှာဖွေရေး ရလဒ်တွင်လည်း ပါရမည် (client က ဤအရောင်ဖြင့် အကွက် ဘောင်ခတ်သည်)
+    const hits = await request(port, '/plots/search?q=773');
+    assert.equal(hits.body.results.find((x) => x.setId === plot.id).selectColor, '#00e5ff');
+    // မမှန် အရောင် → 400 (မည်သည့် layer မှ မထိ)
+    const selBad = await request(port, '/api/plots/style', {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { scope: 'plot', selectColor: 'cyan' },
+    });
+    assert.equal(selBad.status, 400);
+    assert.equal((await request(port, '/plots/index.json')).body.sets.find((s) => s.id === plot.id).style.selectColor, '#00e5ff');
   });
 
   it('style patch — အမှား တန်ဖိုးများ → 400 (min>max · အရောင် ပုံစံမမှန် · range ကျော်)', async () => {
@@ -638,6 +684,83 @@ describe('🗺 /api/plots — QGIS export import', () => {
     for (const id of ['e2e-manual', 'e2e-manual-2']) {
       await request(port, `/api/plots/${id}`, { method: 'DELETE', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf });
     }
+  });
+
+  // 🎨 QGIS export ထဲ ရွေးချယ်မှု အရောင် မပါသဖြင့် `style = EXCLUDED.style` က ဖျက်ပစ်မည် —
+  // Admin က တစ်ခါ ချိန်ထားလျှင် export အသစ် ပြန်တင်လည်း ဆက်ထိန်းရမည် (မဟုတ်လျှင် “ချိန်ပြီး ပြန်ပျောက်”)
+  it('🎨 ရွေးချယ်မှု အရောင် — QGIS export ပြန်တင်လျှင် မပျောက်ရ', async () => {
+    const list = await request(port, '/api/plots', { cookie: admin });
+    const plot = list.body.sets.find((s) => s.kind === 'plot');
+    assert.ok(plot, 'plot layer must exist');
+    const patch = (body) => request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body,
+    });
+    const served = async () => (await request(port, '/plots/index.json')).body.sets.find((s) => s.id === plot.id);
+
+    assert.equal((await patch({ selectColor: '#ff00ff' })).status, 200);
+    assert.equal((await served()).style.selectColor, '#ff00ff');
+
+    // တူညီသည့် export ကို ပြန်တင်သည် (layer id မပြောင်း) — QGIS style အတိုင်း ပြန်ချိန်သော်လည်း
+    // selectColor ကို ဆက်ထိန်းရမည်
+    const imp = await request(port, '/api/plots/import', {
+      method: 'POST', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, form: zipForm(await leafletZip()),
+    });
+    assert.equal(imp.status, 200);
+    const after = await served();
+    assert.equal(after.style.selectColor, '#ff00ff');
+    assert.equal(after.style.fill, 'rgba(15,225,0,0.807843137254902)'); // style က QGIS အတိုင်း ပြန်ချိန်
+  });
+
+  // 🎨 styleFrom — ပြန်တင်လျှင် **APP မှာ ချိန်ထားသည့် အရောင်/ပုံစံ အားလုံး** ဆက်သုံးမည် (သို့)
+  // QGIS export ထဲက အရောင် အတိုင်း ပြောင်းမည် — client အကြိုပြ ကဒ်၏ ခလုတ် ၂ ခု (2026-10-06 တောင်းဆိုချက်)
+  it('🎨 styleFrom=app — ပြန်တင်လျှင် APP ချိန်ထားသည့် အရောင် ဆက်သုံး · qgis ဖြင့် QGIS အရောင် ပြန်', async () => {
+    const list = await request(port, '/api/plots', { cookie: admin });
+    const plot = list.body.sets.find((s) => s.kind === 'plot');
+    assert.ok(plot, 'plot layer must exist');
+    const patch = (body) => request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body,
+    });
+    const reimport = async (extra) => request(port, '/api/plots/import', {
+      method: 'POST', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, form: zipForm(await leafletZip(), extra),
+    });
+    const served = async () => (await request(port, '/plots/index.json')).body.sets.find((s) => s.id === plot.id);
+
+    // Admin က APP panel တွင် အပြာ + cross pattern + ရွေးချယ်မှု အရောင် + zoom ချိန်ထားသည်
+    assert.equal((await patch({ fill: '#2563eb', fillStyle: 'cross', selectColor: '#00ffff', minZoom: 12 })).status, 200);
+    assert.equal((await served()).minZoom, 12, 'patched zoom must be visible before reimport');
+
+    // ① preview (dry=1, styleFrom=app) — အကြိုပြက **တကယ် သိမ်းမည့် style** (APP) ပြရမည်
+    const dry = await reimport({ dry: '1', styleFrom: 'app' });
+    assert.equal(dry.status, 200);
+    const drySet = dry.body.sets.find((s) => s.id === plot.id);
+    assert.equal(drySet.style.fill, '#2563eb', 'preview must show the kept app style');
+    assert.equal(drySet.styleKept, true);
+    assert.equal(drySet.minZoom, 12, 'preview must show the KEPT app zoom (not the QGIS zoom)');
+    assert.equal(drySet.zoomKept, true);
+
+    // ② တကယ် တင် (styleFrom=app) — QGIS မှာ အစိမ်း ဆွဲထားသော်လည်း APP အပြာ ဆက်ရမည်
+    const imp = await reimport({ styleFrom: 'app' });
+    assert.equal(imp.status, 200);
+    const after = await served();
+    assert.equal(after.style.fill, '#2563eb');
+    assert.equal(after.style.fillStyle, 'cross');
+    assert.equal(after.style.selectColor, '#00ffff');
+    assert.equal(after.minZoom, 12, 'APP ချိန်ထားသည် zoom must survive reimport with styleFrom=app');
+
+    // ③ styleFrom='qgis' — QGIS အရောင် ပြန်ချိန် (selectColor သာ ဆက်ထိန်း — export ထဲ မပါသဖြင့်)
+    const imp2 = await reimport({ styleFrom: 'qgis' });
+    assert.equal(imp2.status, 200);
+    const after2 = await served();
+    assert.equal(after2.style.fill, 'rgba(15,225,0,0.807843137254902)');
+    assert.equal(after2.style.fillStyle, undefined);
+    assert.equal(after2.style.selectColor, '#00ffff');
+    assert.equal(after2.minZoom, 17, 'zoomFrom=app → QGIS zoom ပြန်ချိန် ရမည်');
+
+    // ④ styleFrom မပို့ (ပုံသေ) — ယခင် အပြုအမူ (QGIS အတိုင်း) ထိန်းသိမ်းရမည် (zoom လည်း)
+    const imp3 = await reimport({});
+    assert.equal(imp3.status, 200);
+    assert.equal((await served()).style.fill, 'rgba(15,225,0,0.807843137254902)');
+    assert.equal((await served()).minZoom, 17, 'ပုံသေ (no styleFrom) — QGIS zoom ပြန်ဝင်ရမည်');
   });
 
   it('style patch — မရှိသော layer → 404', async () => {

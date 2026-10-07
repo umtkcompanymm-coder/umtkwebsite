@@ -450,6 +450,41 @@ describe('Public property payload — PII guard (H-1)', () => {
 });
 
 // ============================================================
+// 🔐 H-1 (ဆက်) — public write endpoint များ၏ response shape
+// ============================================================
+// `INSERT … RETURNING *` ကို ကော်လံ allow-list ဖြင့် အစားထိုးထားသည် — internal ကော်လံများ
+// (user_id · assigned_to · matched_property_id · updated_at …) သည် public response ဆီ မရောက်ရ။
+// (ဤ endpoint များ၏ payload ကို static guard — public-pii-guard.test.js — က ပါ ကာထားသည်)
+// ============================================================
+describe('Public write payloads — RETURNING allow-list (H-1)', () => {
+  it('POST /api/public/wanted → 201 · တင်လိုက်သော အကွက်များသာ ပြန်လာသည်', async () => {
+    const r = await request(port, '/api/public/wanted', {
+      method: 'POST',
+      body: { name: 'Wanted API Tester', phone: '09998887777', property_type: 'land', purpose: 'sale', currency: 'MMK' },
+    });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.ok(r.body.wanted?.id > 0, 'wanted row ပြန်ရမည်');
+    assert.equal(r.body.wanted.name, 'Wanted API Tester');
+    for (const k of ['matched_property_id', 'updated_at', 'user_id', 'assigned_to', 'routed_to']) {
+      assert.equal(r.body.wanted[k], undefined, `wanted response တွင် ${k} မပါရ`);
+    }
+  });
+
+  it('POST /api/public/inquiries → 201 · ခွဲဝေမှု/တာဝန်ခံ internal ကော်လံများ မပါရ', async () => {
+    const r = await request(port, '/api/public/inquiries', {
+      method: 'POST',
+      body: { name: 'Inquiry Shape Tester', phone: '09998886666', message: 'shape check' },
+    });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.inquiry.name, 'Inquiry Shape Tester');
+    assert.ok(r.body.inquiry.routed_to, 'routed_to ဆက်ပါရမည် (portal/UI သုံးသည်)');
+    for (const k of ['user_id', 'assigned_to', 'assigned_by', 'assigned_at', 'accepted_at']) {
+      assert.equal(r.body.inquiry[k], undefined, `inquiry response တွင် ${k} မပါရ`);
+    }
+  });
+});
+
+// ============================================================
 // 🔐 Security — upload magic-byte (file content) verification
 // ============================================================
 const PNG_1PX = Buffer.from(
@@ -4796,12 +4831,12 @@ describe('M-11 — register CAPTCHA gate', () => {
 // ============================================================
 // 🔐 Login OTP gating — Company/Agent + Customer အကောင့်များသည် OTP မမေးဘဲ ဝင်နိုင်ရမည်
 //  · role: agent/customer → otp_enabled='1' ဖြစ်နေလည်း OTP မမေး (session ရ)
-//  · code ပို့စရာ channel မရှိသူ (email/phone မရှိ) → OTP ကျော်၍ ဝင်ခွင့်ပြု (400 lockout မဖြစ်ရ)
+//  · code ပို့စရာ channel မရှိသူ (staff/admin) → **၄၀၃ ပိတ်** (စကားဝှက်ဖြင့်သာလည်း မဝင်) ⚠️ ၂၀၂၆-၁၀-၀၄
 //  · email ရှိသော staff → OTP မေးဆဲ (မူလ 2FA အပြုအမူ မပျက်)
 // ============================================================
 describe('Login OTP gating — Agent/Customer exempt, staff 2FA မပျက်', () => {
   const PW = 'otpgate123';
-  const GATE_USERS = ['gate_agent', 'gate_customer', 'gate_staff_nomail', 'gate_staff_mail', 'gate_agent_mail'];
+  const GATE_USERS = ['gate_agent', 'gate_customer', 'gate_staff_nomail', 'gate_staff_mail', 'gate_agent_mail', 'gate_audit_noperm'];
   let db;
   let dbHash;
 
@@ -4827,6 +4862,8 @@ describe('Login OTP gating — Agent/Customer exempt, staff 2FA မပျက်'
     await seedUser('gate_staff_nomail', 'staff');
     await seedUser('gate_staff_mail', 'staff', 'gate.staff@example.com');
     await seedUser('gate_agent_mail', 'agent', 'gate.agent@example.com');
+    // OTP permission check — role:agent (OTP ကျော်) ဖြစ်လို့ OTP ဖွင့်နေစဉ်လည်း ဝင်နိုင်သည် · users.manage/settings.manage မရှိ
+    await seedUser('gate_audit_noperm', 'agent');
     // otp_enabled ဖွင့် — SMS ပိတ် (test env တွင် MAIL_DEV_CONSOLE=1 → email channel ရနိုင်)
     assert.equal((await setOtp({ otp_enabled: '1', otp_sms_enabled: '0' })).status, 200);
   });
@@ -4857,10 +4894,20 @@ describe('Login OTP gating — Agent/Customer exempt, staff 2FA မပျက်'
     assert.equal(r.body.user.role, 'customer');
   });
 
-  it('staff + email မရှိ → OTP ကျော်၍ ဝင်ခွင့်ပြု (400 lockout မဖြစ်)', async () => {
+  // ⚠️ 2026-10-04 — ပြောင်းလဲမှု: code ပို့နိုင်သော လမ်း မရှသော အကောင့်ကို စကားဝှက်ဖြင့်သာ ဝင်ခွင့်ပြုခြင်း (login_otp_skipped)
+  //    ကို လုံးဝ ပျက်ပစ်ထားပြီး — ယခု 403 ဖြင့် ပိတ်ပါသည် (စကားဝှက်မှန်ကန်ကန်ကိုလည်း ၄၀၃)။
+  it('staff + email မရှိ → 403 ပိတ် (code မပို့နိုင် → စကားဝှက်ဖြင့်သာလည်း မဝင်)', async () => {
     const r = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'gate_staff_nomail', password: PW } });
-    assert.equal(r.status, 200, `channel မရှိလျှင် ဝင်ခွင့်ပြုရမည် — body: ${JSON.stringify(r.body)}`);
-    assert.ok(r.cookie);
+    assert.equal(r.status, 403, `channel မရှိလျှင် ဝင်ခွင့် မပေးရ — body: ${JSON.stringify(r.body)}`);
+    assert.equal(r.body.code, 'otp_no_channel');
+    assert.ok(!r.cookie, 'session cookie မရရ');
+    assert.ok(!r.body.user, 'session မပေးရ');
+    assert.ok(String(r.body.error || '').length > 0, 'ဘာလုပ်ရမည်ကို လုံးဝရှင်းလင်း ပြောသည်');
+    assert.ok(!r.body.otp_skipped_note, 'OTP မမေးခဲ့ (skip) ဟု မှတ်မှတ်ထားမထားရ');
+    // security log — login_otp_blocked (login_otp_skipped မဟုတ်)
+    await new Promise((r2) => setTimeout(r2, 100));
+    const logs = serverLogs();
+    assert.ok((logs.out + logs.err).includes('[security] login_otp_blocked'), 'login_otp_blocked မှတ်ရမည်');
   });
 
   it('staff + email ရှိ → otp_required မေးဆဲ (2FA မပျက် · session မရသေး)', async () => {
@@ -4877,12 +4924,14 @@ describe('Login OTP gating — Agent/Customer exempt, staff 2FA မပျက်'
     assert.ok(r.cookie);
   });
 
-  it('login response တွင် otp_skipped_reason ပါသည် (client/tool များ သိရှိစေရန်)', async () => {
+  it('login response တွင် otp_skipped_reason ပါသည် (role exempt သာ — code မပို့နိုင်သူများ မဝင်တော့သဖြင့် skip မဖြစ်)', async () => {
     const ag = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'gate_agent', password: PW } });
     assert.equal(ag.body.otp_skipped_reason, 'role:agent');
+    assert.ok(String(ag.body.otp_skipped_note || '').length > 0, 'role skip ရည်ရွယ်ချက် ပါရမည်');
     const st = await request(port, '/api/auth/login', { method: 'POST', body: { username: 'gate_staff_nomail', password: PW } });
+    assert.equal(st.status, 403, 'no_delivery_channel အတွက် စကားဝှက်ဖြင့်သာ ဝင်ခွင့် မရှိမည်');
     assert.equal(st.body.otp_skipped_reason, 'no_delivery_channel');
-    assert.ok(String(st.body.otp_skipped_note || '').length > 0, 'လုပ်ရမည့်အရာ ရှင်းလင်းချက် ပါရမည်');
+    assert.ok(!st.body.otp_skipped_note, 'skip မဖြစ်သဖြင့် "skip note" မပါရ');
   });
 
   it('admin otp-channel-audit — OTP မရနိုင်သော အကောင့်များကို admin ကို သတိပေးပြသည်', async () => {
@@ -4902,8 +4951,10 @@ describe('Login OTP gating — Agent/Customer exempt, staff 2FA မပျက်'
   });
 
   it('otp-channel-audit — ခွင့်ပြုချက် မရှိသူ → 403', async () => {
-    // ရှေ့ suite များတွင် session ပြန်လည် ထုတ်ထားနိုင်သည် — ဤနေရာတွင် အသစ် login လုပ်ပြီး စစ်သည်
-    const np = await login(port, 'noperm', 'noperm123');
+    // ⚠️ `noperm` (staff · email မရှိ) သည် ယခု OTP ဖွင့်နေချိန် **ပိတ်မည်** (403 otp_no_channel) —
+    //    endpoint permission ကို သေမံသပ်ရန် role:agent အကောင့် (OTP ကျော် + ခွင့်ပြုချက် မရှိ) ဖြင့် ဝင်ပြီး စစ်သည်။
+    const np = await login(port, 'gate_audit_noperm', PW);
+    assert.ok(np.cookie, `role-exempt အကောင့် ဝင်ရမည် — body: ${JSON.stringify(np.body)}`);
     const r = await request(port, '/api/admin/otp-channel-audit', { cookie: np.cookie });
     assert.equal(r.status, 403);
   });

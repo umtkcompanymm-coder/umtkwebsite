@@ -76,7 +76,7 @@ const MAX_LABELS = 400;
 // ကို ဖျက်လိုက်သည် (CARTO က API key လိုအပ်လာပြီး key မပါလျှင် watermark tile ပြန် → မြေပုံတစ်ခုလုံး
 // "API KEY REQUIRED" ပြခဲ့သည်)။ ဤ component က အကွက် layer များသာ ဆွဲသည် — base က MapPage/SiteMap ၏
 // တာဝန် (OSM ↔ ဂြိုဟ်တု) ဖြစ်သည်။
-export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, auto = true }) {
+export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, auto = true, interactive = true }) {
   const { t } = useLang();
   const [sets, setSets] = useState([]);
   const [on, setOn] = useState(false);
@@ -104,6 +104,12 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
   const aliveRef = useRef(true);
   const onRef = useRef(false); // effect များထဲ နောက်ကျနေသည့် state မဖတ်ရန် (auto-refresh အတွက်)
   const autoRef = useRef(auto); // prop — အလိုအလျောက် (QGIS zoom အတိုင်း)
+  // prop — မြေပုံပေါ်ရှိ အကွက် (polygon) များကို click/နှိပ်၍ ရနိုင်/မရနိုင်။
+  // `interactive={false}` — **ကြည့်ရှုရန် အလွှာ** အဖြစ်သာ ဆွဲသည် (popup မချိတ် · click များ
+  // မြေပုံသို့ တိုက်ရိုက် ရောက်သည်) — ဖောင်တွင် နေရာရွေးခြင်း/ခြံကွက်ဆွဲခြင်းကို
+  // အကွက် polygon များက မနှောင့်ယှက်စေရ (MapDrawer ကဲ့သို့ စာရင်းသွင်းသည့် မြေပုံများ)။
+  const interactiveRef = useRef(interactive);
+  useEffect(() => { interactiveRef.current = interactive; }, [interactive]);
   // ခလုတ်ကို အသုံးပြုသူ ကိုယ်တိုင် နှိပ်ခဲ့ပြီးလျှင် — အလိုအလျောက် ပြန်မဖွင့်/မပိတ်
   // (လူ၏ ဆုံးဖြတ်ချက်ကို လေးစားသည် — မဟုတ်လျှင် ပိတ်ထားလည် နောက် zoom တွင် ပြန်ပေါ်လာမည်)
   const manualRef = useRef(false);
@@ -274,7 +280,8 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
     })));
     const plots = show.filter((s) => s.kind === 'plot').reduce((n, s) => n + s.count, 0);
     setInfo(plots ? String(plots) : '');
-    // အကွက် မမြင်ရလျှင် ချဲ့ရမည့် zoom (minZoom အောက် ရောက်နေလျှင်သာ — ချဲ့လျှင် မပျောက်တော့ပါ)
+    // အကွက် မမြင်ရလျှင် ချဲ့ရမည့် zoom — (က) minZoom အောက် ရောက်နေလျှင် (ခ) minZoom ရောက်ပြီး
+    // ဖြစ်သော်လည်း Ward ဦးစားပေး စည်းမျဉ်းက ဖျောက်ထားလျှင် (zoomHintFor — lib/plots.js)
     const need = plots ? null : zoomHintFor(setsRef.current, z);
     setZoomHint(need == null ? null : { value: need });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -454,6 +461,9 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
       labelRegRef.current.set(set.id, reg);
       const layer = L.geoJSON(gj, {
         renderer,
+        // ကြည့်ရှုရန် အလွှာ (interactive=false) — click များသည် အောက်ရှိ မြေပုံသို့ ရောက်သည်
+        // (မြေပုံပေါ် နေရာရွေးချယ်ခြင်း/ခြံကွက်ဆွဲခြင်း မပျက်စေရ)
+        interactive: interactiveRef.current !== false,
         // QGIS style — အရောင် · အထူ · fill ဖျော့မှု (Admin ချိန်ညှိနိုင်)။
         // fillOpacity — rgba() ထဲ alpha ပါပြီးသားလျှင် 1 ကိုသာ ဆက်သုံး (နှစ်ဆ ဖျော့မိစေရန် မဟုတ်);
         // Admin က fillOpacity (0..1) ချိန်ထားလျှင် ထိုတန်ဖိုး — hex fill တွင် ထိုမျှ ဖျော့သည်။
@@ -479,7 +489,8 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
             // 🏷 registry ထဲ မှတ် — tooltip ချိတ်ခြင်းကို updateLabels (မြင်ကွင်း) က ဆုံးဖြတ်သည်
             reg.items.set(fl, { fl, text, latLng });
           }
-          if (isPlot) {
+          // popup — interactive အလွှာ (ခလုတ်/မြေပုံ ကြည့်ရန်) တွင်သာ
+          if (isPlot && interactiveRef.current !== false) {
             const parts = [`${t('အကွက်အမှတ်')} ${normalizeLot(raw)}`];
             if (ward) parts.push(ward);
             fl.bindPopup(parts.join(' · '));

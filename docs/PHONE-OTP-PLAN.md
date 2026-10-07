@@ -19,6 +19,7 @@
 | **OTP Resend (2026-09-09)** | `POST /api/auth/resend-otp` — code မရောက်လျှင် 30 စက္ကန့်တစ်ခါ ပြန်ပို့ (rate limit — 429 + `retry_after_seconds`) · login/register OTP နှစ်မျိုးလုံး · method ရွေးချယ်မှု login အတိုင်း (SMS fail → email ကျဆင်း · response တွင် method အသစ်) · unknown username ကို `ok:true` ပြန် (user enumeration ကာကွယ်) · Client — OTP screen တွင် "🔄 Code မရောက်ပါက ပြန်ပို့မည်" ခလုတ် + 30s countdown (authenticator မှာ မပြ) · tests — server `OTP resend` suite + client Login.test.jsx resend test |
 | Register | ဖုန်းနံပါတ်ကို **normalized (09...)** အဖြစ် သိမ်း + client မှာ မြန်မာ ဖုန်း format စစ်ဆေးချက် (09xxxxxxxxx / +959...) |
 | Login lookup | ဖုန်းနံပါတ်ဖြင့် ဝင်ခြင်း — `09...` / `+959...` / `09-775 541 222` အားလုံး တစ်ဖြစ်လေစ် (ပြီးခဲ့တဲ့ unified login မှာ ပါပြီးသား) |
+| **🔐 Strict mode (2026-10-04)** | Login OTP ဖွင့်ထားချိန် **staff/admin/manager/viewer** အကောင့်တွင် code ပို့နိုင်သော လမ်း (Email · SMS · Telegram · Authenticator) မရှိလျှင် **၄၀၃ `otp_no_channel` ဖြင့် ဝင်ခွင့် မပေး** (session cookie မထုတ် · `login_otp_blocked` log) — "စကားဝှက်ဖြင့်သာ" fallback **ပျက်ပစ်** · role `agent`/`customer` သာ OTP မမေး (`login_otp_skipped`) · emergency — 🛡️ Trusted IP (ပို့မှု မအောင်မြင်သော request တွင်သာ) သို့ server ထဲမှ `npm run otp:off` · အကောင့်စာရင်း — `GET /api/admin/otp-channel-audit` (`users.manage`/`settings.manage`) · UI — Admin → ဆက်တင် → 🔐 လုံခြုံရေး · OTP |
 
 ## 🔜 ဖွင့်ရန် ကျန်သော အဆင့်များ
 
@@ -58,3 +59,10 @@ Admin → ဆက်တင် → 🔐 OTP အပိုင်း → **"📱 OTP 
 - ✔ Register → phone normalize → duplicate စစ်မှု → 409 (Phone registration suite)
 - ✔ OTP resend / SMS⇄Email switch — code အသစ်တစ်ခါတည်း verify ရ (resend/switch suites)
 - ⏳ SMS provider အမှန် (Ooredoo/reseller HTTP API) ချိတ်ပြီး လက်တွေ့ ဖုန်းနဲ့ စမ်းရန်ကျန်သည် (အဆင့် ၁–၂)
+
+### 🔐 အဆင့် ၆ — ✅ ပြီးပါပြီ (2026-10-04) — Strict mode · code ပို့မှသာ ဝင်ခွင့်
+- ✔ **စကားဝှက်ဖြင့်သာ ဝင်ခွင့် path ပိတ်** — `routes/auth.js` — `no_delivery_channel` အတွက် ၄၀၃ + `code: 'otp_no_channel'` + `otp_skipped_reason` (cookie/user/session မထုတ်)
+- ✔ `lib/otpChannels.js` — `otpSkipExplanation('no_delivery_channel')` က "စကားဝှက်ဖြင့်သာ မပေး" ဟု ပြောသည် · `auditOtpChannels()` က channel/dry-run logic နှင့် တစ်ထပ်တည်း
+- ✔ **Admin UI** — ဆက်တင်ခန့်တွင် **🔐 လုံခြုံရေး · OTP** tab သီးသန့် (OTP/SMS/Trusted IP/Email အပြင််အဆင်) + `📱 SMS` provider badge + "ဝင်ခွင့် မရှပါ (စကားဝှက်ဖြင့်သာလည်း ၄၀၃)" သတိပေးချက်
+- ✔ **Tests** — server `api.test.js` "Login OTP gating" suite (staff+email မရှိ → ၄၀၃ + `otp_no_channel` + `login_otp_blocked`) · `lang-en`/`lang-zh` သစ်ကိုယ် key များ (parity/dead-key/coverage guard များ အပြည့်)
+- ⚠️ **အကောင့်မရှိသော staff/admin တိုင်းသည် ယခု မဝင်နိုင်** — Admin ဆက်တင်တွင် email (သို့) ဖုန်း ထည့်ပေးရန် (သို့) OTP ပိတ်ထားရန်

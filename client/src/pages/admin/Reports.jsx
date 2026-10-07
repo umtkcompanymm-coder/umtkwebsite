@@ -4,7 +4,7 @@ import { api, downloadWithAuth, fmtMoney } from '../../api.js';
 import { useToast } from '../../components/Toast.jsx';
 import useDraftCommit from '../../lib/useDraftCommit.js';
 import { AreaTimeChart, SimpleBarChart, DealsHBar, YearHeatmap, TownshipLines, DonutChart, WebsitePriceLines, barChartHeight } from '../../components/Charts.jsx';
-import { fmtAreaNum } from '../../components/Labels.jsx';
+import { areaText } from '../../components/Labels.jsx';
 import { IconDownload, IconDoc, IconMail, IconUsers, IconHome, IconTag, IconTrend, IconChart, IconClock } from '../../components/Icons.jsx';
 import { PageSkeleton, SkChart } from '../../components/Skeleton.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
@@ -12,6 +12,7 @@ import { useLang } from '../../context/LangContext.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
 import TableMoreHint from '../../components/TableMoreHint.jsx';
 import InquiryOpsReport from '../../components/InquiryOpsReport.jsx';
+import RevenueMonthTable from '../../components/RevenueMonthTable.jsx';
 
 const PRESETS = [
   { label: 'ဒီလ', from: startOfMonth(), to: '' },
@@ -542,6 +543,8 @@ export default function Reports() {
             </div>
           </div>
 
+          <RevenueMonthTable data={timeline} limit={0} />
+
           <div className="mb-4">
             <div className="row-between mb-2" style={{ alignItems: 'flex-end' }}>
               <div>
@@ -681,7 +684,8 @@ export default function Reports() {
                       <td><span className={`badge ${p.status === 'available' ? 'badge-completed' : p.status === 'sold' || p.status === 'rented' ? 'badge-pending' : 'badge-cancelled'}`}>{tr(STATUS_LABELS[p.status] || p.status || '—')}</span></td>
                       <td>{[p.township, p.region].filter(Boolean).join(' · ') || '—'}</td>
                       <td>{p.price != null ? fmtMoney(p.price, p.currency) : '—'}</td>
-                      <td>{p.area_value != null ? `${fmtAreaNum(p.area_value)} ${p.area_unit || ''}`.trim() : '—'}</td>
+                      {/* ဧရိယာ — စာရင်းသွင်းတုန်း တန်ဖိုးအတိုင်း (40×60 ပေ · 2,400 စတုရန်းပေ) — raw 'sqft' မပြောင်းပါ */}
+                      <td>{areaText(p)}</td>
                       <td>{p.agent_name || '—'}</td>
                       <td>{p.entry_date || '—'}</td>
                       <td>{p.updated_at || '—'}</td>

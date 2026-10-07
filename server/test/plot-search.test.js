@@ -12,7 +12,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  AREA_FIELD,
   MAX_RESULT_RINGS,
+  attachAreas,
   normalizeSearchText,
   packLayer,
   ringBBox,
@@ -154,5 +156,94 @@ describe('🔎 plotSearch — searchPlotLayers', () => {
     const hits = searchPlotLayers([many], '59 ward');
     assert.equal(hits[0].count, MAX_RESULT_RINGS + 25);
     assert.equal(hits[0].rings.length, MAX_RESULT_RINGS);
+  });
+});
+
+// ============================================================
+//  🏘 ရပ်ကွက် ချိတ်ခြင်း — "16B Ward ထဲက 103" ကို ရှာနိုင်ရန် (၂၀၂၆-၁၀-၀၇)
+//  area layer (ရပ်ကွက် polygon) မှ အကွက် တစ်ကွက်ချင်း ဘယ် ရပ်ကွက် ထဲ ကျလဲ တွက်၍
+//  `ringWards` (rings နှင့် တွဲနေသည့် အမည် စာရင်း) + ရပ်ကွက် အမည်ဖြင့် ရှာနိုင်မှု
+// ============================================================
+describe('🏘 plotSearch — attachAreas (ရပ်ကွက် ချိတ်ခြင်း)', () => {
+  /** area layer တစ်ခု (ရပ်ကွက် တစ်ခု) — စတုဂံ */
+  const areaLayer = (ward, lng, lat, dLng, dLat) => packLayer({
+    setId: 'wards-2-area',
+    label: 'Wards_2',
+    kind: 'area',
+    minZoom: 2,
+    maxZoom: 15,
+    geojson: {
+      type: 'FeatureCollection',
+      features: [{
+        type: 'Feature',
+        properties: { Ward: ward },
+        geometry: { type: 'Polygon', coordinates: box(lng, lat, dLng, dLat) },
+      }],
+    },
+  });
+
+  // အကွက် ၃ ကွက် — 103 တူညီသည် · ရပ်ကွက် မတူ (ယခင် ဖြစ်ရပ်: NorthDagon_1)
+  const plots = packLayer({
+    setId: 'northdagon-1',
+    label: 'NorthDagon_1',
+    kind: 'plot',
+    style: { fill: '#1b9bff' },
+    geojson: {
+      type: 'FeatureCollection',
+      features: [
+        [{ Plot_No: 103 }, [96.215, 16.875]], // 16B Ward ထဲ
+        [{ Plot_No: 103 }, [96.224, 16.874]], // ရပ်ကွက် အပြင်
+        [{ Plot_No: 103 }, [96.220, 16.867]], // 16 Ward ထဲ
+      ].map(([properties, coord]) => ({
+        type: 'Feature',
+        properties,
+        geometry: { type: 'Polygon', coordinates: box(coord[0], coord[1]) },
+      })),
+    },
+  });
+
+  const w16b = areaLayer('16B Ward', 96.213, 16.873, 0.004, 0.005);
+  const w16 = areaLayer('16 Ward', 96.218, 16.865, 0.004, 0.005);
+  const wards = [w16b, w16, plots];
+
+  it('area layer မရှိလျှင် ဘာ မှ မပြောင်း (ringWards အားလုံး null)', () => {
+    const before = searchPlotLayers([plots], '103');
+    assert.equal(before.length, 1);
+    assert.deepEqual(before[0].ringWards, [null, null, null]);
+  });
+
+  it('area အတွင်း ကျသည့် အကွက် — area အမည် + ringWards (rings နှင့် တွဲနေ)', () => {
+    attachAreas(wards);
+    const hits = searchPlotLayers(wards, '103');
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0].count, 3);
+    assert.equal(hits[0].rings.length, 3);
+    assert.equal(hits[0].ringWards.length, 3);
+    assert.deepEqual(hits[0].ringWards.filter(Boolean).sort(), ['16 Ward', '16B Ward']);
+    assert.equal(hits[0].ringWards.filter((w) => !w).length, 1);
+  });
+
+  it('ရပ်ကွက် အမည်ဖြင့် ရှာလျှင် ထို ရပ်ကွက် ထဲက အကွက် အုပ်စု ရသည်', () => {
+    const hits = searchPlotLayers(wards, '16b ward');
+    assert.ok(hits.length >= 1);
+    assert.equal(hits[0].field, AREA_FIELD);
+    assert.equal(hits[0].value, '16B Ward');
+    assert.equal(hits[0].count, 1);
+    assert.deepEqual(hits[0].ringWards, ['16B Ward']);
+  });
+
+  it('🏘 စကားလုံး ၂ လုံး — "16b 103" က ထို ရပ်ကွက် ထဲက 103 ကိုသာ ရ (တစ်ကွက်)', () => {
+    const hits = searchPlotLayers(wards, '16b 103');
+    const plotHit = hits.find((h) => h.field === 'Plot_No');
+    assert.ok(plotHit, 'Plot_No အုပ်စု ရရမည်');
+    assert.equal(plotHit.count, 1);
+    assert.deepEqual(plotHit.ringWards, ['16B Ward']);
+    assert.equal(plotHit.rings.length, 1);
+  });
+
+  it('တစ်ကွက်တည်း မကိုက်လျှင် — စကားလုံး ၂ လုံး ဖြင့် ဗလာ (AND ဖြစ်သည်)', () => {
+    assert.equal(searchPlotLayers(wards, '16b 999999').filter((h) => h.field === 'Plot_No').length, 0);
+    // တစ်လုံးတည်း ၉၉၉၉၉၉ လည်း မရှိ
+    assert.equal(searchPlotLayers(wards, '999999').length, 0);
   });
 });

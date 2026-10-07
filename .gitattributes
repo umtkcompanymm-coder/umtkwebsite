@@ -1,0 +1,8 @@
+# 🚀 deploy/ scripts များကို Linux server သို့ **byte-for-byte** (SFTP) တင်သည် —
+# Windows checkout တွင် CRLF ဖြစ်နေလျှင် server ပေါ် bash က
+# "$'\r': command not found" ဖြင့် ကျမည် (core.autocrlf=true ကို override လုပ်သည်)
+deploy/*.sh text eol=lf
+deploy/*.py text eol=lf
+
+# Windows batch files — CRLF သာ မှန်ကန်စွာ run သည်
+deploy/*.bat text eol=crlf

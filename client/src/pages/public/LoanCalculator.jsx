@@ -62,7 +62,7 @@ export default function LoanCalculator() {
   const totalInterest = totalPaid - loanAmt;
   const downAmt = Math.max(0, (Number(price) || 0) - loanAmt);
 
-  // ပြသရန် — MMK → formatMMKAmount (သိန်း/သန်း/ကုဋေ) · အခြား → သင်္ကေတ + အရေအတွက်
+  // ပြသရန် — MMK → formatMMKAmount (ကျပ်/သိန်း) · အခြား → သင်္ကေတ + အရေအတွက်
   const showAmt = useMemo(() => {
     if (currency === 'MMK') return (v) => formatMMKAmount(v);
     const sym = { USD: '$', THB: '฿', CNY: 'CN¥', SGD: 'S$', EUR: '€', JPY: '¥' }[currency] || '';

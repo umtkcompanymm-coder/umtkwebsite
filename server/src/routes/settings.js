@@ -9,7 +9,8 @@ import { requirePerm } from '../lib/permissions.js';
 import { upload, UPLOAD_DIR, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { logActivity } from '../lib/audit.js';
 import { resetTelegramTokenCache, setTelegramWebhook, testTelegramConnection } from '../lib/telegram.js';
-import { resetGeminiCache, testGeminiConnection } from '../lib/gemini.js';
+import { resetGeminiCache, testGeminiConnection, DEFAULT_MODEL } from '../lib/gemini.js';
+import { resetAiProvidersCache, testProvider, DEFAULT_CHAIN } from '../lib/aiProviders.js';
 import { smtpConfig, mailApiConfig, sendMail, SMTP_PRIVATE_KEYS } from '../lib/mail.js';
 import { rescheduleCloudAutoBackup } from './backup.js';
 import { resetMegaCache, cloudConfig, testMega } from '../lib/cloudBackup.js';
@@ -21,6 +22,8 @@ import { shortCache, invalidatePublic } from '../lib/publicCache.js';
 import { sanitizeI18n, TRANSLATABLE, localizeSettings, langOf } from '../lib/i18n.js';
 // 🔐 M-5 — secrets encryption-at-rest (settings table)
 import { encryptSecret, decryptSecret, decryptSecretsInPlace, isEncryptedSecret, encryptionKeyConfigured, SECRET_KEYS, SecretsKeyError } from '../lib/secretCrypto.js';
+// 🛡️ Trusted login IP — OTP ပို့မှု fail အခါ password login fallback
+import { clearTrustedIpCache } from '../lib/trustedLoginIps.js';
 
 const router = Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -89,6 +92,11 @@ const DEFAULTS = {
   otp_enabled: '0',  // Login OTP/2FA — password ပြီးနောက် email code
   register_otp_enabled: '0',  // Agent အကောင့်ဖွင့်ခြင်း → email OTP အတည်ပြုမှု (SMTP ဖွင့်ထားမှသာ အလုပ်လုပ်သည်)
   otp_sms_enabled: '0',  // OTP via SMS (ဖုန်းနံပါတ်) — groundwork: server .env တွင် SMS_HTTP_URL ချိတ်ပြီးမှ အလုပ်လုပ်သည် (docs/PHONE-OTP-PLAN.md)
+  // 🛡️ Trusted login IP — OTP ပို့မှု fail ဖြစ်သောအခါ (Gmail App Password မှန်မမှန် · SMS credit ကုန်) ဤ network ကနေသာ
+  //    password ဖြင့် ဝင်ခွင့်ပြုသည် (admin အကောင့်များ lockout မဖြစ်စေရန်) · comma/newline ဖြင့်ခွဲထား —
+  //    `192.168.1.50` · `192.168.1.0/24` · `*` (⚠️ အလုံးလုံး — OTP ကာကွယ် အလုံးလုံး ပျက်ပါမယ်) · ဗလာ = ပိတ်
+  login_trusted_ips: '',
+  // (trusted-IP cache — settings ပြောင်းတိုင်း ချင်းစီရှင်းရန် `clearTrustedIpCache()` ခေါ်သည်)
   site_url: 'http://localhost:5173',  // reset link စသည် website base URL (production တွင် ပြောင်းရန်)
   smtp_enabled: '0',
   smtp_host: 'smtp.gmail.com',
@@ -118,7 +126,13 @@ const DEFAULTS = {
   cloud_auto_enabled: '0',  // Cloud Auto Backup — cloud ကိုပဲ အလိုအလျောက် (local မသိမ်း)
   cloud_auto_hours: '24',  // Cloud Auto Backup ကြားကာလ (နာရီ) — 1 / 6 / 12 / 24 / 48 / 72 / 168
   gemini_api_key: '',  // 🤖 Gemini (AI) API key — လျှို့ဝှက် (public GET တွင် မပြ) · env GEMINI_API_KEY ထက် ဦးစားပေး
-  gemini_model: 'gemini-2.5-flash',  // Gemini model — env GEMINI_MODEL မရှိလျှင် ဤတန်ဖိုး သုံး
+  gemini_model: DEFAULT_MODEL,  // Gemini model — env GEMINI_MODEL မရှိလျှင် ဤတန်ဖိုး သုံး
+  // 🤖 AI provider layer (chatbot + admin AI) — Groq အဓိက၊ OpenRouter ဒုတိယ (မြန်မာ/တရုတ် network က Gemini မခေါ်နိုင်)
+  groq_api_key: '',  // Groq API key — လျှို့ဝှက် (free ၁,၀၀၀ ခေါ်/နေ့) · env GROQ_API_KEY
+  groq_model: '',  // Groq model — ဗလာဖြစ်လျှင် provider default (llama-3.3-70b-versatile)
+  openrouter_api_key: '',  // OpenRouter API key — လျှို့ဝှက် · env OPENROUTER_API_KEY
+  openrouter_model: '',  // OpenRouter model — ဗလာဖြစ်လျှင် provider default (":free" model)
+  ai_provider_chain: DEFAULT_CHAIN,  // AI provider အစဉ် — groq,openrouter,gemini (အရှေ့က provider အမှန်တကယ်ဖြစ်ရမယ်)
 };
 
 
@@ -177,7 +191,7 @@ router.get('/', optionalAuth, shortCache(30 * 1000, 'settings'), async (req, res
   // 🔐 Credential keys — SMTP_PRIVATE_KEYS ပြင်၍ admin မဟုတ်သူများအတွက် ထပ်မံ ဖျောက်ရန်
   // (smtp_pass / mail_api_key များကို SMTP_PRIVATE_KEYS တွင် ပြီးသား — ဤဟာများမှာ
   //  Telegram bot token · MEGA password · Gemini API key · Google Maps key)
-  const CREDENTIAL_KEYS = ['tg_token', 'mega_password', 'gemini_api_key', 'google_maps_api_key'];
+  const CREDENTIAL_KEYS = ['tg_token', 'mega_password', 'gemini_api_key', 'google_maps_api_key', 'groq_api_key', 'openrouter_api_key'];
   const isAdmin = req.user?.role === 'admin';
   if (!isAdmin) {
     // C-1 fix — non-admin (anonymous + ဝင်ထားသော staff/agent/customer) အတွက်
@@ -219,7 +233,7 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
   // Cloud Backup လျှို့ဝှက်များ — tg_token / mega_password / gemini_api_key ဗလာပို့လျှင် သိမ်းထားပြီးသားကို မပြောင်း (space ဖြုတ်ပြီး သိမ်း)
   // '__CLEAR__' = ရည်ရွယ်ချက်ရှိရှိ ရှင်းလင်းခြင်း (Admin ဆက်တင်မှ "ဖျက်မည်" ခလုတ်) — ဗလာ ပို့ခြင်းနှင့်
   // မတူ — ဗလာက "မထိပါ"၊ sentinel က "ဖျက်ပါ" ဟု ခွဲထားသည် (မဟုတ်လျှင် အကောင့်ပြောင်းသည့်အခါ အဟောင်း ဆက်ကျန်)
-  for (const k of ['tg_token', 'mega_password', 'gemini_api_key', 'google_maps_api_key']) {
+  for (const k of ['tg_token', 'mega_password', 'gemini_api_key', 'google_maps_api_key', 'groq_api_key', 'openrouter_api_key']) {
     if (body[k] === CLEAR_SENTINEL) { body[k] = ''; continue; }
     if (body[k] === undefined || body[k] === '' || body[k] === null) {
       delete body[k];
@@ -377,6 +391,12 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
   if (Object.keys(body).some((k) => k === 'gemini_api_key' || k === 'gemini_model')) {
     resetGeminiCache();
   }
+  // 🤖 AI provider chain (Groq/OpenRouter/Gemini) ပြောင်းလျှင် — ချက်ချင်း အလုပ်လုပ်စေရန် cache ရှင်း
+  if (Object.keys(body).some((k) => ['groq_api_key', 'groq_model', 'openrouter_api_key', 'openrouter_model', 'ai_provider_chain'].includes(k))) {
+    resetAiProvidersCache();
+  }
+  // 🛡️ Trusted login IP ပြောင်းလျှင် — cache ရှင်း (သိမ်းပြီးချင်း အသက်ရောက်စေရန်)
+  if (Object.keys(body).includes('login_trusted_ips')) clearTrustedIpCache();
   res.json({ ok: true, codesUpdated, telegramWebhook });
 });
 
@@ -407,6 +427,18 @@ function mergeStored(stored, body) {
   );
   return { ...stored, ...over };
 }
+
+// 🤖 AI provider (Groq / OpenRouter / Gemini) စမ်းသပ်ရန် — သိမ်းမထားဘဲ ဖောင်ထဲက key/model ဖြင့် စမ်းနိုင်သည်
+router.post('/test-ai-provider', requireAuth, requirePerm('settings.manage'), async (req, res) => {
+  try {
+    const b = req.body || {};
+    const r = await testProvider(b.provider, { apiKey: b.api_key, model: b.model });
+    if (!r.ok) return res.status(400).json({ error: r.error });
+    res.json({ ok: true, provider: String(b.provider || '').toLowerCase(), model: r.model, message: `✅ ${String(b.provider || '').toUpperCase()} ချိတ်ဆက်မှု အောင်မြင်ပါပြီ (${r.model})` });
+  } catch (e) {
+    res.status(400).json({ error: 'AI provider စမ်းသပ်၍မရပါ: ' + e.message });
+  }
+});
 
 // Gemini (AI) API key စမ်းသပ်ရန် — သိမ်းမထားဘဲ ဖောင်ထဲက key/model ဖြင့် စမ်းနိုင်သည်
 router.post('/test-gemini', requireAuth, requirePerm('settings.manage'), async (req, res) => {

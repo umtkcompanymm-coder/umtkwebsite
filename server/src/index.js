@@ -134,6 +134,9 @@ app.use(cors({
   maxAge: 86400,
 }));
 app.use(express.json({ limit: '20mb' }));
+// 🔐 M-3 — email unsubscribe confirmation form (application/x-www-form-urlencoded) —
+// public alerts/unsubscribe POST က HTML form မှ လာသဖြင့် JSON parser က ဖမ်းမရ — urlencoded parser ထည့်သည်
+app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 
 // ⚡ Performance — HTTP response အကုန်လုံးကို gzip ချုံ့သည် (API JSON + static JS/CSS)
 // payload 60-80% ကျသည် (Accept-Encoding: gzip ပို့သော browser/နောက်ကွယ်အားလုံး)
@@ -398,6 +401,19 @@ import boundariesRoutes from './routes/boundaries.js';
 import plotsAdminRoutes, { serveRoutes as plotsServeRoutes } from './routes/plots.js';
 import aiRoutes from './routes/ai.js';
 import translationRoutes from './routes/translations.js';
+
+// 🚫 API responses — **Cache-Control: no-store** (stale UI ကာကွယ်ရန်)
+// ပြဿနာ: /api GET များတွင် Cache-Control မပါသောကြောင့် browser (Chrome) က
+// ပြန်လည်သုံးနိုင်သော မိတ္တူကို memory/disk cache ထဲမှ ပြန်ကျွေးသည် →
+// mutation (⭐ ထိပ်တန်း/အခြေအနေ/ဖျက်) အပြီး refetch လုပ်သော်လည်း UI မပြောင်း၊
+// စာမျက်နှာ ကိုယ်တိုင် Refresh နှိပ်မှသာ ပြောင်းလဲမှု ပေါ်သည်။
+// no-store ⇒ browser က လုံးဝ မသိမ်း · Vary/Pragma ပါ တွဲပေးသည် (proxy/cache အတွက်)
+app.use('/api', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  next();
+});
 
 app.use('/api/auth', authRoutes);
 app.use('/api/favorites', favoriteRoutes);

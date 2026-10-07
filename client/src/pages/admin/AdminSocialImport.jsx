@@ -3,7 +3,7 @@ import { api } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import ImportConfidence from '../../components/ImportConfidence.jsx';
-import { perSqftText } from '../../components/Labels.jsx';
+import { perSqftText, areaText } from '../../components/Labels.jsx';
 import PropertyForm from './PropertyForm.jsx';
 
 // ============================================================
@@ -42,7 +42,7 @@ export default function AdminSocialImport() {
     { label: t('အမျိုးအစား'), level: parsed.confidence.type || 'med', value: !!parsed.type },
     { label: t('ရောင်း/ငှား'), level: parsed.confidence.purpose || 'med', value: !!parsed.purpose },
     { label: `${t('မြေအမျိုးအစား')}${parsed.land_type ? ` — ${parsed.land_type}` : ''}`, level: parsed.confidence.land_type || 'med', value: !!parsed.land_type },
-    { label: `${t('ဧရိယာ')}${parsed.area_value != null ? ` — ${parsed.area_value} ${parsed.area_unit || ''}` : parsed.dim_length ? ` — ${parsed.dim_length}×${parsed.dim_width} ${t('ပေ')}` : ''}`, level: parsed.confidence.area || 'med', value: parsed.area_value != null || !!parsed.dim_length },
+    { label: `${t('ဧရိယာ')}${parsed.area_value != null || parsed.dim_length ? ` — ${areaText(parsed)}` : ''}`, level: parsed.confidence.area || 'med', value: parsed.area_value != null || !!parsed.dim_length },
     { label: `${t('မျက်နှာမူ')}${parsed.facing ? ` — ${parsed.facing}` : ''}`, level: parsed.confidence.facing || 'med', value: !!parsed.facing },
     { label: `${t('အထပ်')}${parsed.floors ? ` — ${parsed.floors}` : ''}`, level: parsed.confidence.floors || 'med', value: parsed.floors != null },
     { label: `${t('အိပ်ခန်း')}${parsed.bedrooms ? ` — ${parsed.bedrooms}` : ''}`, level: parsed.confidence.bedrooms || 'med', value: parsed.bedrooms != null },

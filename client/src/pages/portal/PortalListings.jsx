@@ -68,13 +68,22 @@ export default function PortalListings() {
   };
 
   // ⭐ ထိပ်တန်း (Featured) — သတ်မှတ် (ရက်စွဲ / လ / နှစ် — မည်သည့်နေ့အထိမဆို) / ဖြုတ် (null) — server က featured_limit စစ်သည်
+  // ⚡ ချက်ချင်း ပြရန် — server ပြန်လာသည့် featured_until ဖြင့် row ကို နေရာတွင်တင် ပြင်သည်
+  // (refetch/cache ကို စောင့်စရာ မလို — နှိပ်ချင်းနှင့် ခလုတ်/⭐ badge ချက်ချင်း ပြောင်းသည်)
+  const applyFeature = (id, featuredUntil) => {
+    const featured = !!featuredUntil && new Date(featuredUntil) > new Date();
+    setItems((list) => list.map((x) => (x.id === id ? { ...x, featured, featured_until: featuredUntil } : x)));
+  };
   const toggleFeature = async (p, until) => {
     setBusyId(p.id);
     try {
       const featured_until = until === null ? null : (until ?? (featUntil[p.id] || defaultFeatDate));
-      await api.post(`/api/agent/properties/${p.id}/feature`, { featured_until });
+      const r = await api.post(`/api/agent/properties/${p.id}/feature`, { featured_until });
+      applyFeature(p.id, r?.featured_until ?? null);
+      if (me) {
+        setMe((m) => (m?.quota ? { ...m, quota: { ...m.quota, featured_used: Math.max(0, (m.quota.featured_used ?? 0) + (featured_until === null ? -1 : 1)) } } : m));
+      }
       toast(featured_until === null ? t('ထိပ်တန်း ဖြုတ်ပြီးပါပြီ') : t('⭐ ထိပ်တန်း သတ်မှတ်ပြီးပါပြီ'));
-      load();
     } catch (e) { toast(e.message, 'error'); }
     finally { setBusyId(null); }
   };
@@ -83,6 +92,11 @@ export default function PortalListings() {
   const listingLimit = Number.isFinite(me?.quota?.limit) ? me.quota.limit : Infinity;
   const atLimit = Number.isFinite(listingLimit) && used >= listingLimit;
   const oneLeft = !atLimit && Number.isFinite(listingLimit) && used === listingLimit - 1;
+  // ⭐ Featured quota — Free = 0 (မပါဝင်) · Starter = ၂ ခုအထိ · ⭐ Paid = အကန့်အသတ်မဲ့ (null)
+  const featuredLimit = me?.quota?.featured_limit;      // number | null(အကန့်အသတ်မဲ့) | undefined(မသိသေး)
+  const featuredUsed = me?.quota?.featured_used ?? 0;
+  const canFeature = featuredLimit === undefined ? true : !Number.isFinite(featuredLimit) || featuredLimit > 0;
+  const atFeaturedLimit = Number.isFinite(featuredLimit) && featuredUsed >= featuredLimit;
 
   if (loading && items.length === 0) return <PageSkeleton variant="table" />;
 
@@ -100,6 +114,17 @@ export default function PortalListings() {
       )}
       {oneLeft && (
         <div className="hint" style={{ marginBottom: 12 }}>🎫 {used} / {listingLimit} — {t('စာရင်း ၁ ခုသာ ကျန်ပါသည်')} · {t('ထပ်တင်လိုပါက Company ကို ဆက်သွယ်ပါ')}</div>
+      )}
+      {/* ⭐ Featured quota — Free = 0 (⭐ ခလုတ်ကို ဖွက်ထားမည် — 403 error မမြင်ရ) · Starter = ၂ ခုအထိ */}
+      {!canFeature && (
+        <div className="hint" style={{ marginBottom: 12 }}>
+          ⭐ {t('ထိပ်တန်း (Featured) — လက်ရှိ plan တွင် မပါဝင်ပါ · ⭐ Paid plan မှာ အကန့်အသတ်မဲ့ ရသည်')}
+        </div>
+      )}
+      {canFeature && atFeaturedLimit && (
+        <div className="hint" style={{ marginBottom: 12 }}>
+          ⭐ {t('ထိပ်တန်း')} {featuredUsed}/{featuredLimit} — {t('အရေအတွက် ပြည့်နေပါပြီ — အခြားစာရင်းတစ်ခုမှ ဖြုတ်ပြီး ပြန်သတ်မှတ်ပါ')}
+        </div>
       )}
 
       <div className="row mb-3" style={{ gap: 10, flexWrap: 'wrap' }}>
@@ -157,14 +182,23 @@ export default function PortalListings() {
                   </td>
                   <td>{p.views ?? 0}</td>
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    {!p.featured && (
+                    {!p.featured && (canFeature && !atFeaturedLimit ? (
                       <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', marginRight: 6 }}>
                         <input type="date" className="input" style={{ width: 118, padding: '2px 4px', fontSize: 12 }} min={minFeatDate}
                           value={featUntil[p.id] || defaultFeatDate}
                           onChange={(e) => setFeatUntil((d) => ({ ...d, [p.id]: e.target.value }))} aria-label={t('ထိပ်တန်း နောက်ဆုံးရက်')} />
                         <button className="btn btn-sm btn-outline" title={t('ထိပ်တန်း သတ်မှတ်မည်')} disabled={busyId === p.id} onClick={() => toggleFeature(p)}>⭐</button>
                       </span>
-                    )}
+                    ) : (
+                      // ⭐ မရသော အခြေအနေ (Free = 0 · quota ပြည့်) — နှိပ်၍ ရသော်လည်း 403 ဖြစ်မည်၊
+                      // ထို့ကြောင့် ခလုတ်ကို ပိတ်၍ tooltip ဖြင့် အကြောင်းရင်း ပြသည် (disabled button က tooltip မပြသဖြင့် span ဖြင့် ခြုံ)
+                      <span title={canFeature
+                        ? t('⭐ ထိပ်တန်း အများဆုံး ရောက်နေပါပြီ — အခြား စာရင်း ဖြုတ်ပြီး ပြန်စမ်းပါ')
+                        : t('⭐ ထိပ်တန်း — Free plan တွင် မပါဝင်ပါ · ⭐ Paid သို့ အဆင့်မြှင့်ပါ')}
+                        style={{ display: 'inline-block', marginRight: 6 }}>
+                        <button className="btn btn-sm btn-outline" style={{ opacity: 0.5, cursor: 'not-allowed' }} disabled>⭐</button>
+                      </span>
+                    ))}
                     {p.featured && (
                       <button className="btn btn-sm btn-outline" style={{ color: '#b45309' }} title={t('ထိပ်တန်း ဖြုတ်မည်')} disabled={busyId === p.id} onClick={() => toggleFeature(p, null)}>⭐ {t('ဖြုတ်မည်')}</button>
                     )}{' '}

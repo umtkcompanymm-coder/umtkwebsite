@@ -30,7 +30,12 @@ import {
   unionBbox,
   boundsIntersect,
   paddedView,
+  fitMaxZoom,
+  selectColorOf,
   PLOTS_INDEX_URL,
+  PLOT_FIT_MAX_ZOOM,
+  AREA_FIT_MAX_ZOOM,
+  SELECT_COLOR_DEFAULT,
 } from './plots.js';
 
 // ---- label တွင် ပြမည့် ကော်လံများ (Admin ရွေး) ----
@@ -363,6 +368,20 @@ describe('plotCount · areaLabel · zoomHintFor', () => {
     expect(zoomHintFor([qgisSet], 16)).toBe(17);
     expect(zoomHintFor([qgisSet], 17)).toBe(null);
     expect(zoomHintFor([qgisSet], 19)).toBe(null);
+  });
+
+  // 🏠 ထုတ်လုပ်မှု ဒေတာ (အကွက် minZoom = null · ရပ်ကွက် max 15) — အကွက်၏ minZoom မရှိသဖြင့်
+  // ယခင် သတိပေးချက် လုံးဝ မပေါ်ခဲ့ပါ — "အကွက်" နှိပ်၍ ရပ်ကွက် သာ ပေါ်သဖြင့် "အကွက် မပေါ်ဘူး"
+  // ဟု ထင်ရသည် (ပြဿနာ 2026-10-01: စာရင်းသွင်းသည့် မြေပုံတွင် QGIS အကွက် မပေါ်ခြင်း)။
+  // → Ward ဦးစားပေး စည်းမျဉ်းအတွက် Ward ပျောက်သည့် zoom (max+1) ကို ပြန်ရမည်
+  it('🏠 အကွက် minZoom မရှိသော်လည်း Ward ဖျောက်ထားလျှင် Ward ပျောက်သည့် zoom ပြန်သည်', () => {
+    const prod = [{ ...qgisSet, minZoom: null, maxZoom: 17 }, { ...wardSet, minZoom: 2, maxZoom: 15 }];
+    expect(zoomHintFor(prod, 8)).toBe(16);
+    expect(zoomHintFor(prod, 10)).toBe(16);
+    expect(zoomHintFor(prod, 15)).toBe(16);
+    // z16+ — Ward (max 15) ပျောက် → အကွက် မြင်ရ → သတိပေးချက် မလို
+    expect(zoomHintFor(prod, 16)).toBe(null);
+    expect(zoomHintFor(prod, 19)).toBe(null);
   });
 });
 
@@ -704,5 +723,85 @@ describe('parsePlotsIndex — labelFields (DB index)', () => {
     const noSel = parsePlotsIndex({ sets: [{ id: 'a', file: 'a.geojson', kind: 'plot', labelField: 'Plot_No' }] });
     expect(noSel.sets[0].labelFields).toBe(null);
     expect(labelFieldsOf(noSel.sets[0])).toEqual(['Plot_No']);
+  });
+});
+
+// 🎯 ရှာဖွေမှု ရလဒ် (Plot_No / Ward) ကို ချဲ့ပြသည့် zoom — QGIS ၏ `maxZoom: 0` ကို မယုံရ
+// (ပြဿနာ 2026-10-06 — \"Plot_No/Ward ရှာလျှင် မြေပုံ တစ်ကမ္ဘာလုံး ချုံ့သွားသည်၊ အကွက်ကို အနီးကပ် မပြဘူး\")
+describe('fitMaxZoom — ရှာရင် အကွက်ဆီ ချဲ့ပြရန် maxZoom (zoom out ပြဿနာ ပြန်မဖြစ်စေရ)', () => {
+  // ထုတ်လုပ်မှု ဒေတာအတိုင်း — NorthDagon_1 = maxZoom 0 · DagonSeikkan_0 = minZoom 0/maxZoom 17
+  const prodZero = { kind: 'plot', setId: 'northdagon-1', setKind: 'plot', minZoom: null, maxZoom: 0 };
+  const prod17 = { kind: 'plot', setId: 'dagonseikkan-0', setKind: 'plot', minZoom: 0, maxZoom: 17 };
+
+  it('🚫 maxZoom = 0 (QGIS အကန့်အသတ်) ဖြစ်လျှင် zoom 0 သို့ မချုံ့ရ — အကွက် zoom အထိ ချဲ့သည်', () => {
+    expect(fitMaxZoom(prodZero)).toBe(PLOT_FIT_MAX_ZOOM);
+    expect(fitMaxZoom(prodZero)).toBeGreaterThanOrEqual(17);
+    expect(fitMaxZoom(prod17)).toBe(PLOT_FIT_MAX_ZOOM);
+  });
+
+  it('ဘယ် ဒေတာ ဖြစ်လည်း 0 (တစ်ကမ္ဘာလုံး) ပြန်မပေးရ', () => {
+    const cases = [
+      prodZero, prod17, { kind: 'plot' }, { kind: 'plot', maxZoom: null },
+      { kind: 'plot', minZoom: null, maxZoom: null }, {},
+    ];
+    for (const c of cases) expect(fitMaxZoom(c)).toBeGreaterThan(0);
+  });
+
+  it('minZoom က default အထက် ဖြစ်လျှင် minZoom ကို လေးစား (ချဲ့ပြီးချိန် အကွက် ပျောက်မနေရ)', () => {
+    expect(fitMaxZoom({ kind: 'plot', minZoom: 20, maxZoom: 0 })).toBe(20);
+  });
+
+  it('ရပ်ကွက်/နယ်နိမိတ် (area) — သတ်မှတ် maxZoom အတိုင်း · မမှန် လျှင် area default', () => {
+    expect(fitMaxZoom({ kind: 'area', minZoom: 3, maxZoom: 16 })).toBe(16);
+    expect(fitMaxZoom({ kind: 'area', maxZoom: 0 })).toBe(AREA_FIT_MAX_ZOOM);
+    expect(fitMaxZoom({ kind: 'area' })).toBe(AREA_FIT_MAX_ZOOM);
+    // area default ထက် ကြီးသော maxZoom — area default တွင် ကန့် (အလွန်ဝေး မချဲ့ရ)
+    expect(fitMaxZoom({ kind: 'area', maxZoom: 19 })).toBe(AREA_FIT_MAX_ZOOM);
+  });
+
+  it('/plots/search ရလဒ် (= kind plot + setKind area) — ရပ်ကွက် အတိုင်း', () => {
+    expect(fitMaxZoom({ kind: 'plot', setKind: 'area', maxZoom: 16 })).toBe(16);
+    expect(fitMaxZoom({ kind: 'plot', setKind: 'plot', maxZoom: 0 })).toBe(PLOT_FIT_MAX_ZOOM);
+  });
+});
+
+// 🎨 ရွေးချယ်မှု အရောင် — QGIS import panel မှ ချိန်သည် (MapSearchBox က အကွက် ဘောင်ခတ်ရာတွင် သုံး)
+describe('selectColorOf — ဖျောက် လို့မရသည့် အကွက်ဘောင်ခတ်အရောင်', () => {
+  it('မသတ်မှတ်လျှင် ပုံသေ အနီ', () => {
+    expect(selectColorOf(null)).toBe(SELECT_COLOR_DEFAULT);
+    expect(selectColorOf({})).toBe(SELECT_COLOR_DEFAULT);
+    expect(selectColorOf({ style: {} })).toBe(SELECT_COLOR_DEFAULT);
+    expect(SELECT_COLOR_DEFAULT).toBe('#ea4335');
+  });
+
+  it('/plots/search ရလဒ် (top-level) ကို ယူသည်', () => {
+    expect(selectColorOf({ selectColor: '#123456' })).toBe('#123456');
+    expect(selectColorOf({ selectColor: '#abc' })).toBe('#aabbcc'); // ၃ လုံး hex → ၆ လုံး
+    expect(selectColorOf({ selectColor: 'rgba(255,0,0,0.5)' })).toBe('#ff0000');
+  });
+
+  it('/plots/index.json set (style.selectColor) ကိုလည်း ယူသည်', () => {
+    expect(selectColorOf({ style: { selectColor: '#00ff00' } })).toBe('#00ff00');
+    expect(selectColorOf({ style: { fill: '#ff0000' } })).toBe(SELECT_COLOR_DEFAULT); // fill ကို မယူရ
+  });
+
+  it('မမှန်/ကျပန်း တန်ဖိုး လျှင် ပုံသေ (Leaflet ထဲ ကျပန်း စာသား မရောက်စေရ)', () => {
+    for (const bad of ['red', '#zzz', 'javascript:alert(1)', 5, {}, []]) {
+      expect(selectColorOf({ selectColor: bad })).toBe(SELECT_COLOR_DEFAULT);
+    }
+  });
+});
+
+describe('parsePlotsIndex — style.selectColor (Admin ချိန်ထားသည့် ရွေးချယ်မှု အရောင်)', () => {
+  it('selectColor ကို ယူသည် · မပါလျှင် null', () => {
+    const withSel = parsePlotsIndex({
+      sets: [{ id: 'a', file: 'a.geojson', kind: 'plot', style: { fill: '#ff0000', selectColor: '#00ffff' } }],
+    });
+    expect(withSel.sets[0].style.selectColor).toBe('#00ffff');
+    const noSel = parsePlotsIndex({
+      sets: [{ id: 'a', file: 'a.geojson', kind: 'plot', style: { fill: '#ff0000' } }],
+    });
+    expect(noSel.sets[0].style.selectColor).toBe(null);
+    expect(selectColorOf(noSel.sets[0])).toBe(SELECT_COLOR_DEFAULT);
   });
 });

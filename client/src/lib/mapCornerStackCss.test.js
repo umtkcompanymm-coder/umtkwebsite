@@ -1,0 +1,114 @@
+// ============================================================
+//  🗺 မြေပုံ ညာဘက်အောက်ထောင့် — ခလုတ်/အရောင် အညွှန်း ထပ်မကျစေရန် guard
+//
+//  ⚠️ မူလ အခြေအနေ (bug · ၂၀၂၆-၁၀-၀၇ တွင် တွေ့ပြီး ပြင်):
+//    · `.map-boundary-wrap` (bottom 26px) နှင့် `.map-plots-wrap` (bottom 74px) နှစ်ခုလုံး
+//      `position: absolute` — ခလုတ်တစ်ခုချင်း ကိုယ်တိုင် ချိန်ထားသည်။
+//    · "နယ်နိမိတ် အရောင်" အညွှန်း (`.map-boundary-legend`) ကလည်း absolute (`bottom: 100% + 8px`)
+//      ဖြစ်သဖြင့် အပေါ်ဘက် ရှိပြီးသား အကွက် ခလုတ် + အကွက် အညွှန်း ပေါ်သို့ **ထပ်** ကျသည်
+//      (DOM အစီအစဉ်အရ ထိုနှစ်ခုက z-index တူညီသဖြင့် နောက်ကျသည့် အကွက် ခလုတ်က ဖုံးသည်)။
+//
+//  ဖြေရှင်းချက် — ထောင့် တစ်ခုလုံးကို `.map-corner-stack` (flow · flex column-reverse) ထဲ
+//  ထည့်၍ အညွှန်း ဖွင့်ချိန် အထက်ရှి ခလုတ်များကို တွန်း (ဘယ်တော့မှ မထပ်)။
+//
+//  jsdom က layout တွက်မပေးသဖြင့် computed style ဖြင့် စစ်လို့ မရပါ — ထို့ကြောင့်
+//  map.css နှင့် မြေပုံ host ဖိုင်များကို text အဖြစ် စစ်သည် (notiPanelSectionsCss.test.js နည်းတူ)။
+// ============================================================
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// မှတ်ချက် (/* … */) များကို ဖယ်သည် — မဟုတ်လျှင် မှတ်ချက်ထဲက စာသားများ စစ်ဆေးမှုကို လွဲမှားစေသည်
+const MAP_CSS = fs
+  .readFileSync(path.join(__dirname, '..', 'styles', 'map.css'), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, '');
+
+/** selector တစ်ခု၏ ပထမဆုံး declaration block */
+function blockOf(selector) {
+  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  const m = MAP_CSS.match(new RegExp(esc + '\\s*\\{([^}]*)\\}'));
+  return m ? m[1] : null;
+}
+
+function decls(block) {
+  return String(block || '').split(';').map((d) => d.trim()).filter(Boolean);
+}
+const hasDecl = (block, re) => decls(block).some((d) => re.test(d));
+
+const readSrc = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+
+describe('🗺 မြေပုံ ညာဘက်အောက်ထောင့် — ထပ် မကျစေရန် CSS', () => {
+  it('ထောင့် ခလုတ်များ — ကိုယ်တိုင် absolute မဟုတ်တော့ဘဲ stack ၏ flow ထဲ ရှိသည်', () => {
+    for (const sel of ['.map-boundary-wrap', '.map-plots-wrap']) {
+      const block = blockOf(sel);
+      expect(block, `${sel} ရှိရမည်`).toBeTruthy();
+      expect(hasDecl(block, /^position\s*:\s*absolute/), `${sel} absolute မဖြစ်ရ`).toBe(false);
+      expect(hasDecl(block, /^bottom\s*:/), `${sel} တွင် bottom ကိုယ်တိုင် မထားရ`).toBe(false);
+    }
+  });
+
+  it('.map-corner-stack — အောက်ခြေ ညာဘက် · column-reverse (နယ်နိမိတ် ခလုတ် အောက်ဆုံး) · အမြင့် ကန့်သတ်', () => {
+    const block = blockOf('.map-corner-stack');
+    expect(block).toBeTruthy();
+    expect(hasDecl(block, /^position\s*:\s*absolute/)).toBe(true);
+    expect(hasDecl(block, /^bottom\s*:\s*26px/)).toBe(true);
+    expect(hasDecl(block, /^right\s*:\s*10px/)).toBe(true);
+    expect(hasDecl(block, /^flex-direction\s*:\s*column-reverse/)).toBe(true);
+    // ထိပ်ညာ ခလုတ်စု (≈၁၂၈px) အောက်တွင်သာ ရှိရမည် — မဟုတ်လျှင် fullscreen/locate ကို ထပ်သည်
+    expect(hasDecl(block, /^max-height\s*:\s*calc\(100%\s*-\s*\d+px\)/)).toBe(true);
+  });
+
+  it('နယ်နိမိတ် အညွှန်း — absolute မဟုတ် · ပုံသေ ဖျောက် · ဖွင့်ချိန် flow ထဲ ပေါ်လာ · နေရာ ကျဉ်းလျှင် scroll', () => {
+    const base = blockOf('.map-boundary-legend');
+    expect(base).toBeTruthy();
+    expect(hasDecl(base, /^position\s*:\s*absolute/), 'အညွှန်း absolute မဖြစ်ရ (ထပ်ကျမည်)').toBe(false);
+    expect(hasDecl(base, /^display\s*:\s*none/), 'ပုံသေ ဖျောက်ထားရမည်').toBe(true);
+
+    const shown = blockOf('.map-boundary-wrap.show-legend .map-boundary-legend');
+    expect(shown).toBeTruthy();
+    expect(hasDecl(shown, /^display\s*:\s*flex/)).toBe(true);
+    expect(hasDecl(shown, /^overflow-y\s*:\s*auto/), 'နေရာ မလုံလောက်လျှင် ကိုယ်တိုင် scroll ရမည်').toBe(true);
+    expect(hasDecl(shown, /^min-height\s*:\s*0/)).toBe(true);
+  });
+
+  it('ခလုတ်များ — အရွယ် မလျော့ရ (flex: none) · အညွှန်း များ — ကိုယ်တိုင် လျော့/scroll', () => {
+    const btn = blockOf('.map-boundary-wrap > .map-boundary-btn');
+    expect(btn, '.map-boundary-wrap > .map-boundary-btn ရှိရမည်').toBeTruthy();
+    expect(hasDecl(btn, /^flex\s*:\s*none/)).toBe(true);
+
+    const hint = blockOf('.map-plots-wrap > .map-plots-hint');
+    expect(hint, '.map-plots-wrap > .map-plots-hint ရှိရမည်').toBeTruthy();
+    expect(hasDecl(hint, /^flex\s*:\s*none/)).toBe(true);
+
+    const shrinkable = blockOf('.map-plots-wrap > .map-plots-legend');
+    expect(shrinkable, '.map-plots-wrap > .map-plots-legend ရှိရမည်').toBeTruthy();
+    expect(hasDecl(shrinkable, /^flex\s*:\s*0\s+1\s+auto/)).toBe(true);
+    expect(hasDecl(shrinkable, /^overflow-y\s*:\s*auto/)).toBe(true);
+  });
+});
+
+describe('🗺 မြေပုံ host များ — stack ထဲ ခလုတ် နှစ်ခုလုံး ပါဝင်သည်', () => {
+  const hosts = [
+    'pages/admin/MapPage.jsx',
+    'components/SiteMap.jsx',
+    'components/MapDrawer.jsx',
+  ];
+
+  for (const rel of hosts) {
+    it(`${rel} — map-corner-stack က နယ်နိမိတ် + အကွက် နှစ်ခုလုံးကို ဝိုင်းထားသည်`, () => {
+      const src = readSrc(rel);
+      const stackAt = src.indexOf('className="map-corner-stack"');
+      expect(stackAt, 'map-corner-stack wrapper ရှိရမည်').toBeGreaterThan(-1);
+      const boundaryAt = src.indexOf('<MapBoundaryToggle', stackAt);
+      const plotsAt = src.indexOf('<PlotsLayer', stackAt);
+      expect(boundaryAt, 'stack ထဲ MapBoundaryToggle ရှိရမည်').toBeGreaterThan(stackAt);
+      expect(plotsAt, 'stack ထဲ PlotsLayer ရှိရမည်').toBeGreaterThan(stackAt);
+      // wrapper ပိတ်သည့် </div> က နှစ်ခုလုံး၏ နောက်တွင် ရှိရမည် (အပြင် မရောက်ရ)
+      const closeAt = src.indexOf('</div>', Math.max(boundaryAt, plotsAt));
+      expect(closeAt).toBeGreaterThan(Math.max(boundaryAt, plotsAt));
+      // တစ်ခုတည်းသာ — အပြင်တွင် ခလုတ် ထပ်မရှိရ (absolute ယခင် အတိုင်း ပြန်ဖြစ်လျှင် ထပ်ကျပြန်)
+      expect(src.split('<MapBoundaryToggle').length - 1).toBe(1);
+    });
+  }
+});

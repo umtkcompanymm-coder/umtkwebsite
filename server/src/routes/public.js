@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { query, q1 } from '../db.js';
 import { getTokenFromReq, getSecret, optionalUser } from '../middleware/auth.js';
@@ -7,6 +8,8 @@ import { createAlert, unsubscribeAlert } from '../lib/propertyAlerts.js';
 import { rateLimit } from '../lib/rateLimit.js';
 import { withUrlAll, PHOTOS_COL, COVER_POS_COL, COVER_ZOOM_COL } from '../lib/media.js';
 import { parseAiQuery, bestNameMatch } from '../lib/aiParse.js';
+// 🤖 Website chatbot အတွက် RAG (context ရှာပြီး Gemini နဲ့ အဖြေ) — အောက်ဆုံး AI step တွင်သာ ခေါ်သည်
+import { askBot } from '../lib/chatRag.js';
 import { shortCache } from '../lib/publicCache.js';
 import { countPropertyView, countKnowledgeView } from '../lib/views.js';
 import { getContactInfo, buildPhotoDownloadComposites } from '../lib/images.js';
@@ -191,7 +194,7 @@ router.get('/properties', async (req, res) => {
     query(
       `SELECT p.id, p.code, p.title, p.type, p.status, p.purpose, p.price, p.rent_price, p.currency,
          p.land_type, p.doc_type,
-         p.area_value, p.area_unit, p.area_computed, p.area_computed_unit, p.township, p.region, p.address, p.ward_village,
+         p.area_value, p.area_unit, p.dim_length, p.dim_width, p.area_computed, p.area_computed_unit, p.township, p.region, p.address, p.ward_village,
          p.description, p.bedrooms, p.bathrooms, p.floors, p.facing, p.latitude, p.longitude, p.polygon,
          p.polygon_area_acres, p.polygon_area_sqft,         p.tags, p.views, p.updated_at, p.created_at, p.project_status, p.payment_plan,
          p.featured_until, p.i18n,
@@ -257,7 +260,8 @@ router.get('/properties', async (req, res) => {
 
 // ---------------- PUBLIC AI SEARCH (Website AI Chat) ----------------
 // မြန်မာလို ရိုက်ရုံနဲ့ အိမ်ခြံမြေ ရှာပေးသည် — rule-based parser (အခမဲ့/အကန့်အသတ်မဲ့)
-// Gemini မသုံး — public ဖြစ်လို့ daily quota ကုန်စေရန် ရှောင်သည် · spam ကာကွယ်ရန် rate limit ထားသည်
+// 🤖 Gemini — **နောက်ဆုံးအဆင့်တွင်သာ** (searchSiteContent ၏ AI step) · rule-based အဖြေမရှိမှသာ ခေါ်သောကြောင့်
+//    public traffic အများစုက ဈေးမကုန်ပါ · rate limit + မေးခွန်း cache (chatRag.js) + context မရှိလျှင် မခေါ်
 const aiSearchLimit = rateLimit({ windowMs: 60 * 1000, max: 20, keyPrefix: 'aisearch', message: 'ရှာဖွေမှု များလွန်းနေပါသည် — ခဏအကြာတွင် ပြန်ကြိုးစားပါ' });
 
 // ============ Website အကြောင်းအရာ ရှာဖွေမှု (AI Chat — content answers) ============
@@ -281,7 +285,7 @@ async function loadPublicInfo() {
   return s;
 }
 
-async function searchSiteContent(q, propertyIntent = false) {
+async function searchSiteContent(q, propertyIntent = false, opts = {}) {
   const out = { answer: null, articles: [], announcements: [] };
 
   // 0) နှုတ်ဆက်ခြင်း — FAQ/feature ထက် ဦးစားပေး ("hello" article body ကြောင့် မပျက်စေရ)
@@ -382,6 +386,27 @@ async function searchSiteContent(q, propertyIntent = false) {
     }
   }
 
+  // 4.5) 🤖 AI step (last resort) — **propertyIntent early-return မတိုင်မီ** ထားရမယ်
+  //      (2026-10-06 live test တွင် တွေ့သော bug — rule-based parser က
+  //       "ငှားရန် လျှောက်ဆိုင်တဲ့အခါ ဘယ်ဒေတာတွေကြည့်ရမလဲ" ကို filter အဖြစ် တွယ်သောအခါ
+  //       AI step ကျော်သွားပြီး ဘာမှ မဖြေခဲ့ပါ)
+  //      · ရလဒ် (rows) ရှိပြီးဆိုလျှင် အိမ်စာရင်းကိုသာ ပြတင်ခတ် (AI မခေါ် — ကုန်စရိတ်)
+  //      · ရလဒ် ၀ ခု / မသိတဲ့မေးခွန်း → AI ဖြင့် ရှင်းပြပေး
+  //      · သင့် site အချက်အလက် (FAQ · ဆောင်းပါး · ကြော်ငြာ · ကုန်စရိတ် · site အကျဉ်း) ကို context အဖြစ် ပေးပို့
+  //      · provider chain — Groq → OpenRouter → Gemini (aiProviders.js) · တစ်ခုမရသေးလျှင် နောက်တစ်ခုသို့ အလိုအလျောက်
+  //      · key မရှိ/အချိန်ကုန်/context မရှိ → null → အောက်က နဂရိတ် "မသိ" အဖြေပြန်သည် (feature အလုံး ဆက်လက်အလုပ်လုပ်)
+  if (!out.answer && !out.articles.length && !out.announcements.length
+    && !(propertyIntent && opts.hasResults)) {
+    try {
+      const ai = await askBot(q, { lang: opts.lang || 'my' });
+      if (ai && ai.answer) {
+        out.answer = ai.answer;
+        out.aiAnswer = true;
+        out.aiProvider = ai.provider;   // ဘယ် provider က ဖြေတာ (log/monitor အတွက်)
+      }
+    } catch { /* AI step မအလုပ်လုပ်ရင် rule-based အဖြေပြန်ပါသည် */ }
+  }
+
   // property ရည်ရွယ်ချက် ရှင်းရှင်း ရှိလျှင် (အမျိုးအစား/မြို့နယ်/ဈေး …) — ဆောင်းပါး/ကြေညာချက် မရော (အိမ်ခြံမြေ ရလဒ်သာ)
   if (propertyIntent) return out;
 
@@ -479,7 +504,7 @@ router.post('/ai/search', aiSearchLimit, async (req, res) => {
     }
     const qResult = await query(
       `SELECT p.id, p.code, p.title, p.type, p.purpose, p.price, p.rent_price, p.currency,
-         p.township, p.region, p.area_value, p.area_unit, p.bedrooms, p.updated_at, p.i18n,
+         p.township, p.region, p.area_value, p.area_unit, p.dim_length, p.dim_width, p.polygon_area_acres, p.bedrooms, p.updated_at, p.i18n,
          (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
          ${COVER_POS_COL()} AS cover_pos, ${COVER_ZOOM_COL()} AS cover_zoom
        FROM properties p WHERE ${where.join(' AND ')} ORDER BY p.updated_at DESC LIMIT 12`, params);
@@ -489,7 +514,7 @@ router.post('/ai/search', aiSearchLimit, async (req, res) => {
     // property ရည်ရွယ်ချက် (အမျိုးအစား/မြို့နယ်/ဈေး …) ရှိလျှင် ဆောင်းပါး/ကြေညာချက် မရော
     const propertyIntent = hasFilter;
     let content = null;
-    try { content = await searchSiteContent(q, propertyIntent); } catch { content = null; }
+    try { content = await searchSiteContent(q, propertyIntent, { lang: langOf(req), hasResults: rows.length > 0 }); } catch { content = null; }
     // feature explanation ရှိရင် — property results မပြ (feature question ကို property search နဲ့ ရောမပြ)
     // ဒါပေမယ့် filter ရှိရင် (tags/type/...) — feature explanation + property results နှစ်ခုလုံး ပြ
     const contentHit = content && (content.answer || (content.articles && content.articles.length) || (content.announcements && content.announcements.length));
@@ -694,7 +719,7 @@ router.get('/agents', async (req, res) => {
   const orderBy = SORTS[sort] || SORTS.listings;
   const rows = await query(
     `SELECT u.id, u.full_name, u.agency_name, u.agent_verified, u.phone, u.avatar,
-            u.plan_tier, u.plan_until,
+            u.plan_tier, u.plan_until, u.plan_id, u.direct_contact, u.featured_limit, u.plan_price_monthly,
             (SELECT COUNT(*)::int FROM properties p WHERE p.owner_user_id = u.id AND p.is_active = true AND p.status = 'available') AS listing_count,
             (SELECT COALESCE(SUM(p.views),0)::int FROM properties p WHERE p.owner_user_id = u.id) AS total_views,
             u.created_at
@@ -709,7 +734,7 @@ router.get('/agents', async (req, res) => {
     a.direct_contact = await isEffectivelyPaid(a, cfg);
     a.plan_paid = a.plan_tier === 'paid' && (!a.plan_until || new Date(a.plan_until) > new Date());
     if (!a.direct_contact) a.phone = '';
-    delete a.plan_tier; delete a.plan_until;
+    delete a.plan_tier; delete a.plan_until; delete a.plan_price_monthly;
   }
   res.json({ items: rows.rows });
 });
@@ -718,15 +743,16 @@ router.get('/agents/:id', async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const agent = await q1(
     `SELECT u.id, u.full_name, u.email, u.phone, u.agency_name, u.agent_verified, u.avatar,
-            u.plan_tier, u.plan_until, u.created_at
+            u.plan_tier, u.plan_until, u.plan_id, u.direct_contact, u.featured_limit, u.plan_price_monthly, u.created_at
      FROM users u WHERE u.id = $1 AND u.role = 'agent' AND u.active = true`, [id]);
   if (!agent) return res.status(404).json({ error: 'Agent not found' });
   const cfg = await getMonetizationConfig();
   agent.direct_contact = await isEffectivelyPaid(agent, cfg);
   if (!agent.direct_contact) { agent.phone = ''; agent.email = ''; }
+  delete agent.plan_price_monthly;
   const listings = await query(
     `SELECT p.id, p.code, p.title, p.type, p.status, p.purpose, p.price, p.rent_price, p.currency,
-       p.area_value, p.area_unit, p.area_computed, p.area_computed_unit, p.township, p.region, p.ward_village,
+       p.area_value, p.area_unit, p.dim_length, p.dim_width, p.area_computed, p.area_computed_unit, p.township, p.region, p.ward_village,
        p.facing, p.bedrooms, p.bathrooms, p.floors, p.tags, p.updated_at, p.featured_until, p.i18n,
        (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
        ${COVER_POS_COL()} AS cover_pos, ${COVER_ZOOM_COL()} AS cover_zoom
@@ -755,9 +781,12 @@ router.post('/wanted', wantedLimit, async (req, res) => {
   if (parsed.error) return res.status(400).json({ error: parsed.error });
   const b = parsed.value;
   const row = await q1(
+    // 🔐 H-1 — `RETURNING *` မသုံး (ကော်လံ အသစ် ထည့်လျှင် default အားဖြင့် ပြင်ပ မယိုစေရ)
     `INSERT INTO wanted_listings (name, phone, email, property_type, purpose, region, township,
        budget_min, budget_max, currency, notes)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+     RETURNING id, client_id, name, phone, email, property_type, purpose, region, township,
+       budget_min, budget_max, currency, notes, status, created_at`,
     [b.name, b.phone, b.email, b.property_type, b.purpose, b.region, b.township,
      b.budget_min ?? null, b.budget_max ?? null, b.currency, b.notes]
   );
@@ -839,6 +868,15 @@ const PUBLIC_PROPERTY_COLUMNS = [
 ];
 const PUBLIC_PROPERTY_SELECT = PUBLIC_PROPERTY_COLUMNS.map((c) => `p.${c}`).join(', ');
 
+// 🔐 H-1 — public property detail ထဲ ပို့သော media ကော်လံများ (`SELECT *` မသုံး)။
+// `created_by` (စနစ်တွင်းသူ id) နှင့် `data` (DB base64 — payload ကြီးစေသည် · withUrl က ဖျက်ပြီးသား)
+// မပါ — client က `url`/`filename`/`cover_pos` များသာ သုံးသည်။
+const PUBLIC_PROPERTY_MEDIA_COLUMNS = [
+  'id', 'property_id', 'kind', 'filename', 'original_name', 'mime', 'size',
+  'caption', 'is_cover', 'cover_pos', 'cover_zoom', 'created_at',
+];
+const PUBLIC_PROPERTY_MEDIA_SELECT = PUBLIC_PROPERTY_MEDIA_COLUMNS.map((c) => `m.${c}`).join(', ');
+
 router.get('/properties/:id', async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const propLang = langOf(req);
@@ -855,7 +893,7 @@ router.get('/properties/:id', async (req, res) => {
       const cfg = await getMonetizationConfig();
       const ow = await q1(
         `SELECT u.id, u.full_name, u.email, u.phone, u.agency_name, u.agent_verified, u.avatar,
-                u.plan_tier, u.plan_until
+                u.plan_tier, u.plan_until, u.plan_id, u.direct_contact, u.featured_limit, u.plan_price_monthly
          FROM users u WHERE u.id = $1 AND u.role = 'agent' AND u.active = true`,
         [row.owner_user_id]
       );
@@ -863,14 +901,14 @@ router.get('/properties/:id', async (req, res) => {
         ow.direct_contact = await isEffectivelyPaid(ow, cfg);
         ow.plan_paid = ow.plan_tier === 'paid' && (!ow.plan_until || new Date(ow.plan_until) > new Date());
         if (!ow.direct_contact) { ow.phone = ''; ow.email = ''; }
-        delete ow.plan_tier; delete ow.plan_until;
+        delete ow.plan_tier; delete ow.plan_until; delete ow.plan_price_monthly;
         row.owner = ow;
       } else row.owner = null;
     } catch (e) { row.owner = null; } // owner တွဲမအောင်လျှင် page ကို မထိခိုက်စေရ
   }
   // media + related — parallel · views counter ကို fire-and-forget လုပ်သည် (page load ကို မထိခိုက်စေရ)
   const [media, related] = await Promise.all([
-    query(`SELECT * FROM property_media WHERE property_id = $1 ORDER BY is_cover DESC, id`, [id]),
+    query(`SELECT ${PUBLIC_PROPERTY_MEDIA_SELECT} FROM property_media m WHERE m.property_id = $1 ORDER BY m.is_cover DESC, m.id`, [id]),
     query(
       `SELECT id, title, code, price, rent_price, township, type, purpose, polygon_area_acres, i18n,
          (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
@@ -1042,7 +1080,7 @@ router.post('/inquiries', inquiryLimit, optionalUser, async (req, res) => {
     try {
       const cfg = await getMonetizationConfig();
       const owner = await q1(
-        `SELECT u.plan_tier, u.plan_until FROM users u
+        `SELECT u.plan_tier, u.plan_until, u.plan_id, u.direct_contact, u.featured_limit, u.plan_price_monthly FROM users u
          JOIN properties p ON p.owner_user_id = u.id
          WHERE p.id = $1 AND u.role = 'agent' AND u.active = true`,
         [b.property_id]
@@ -1054,7 +1092,10 @@ router.post('/inquiries', inquiryLimit, optionalUser, async (req, res) => {
   }
   // Track C1 — အကောင့်ဝင်ထားသော customer ဆိုလျှင် user_id ချိတ် (/account မှ inquiry history ပြန်ကြည့်နိုင်)
   const row = await q1(
-    `INSERT INTO inquiries (property_id, name, phone, email, message, user_id, routed_to) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    // 🔐 H-1 — `RETURNING *` မသုံး · `routed_to`/`client_id` ကို အောက်တွင် အသုံးပြုသဖြင့် ပါဝင်ရမည်
+    `INSERT INTO inquiries (property_id, name, phone, email, message, user_id, routed_to)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)
+     RETURNING id, property_id, client_id, name, phone, email, message, status, routed_to, created_at`,
     [b.property_id ?? null, b.name, b.phone, b.email, b.message, req.user?.id ?? null, routedTo]
   );
 
@@ -1120,12 +1161,87 @@ router.post('/alerts', alertLimit, async (req, res) => {
   res.status(201).json({ ok: true, id: row.id, message: 'စာရင်းသွင်းပြီးပါပြီ — ကိုက်ညီသော စာရင်းအသစ် ပေါ်တိုင်း အကြောင်းကြားပါမည်' });
 });
 
-// unsubscribe — link တွင် token ပါသော်လည်း GET ဖြင့် ဖွင့်ရုံပဲ
+// ============================================================
+// 🔐 M-3 — unsubscribe ကို **POST ဖြင့်သာ** လုပ်သည် (ယခင် — GET + token → scanner/prefetcher
+// ဖွင့်ရုံဖြင့် စာရင်းပယ်ဖျက်ခံရသည် · token က access log/Referer/history ထဲ ကျန်သည်)။
+//
+// စီစဉ်ချက် —
+//  · GET /alerts/unsubscribe?token=… → ဘာမှ မပြောင်းလဲပါ — token ကို **တစ်စက္ကန့်အတွင်း
+//    အသုံးပြုနိုင်သော (၆၀ စက္ကန့်) one-time CSRF token** ဖြင့် confirmation page (HTML)
+//    render လုပ်ပြီး form (method=POST) ထဲ hidden field အဖြစ် ထည့်ပေးသည်။
+//    (page render ချင်း session cookie မထည့်သောကြောင့် re_csrf cookie မရှိ — csrfProtect က
+//    cookie-less POST ကို ခွင့်ပြုသည်၊ ထို့ကြောင့် one-time token ဖြင့် ကာကွယ်သည်)
+//  · POST /alerts/unsubscribe (application/x-www-form-urlencoded · token + xcsrf) →
+//    token မှန် + one-time CSRF မှန်မှ သာ active=false — တစ်ကြိမ်သုံးပြီးသော CSRF token
+//    ပြန်သုံးမိလျှင် 403 (replay ပိတ်)
+//  · token သည် unsubscribe အောင်မြင်လျှင် `''` ဖြစ်သွားသည် (unsubscribeAlert) — link ထပ်ဖွင့်မိလျှင်
+//    "ရှာမတွ့" page ပြသည် (တစ်ကြိမ်တည်း အလုပ်လုပ်သော link)
+// ============================================================
+const UNSUB_CSRF_TTL_MS = 60 * 1000;
+const unsubCsrfTokens = new Map(); // one-time token → issuedAt (process-memory · စာမျက်နှာ ၆၀ စက္ကန့်အတွင်း submit)
+
+function issueUnsubCsrfToken() {
+  // အဟောင်းများ သန့်ရှင်းရေး (Map ကြီးမပေါက်စေရန်)
+  const now = Date.now();
+  for (const [t, at] of unsubCsrfTokens) if (now - at > UNSUB_CSRF_TTL_MS) unsubCsrfTokens.delete(t);
+  const tok = crypto.randomBytes(24).toString('hex');
+  unsubCsrfTokens.set(tok, now);
+  return tok;
+}
+
+function consumeUnsubCsrfToken(tok) {
+  const at = String(tok || '').length === 48 ? unsubCsrfTokens.get(String(tok)) : undefined;
+  if (at === undefined || Date.now() - at > UNSUB_CSRF_TTL_MS) return false;
+  unsubCsrfTokens.delete(String(tok)); // one-time — replay ပိတ်
+  return true;
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function unsubscribePageHtml({ token, csrf, error, done }) {
+  const lang = `<!doctype html><html lang="my"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>အကြောင်းကြားချက် ဖြုတ်ခြင်း</title>
+<style>body{font-family:system-ui,'Noto Sans Myanmar',Arial,sans-serif;background:#f1f5f9;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}.card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:32px;max-width:420px;text-align:center;box-shadow:0 4px 12px rgba(15,23,42,.06)}h1{font-size:20px;margin:0 0 10px;color:#0f172a}p{color:#475569;font-size:14px;line-height:1.7;margin:0 0 18px}button{background:#1d4ed8;color:#fff;border:0;border-radius:8px;padding:10px 22px;font-size:14px;font-family:inherit;cursor:pointer}button:hover{background:#1e40af}.ok{color:#047857}.err{color:#b91c1c}.muted{font-size:12px;color:#94a3b8;margin-top:14px}</style></head>
+<body><div class="card">`;
+  if (done) {
+    return `${lang}<h1 class="ok">✅ အကြောင်းကြားချက်မှ ဖြုတ်ပြီးပါပြီ</h1><p>ဤ filter အတွက် နောက်ထပ် အကြောင်းကြားချက် မပို့တော့ပါ။</p></div></body></html>`;
+  }
+  if (error) {
+    return `${lang}<h1 class="err">⚠️ ${esc(error)}</h1><p>အကြောင်းကြားချက် ဆက်လက်ရရှိနေပါမည်။ email ထဲမှ link ကို ပြန်ဖွင့်ပါ။</p></div></body></html>`;
+  }
+  return `${lang}<h1>🔔 အကြောင်းကြားချက် ဖြုတ်မလား?</h1><p>ဤစာရင်းကို ဖြုတ်လျှင် ကိုက်ညီသော အိမ်ခြံမြေ အသစ်များအတွက် အကြောင်းကြားချက် မရတော့ပါ။</p>
+<form method="POST" action="/api/public/alerts/unsubscribe">
+<input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="xcsrf" value="${esc(csrf)}">
+<button type="submit">အကြောင်းကြားချက် ဖြုတ်မည်</button></form>
+<p class="muted">မဖြုတ်လိုပါက ဤစာမျက်နှာကို ပိတ်လိုက်ပါ။</p></div></body></html>`;
+}
+
+// step 1 — GET: ဘာမှ မပြောင်းလဲစေဘဲ confirmation page ပြသည် (link တွင် token ပါသဖြင့် scanner-safe)
 router.get('/alerts/unsubscribe', async (req, res) => {
   const token = String(req.query.token || '').trim();
   if (!token) return res.status(400).json({ error: 'token မရှိပါ' });
+  const row = await q1(`SELECT id FROM property_alerts WHERE token = $1 AND active = true`, [token]);
+  const csrf = issueUnsubCsrfToken();
+  const html = row
+    ? unsubscribePageHtml({ token, csrf })
+    : unsubscribePageHtml({ error: 'ဒီ link ကို ရှာမတွ့ပါ (သို့မဟုတ် အသုံးပြုပြီးသွားပါပြီ)' });
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(row ? 200 : 404).send(html);
+});
+
+// step 2 — POST: တကယ့် ပြောင်းလဲမှု — one-time CSRF + token မှန်မှသာ (express.urlencoded လိုအပ်သည်)
+router.post('/alerts/unsubscribe', async (req, res) => {
+  const token = String(req.body?.token || '').trim();
+  if (!token) return res.status(400).json({ error: 'token မရှိပါ' });
+  if (!consumeUnsubCsrfToken(req.body?.xcsrf)) {
+    return res.status(403).json({ error: 'စာမျက်နှာ သက်တမ်းကုန်နေပါသည် — email ထဲမှ link ကို ပြန်ဖွင့်ပါ' });
+  }
   await unsubscribeAlert(token);
-  res.json({ ok: true, message: 'အကြောင်းကြားချက်မှ ဖြုတ်ပြီးပါပြီ' });
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(unsubscribePageHtml({ done: true }));
 });
 
 // ---------------- PHOTO DOWNLOAD (logo watermark + contact strip on-the-fly) ----------------

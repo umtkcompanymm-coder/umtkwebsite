@@ -5,9 +5,12 @@
 //  code ပို့စရာ လမ်း (email/SMS/Telegram) မရှိသော အကောင့်များတွင် 400 error ဖြင့်
 //  လုံးဝ ဝင်လို့မရ (dead-end) ဖြစ်နေသည် — အထူးသဖြင့် Company/Agent နှင့် Customer အကောင့်များ။
 //
-//  ဖြေရှင်းချက် — OTP ကို "ပို့နိုင်သောအခါမှသာ" မေးသည်။ မပို့နိုင်လျှင် password ဖြင့် ဝင်ခွင့်ပြုပြီး
-//  အကြောင်းရင်းကို audit log (login_otp_skipped) တွင် မှတ်ကာ Admin ကို
-//  Admin → အသုံးပြုသူ စီမံခန့်ခွဲမှု (OTP status) တွင် သတိပေးပြသည်။
+//  ဖြေရှင်းချက် — OTP ကို "ပို့နိုင်သောအခါမှသာ" မေးသည်။
+//  ⚠️ 2026-10-04 ပြောင်းလဲမှု — "code မပို့နိုင်လျှင် password ဖြင့်သာ ဝင်ခွင့်ပြုခြင်း" ကို **လုံးဝ ပျက်ပစ်** ပြီးပါပြီ (user ဆိုချက်)။
+//  ယခု — code ပို့နိုင်သော လမ်း မရှိသော staff/admin အကောင့်များသည် **ဝင်ခွင့်မရှိ** (403 · login_otp_blocked)။
+//  စကားဝှက်ဖြင့်သာ ဝင်နိုင်သည့် အခြေအနေများကလည်း မရှိတော့ပါ —
+//    · Trusted IP (Admin က သတ်မှတ်ထားသော network မှ လာသည့် *ပို့မှု မအောင်မြင်သည့်* အခြေအနေ — 🔧 ရည်ရွယ်ချက်ရှိသော emergency path)
+//    · server ထဲမှ `npm run otp:off` (OTP အပြည့်အစုံ ပိတ်ခြင်း)
 //
 //  ဤဖိုင်ကို auth/login နှင့် admin/otp-channel-audit နှစ်ခုလုံး ပြန်သုံးသည် —
 //  စည်းမျဉ်း ကွဲ (drift) မဖြစ်စေရန်။
@@ -23,8 +26,9 @@ export const OTP_EXEMPT_ROLES = new Set(['agent', 'customer']);
 // OTP မေးမလား —
 //   null ပြန်လျှင် → OTP မေးမည် (code ပို့နိုင်သော လမ်း ရှိသည်)
 //   string ပြန်လျှင် → OTP မေးမည် မဟုတ်။ ပြန်သော string သည် အကြောင်းရင်း code ဖြစ်သည်:
-//     'role:agent' | 'role:customer' — ပြင်ပ အကောင့်များ (role အရ ကျော်)
+//     'role:agent' | 'role:customer' — ပြင်ပ အကောင့်များ (role အရ ကျော် — password ဖြင့်သာ ဝင်သည်)
 //     'no_delivery_channel'          — email/phone/Telegram မရှိ (သို့) Email/SMS ဆက်တင် မဖွင့်ထားခြင်း
+//                                        ⚠️ ၂၀၂၆-၁၀-၀၄ မှ — ဤအခြေအနေသည် **ဝင်ခွင့် မပေးတော့ပါ** (login 403 ပိတ်)
 //  ⚠️ sendNewOtp() (routes/auth.js) ၏ delivery logic နှင့် တစ်ထပ်တည်း ဖြစ်ရမည်
 export async function otpSkipReason(user) {
   // ကိုယ်တိုင် Authenticator (TOTP) ဖွင့်ထားသူ — role မခွဲဘဲ အမြဲ မေးသည် (user ရွေးချယ်မှု)
@@ -44,7 +48,7 @@ export async function otpSkipReason(user) {
 // (dead-end error အစား — ဘာလုပ်ရမည်ကို ပြောသည်)
 export function otpSkipExplanation(reason) {
   if (reason === 'no_delivery_channel') {
-    return 'ဤအကောင့်တွင် OTP ပို့နိုင်သော လမ်း (email/ဖုန်း/Telegram) မရှိ (သို့) Email/SMS ဆက်တင် မဖွင့်ထားပါ — ထို့ကြောင့် စကားဝှက်ဖြင့်သာ ဝင်ခွင့်ပြုသည်။ Admin မှ email/ဖုန်း ထည့်ပေးပြီး Email/SMS ဆက်တင် ဖွင့်ပါ။';
+    return 'ဤအကောင့်တွင် OTP ပို့နိုင်သော လမ်း (email/ဖုန်း/Telegram) မရှိ (သို့) Email/SMS ဆက်တင် မဖွင့်ထားပါ — code မပို့နိုင်သဖြင့် စကားဝှက်ဖြင့်သာ ဝင်ခွင့်လည်း မပေးပါ။ Admin မှ email/ဖုန်း ထည့်ပေးပြီး Email/SMS ဆက်တင် ဖွင့်ပါ။';
   }
   if (String(reason).startsWith('role:')) {
     const role = String(reason).slice(5);

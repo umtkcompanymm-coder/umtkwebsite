@@ -11,12 +11,14 @@ import { LangProvider } from '../context/LangContext.jsx';
 import { ConfirmProvider } from './ConfirmDialog.jsx';
 
 vi.mock('../api.js', () => ({
-  api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), del: vi.fn(), upload: vi.fn(), uploadProgress: vi.fn() },
+  api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), del: vi.fn(), upload: vi.fn(), uploadProgress: vi.fn(), uploadFields: vi.fn() },
   fmtDateTime: () => '2026-09-24 12:00',
 }));
 
 const { api } = await import('../api.js');
-const { default: QgisImportPanel, buildBulkBody, bulkFromScopeStyle, partsFromDrop, filterParts, STYLE_PRESETS } = await import('./QgisImportPanel.jsx');
+const { default: QgisImportPanel, buildBulkBody, bulkFromScopeStyle, partsFromDrop, filterParts, styleOfSet, filesFromDirectoryHandle, STYLE_PRESETS } = await import('./QgisImportPanel.jsx');
+const { setRetryDelaysForTest } = await import('../lib/resumableImport.js');
+setRetryDelaysForTest([0, 0]); // 🧪 retry ကို စက္ကန့်များစွာ မစောင့်ရ
 
 const layerSet = {
   id: 'dagonseikkangrid-1',
@@ -75,8 +77,11 @@ const importLogUsed = { ...importLog, id: 6, hasSnapshot: false, restoredAt: '20
 /** layer တစ်ခုချင်း ချိန်ညှိသည့် ဖောင်း (label/checkbox နာမည်များ အုပ်စု ဖောင်းနှင့် တူသဖြင့် ခွဲရန်) */  const editForm = () => within(screen.getByText(/Layer ချိန်ညှိရန်/).closest('.qgis-edit-inline'));
 /** 🎨 အုပ်စု တစ်ပြိုင်နက် ချိန်သည့် ကတ် */
 const bulkCard = () => within(screen.getByText('အားလုံးကို တစ်နေရာတည်းမှ ချိန်ညှိရန်').closest('.card'));
-/** drop zone (aria-label ဖြင့် ရှာရလွယ်) */
-const dropzone = () => screen.getByRole('button', { name: /ဆွဲထည့်ပါ/ });
+/** drop zone (aria-label ဖြင့် ရှာရလွယ်) — 2026-10-07 မှ စ၍ zip/drag-drop သည် အဓိက လမ်းဖြစ်သဖြင့်
+ *  drop zone ကိုယ်တိုင် role="button" မဟုတ်တော့ဘဲ (အတွင်း၌ တကယ့် ခလုတ်များ ရှိသည်) role="group" ဖြစ်သည် */
+const dropzone = () => screen.getByRole('group', { name: /ဆွဲထည့်ရန် နေရာ/ });
+/** 📂 ဖိုဒါ ရွေးချယ်မှု — အရန် (သေးငယ်သည့်) စာသားခလုတ် */
+const folderPick = () => screen.getByRole('button', { name: /ဖိုဒါ ရွေးရန်/ });
 
 /** drop event တုပ် — entry stub များကို DataTransferItemList အဖြစ် wrap */
 const dropEvent = (entries) => createEvent.drop(dropzone(), {
@@ -96,14 +101,84 @@ const dirEntry = (name, children) => ({
   },
 });
 
+// ============================================================
+//  📡 session API တု — 2026-10-07 မှ စ၍ QGIS တင်သွင်းမှုသည် **အပိုင်းလိုက် (resumable)** လမ်းကြောင်းဖြင့်
+//  တင်သဖြင့် စမ်းသပ်မှုများသည် ထို endpoint များကို တုရမည် —
+//   · POST /api/plots/import/session          → session ({ id, parts, received: [] })
+//   · POST /api/plots/import/session/:id/part/:index  (api.uploadFields) → အပိုင်း သိမ်း
+//   · POST /api/plots/import/session/:id/commit       → အကြိုပြ (dry=1) / တကယ် သွင်း
+//   · GET  /api/plots/import/session/:id      → ပြန်စချိန်တွင် တင်ပြီးသား အပိုင်းများ
+// ============================================================
+let previewPayload;   // dry=1 commit က ပြန်မည့် အကြိုပြ
+let commitCalls;      // commit များ၏ body (styleFrom/zoomFrom/dry စစ်ရန်)
+let partCalls;        // အပိုင်း တင်မှုများ ({ index, fields, path })
+let failParts;        // ဤ အပိုင်း အညွှန်းများတွင် ကွန်နက်ရှင် ပြတ်သည့် ပုံစံ (network error)
+let liveSessions;     // session id → session view (GET အတွက်)
+
+const makeSession = (body) => {
+  const parts = (body?.parts || []).map((p, i) => ({ index: i, name: p.name, size: p.size, received: false }));
+  const view = {
+    id: `sess-${liveSessions.size + 1}`,
+    kind: body?.kind || 'zip',
+    name: body?.name || '',
+    hash: body?.hash || '',
+    parts,
+    received: [],
+    receivedCount: 0,
+    partCount: parts.length,
+    receivedBytes: 0,
+    totalBytes: parts.reduce((n, p) => n + p.size, 0),
+    complete: false,
+  };
+  liveSessions.set(view.id, view);
+  return view;
+};
+
+/** 📡 session API များကို တု — စမ်းသပ်မှု တိုင်း (beforeEach) တွင် api.post/get/uploadFields များ ပြန်လည် ချိတ်သည် */
+const mockSessionApi = () => {
+  api.post.mockImplementation((path, body) => {
+    if (path === '/api/plots/import/session') return Promise.resolve({ ok: true, session: makeSession(body) });
+    const commit = /\/import\/session\/([^/]+)\/commit$/.exec(path);
+    if (commit) {
+      const sess = liveSessions.get(commit[1]);
+      // တကယ် သွင်းခြင်း (dry မပါ) — session ကို server က ဖျက်သည်
+      if (String(body?.dry || '') !== '1') liveSessions.delete(commit[1]);
+      commitCalls.push({ path, id: commit[1], body, session: sess });
+      return Promise.resolve(previewPayload);
+    }
+    return Promise.resolve({ ok: true }); // အခြား POST (rollback စသည်)
+  });
+  api.uploadFields.mockImplementation((path, fields) => {
+    const m = /\/part\/(\d+)$/.exec(path);
+    const index = m ? Number(m[1]) : 0;
+    partCalls.push({ path, fields, index });
+    if (failParts.has(index)) {
+      return Promise.reject(Object.assign(new Error('အင်တာနက် ချိတ်ဆက်မှု ပြဿနာရှိသည်'), { network: true }));
+    }
+    // server ကဲ့သို့ — လက်ခံသည့် အပိုင်းကို session တွင် မှတ်ထား (resume စမ်းသပ်ရန် လိုသည်)
+    const sess = liveSessions.get(/\/session\/([^/]+)\/part\//.exec(path)?.[1]);
+    if (sess && !sess.received.includes(index)) { sess.received.push(index); sess.receivedCount += 1; }
+    return Promise.resolve({ ok: true, session: sess || {} });
+  });
+  api.del.mockResolvedValue({ ok: true, closed: true });
+};
+
 beforeEach(() => {
-  api.get.mockImplementation((path) => (path === '/api/plots/import-log'
-    ? Promise.resolve({ items: [importLog, importLogUsed] })
-    : Promise.resolve({ sets: [layerSet, opaqueWard] })));
+  previewPayload = { export: 'exp', sets: [], plots: 0, warnings: [] };
+  commitCalls = [];
+  partCalls = [];
+  failParts = new Set();
+  liveSessions = new Map();
+  mockSessionApi();
+  api.get.mockImplementation((path) => {
+    if (path === '/api/plots/import-log') return Promise.resolve({ items: [importLog, importLogUsed] });
+    const sess = /\/import\/session\/([^/]+)$/.exec(path);
+    if (sess) return Promise.resolve({ ok: true, session: liveSessions.get(sess[1]) || null });
+    return Promise.resolve({ sets: [layerSet, opaqueWard] });
+  });
   api.patch.mockResolvedValue({ ok: true, set: { id: layerSet.id, labelFields: ['Plot_No', '__area_sqft'] } });
-  api.post.mockResolvedValue({ ok: true });
 });
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); localStorage.removeItem('umtk.qgisImportSession'); });
 
 describe('QgisImportPanel — layer ချိန်ညှိရန် (label ကော်လံ · အရောင် · zoom)', () => {
   it('layer စာရင်း — လက်ရှိ label ကော်လံကို မြန်မာ အမည်ဖြင့် ပြသည် (အကျယ် key အပါ)', async () => {
@@ -166,6 +241,24 @@ describe('QgisImportPanel — layer ချိန်ညှိရန် (label က
     expect(body.fillOpacity).toBe(1);
     expect(body.minZoom).toBe(16);
     expect(body.maxZoom).toBe(19);
+    // 🎨 ရွေးချယ်မှု အရောင် — layer တွင် မသတ်မှတ်ထားလျှင် ပုံသေ အနီ ပို့သည် (ရှာရင် ဘောင်ခတ်ရန်)
+    expect(body.selectColor).toBe('#ea4335');
+  });
+
+  it('🎨 ရွေးချယ်မှု အရောင် ချိန်၍ သိမ်းလျှင် selectColor ပို့သည် (QGIS export ထဲ မပါသဖြင့် app ဘက်မှ)', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click((await screen.findAllByRole('button', { name: 'ချိန်ညှိရန်' }))[0]);
+    // ဖောင် ထဲ ထို အရောင် ရွေးသည့် input ရှိရမည်
+    const picker = editForm().getByLabelText(/ရွေးချယ်မှု အရောင်/);
+    fireEvent.change(picker, { target: { value: '#00ffff' } });
+    await user.click(screen.getByRole('button', { name: 'သိမ်းမည်' }));
+
+    await waitFor(() => expect(api.patch).toHaveBeenCalled());
+    const [path, body] = api.patch.mock.calls[0];
+    expect(path).toBe('/api/plots/dagonseikkangrid-1/style');
+    expect(body.selectColor).toBe('#00ffff');
+    expect(body.fill).toBe('#00ff06'); // အခြား style များ မပျက်ရ
   });
 
   it('ကော်လံ အားလုံး ဖြုတ်လျှင် labelFields = null (import ချိန် ကော်လံ တစ်ခုတည်း ပြန်ပြ)', async () => {
@@ -208,6 +301,23 @@ describe('QgisImportPanel — 🎨 အုပ်စု ချိန်ညှိ�
     // အဖြည့် ပုံစံ — '' = မထိ · 'solid' = ပို့ (server က pattern ကို ဖျက်)
     expect(buildBulkBody({ scope: 'all', fillStyle: '' }).fillStyle).toBeUndefined();
     expect(buildBulkBody({ scope: 'all', fillStyle: 'solid' }).fillStyle).toBe('solid');
+  });
+
+  // 🎨 ရွေးချယ်မှု အရောင် — ရှာဖွေရေး (MapSearchBox) တွင် အကွက်ကို ဘောင်ခတ်သည့် အရောင်
+  // (QGIS export ထဲ မပါသဖြင့် app ဘက်မှ — ဤ panel မှ — ချိန်ရသည်)
+  it('🎨 selectColor — "ထိ" ထားမှ ပို့ · styleOfSet/bulk က လက်ရှိ တန်ဖိုး ယူသည်', () => {
+    expect(buildBulkBody({ scope: 'all', selectColor: '#00ffff', selectColorOn: false }).selectColor).toBeUndefined();
+    expect(buildBulkBody({ scope: 'area', selectColor: '#00ffff', selectColorOn: true }))
+      .toEqual({ scope: 'area', selectColor: '#00ffff' });
+
+    // styleOfSet — layer ၏ တန်ဖိုး · မရှိလျှင် ပုံသေ အနီ (input[type=color] အတွက် #rrggbb)
+    expect(styleOfSet({ style: { selectColor: '#123456' } }).selectColor).toBe('#123456');
+    expect(styleOfSet({ style: { selectColor: 'rgba(0,255,255,0.5)' } }).selectColor).toBe('#00ffff');
+    expect(styleOfSet({ style: {} }).selectColor).toBe('#ea4335');
+    expect(styleOfSet({}).selectColor).toBe('#ea4335');
+
+    // အုပ်စု ဖောင် — scope ရွေးလျှင် လက်ရှိ တန်ဖိုးများ ဖြည့်ထားရမည် (ထပ် ရွေးစရာ မလို)
+    expect(bulkFromScopeStyle('plot', [{ kind: 'plot', style: { selectColor: '#00ffff' } }]).selectColor).toBe('#00ffff');
   });
 
   it('checkbox မထားဘဲ နှိပ်လျှင် သတိပေး — server သို့ မပို့', async () => {
@@ -477,11 +587,40 @@ describe('QgisImportPanel — 🖱 drop zone UX', () => {
     renderPanel();
     await screen.findByText('Dagon Seikkan Grid 1');
     expect(dropzone()).toBeTruthy();
-    expect(screen.getByText('ဖိုဒါ (သို့) zip — ဆွဲထည့်လျှင် ခွင့်ပြုချက် မေးမည် မဟုတ်ပါ · နှိပ်လျှင် zip ရွေး')).toBeTruthy();
+    expect(screen.getByText('ဆွဲထည့်လျှင် ခွင့်ပြုချက် မေးမည် မဟုတ်ပါ · zip ဖိုင် ဖြစ်လျှင် အမြန်ဆုံး')).toBeTruthy();
   });
 
-  it('ဖိုဒါ drop → စစ်ထုတ်ပြီး ဖိုင်များဖြင့် preview (dry=1) — uploadProgress mock အား parts paths အတိုင်း', async () => {
-    api.uploadProgress.mockResolvedValue({ export: 'exp', sets: [], plots: 0, warnings: [] });
+  it('📦 zip/drag-drop သည် အဓိက — drop zone အတွင်း btn-primary btn-lg ခလုတ် · ဖိုဒါ ခလုတ်က သေးငယ် (2026-10-07)', async () => {
+    renderPanel();
+    await screen.findByText('Dagon Seikkan Grid 1');
+    // ၁။ zip ခလုတ်သည် drop zone **အတွင်း**၌ ကြီးမားသည့် primary ခလုတ်
+    const zipBtn = screen.getByRole('button', { name: /zip ဖိုင် တင်ရန်/ });
+    expect(dropzone().contains(zipBtn)).toBe(true);
+    expect(zipBtn.className).toContain('btn-primary');
+    expect(zipBtn.className).toContain('btn-lg');
+    expect(zipBtn.className).toContain('qgis-dropzone-pick');
+    // ၂။ ဖိုဒါ ခလုတ်သည် drop zone အပြင်ဘက်၌ သေးငယ်သည့် စာသားခလုတ် (btn-* မဟုတ် · btn-sm ထက်ပါ သေး)
+    const dirBtn = folderPick();
+    expect(dropzone().contains(dirBtn)).toBe(false);
+    expect(dirBtn.className).toBe('qgis-folder-mini');
+    expect(dirBtn.closest('.qgis-folder-line')).toBeTruthy();
+    // ၃။ အညွှန်း စာသားက zip ကို ဦးစားပေး ဖော်ပြသည်
+    expect(screen.getByText(/zip ဖိုင်ဖြင့် ဆွဲထည့်ခြင်းက အတိုဆုံး လမ်း/)).toBeTruthy();
+  });
+
+  it('drop zone နေရာ ကို နှိပ်လျှင် zip picker ဖွင့် · အတွင်း ခလုတ် နှိပ်လျှင် တစ်ခါသာ (bubble မပြန်)', async () => {
+    renderPanel();
+    await screen.findByText('Dagon Seikkan Grid 1');
+    const zipInput = document.querySelector('input[type="file"][accept=".zip"]');
+    const spy = vi.spyOn(zipInput, 'click');
+    await userEvent.setup().click(dropzone());
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockClear();
+    await userEvent.setup().click(screen.getByRole('button', { name: /zip ဖိုင် တင်ရန်/ }));
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('ဖိုဒါ drop → စစ်ထုတ်ပြီး ဖိုင်များဖြင့် preview (dry=1) — session manifest အား relative path အတိုင်း', async () => {
     renderPanel();
     await screen.findByText('Dagon Seikkan Grid 1');
     const layersJs = new File(['x'], 'layers.js');
@@ -490,84 +629,399 @@ describe('QgisImportPanel — 🖱 drop zone UX', () => {
       dirEntry('layers', [fileEntry('layers.js', layersJs)]),
       fileEntry('m.png', img),
     ])]));
-    await waitFor(() => expect(api.uploadProgress).toHaveBeenCalled());
-    const form = api.uploadProgress.mock.calls[0][1];
-    const names = [];
-    for (const [k, v] of form.entries()) if (k === 'files') names.push(v._name || v.name);
-    // filename သည် relative path (server က ဖိုဒါ ဖွဲ့စည်းပုံ ဖတ်ရန် လို) — ပုံ (m.png) စစ်ထုတ်ပြီး
-    expect(names).toEqual(['exp/layers/layers.js']);
-    expect(form.get('dry')).toBe('1');
+    await waitFor(() => expect(commitCalls.length).toBe(1));
+    const manifest = api.post.mock.calls.find((c) => c[0] === '/api/plots/import/session')[1];
+    expect(manifest.kind).toBe('files');
+    expect(manifest.parts.length).toBe(1); // ပုံ (m.png) စစ်ထုတ်ပြီး — ဖိုင် တစ်ခုသာ
+    // အပိုင်း တင်ချိန် filename သည် relative path (server က ဖိုဒါ ဖွဲ့စည်းပုံ ဖတ်ရန် လို)
+    expect(partCalls[0].fields.files.map((f) => f.name)).toEqual(['exp/layers/layers.js']);
+    expect(commitCalls[0].body.dry).toBe('1'); // အကြိုပြ သာ — DB မထိ
   });
 
-  it('zip တစ်ခုတည်း drop → field `file` (zip path) ဖြင့် preview', async () => {
-    api.uploadProgress.mockResolvedValue({ export: 'exp', sets: [], plots: 0, warnings: [] });
+  it('zip တစ်ခုတည်း drop → 4MB အပိုင်းများ (`chunk`) ဖြင့် တင် · preview (dry=1)', async () => {
     renderPanel();
     await screen.findByText('Dagon Seikkan Grid 1');
     fireEvent(dropzone(), dropEvent([fileEntry('export.zip', new File(['z'], 'export.zip'))]));
-    await waitFor(() => expect(api.uploadProgress).toHaveBeenCalled());
-    const form = api.uploadProgress.mock.calls[0][1];
-    expect(form.has('file')).toBe(true);
-    expect(form.has('files')).toBe(false);
+    await waitFor(() => expect(commitCalls.length).toBe(1));
+    const manifest = api.post.mock.calls.find((c) => c[0] === '/api/plots/import/session')[1];
+    expect(manifest.kind).toBe('zip');
+    expect(manifest.name).toBe('export.zip');
+    expect(manifest.parts.length).toBe(1); // ၁ byte → အပိုင်း တစ်ခု
+    expect(partCalls[0].fields.chunk.blob.size).toBe(1);
+    expect(commitCalls[0].body.dry).toBe('1');
+  });
+
+  it('zip ကြီး (10MB) → 4MB အပိုင်း ၃ ခု (resume ရနိုင်ရန် အပိုင်းလိုက် ဖြတ်သည်)', async () => {
+    renderPanel();
+    await screen.findByText('Dagon Seikkan Grid 1');
+    const big = new File([new Uint8Array(10 * 1024 * 1024)], 'big.zip');
+    fireEvent(dropzone(), dropEvent([fileEntry('big.zip', big)]));
+    await waitFor(() => expect(commitCalls.length).toBe(1));
+    const manifest = api.post.mock.calls.find((c) => c[0] === '/api/plots/import/session')[1];
+    expect(manifest.parts.map((p) => p.size)).toEqual([4194304, 4194304, 2097152]);
+    expect(partCalls.map((c) => c.index)).toEqual([0, 1, 2]);
+  });
+
+  it('⚠️ drop လိုက်သည့် ဖိုဒါ/ဖိုင်ကို ဖတ်၍ မရလျှင် **တိတ်ဆိတ်စွာ မရပ်ရ** — အကြောင်းရင်း ပြ · upload မပို့', async () => {
+    // ⚠️ မူလ bug — ဖတ်မရလျှင် `if (!all.length) return;` ဖြင့် တိတ်ဆိတ်စွာ ရပ်သဖြင့်
+    // အသုံးပြုသူက "ဖိုဒါ တင်တာ မရဘူး" ဟု ထင်ရသည် (ဘာ သတိပေးချက်မှ မပေါ်)
+    const unreadable = { isFile: true, isDirectory: false, name: 'x', file: (_cb, err) => err(new Error('read failed')) };
+    renderPanel();
+    await screen.findByText('Dagon Seikkan Grid 1');
+    fireEvent(dropzone(), dropEvent([unreadable]));
+    // ⚠️ စာသားသည် ⚠️ prefix span နှင့် text node အဖြစ် ခွဲထားသဖြင့် role=alert ၏ textContent ကို စစ်သည်
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('ဖိုဒါ/ဖိုင်ကို ဖတ်၍ မရပါ');
+    expect(api.uploadFields).not.toHaveBeenCalled();
+  });
+
+  it('⚠️ ဖိုဒါ ရွေးလိုက်သော်လည်း ဖတ်၍ မရ (ခွင့်ပြုချက် ငြင်း/ဖိုင် ဖျက်) → "layers/styles မတွေ့ပါ" မဟုတ်ဘဲ အကြောင်းရင်း အမှန်', async () => {
+    vi.stubGlobal('showDirectoryPicker', vi.fn(async () => ({
+      kind: 'directory', name: 'qgis2web_2026_10_07-11_00_00',
+      entries: async function* () { throw new Error('permission denied'); },
+    })));
+    renderPanel();
+    await screen.findByText('Dagon Seikkan Grid 1');
+    await userEvent.setup().click(folderPick());
+    await waitFor(() => expect(screen.getByText(/ဖိုဒါ ဖတ်၍ မရပါ/)).toBeTruthy());
+    expect(screen.queryByText(/layers\/styles ဖိုင် မတွေ့ပါ/)).toBeNull();
+    expect(api.uploadFields).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it('လိုသည့် ဖိုင် မပါသည့် drop → upload **မပို့** · သတိပေး စာသား', async () => {
     renderPanel();
     await screen.findByText('Dagon Seikkan Grid 1');
     fireEvent(dropzone(), dropEvent([fileEntry('readme.txt', new File(['x'], 'readme.txt'))]));
-    // ⚠️ prefix က text node ခွဲထားသဖြင့် substring match
+    // ⚠️ prefix က text node ခွဲထားသဖြင့် substring စစ်
     await waitFor(() => expect(screen.getByText(/layers\/styles ဖိုင် မတွေ့ပါ/)).toBeTruthy());
-    expect(api.uploadProgress).not.toHaveBeenCalled();
+    expect(api.uploadFields).not.toHaveBeenCalled();
+    expect(commitCalls.length).toBe(0);
   });
 
-  it('📤 တင်နေစဉ် progress bar — အဆင့် label + % + ဖိုင်ရေ ပြ ပြီးလျှင် ပျောက်', async () => {
+  it('📤 တင်နေစဉ် progress bar — အဆင့် label + % + အပိုင်း အရေအတွက် ပြ ပြီးလျှင် ပျောက်', async () => {
     let cb = null;
     let finish = null;
     // onProgress + resolve နှစ်ခုလုံး capture — test က အချိန် အပြည့်အဝ ထိန်းနိုင်ရန် (race ရှောင်)
-    api.uploadProgress.mockImplementation((_p, _f, onProgress) => new Promise((resolve) => {
+    api.uploadFields.mockImplementation((_p, _f, onProgress) => new Promise((resolve) => {
       cb = onProgress;
-      finish = () => resolve({ export: 'exp', sets: [], plots: 0, warnings: [] });
+      finish = () => resolve({ ok: true, session: {} });
     }));
     renderPanel();
     await screen.findByText('Dagon Seikkan Grid 1');
-    fireEvent(dropzone(), dropEvent([fileEntry('export.zip', new File(['z'], 'export.zip'))]));
+    fireEvent(dropzone(), dropEvent([fileEntry('export.zip', new File([new Uint8Array(8)], 'export.zip'))]));
     await waitFor(() => expect(screen.getByRole('progressbar')).toBeTruthy());
     expect(screen.getByText('QGIS ဖိုင်များ တင်နေသည်…')).toBeTruthy();
-    expect(screen.getByText(/ဖိုင် 1/)).toBeTruthy();
-    // bytes တင်နေစဉ် — % တက် · 100% ရောက်လျှင် "server ဖတ်နေ" label ပြောင်း
+    expect(screen.getByText(/အပိုင်း 1\/1/)).toBeTruthy();
+    // bytes တင်နေစဉ် — % တက် (အပိုင်း အရွယ်အစား အလိုက် ခန့်မှန်း)
     // cb သည် component ပြင်ပမှ ခေါ်သည့် callback — act() ဖြင့် flush လုပ်မှ React state update မြင်ရမည်
-    act(() => cb({ loaded: 500, total: 1000, pct: 50 }));
+    act(() => cb({ loaded: 4, total: 8, pct: 50 }));
     expect(screen.getByText('50%')).toBeTruthy();
-    act(() => cb({ loaded: 1000, total: 1000, pct: 100 }));
-    expect(screen.getByText('ဆာဗာမှ layer များ ဖတ်နေသည်…')).toBeTruthy();
-    finish(); // server ပြန်လာ — bar ပျောက်ရမည်
+    finish(); // အပိုင်း အားလုံး ရောက် — preview ပြန်လာ၍ bar ပျောက်ရမည်
     await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull());
+    expect(await screen.findByText('အကြိုပြ — သွင်းမည့် layer များ')).toBeTruthy();
   });
 
-  it('📤 apply (အမှန် သွင်း) — "ဒေတာဘေ့စ် သိမ်းနေသည်…" label ပြသည်', async () => {
-    let cb = null;
-    let finish = null;
-    api.uploadProgress.mockImplementation((_p, _f, onProgress) => new Promise((resolve) => {
-      cb = onProgress;
-      finish = () => resolve({ export: 'exp', sets: [], plots: 5, warnings: [] });
-    }));
+  it('📤 apply (အမှန် သွင်း) — "ဒေတာဘေ့စ် သိမ်းနေသည်…" label ပြ · ⭐ ဖိုင် **ပြန်မတင်**', async () => {
+    let finishApply = null;
+    let applyBody = null;
+    const base = api.post.getMockImplementation();
+    // အမှန် သွင်းခြင်း (dry မပါ) — server က DB ထဲ သိမ်းနေစဉ် ကြာသည်ဟု တု
+    api.post.mockImplementation((path, body, opts) => {
+      if (/\/import\/session\/[^/]+\/commit$/.test(path) && String(body?.dry || '') !== '1') {
+        applyBody = body;
+        return new Promise((resolve) => { finishApply = () => resolve({ ok: true, plots: 5, sets: [] }); });
+      }
+      return base(path, body, opts);
+    });
     const user = userEvent.setup();
     renderPanel();
     await screen.findByText('Dagon Seikkan Grid 1');
     fireEvent(dropzone(), dropEvent([fileEntry('export.zip', new File(['z'], 'export.zip'))]));
-    await waitFor(() => expect(api.uploadProgress).toHaveBeenCalledTimes(1));
-    finish(); // dry preview ပြန်လာ
     await screen.findByText('အကြိုပြ — သွင်းမည့် layer များ');
+    const partsBefore = partCalls.length;
     await user.click(screen.getByRole('button', { name: 'မြေပုံပေါ် သွင်းမည်' }));
-    await waitFor(() => expect(api.uploadProgress).toHaveBeenCalledTimes(2)); // ဒုတိယ (အမှန်) call
     await waitFor(() => expect(screen.getByRole('progressbar')).toBeTruthy());
-    act(() => cb({ loaded: 9, total: 10, pct: 90 }));
-    // 90% — bytes တင်နေဆဲ (upload phase ဆက်လက်)
-    expect(screen.getByText('QGIS ဖိုင်များ တင်နေသည်…')).toBeTruthy();
-    act(() => cb({ loaded: 10, total: 10, pct: 100 }));
-    // 100% = bytes ရောက် — server က DB ထဲ သိမ်းနေဆဲ (save phase)
     expect(screen.getByText('ဒေတာဘေ့စ် သိမ်းနေသည်…')).toBeTruthy();
-    finish();
+    // ⭐ အကြိုပြ ပြီးနောက် သွင်းချိန်တွင် အပိုင်း ထပ်မတင် — တင်ပြီးသားကို ဆာဗာမှ စုသည် (resume အနှစ်သာရ)
+    expect(partCalls.length).toBe(partsBefore);
+    finishApply();
     await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull());
     expect(screen.getByText(/တင်သွင်းပြီး/)).toBeTruthy();
+    expect(applyBody.dry).toBeUndefined(); // အမှန် သွင်း (dry=1 မပါ)
+  });
+
+  // 🎨 အရောင် ရွေးချယ်မှု — အသစ် တင်လျှင် APP ချိန်ထားသည့် အရောင် ဆက်သုံး (ပုံသေ) · QGIS အရောင် ရွေးလျှင်
+  // styleFrom='qgis' ပို့သည် (2026-10-06 တောင်းဆိုချက် — "QGIS က အနီ · APP မှာ အပြာ ဆို အပြာအတိုင်း")
+  it('🎨 အကြိုပြ — အရောင် ရွေးချယ်မှု (APP/QGIS) — styleFrom ပို့ · APP badge ပြသည်', async () => {
+    previewPayload = {
+      export: 'exp', plots: 0, warnings: [],
+      sets: [{
+        id: 'dagonseikkangrid-1', kind: 'plot', label: 'Dagon Seikkan Grid 1', count: 386,
+        style: { fill: '#2563eb' }, styleKept: true, // server က APP style ဆက်သုံးမည်ကို ပြန်ပြသည်
+        zoomKept: true, // 🔍 server က APP zoom ဆက်သုံးမည်ကိုလည်း ပြန်ပြသည် (2026-10-07)
+      }],
+    };
+    const user = userEvent.setup();
+    renderPanel();
+    await screen.findByText('Dagon Seikkan Grid 1');
+    fireEvent(dropzone(), dropEvent([fileEntry('export.zip', new File(['z'], 'export.zip'))]));
+    await screen.findByText('အကြိုပြ — သွင်းမည့် layer များ');
+
+    // ပုံသေ — APP ချိန်ထားသည့် အရောင် ဆက်သုံး (aria-checked=true) · dry commit တွင်လည်း styleFrom=app
+    const appOpt = screen.getByRole('radio', { name: /APP ချိန်ထားသည့် အရောင်/ });
+    expect(appOpt.getAttribute('aria-checked')).toBe('true');
+    expect(commitCalls[0].body.styleFrom).toBe('app');
+    // 🔍 zoom radio group — ပုံသေ APP zoom ဆက်သုံး · dry commit တွင် zoomFrom=app ပါရမည်
+    expect(screen.getByRole('radio', { name: /APP ချိန်ထားသည့် Zoom/ }).getAttribute('aria-checked')).toBe('true');
+    expect(commitCalls[0].body.zoomFrom).toBe('app');
+    // badge — ဤ layer ၏ အရောင်/zoom ကို APP မှ ချိန်ထားသည့်အတိုင်း ဆက်သုံးမည်
+    expect(screen.getByText(/APP အရောင်/)).toBeTruthy();
+    expect(screen.getByText(/APP Zoom/)).toBeTruthy();
+
+    // QGIS ရွေးလျှင် aria-checked လဲသည် · apply → styleFrom='qgis' ပို့ (dry မပါ — အမှန် တင်)
+    await user.click(screen.getByRole('radio', { name: /QGIS အရောင် အသုံးပြုမည်/ }));
+    expect(screen.getByRole('radio', { name: /QGIS အရောင် အသုံးပြုမည်/ }).getAttribute('aria-checked')).toBe('true');
+    expect(appOpt.getAttribute('aria-checked')).toBe('false');
+    // 🔍 zoom radio — သီးခြား ရွေးသည် (styleFrom မထိ) — QGIS zoom ရွေးလျှင် zoomFrom='qgis' ပို့မည်
+    await user.click(screen.getByRole('radio', { name: /QGIS Zoom အသုံးပြုမည်/ }));
+    await user.click(screen.getByRole('button', { name: 'မြေပုံပေါ် သွင်းမည်' }));
+    await waitFor(() => expect(commitCalls.length).toBe(2));
+    const apply = commitCalls[1].body;
+    expect(apply.styleFrom).toBe('qgis');
+    expect(apply.zoomFrom).toBe('qgis'); // 🔍 zoom radio ကို သီးခြား ရွေးလျှင် ပို့သည် (2026-10-07)
+    expect(apply.dry).toBeUndefined(); // dry မပါ — အမှန် သွင်းသည်
+  });
+});
+
+// ============================================================
+//  📡 အင်တာနက် ပြတ်ကျသွားလျှင် **ကျန်သည့် အပိုင်းများသာ** ပြန်တင် (resume — 2026-10-07 တောင်းဆိုချက်)
+//   · ပြတ်ကျချိန်တွင် တင်ပြီးသား အပိုင်းများသည် ဆာဗာပေါ်တွင် ကျန်နေသည် — ဖိုင် ပြန်ရွေးစရာ မလို
+//   · "ပြန်စမည်" နှိပ်လျှင် တင်ပြီးသားများကို ကျော်၍ ကျန်သည့် အပိုင်းများသာ တင်
+//   · "အစမှ ပြန်စမည်" က session ကို ဖျက်၍ အစမှ တင်
+// ============================================================
+describe('QgisImportPanel — 📡 ပြတ်ကျမှုမှ ပြန်စခြင်း (resume)', () => {
+  /** 10MB zip → 4MB အပိုင်း ၃ ခု (0 · 1 · 2) */
+  const bigZip = () => new File([new Uint8Array(10 * 1024 * 1024)], 'big.zip');
+  const resumeBox = () => screen.queryByText(/အင်တာနက် ပြတ်ကျသွားသည်/);
+
+  it('အပိုင်း တစ်ခုတွင် ကွန်နက် ပြတ်လျှင် — resume အကွက် + "ပြန်စမည်" · နှိပ်လျှင် ကျန်သည့် အပိုင်းများသာ တင်', async () => {
+    failParts.add(1); // အပိုင်း ၂ (index 1) တွင် ပြတ်
+    const user = userEvent.setup();
+    renderPanel();
+    await screen.findByText('Dagon Seikkan Grid 1');
+    fireEvent(dropzone(), dropEvent([fileEntry('big.zip', bigZip())]));
+
+    // အပိုင်း 0 ရောက် · အပိုင်း 1 သုံးကြိမ် ကြိုးစားပြီး ဆက်မရ → resume အကွက် ပေါ်သည် (preview မပေါ်)
+    await waitFor(() => expect(resumeBox()).toBeTruthy());
+    expect(screen.queryByText('အကြိုပြ — သွင်းမည့် layer များ')).toBeNull();
+    expect(partCalls.filter((c) => c.index === 0).length).toBe(1); // တင်ပြီး — ဆာဗာပေါ်တွင် ရှိနေသည်
+    expect(partCalls.filter((c) => c.index === 1).length).toBe(3); // ၃ ကြိမ် ကြိုးစား (retry)
+    expect(screen.getByText(/အပိုင်း 1\/3 တင်ပြီး — ဖိုင်ကို ပြန်ရွေးစရာ မလိုပါ/)).toBeTruthy();
+
+    // ဆက်သွယ်မှု ပြန်လာ — "ပြန်စမည်"
+    failParts.clear();
+    await user.click(screen.getByRole('button', { name: /ပြန်စမည် \(ကျန်သည့် အပိုင်းများသာ\)/ }));
+    await screen.findByText('အကြိုပြ — သွင်းမည့် layer များ');
+    // ⭐ အပိုင်း 0 ကို **ထပ်မတင်** (ဆာဗာမှ တင်ပြီးသား စာရင်း ဖတ်၍ ကျန် 1 · 2 သာ)
+    expect(partCalls.filter((c) => c.index === 0).length).toBe(1);
+    expect(partCalls.filter((c) => c.index === 1).length).toBe(4); // ၃ + resume ၁
+    expect(partCalls.filter((c) => c.index === 2).length).toBe(1);
+    expect(resumeBox()).toBeNull(); // ပြန်စပြီး — အကွက် ပျောက်
+  });
+
+  it('"အစမှ ပြန်စမည်" — session ကို ဖျက်၍ အပိုင်း အားလုံး ပြန်တင်', async () => {
+    failParts.add(0);
+    const user = userEvent.setup();
+    renderPanel();
+    await screen.findByText('Dagon Seikkan Grid 1');
+    fireEvent(dropzone(), dropEvent([fileEntry('big.zip', bigZip())]));
+    await waitFor(() => expect(resumeBox()).toBeTruthy());
+    expect(partCalls.length).toBe(3); // အပိုင်း 0 ကို ၃ ကြိမ် ကြိုးစား — တစ်ခုမှ မရောက်
+
+    failParts.clear();
+    await user.click(screen.getByRole('button', { name: /အစမှ ပြန်စမည်/ }));
+    await screen.findByText('အကြိုပြ — သွင်းမည့် layer များ');
+    expect(api.del).toHaveBeenCalled(); // session ပယ် (ဆာဗာပေါ်ရှိ ဖိုဒါ ဖျက်)
+    expect(partCalls.filter((c) => c.index === 0).length).toBe(4); // ၃ + အသစ် ၁
+  });
+});
+
+// ============================================================
+//  📂 ဖိုဒါ ရွေးချယ်မှု — "Upload N files to this site?" ခွင့်ပြုချက် (2026-10-06 အသုံးပြုသူ တိုင်ချက်)
+//   · `<input webkitdirectory>` က browser ၏ confirmation ကို ဖြစ်စေသည် — JS ဖြင့် ဖျောက်၍ မရ
+//   · File System Access API (`showDirectoryPicker`) ကို ဦးစားပေးသဖြင့် ထို ခွင့်ပြုချက် မပေါ်တော့ပါ
+//   · API မရသော browser (Safari/Firefox) တွင် hidden input သို့ ပြန်ကျ (မူလ အတိုင်း အလုပ်လုပ်)
+// ============================================================
+describe('QgisImportPanel — 📂 ဖိုဒါ ရွေးချယ်မှု (File System Access API — ခွင့်ပြုချက် မမေးရ)', () => {
+  /** showDirectoryPicker handle stub — `entries()` async iterator (File System Access API ပုံစံ) */
+  const dirHandle = (name, children) => ({
+    kind: 'directory', name,
+    entries: async function* () { for (const [n, h] of children) yield [n, h]; },
+  });
+  const fileHandle = (name, text = 'x') => ({
+    kind: 'file', name, getFile: async () => new File([text], name),
+  });
+
+  it('filesFromDirectoryHandle — recursive ဖတ်၍ parts (field=files · ရိုင်း path အပါ) ပြန်သည်', async () => {
+    const handle = dirHandle('qgis2web_2026_10_06-13_54_05', [
+      ['index.html', fileHandle('index.html', '<html>')],
+      ['layers', dirHandle('layers', [['Wards_2.js', fileHandle('Wards_2.js', 'var x=1;')]])],
+      ['images', dirHandle('images', [['m.png', fileHandle('m.png')]])],
+    ]);
+    const parts = await filesFromDirectoryHandle(handle);
+    expect(parts.map((p) => p[2])).toEqual([
+      'qgis2web_2026_10_06-13_54_05/index.html',
+      'qgis2web_2026_10_06-13_54_05/layers/Wards_2.js',
+      'qgis2web_2026_10_06-13_54_05/images/m.png',
+    ]);
+    expect(parts.every((p) => p[0] === 'files' && p[1] instanceof File)).toBe(true);
+    // partsFromDrop နှင့် တူညီသည့် ပုံစံ — filterParts က ထို ပုံစံကို ဖတ်နိုင်ရမည်
+    const use = filterParts(parts);
+    expect(use.map((p) => p[2])).toEqual([
+      'qgis2web_2026_10_06-13_54_05/index.html',
+      'qgis2web_2026_10_06-13_54_05/layers/Wards_2.js',
+    ]);
+    // handle မမှန်/ဗလာ → crash မဖြစ်
+    expect(await filesFromDirectoryHandle(null)).toEqual([]);
+    expect(await filesFromDirectoryHandle({})).toEqual([]);
+  });
+
+  it('📂 ဖိုဒါ ခလုတ် — showDirectoryPicker သုံး၍ hidden input (ခွင့်ပြုချက် မေးသည့် လမ်း) ကို **မခေါ်**', async () => {
+    const picked = dirHandle('qgis2web_2026_10_06-13_54_05', [
+      ['index.html', fileHandle('index.html', '<html>')],
+      ['layers', dirHandle('layers', [['Wards_2.js', fileHandle('Wards_2.js', 'var x=1;')]])],
+    ]);
+    const picker = vi.fn(async () => picked);
+    vi.stubGlobal('showDirectoryPicker', picker);
+    const inputClick = vi.spyOn(HTMLInputElement.prototype, 'click');
+
+    renderPanel();
+    await screen.findByText('Dagon Seikkan Grid 1');
+    await userEvent.setup().click(folderPick());
+
+    await waitFor(() => expect(commitCalls.length).toBe(1));
+    expect(picker).toHaveBeenCalledTimes(1);
+    // ⚠️ webkitdirectory input ကို လုံးဝ မနှိပ်ရ — နှိပ်လျှင် browser က "Upload N files?" မေးမည်
+    expect(inputClick).not.toHaveBeenCalled();
+
+    // ဖိုင် များ၏ relative path များ အတိုင်း တင်သည် (server က export ဖွဲ့စည်းပုံ ဖတ်ရန် လိုသည်)
+    const sent = partCalls.flatMap((c) => (c.fields.files || []).map((f) => f.name));
+    expect(sent).toEqual(['qgis2web_2026_10_06-13_54_05/index.html', 'qgis2web_2026_10_06-13_54_05/layers/Wards_2.js']);
+    expect(commitCalls[0].body.dry).toBe('1');
+    inputClick.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it('ဖိုဒါ ရွေးချယ်မှု ပယ် (AbortError) → တိတ်ဆိတ်စွာ ရပ် · upload မပို့', async () => {
+    vi.stubGlobal('showDirectoryPicker', vi.fn(async () => { throw Object.assign(new Error('cancel'), { name: 'AbortError' }); }));
+    renderPanel();
+    await screen.findByText('Dagon Seikkan Grid 1');
+    await userEvent.setup().click(folderPick());
+    expect(api.uploadFields).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it('API မရသော browser (Safari/Firefox) → hidden input သို့ ပြန်ကျ (မူလ အတိုင်း)', async () => {
+    vi.stubGlobal('showDirectoryPicker', undefined);
+    const inputClick = vi.spyOn(HTMLInputElement.prototype, 'click');
+    renderPanel();
+    await screen.findByText('Dagon Seikkan Grid 1');
+    await userEvent.setup().click(folderPick());
+    expect(inputClick).toHaveBeenCalled();
+    inputClick.mockRestore();
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('QgisImportPanel — 📂 ဖိုဒါ picker ၏ အမှား အခြေအနေများ (fallback နှင့် ပယ်ခြင်း)', () => {
+  const folderButton = () => screen.getByRole('button', { name: /ဖိုဒါ ရွေးရန်/ });
+
+  it('picker က ကျ (SecurityError — sandbox iframe / ခွင့်မပြု) → hidden input သို့ ကျ (အလုပ်မရပ်ရ)', async () => {
+    vi.stubGlobal('showDirectoryPicker', vi.fn(async () => {
+      throw Object.assign(new Error('sandboxed'), { name: 'SecurityError' });
+    }));
+    const inputClick = vi.spyOn(HTMLInputElement.prototype, 'click');
+    renderPanel();
+    await screen.findByText('Dagon Seikkan Grid 1');
+    await userEvent.setup().click(folderButton());
+    // မူလ လမ်း (webkitdirectory input) သို့ ပြန်ကျသဖြင့် အသုံးပြုသူ ဘာမှ မခံစားရ
+    expect(inputClick).toHaveBeenCalled();
+    expect(api.uploadFields).not.toHaveBeenCalled();
+    inputClick.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it('လူက ပယ် (AbortError) → တိတ်ဆိတ်စွာ ရပ် (hidden input ကိုပါ မဖွင့်ရ — dialog ရုတ်တရက် မပေါ်စေရ)', async () => {
+    vi.stubGlobal('showDirectoryPicker', vi.fn(async () => {
+      throw Object.assign(new Error('cancel'), { name: 'AbortError' });
+    }));
+    const inputClick = vi.spyOn(HTMLInputElement.prototype, 'click');
+    renderPanel();
+    await screen.findByText('Dagon Seikkan Grid 1');
+    await userEvent.setup().click(folderButton());
+    expect(inputClick).not.toHaveBeenCalled();
+    expect(api.uploadFields).not.toHaveBeenCalled();
+    inputClick.mockRestore();
+    vi.unstubAllGlobals();
+  });
+});
+
+// ============================================================
+//  🎨 အုပ်စု ဖောင်မှ **ရွေးချယ်မှု အရောင်** ချိန်ခြင်း (2026-10-06 အသုံးပြုသူ တိုင်ချက်)
+//   · "checkbox ထားပြီး နှိပ်လျှင် selectColor ပါမလာသဖြင့် server က ငြင်း" ပြဿနာ ပြန်မဖြစ်စေရ
+//   · အမှား/အောင်မြင်မှု စာသားကို ခလုတ် အနီးတွင် **ထင်ရှားသည့် အကွက်** (role=alert) ဖြင့် ပြရမည်
+//     (မူလက အောက်ဘက် စာသားလေးသာ — အသုံးပြုသူ သတိမမူမိ)
+// ============================================================
+describe('QgisImportPanel — 🎨 ရွေးချယ်မှု အရောင် (bulk) + ရလဒ် မြင်သာမှု', () => {
+  const selectBox = () => bulkCard().getByLabelText(/ရွေးချယ်မှု အရောင်/);
+
+  it('checkbox ထား၍ ချိန်လျှင် body တွင် selectColor ပါသည် (scope နှင့်အတူ)', async () => {
+    api.patch.mockResolvedValue({ ok: true, updated: 3 });
+    const user = userEvent.setup();
+    renderPanel();
+    await screen.findByText('Dagon Seikkan Grid 1');
+
+    // 🎨 "ထိ" checkbox + အရောင် ရွေး
+    await user.click(selectBox());
+    const picker = bulkCard().getByLabelText(/ရွေးချယ်မှု အရောင်/, { selector: 'input[type="color"]' });
+    fireEvent.change(picker, { target: { value: '#00e5ff' } });
+    await user.click(screen.getByRole('button', { name: 'အားလုံး ချိန်ညှိမည်' }));
+
+    await waitFor(() => expect(api.patch).toHaveBeenCalled());
+    const [path, body] = api.patch.mock.calls[0];
+    expect(path).toBe('/api/plots/style');
+    expect(body).toEqual({ scope: 'all', selectColor: '#00e5ff' });
+  });
+
+  it('မထားလျှင် selectColor ကို **မပို့** (အခြား layer များ၏ တန်ဖိုး မပျက်ရ)', () => {
+    expect(buildBulkBody({ scope: 'all', selectColor: '#00e5ff', selectColorOn: false })).toEqual({ scope: 'all' });
+    // မူလ default — layer များတွင် မသတ်မှတ်ထားလျှင် ပုံသေ အနီ (#ea4335)
+    expect(bulkFromScopeStyle('all', [{ kind: 'plot', style: {} }]).selectColor).toBe('#ea4335');
+  });
+
+  it('⚠️ အမှား — ခလုတ် အပေါ် role=alert အကွက်ဖြင့် ပြသည် (အောက် စာသားလေး မဟုတ်တော့)', async () => {
+    api.patch.mockRejectedValue(new Error('selectColor — အရောင် ပုံစံ မမှန်ပါ'));
+    const user = userEvent.setup();
+    renderPanel();
+    await screen.findByText('Dagon Seikkan Grid 1');
+    await user.click(selectBox());
+    await user.click(screen.getByRole('button', { name: 'အားလုံး ချိန်ညှိမည်' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('selectColor — အရောင် ပုံစံ မမှန်ပါ');
+    // ⚠️ ခလုတ် **အပေါ်** တွင် ရှိရမည် — မြင်ကွင်း အတွင်းမှာတင် တွေ့ရန်
+    const button = screen.getByRole('button', { name: 'အားလုံး ချိန်ညှိမည်' });
+    expect(alert.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('✏️ layer တစ်ခုချင်း သိမ်း၍ ကျလျှင် အမှားကို ဖောင် အတွင်းတွင် ပြသည် (စာမျက်နှာ ထိပ် မဟုတ်)', async () => {
+    api.patch.mockRejectedValue(new Error('fill — အရောင် ပုံစံ မမှန်ပါ'));
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click((await screen.findAllByRole('button', { name: 'ချိန်ညှိရန်' }))[0]);
+    await user.click(screen.getByRole('button', { name: 'သိမ်းမည်' }));
+    const alert = await editForm().findByRole('alert');
+    expect(alert.textContent).toContain('fill — အရောင် ပုံစံ မမှန်ပါ');
   });
 });

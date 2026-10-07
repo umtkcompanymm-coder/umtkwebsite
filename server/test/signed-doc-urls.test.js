@@ -114,7 +114,22 @@ describe('F-07 — signed document URLs', () => {
     assert.equal(await res.text(), 'signed-doc-content');
   });
 
-  it('tampered signature → 404 (no content)', async () => {
+  // 🔐 M-2 — signature ကို router-level မှာ verify လုပ်သည် — မမှန်လျှင် 401 (handler မရောက်)
+  it('M-2 — garbage `?sig=x` WITHOUT cookie → 401 (was 200 before the fix)', async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/api/media/document/property_media/${docId}?sig=x`);
+    assert.equal(res.status, 401);
+  });
+
+  it('M-2 — `?sig=` present on a NON-document route → still requires auth (scope check)', async () => {
+    // GET /api/media/transaction/:id သည် requirePerm('transactions.view') — sig ပါသော်လည်း bypass မရ
+    const anon = await fetch(`http://127.0.0.1:${port}/api/media/transaction/1?sig=x`);
+    assert.equal(anon.status, 401);
+    // upload route ပါ — POST + sig → 401 (requirePerm က 401 ပြန်သည်)
+    const anonPost = await request(port, `/api/media/property/${propId}?sig=x`, { method: 'POST' });
+    assert.equal(anonPost.status, 401);
+  });
+
+  it('M-2 — tampered signature → 401 (router rejects before handler 404)', async () => {
     const s = await request(port, `/api/media/document/property_media/${docId}/sign`, { cookie: ownerAgentCookie });
     // sig ၏ နောက်ဆုံး စာလုံး ပြောင်းလဲ (sig သည် 43-char base64url — နောက်ဆုံး char ကို flip)
     const m = s.body.url.match(/sig=(.+)$/);
@@ -122,23 +137,22 @@ describe('F-07 — signed document URLs', () => {
     const flipped = m[1].slice(0, -1) + (m[1].slice(-1) === 'A' ? 'B' : 'A');
     const tampered = s.body.url.replace(/sig=.+$/, `sig=${flipped}`);
     const res = await fetch(`http://127.0.0.1:${port}${tampered}`);
-    assert.equal(res.status, 404);
+    assert.equal(res.status, 401);
   });
 
-  it('id swapped in URL (signature from another doc) → 404', async () => {
+  it('M-2 — id swapped in URL (signature from another doc) → 401 (sig no longer matches)', async () => {
     const s = await request(port, `/api/media/document/property_media/${docId}/sign`, { cookie: ownerAgentCookie });
     const swapped = s.body.url.replace(/\/property_media\/\d+\?/, `/property_media/${docId + 999}?`);
     const res = await fetch(`http://127.0.0.1:${port}${swapped}`);
-    assert.equal(res.status, 404);
+    assert.equal(res.status, 401);
   });
 
-  it('expired signature → 404', async () => {
-    // သက်တမ်းကုန်သော URL ကို lib မှတဆင့် ဖန်တီး (exp ကို အတင်း အတိတ်အချိန် ထည့်)
-    // signDocumentUrl က အနာဂတ် exp သာ ထုတ်သဖြင့် — verify path ကို တိုက်ရိုက် စစ်သည်
+  it('M-2 — expired signature → 401', async () => {
+    // သက်တမ်းကုန်သော URL — verify path (router) က exp စစ်သည်
     const past = Date.now() - 1000;
     const forged = `/api/media/document/property_media/${docId}?u=1&exp=${past}&sig=forged`;
     const res = await fetch(`http://127.0.0.1:${port}${forged}`);
-    assert.equal(res.status, 404);
+    assert.equal(res.status, 401);
   });
 
   it('ttl cap: request 1 hour → server clamps to 15 minutes max', async () => {

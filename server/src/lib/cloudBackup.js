@@ -88,23 +88,35 @@ async function megaStorage(cfg, timeoutMs = 30000) {
       const storage = await Promise.race([_megaReady, new Promise((_, rej) =>
         setTimeout(() => rej(new Error('MEGA cache timeout')), timeoutMs))]);
       // storage.ready အောင်မြင်ပြီး api ရှိရင် session ကောင်းနေတယ်
-      if (storage && storage.api && !storage.api.bad) return storage;
+      // ⚠️ fix — `close()` ဖြစ်ပြီးသား session (status = 'closed') ကို ပြန်မပေးရ။
+      // megajs က upload/find/filter/navigate ခေါ်တိုင်း status !== 'ready' ဆိုလျှင်
+      // "storage is not ready" ဖြင့် throw လုပ်သည် (cache stale ဖြစ်နေလျှင် upload အားလုံး ကျ)
+      if (storage && storage.status === 'ready' && storage.api && !storage.api.bad) return storage;
     } catch { /* stale — reconnect */ }
   }
   // အသစ်ဖန်တီး
   const storage = new Storage({ email: cfg.mega_email, password: cfg.mega_password, keepalive: true });
-  const timeout = new Promise((_, reject) =>
-    setTimeout(() => {
+  // 🔴 fix — timeout timer ကို ရပ်ရန် handle သိမ်းထားသည်။
+  // မရပ်လျှင် — ချိတ်ဆက်မှု **အောင်မြင်ပြီး စက္ကန့် ၃၀** အကြာတွင် timer က `storage.close()` ကို
+  // ခေါ်လိုက်သည် → cache ထဲရှိ session သေ → နောက် backup upload အားလုံး
+  // `storage is not ready` ဖြင့် ကျ (MEGA စမ်းသပ် ခလုတ် ✅ ပြနေပင်မဲ့ upload မရခဲ့သည့် အကြောင်းရင်း)
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
       try { storage.close(); } catch {}
       reject(new Error(`MEGA ချိတ်ဆက်မှု အချိန်ကုန်သည် (${Math.round(timeoutMs / 1000)} စက္ကန့်) — network/အကောင့် စစ်ပါ`));
-    }, timeoutMs));
+    }, timeoutMs);
+  });
   try {
     const ready = Promise.race([storage.ready, timeout]);
     _megaStorage = storage;
     _megaStorageKey = key;
     _megaReady = ready;
-    return await ready;
+    const connected = await ready;
+    clearTimeout(timer); // ✅ ချိတ်ဆက်ပြီးပါက timer ရပ် (session ကို အသက်ရှင်စေရန်)
+    return connected;
   } catch (e) {
+    clearTimeout(timer);
     try { storage.close(); } catch {}
     _megaStorage = null;
     _megaReady = null;
@@ -142,7 +154,12 @@ export async function uploadMega(cfg, buf, filename) {
   // ⚠️ megajs ရဲ့ upload(opt, source) — folder ကို options.target အဖြစ် ပေးရမည်
   const up = storage.upload({ name: filename, size: buf.length, target: folder });
   await new Promise((resolve, reject) => {
-    Readable.from(buf).pipe(up);
+    // ⚠️ fix (2026-10-04) — megajs သည် stream chunk များကို **နေရာတွင်တင် (in-place)** စာဝှက်သည်။
+    // caller ၏ buffer ကို တိုက်ရိုက် pipe လုပ်လျှင် ထို buffer ပျက်သွားသည် → backup ZIP ကို
+    // browser သို့ ပြန်ပို့သော `/api/backup/create-download` ၏ ဖိုင် ပျက်သည်
+    // (စစ်ဆေးချက် — pushCloudContent အပြီး first4: 504b0304 → ciphertext · MEGA ပိတ်လျှင် မပျက်)။
+    // ထို့ကြောင့် မိတ္တူ (copy) ဖြင့်သာ pipe လုပ်သည် — caller ၏ buffer လုံခြုံသည်။
+    Readable.from([Buffer.from(buf)]).pipe(up);
     up.once('error', reject);
     up.once('complete', resolve);
   });

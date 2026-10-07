@@ -80,6 +80,10 @@ describe('i18n runtime bridge', () => {
 
       // ၄။ ဧရိယာ စာသား (ယူနစ် ဘာသာပြန်)
       expect(areaText({ area_value: 2400, area_unit: 'sqft' })).toBe('2,400 sq ft');
+      // ၅။ အလျား × အနံ — ထည့်သွင်းစဉ် (40 → အလျား · 60 → အနံ) အတိုင်း ပြရမည်
+      // (ယခင် — အနံ × အလျား ဟု ပြနေသဖြင့် 40×60 ထည့်ရာ 60×40 ပြခဲ့သည် — 2026-10-01)
+      // (unit word — ဘာသာပြန် လိုက်ပြောင်းသဖြင့် ဂဏနး အစဉ်ကိုသာ စစ်သည်)
+      expect(areaText({ dim_length: 40, dim_width: 60 })).toMatch(/^40×60 /);
       expect(priceText({ price: 35 * 100000 * 100, currency: 'MMK' })).toBe('3,500 Lakh');
       expect(priceText({ rent_price: 1200000, purpose: 'rent', currency: 'MMK' })).toBe('12 Lakh /mo');
     });

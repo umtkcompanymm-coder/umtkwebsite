@@ -16,8 +16,21 @@ const router = Router();
 // 🔐 F-07 — document download (GET /document/:table/:id) သည် **signed URL** (`?sig=`) ပါလျှင်
 // session မလို (URL သည် ယခင် sign endpoint တွင် login+ownership စစ်ပြီးမှ ထုတ်ပေးသော
 // HMAC လက်မှတ်ဖြင့် ကိုယ်စားလှယ် ဖြစ်သည် — ၅ မိနစ် သက်တမ်း)။ အခြား endpoint အားလုံး requireAuth။
+// 🔐 M-2 — bypass ကို document download route တစ်ခုတည်းသို့ ကန့်သတ် + `?sig=` ကို **verify မှသာ** ကျော်စေသည်
+// (ယခင် — sig တစ်လုံးတည်း ပါလျှင် ရူတာတစ်ခုလုံး ခွင့်ပြုခံရသည် — route အသစ် ထပ်ထည့်မိပါက
+// တိတ်တဆိတ် လူမဲ့ ဝင်ရောက်နိုင်သော အန္တရာယ် · audit M-2)
 function authUnlessSigned(req, res, next) {
-  if (req.query && req.query.sig) return next();
+  const sig = req.query?.sig;
+  // router.use() layer တွင် req.params မဖြည့်ရသေးသဖြင့် — path မှ ကိုယ်တိုင် ဖတ်ရမည်
+  const m = sig ? /^(\/document\/(?:property_media|transaction_media|client_media)\/\d+)$/.exec(req.path || '') : null;
+  if (m) {
+    // sign endpoint က login+ownership စစ်ပြီးမှ ထုတ်ပေးသော HMAC — မမှန်/သက်တမ်းကုန်လျှင်
+    // ဒီမှာပင် 401 ပြန်သည် (handler ရဲ့ 404 enumeration-blur ကို မထိခိုက်စေရန်)
+    const parts = m[1].split('/'); // ['', 'document', table, id]
+    const ok = verifyDocumentSignature(parts[2], parts[3], req.query.u, req.query.exp, sig);
+    if (ok) return next();
+    return res.status(401).json({ error: 'Signed URL မမှန်ပါ သို့မဟုတ် သက်တမ်းကုန်နေပါပြီ — login ပြီး sign ပြန်လုပ်ပါ' });
+  }
   return requireAuth(req, res, next);
 }
 router.use(authUnlessSigned);

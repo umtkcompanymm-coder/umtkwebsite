@@ -152,13 +152,64 @@ export async function getPlanFeatures(user, cfg) {
     feats.listing_limit = Infinity;
     feats.featured_limit = Infinity;
   }
-  // 💳 Manual override — အကောင့်တစ်ခုချင်းစီအတွက် listing limit ကို Admin က ကိုယ်တိုင် သတ်မှတ်နိုင်သည်
-  // (users.listing_limit — 999999 (မူလ default) = Plan အတိုင်း · အခြားဂဏန်း = ထိုအကောင့်အတွက် hard cap — mode မရွေး သက်ရောက်သည်)
-  if (user && user.listing_limit !== undefined && user.listing_limit !== null) {
-    const manual = parseInt(user.listing_limit, 10);
-    if (Number.isFinite(manual) && manual !== 999999) feats.listing_limit = Math.max(0, manual);
+  // 💳 Per-account override — အကောင့်တစ်ခုချင်းစီအတွက် listing_limit · featured_limit ·
+  //    direct_contact · plan_price_monthly ကို Admin က ကိုယ်တိုင် သတ်မှတ်နိုင်သည်
+  // (999999 / NULL = Plan အတိုင်း auto · ဂဏန်း = ထိုအကောင့်အတွက် hard cap — mode မရွေး သက်ရောက်သည်)
+  return applyAccountOverrides(feats, user);
+}
+
+// ============================================================
+//  💳 Per-account override (Admin — အကောင့်တစ်ခုချင်းစီအတွက် စိတ်ကြိုက်သတ်မှတ်)
+// ------------------------------------------------------------
+//  users table တွင် ထိုအကောင့်အလိုက် သတ်မှတ်ထားသော override များကို Plan features ထံ သုံးသပ်သည်။
+//  စည်းမျဉ်း —
+//   · sentinel 999999 = **Plan အတိုင်း** (auto)   · NULL = Plan အတိုင်း
+//   · စာရင်း limit / ⭐ featured limit သည် hard cap ဖြစ်ပြီး mode (free/trial) က
+//     အကန့်အသတ်မဲ့ ပေးသည့်လည်း ဤ override က ထပ်ဖုံးသည် (Admin စိတ်ကြိုက်သတ်မှတ် အသားတရား)
+//   · direct_contact / plan_price_monthly သည် တိုက်ရိုက် override (Plan default နှင့် mode နှစ်ခုလုံးထံ သားလှူ)
+// ============================================================
+const LIMIT_SENTINEL = 999999;
+
+export function applyAccountOverrides(feats, user) {
+  if (!user) return feats;
+  const out = { ...feats };
+  for (const f of ['listing_limit', 'featured_limit']) {
+    const raw = user[f];
+    if (raw === undefined || raw === null || raw === '') continue;
+    const n = parseInt(raw, 10);
+    if (Number.isFinite(n) && n !== LIMIT_SENTINEL) out[f] = Math.max(0, n);
   }
-  return feats;
+  if (user.direct_contact === true || user.direct_contact === false) out.direct_contact = user.direct_contact;
+  const price = Number(user.plan_price_monthly);
+  if (user.plan_price_monthly !== undefined && user.plan_price_monthly !== null && user.plan_price_monthly !== '' && Number.isFinite(price)) {
+    out.price_monthly = Math.max(0, price);
+  }
+  return out;
+}
+
+// ============================================================
+//  🏷️ ဘယ် field တွေက အကောင့်တစ်ခုချင်းစီ override ဖြစ်လဲ? (✎ badge)
+// ------------------------------------------------------------
+//  applyAccountOverrides နှင့် **တူညီသော စည်းမျဉ်း** သုံးသည် —
+//  တစ်ခုပြောင်းလျှင် နေရာနှစ်ခုလုံး ပြောင်းမည်။
+//  သုံးသည့်နေရာ — Portal UI (agent ကိုယ်တိုင် "ငါ့အတွက်သီးသန့်" ပြရန်)။
+//  ⚠️ Admin UI နှင့် မတူ — အဲဒါက users row ကိုယ်တိုင်ကို ဖတ်ပြီး badge တပ်သည်။
+// ============================================================
+export function accountOverrideFlags(user) {
+  const flags = { listing_limit: false, featured_limit: false, direct_contact: false, price_monthly: false };
+  if (!user) return flags;
+  for (const f of ['listing_limit', 'featured_limit']) {
+    const raw = user[f];
+    if (raw === undefined || raw === null || raw === '') continue;
+    const n = parseInt(raw, 10);
+    if (Number.isFinite(n) && n !== LIMIT_SENTINEL) flags[f] = true;
+  }
+  if (user.direct_contact === true || user.direct_contact === false) flags.direct_contact = true;
+  const price = Number(user.plan_price_monthly);
+  if (user.plan_price_monthly !== undefined && user.plan_price_monthly !== null && user.plan_price_monthly !== '' && Number.isFinite(price)) {
+    flags.price_monthly = true;
+  }
+  return flags;
 }
 
 // Boolean feature (ဥပမာ direct_contact) — enforce လုပ်ရန် တစ်ခုတည်းသော နေရာ

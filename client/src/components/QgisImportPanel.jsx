@@ -2,8 +2,12 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { api, fmtDateTime } from '../api.js';
 import { useLang } from '../context/LangContext.jsx';
 import { useConfirm } from './ConfirmDialog.jsx';
-import { isPlotKey, normalizeLot, SIZE_KEYS, splitColor } from '../lib/plots.js';
+import { isPlotKey, normalizeLot, SELECT_COLOR_DEFAULT, selectColorOf, SIZE_KEYS, splitColor } from '../lib/plots.js';
 import { FILL_PATTERNS, isFillPattern, patternLabel, patternSwatchCss } from '../lib/plotPatterns.js';
+import {
+  buildManifest, cancelImportSession, commitImportSession, fetchSession, forgetSession,
+  openImportSession, pushParts, recallSession, rememberSession,
+} from '../lib/resumableImport.js';
 import TableMoreHint from './TableMoreHint.jsx';
 import UploadProgress from './UploadProgress.jsx';
 
@@ -66,6 +70,38 @@ export async function partsFromDrop(items) {
   await Promise.all(entries.map((e) => walk(e, e.name)));
   // entry မရှိ browser (လွန်ခဲ့သည့် Safari) — ဖိုင် ရိုးရိုး အဖြစ် ကုစား
   for (const f of plain) parts.push(['files', f, f.webkitRelativePath || f.name]);
+  return parts;
+}
+
+/**
+ * 📂 **File System Access API** (`showDirectoryPicker`) မှ ရသည့် directory handle ကို
+ * upload parts (`[field, File, relativePath]`) အဖြစ် ပြောင်းသည် — `partsFromDrop` နှင့်
+ * တူညီသည့် ပုံစံ (filterParts/post က နှစ်ခုလုံးကို တူတူ ကိုင်တွယ်နိုင်ရန်)။
+ *
+ * ⚠️ ဘာကြောင့် လိုသလဲ (2026-10-06 အသုံးပြုသူ တိုင်ချက် — "QGIS Upload လုပ်ရင် Popup တောင်းတယ်")။
+ * `<input type="file" webkitdirectory>` ဖြင့် ဖိုဒါ ရွေးလျှင် Chromium က
+ * **"Upload N files to this site?"** ခွင့်ပြုချက် မေးသည် (ဖိုင် ၅၄ ခု ဆိုလျှင် "upload ၅၄ ခု" ဟု ပြသည်) —
+ * browser security ဖြစ်သဖြင့် JS ဖြင့် ဖျောက်၍ **မရ**။ File System Access API သည် **form upload မဟုတ်**
+ * သဖြင့် ထို dialog **မပေါ်ပါ** (Chrome က ဖိုဒါ ဖတ်ခွင့်အတွက် "Let site view files?" ကဲ့သို့ ပေါ့ပါးသည့်
+ * permission ကို တစ်ခါ မေးနိုင် — browser က မှတ်ထားလေ့ရှိသည်)။
+ * @param {{kind?:string, name?:string, entries:Function}} handle `showDirectoryPicker()` ရလဒ်
+ * @returns {Promise<Array<[string, File, string]>>} parts — ရိုင်း path ပါ (`qgis2web_…/layers/x.js`)
+ */
+export async function filesFromDirectoryHandle(handle) {
+  const parts = [];
+  if (!handle || typeof handle.entries !== 'function') return parts;
+  const walk = async (dir, prefix) => {
+    // `entries()` — `[name, handle]` စုံများ (async iterator)
+    for await (const [name, h] of dir.entries()) {
+      const path = `${prefix}/${name}`;
+      if (h && h.kind === 'file' && typeof h.getFile === 'function') {
+        parts.push(['files', await h.getFile(), path]);
+      } else if (h && h.kind === 'directory') {
+        await walk(h, path);
+      }
+    }
+  };
+  await walk(handle, handle.name || '');
   return parts;
 }
 
@@ -136,11 +172,14 @@ export function styleOfSet(s) {
     labelPx: s?.style?.labelPx != null ? Number(s.style.labelPx) : 13,
     haloColor: s?.style?.haloColor || '',
     haloWidth: s?.style?.haloWidth != null ? Number(s.style.haloWidth) : (s?.style?.haloColor ? 1 : 0),
+    // 🎨 ရွေးချယ်မှု အရောင် — ရှာဖွေရေးတွင် အကွက်ကို ဘောင်ခတ်သည့် အရောင် (`<input type="color">`
+    // အတွက် #rrggbb လိုသဖြင့် selectColorOf က rgba → hex ပြောင်းပြီး၊ မရှိလျှင် ပုံသေ)
+    selectColor: selectColorOf(s),
   };
 }
 
 /** styleOfSet ၏ ထည့်စဉ်းစားရမည့် field များ (အုပ်စု ဖောင် အတွက်) */
-const BULK_VALUE_FIELDS = ['fill', 'fillOpacity', 'stroke', 'weight', 'labelColor', 'labelPx', 'haloWidth'];
+const BULK_VALUE_FIELDS = ['fill', 'fillOpacity', 'stroke', 'weight', 'labelColor', 'labelPx', 'haloWidth', 'selectColor'];
 
 /**
  * 🎨 scope (`plot` | `area` | `all`) အတွက် **လက်ရှိ** layer များ၏ တန်ဖိုးများကို
@@ -168,6 +207,7 @@ export function bulkFromScopeStyle(scope, list) {
     labelPx: first.labelPx,
     haloColor: first.haloColor || '#ffffff',
     haloWidth: first.haloWidth,
+    selectColor: first.selectColor,
     // ရွေးထားသည့် layer များ၏ တန်ဖိုး မတူသည့် field များ (scope = အားလုံး တွင် Ward/အကွက် မတူသည်မှာ ပုံမှန်)
     mixed: BULK_VALUE_FIELDS.filter((k) => styles.some((x) => String(x[k]) !== String(first[k]))),
   };
@@ -194,6 +234,8 @@ export function buildBulkBody(b) {
     body.haloColor = Number(b.haloWidth) > 0 ? (b.haloColor || '#ffffff') : '';
     body.haloWidth = Number(b.haloWidth) || 0;
   }
+  // 🎨 ရွေးချယ်မှု အရောင် — ရှာဖွေရေးတွင် အကွက် ဘောင်ခတ်သည့် အရောင်
+  if (b.selectColorOn) body.selectColor = b.selectColor;
   return body;
 }
 
@@ -221,8 +263,24 @@ export default function QgisImportPanel({ onImported }) {
     labelColor: '#323232', labelColorOn: false,
     labelPx: 14, labelPxOn: false,
     haloColor: '#ffffff', haloWidth: 2, haloOn: false,
+    // 🎨 ရွေးချယ်မှု အရောင် — ရှာဖွေရေး ရလဒ်ကို ဘောင်ခတ်သည့် အရောင် (ပုံသေ အနီ)
+    selectColor: SELECT_COLOR_DEFAULT, selectColorOn: false,
   });
   const [bulkMsg, setBulkMsg] = useState(null);
+  const bulkMsgRef = useRef(null);
+  // ⚠️ အုပ်စု ချိန်ညှိမှု၏ အမှား/အောင်မြင်မှု ပေါ်လာလျှင် မြင်ရသည့် နေရာသို့ ဆွဲချ
+  // (ဖောင်သည် ရှည်သဖြင့် ခလုတ် နှိပ်ပြီး ရလဒ်ကို လွတ်မသွားစေရ — 2026-10-06 တိုင်ချက်)
+  useEffect(() => {
+    // ⚠️ `scrollIntoView` မရသော ပတ်ဝန်းကျင် (jsdom — test) တွင် ချော်၍ မကျစေရ (optional call)
+    if (bulkMsg) bulkMsgRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [bulkMsg]);
+  const [editMsg, setEditMsg] = useState(null); // ✏️ layer တစ်ခုချင်း သိမ်းမှု အမှား (ဖောင် အတွင်းမှာတင် ပြရန်)
+  // 🎨 အရောင် ရွေးချယ်မှု — အသစ် တင်လျှင် APP မှာ ချိန်ထားသည့် အရောင် ဆက်သုံး ('app' · ပုံသေ)
+  // (သို့) QGIS export ထဲက အရောင် အတိုင်း ပြောင်း ('qgis') — အကြိုပြ ကဒ်တွင် ရွေးသည်
+  const [styleFrom, setStyleFrom] = useState('app');
+  // 🔍 zoom ရွေးချယ်မှု — အသစ် တင်လျှင် APP မှာ ချိန်ထားသည့် zoom ဆက်သုံး ('app' · ပုံသေ)
+  // (သို့) QGIS export zoom အတိုင်း ပြောင်း ('qgis') — အကြိုပြ ကဒ်တွင် ရွေးသည် (styleFrom နှင့် အလားတူ)
+  const [zoomFrom, setZoomFrom] = useState('app');
 
   const load = async () => {
     try {
@@ -251,7 +309,87 @@ export default function QgisImportPanel({ onImported }) {
     // parts = [[field, File, filename?]] — filename သည် folder upload ၏ နှိုင်းရ path (layers/…js)
     for (const [k, v, fname] of parts) form.append(k, v, fname);
     if (dry) form.append('dry', '1');
+    // 🎨 အရောင် ရွေးချယ်မှု — preview နှင့် အမှန် တင်ခြင်း နှစ်ခုလုံးတွင် ပို့ (server က preview
+    // အတွင်း **တကယ် သိမ်းမည့် style** ပြနေဖို့လိုသည် — styleFrom='app' ဖြစ်လျှင် ယခင် style)
+    form.append('styleFrom', styleFrom);
+    form.append('zoomFrom', zoomFrom); // 🔍 zoom ရွေးချယ်မှု — styleFrom နှင့် အလားတူ (2026-10-07)
     return api.uploadProgress('/api/plots/import', form, onProgress, dry ? { skipGuard: true } : {});
+  };
+
+  // ---------------- 📡 ပြန်စနိုင်သည့် တင်ပို့မှု (resumable) ----------------
+  //  · session — ဆာဗာပေါ်တွင် အပိုင်းလိုက် သိမ်းထားသည့် တင်ပို့မှု တစ်ခု ({ id, manifest })
+  //  · resume — အင်တာနက် ပြတ်ကျ၍ ရပ်လိုက်ရသည့် အခြေအနေ (UI တွင် "ပြန်စမည်" ပြ)
+  const [session, setSession] = useState(null);
+  const [resume, setResume] = useState(null);
+  // ဆာဗာ အဟောင်း (session API မရှိ) ဖြစ်လျှင် မူလ multipart လမ်းသို့ တစ်ခါတည်း ပြောင်း
+  const [legacyUpload, setLegacyUpload] = useState(false);
+  const pendingRef = useRef(null); // နောက်ဆုံး ရွေးထားသည့် ဖိုင် အစိတ်အပိုင်းများ (resume/apply အတွက်)
+
+  /** session ရွေး — localStorage မှတ်ထားသည့် session ကို ဆက်ရှိသေး (hash တူ) လျှင် ပြန်သုံး */
+  const ensureSession = async (parts) => {
+    const manifest = buildManifest(parts);
+    const stored = recallSession(manifest);
+    if (stored) {
+      const alive = await fetchSession(stored.id).catch(() => null);
+      if (alive && alive.hash === manifest.hash) return { manifest, sess: alive };
+      forgetSession();
+    }
+    const fresh = await openImportSession(manifest);
+    rememberSession({ id: fresh.id, kind: manifest.kind, name: manifest.name, hash: manifest.hash });
+    return { manifest, sess: fresh };
+  };
+
+  /**
+   * ဖိုင်များ တင် — **ကျန်သည့် အပိုင်းများသာ** (တင်ပြီးသားများကို ကျော်)။
+   * ⚠️ အမှား ပစ်မည် မဟုတ် — မအောင်မြင်လျှင် `resume` state ကို ဖြည့်၍ UI မှ ပြန်စနိုင်ရန်။
+   */
+  const uploadParts = async (parts, { manifest: m, sess } = {}) => {
+    if (legacyUpload) {
+      const res = await post(parts, true, ({ loaded, total, pct }) => {
+        setProg({ phase: pct >= 100 ? 'parse' : 'upload', pct, loaded, total, n: parts.length });
+      });
+      return { ok: true, result: res, legacy: true };
+    }
+    let ctx = m && sess ? { manifest: m, sess } : await ensureSession(parts);
+    setSession({ id: ctx.sess.id, manifest: ctx.manifest });
+    const onProgress = ({ pct, loaded, total, part, parts: n }) => setProg({
+      phase: pct >= 100 ? 'parse' : 'upload', pct, loaded, total, n: part, totalParts: n,
+    });
+    const onAttempt = ({ attempt, attempts, itemIndex }) => setProg((cur) => ({
+      ...(cur || {}), phase: 'retry', attempt, attempts, itemIndex,
+    }));
+
+    let out = await pushParts({
+      sessionId: ctx.sess.id,
+      manifest: ctx.manifest,
+      received: ctx.sess.received || [],
+      onProgress,
+      onAttempt,
+    });
+    // session သက်တမ်းကုန်သွားလျှင် (410) — အပိုင်း အသစ်များဖြင့် အစမှ ပြန်စ (တစ်ခါသာ ကြိုးစား)
+    if (!out.ok && out.expired) {
+      forgetSession();
+      setSession(null);
+      try {
+        ctx = await ensureSession(parts);
+        setSession({ id: ctx.sess.id, manifest: ctx.manifest });
+        out = await pushParts({ sessionId: ctx.sess.id, manifest: ctx.manifest, received: [], onProgress, onAttempt });
+      } catch (e) {
+        setMsg({ kind: 'err', text: e.message });
+        return { ok: false };
+      }
+    }
+    if (!out.ok) {
+      // 🛑 အင်တာနက် ပြတ် — session နှင့် တင်ပြီးသား အပိုင်းများ ဆာဗာပေါ်တွင် ကျန်နေသည်
+      setResume({
+        message: out.message || t('ဆက်သွယ်မှု ပြတ်သွားသည် — တင်ပြီးသားများ ဆာဗာပေါ်တွင် သိမ်းထားသည်'),
+        received: out.received?.length || 0,
+        parts: ctx.manifest.items.length,
+      });
+      return { ok: false, error: out.error, message: out.message };
+    }
+    setResume(null);
+    return { ok: true, sessionId: ctx.sess.id, manifest: ctx.manifest };
   };
 
   /** ဖိုင် ရွေးပြီးတိုင်း — အရင် preview (DB မထိ) · 📤 တင်နေစဉ် % ပြ */
@@ -260,12 +398,34 @@ export default function QgisImportPanel({ onImported }) {
     setMsg(null);
     setPreview(null);
     setPending(null);
-    setProg({ phase: 'upload', pct: 0, loaded: 0, total: 0, n: parts.length });
+    setResume(null);
+    pendingRef.current = parts;
+    setProg({ phase: 'upload', pct: 0, loaded: 0, total: 0, n: parts.length, totalParts: 0 });
     try {
-      const res = await post(parts, true, ({ loaded, total, pct }) => {
-        // 100% = bytes အားလုံး ရောက် — server က ဖတ်၍ preview ပြန်နေသေး (လုပ်ဆောင်ချက် အဆုံးမရောက်)
-        setProg({ phase: pct >= 100 ? 'parse' : 'upload', pct, loaded, total, n: parts.length });
-      });
+      let res;
+      try {
+        const up = await uploadParts(parts);
+        if (!up.ok) {
+          // ပြတ်သွားသည် — အမှား အကွက် မပြတော့ (resume အကွက်က ပို၍ ရှင်းသည် · နှစ်လိုင်း မထပ်စေရ)
+          if (!up.message) setMsg({ kind: 'err', text: t('ဆက်သွယ်မှု ပြတ်သွားသည် — ပြန်စနိုင်သည်') });
+          return;
+        }
+        if (up.legacy) { res = up.result; } else {
+          setProg((cur) => ({ ...(cur || {}), phase: 'parse', pct: 100 }));
+          res = await commitImportSession(up.sessionId, { dry: true, styleFrom, zoomFrom });
+        }
+      } catch (e) {
+        // ဆာဗာ အဟောင်း (session API မရှိ) → မူလ လမ်းသို့ ဆင်း (အသုံးပြုသူ အနှောင့်အယှက် မဖြစ်စေရ)
+        if (e?.status === 404 && !legacyUpload) {
+          setLegacyUpload(true);
+          const retry = await post(parts, true, ({ loaded, total, pct }) => {
+            setProg({ phase: pct >= 100 ? 'parse' : 'upload', pct, loaded, total, n: parts.length });
+          });
+          res = retry;
+        } else {
+          throw e;
+        }
+      }
       setPreview(res);
       setPending(parts);
     } catch (e) {
@@ -274,6 +434,27 @@ export default function QgisImportPanel({ onImported }) {
       setBusy(false);
       setProg(null);
     }
+  };
+
+  /** 🔁 ပြန်စမည် — ကျန်သည့် အပိုင်းများသာ တင် (ဖိုင် ပြန်ရွေးစရာ မလို) */
+  const resumeUpload = async () => {
+    const parts = pendingRef.current;
+    if (!parts || busy) return;
+    setResume(null);
+    await run(parts);
+  };
+
+  /** 🗑 အစမှ ပြန်စမည် — session ကို ပယ်၍ ဖိုင်များကို အစမှ တင် */
+  const restartUpload = async (e) => {
+    e?.stopPropagation?.();
+    const parts = pendingRef.current;
+    if (!parts || busy) return;
+    const id = session?.id;
+    forgetSession();
+    setSession(null);
+    await cancelImportSession(id);
+    setResume(null);
+    await run(parts);
   };
 
   const pickZip = (e) => {
@@ -288,8 +469,17 @@ export default function QgisImportPanel({ onImported }) {
     setDragging(false);
     if (busy) return;
     let all = [];
-    try { all = await partsFromDrop(e.dataTransfer?.items); } catch { all = []; }
-    if (!all.length) return;
+    let readFail = false;
+    try { all = await partsFromDrop(e.dataTransfer?.items); } catch { readFail = true; all = []; }
+    // ⚠️ မူလ bug — ဤနေရာတွင် **တိတ်ဆိတ်စွာ ရပ်**ခဲ့သည်။ browser တချို့ (သို့) ဖိုဒါ ဖတ်ခွင့်
+    // မရသည့် အခြေအနေတွင် လူက ဖိုဒါ ဆွဲထည့်လိုက်သော်လည်း ဘာမှ မဖြစ်ဘဲ ကျန်ရစ်သဖြင့်
+    // "ဖိုဒါ တင်တာ မရဘူး" ဟု ထင်ရသည် → ရှင်းသည့် သတိပေးချက် ပြရမည်။
+    if (!all.length) {
+      setMsg({ kind: 'err', text: t(readFail
+        ? 'ဆွဲထည့်လိုက်သည့် ဖိုဒါ/ဖိုင်ကို ဖတ်၍ မရပါ — 📂 ဖိုဒါ ရွေးရန် ခလုတ်ကို သုံးပါ (သို့) zip လုပ်၍ တင်ပါ'
+        : 'ဖိုင် မတွေ့ပါ — QGIS export ဖိုဒါ (သို့) zip ဖိုင်ကို ဆွဲထည့်ပါ') });
+      return;
+    }
     if (all.length === 1 && /\.zip$/i.test(all[0][2])) return run([['file', all[0][1]]]);
     const use = filterParts(all);
     if (!use.length) {
@@ -323,18 +513,79 @@ export default function QgisImportPanel({ onImported }) {
     run(use);
   };
 
+  /**
+   * 📂 "QGIS export ဖိုဒါ ရွေးရန်" — Chromium (Chrome/Edge) တွင် **File System Access API** ကို ဦးစားပေး၊
+   * ၎င်းသည် OS ဖိုဒါ ရွေးချယ်မှုသာ ဖြစ်သဖြင့် browser ၏ **"Upload N files to this site?"
+   * (form upload) ခွင့်ပြုချက် မမေးပါ**။
+   * API မရသော browser (Safari/Firefox) သို့မဟုတ် API က ကျလျှင် (sandbox iframe · ခွင့်ပြု
+   * ချက် ငြင်း) အောက်က hidden `webkitdirectory` input သို့ ကျ — ထိုအခါမှ browser ကိုယ်တိုင်
+   * မေးနိုင် (ဖျောက်၍ မရ — browser security)။
+   */
+  const pickDirectory = async () => {
+    if (busy) return;
+    const picker = typeof window !== 'undefined' ? window.showDirectoryPicker : null;
+    if (typeof picker === 'function') {
+      let handle = null;
+      try {
+        handle = await picker.call(window, { id: 'qgis-export', mode: 'read' });
+      } catch (err) {
+        // လူက ပယ်လိုက်လျှင် (AbortError) — တိတ်ဆိတ်စွာ ရပ် (input ဖွင့်လျှင် ရုတ်တရက်
+        // dialog ပေါ်လာ၍ ရှုပ်မည်)။ ကျန်အမှား (SecurityError စသည်) → input သို့ ကျ
+        if (err && err.name === 'AbortError') return;
+        dirRef.current?.click();
+        return;
+      }
+      let all = [];
+      try { all = await filesFromDirectoryHandle(handle); } catch {
+        // ဖိုဒါ ဖတ်ခွင့် ရ/မရ (browser က ငြင်း · ဖိုင်ကို ဖျက်လိုက်) — "layers/styles မတွေ့ပါ" ဟု
+        // မှားယွင်းစွာ မပြစေရ (ဖိုင်များ ရှိသေးသော်လည်း ဖတ်မရ) — အကြောင်းရင်း အတိအကျ ပြသည်။
+        setMsg({ kind: 'err', text: t('ဖိုဒါ ဖတ်၍ မရပါ — ထပ်စမ်းကြည့်ပါ (သို့) ဖိုဒါကို zip လုပ်၍ တင်ပါ') });
+        return;
+      }
+      const use = filterParts(all);
+      if (!use.length) {
+        setMsg({ kind: 'err', text: t('QGIS export ဖိုဒါကို ရွေးပါ — layers/styles ဖိုင် မတွေ့ပါ') });
+        return;
+      }
+      await run(use);
+      return;
+    }
+    dirRef.current?.click();
+  };
+
   const apply = async () => {
     if (!pending) return;
     setBusy(true);
     setMsg(null);
-    setProg({ phase: 'upload', pct: 0, loaded: 0, total: 0, n: pending.length });
+    setResume(null);
+    setProg({ phase: 'upload', pct: 0, loaded: 0, total: 0, n: pending.length, totalParts: 0 });
     try {
-      const res = await post(pending, false, ({ loaded, total, pct }) => {
-        setProg({ phase: pct >= 100 ? 'save' : 'upload', pct, loaded, total, n: pending.length });
-      });
+      // 📡 session လမ်း — တင်ပြီးသား အပိုင်းများကို ဆာဗာမှ စု၍ သွင်းသည် (**ဖိုင် ပြန်မတင်**)
+      // မူလက payload ကို အကြိုပြ/သွင်း နှစ်ကြိမ် တင်ရသဖြင့် ဒုတိယအကြိမ်တွင်လည်း အင်တာနက်
+      // ပြတ်လျှင် အလုပ်ဆုံးရှုံးသည် — ထို အခြေအနေကို ဤလမ်းက မဖြစ်စေရ။
+      let res = null;
+      if (!legacyUpload && session?.id) {
+        setProg((cur) => ({ ...(cur || {}), phase: 'save', pct: 100 }));
+        try {
+          res = await commitImportSession(session.id, { dry: false, styleFrom, zoomFrom });
+          forgetSession();
+          setSession(null);
+        } catch (e) {
+          // ⚠️ session သက်တမ်းကုန်/မရှိတော့ (404/410) — အပိုင်းများ ပြန်တင်၍ ထပ်စမ်း (ဒုတိယ အလွှာ)
+          if (e?.status !== 404 && e?.status !== 410) throw e;
+          setSession(null);
+          forgetSession();
+        }
+      }
+      if (!res) {
+        res = await post(pending, false, ({ loaded, total, pct }) => {
+          setProg({ phase: pct >= 100 ? 'save' : 'upload', pct, loaded, total, n: pending.length });
+        });
+      }
       setMsg({ kind: 'ok', text: `${t('တင်သွင်းပြီး')} — ${t('အရေအတွက်')} ${res.plots} · layer ${res.sets.length}` });
       setPreview(null);
       setPending(null);
+      pendingRef.current = null;
       await load();
       if (onImported) onImported(res);
     } catch (e) {
@@ -472,17 +723,20 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
     return { ...e, labelFields: [...new Set(next)].sort((a, b) => order.indexOf(a) - order.indexOf(b)) };
   });
 
-  const openEdit = (s) => setEdit({
-    id: s.id,
-    label: s.label,
-    fields: Array.isArray(s.fields) ? s.fields : [],
-    labelFields: Array.isArray(s.labelFields) && s.labelFields.length
-      ? s.labelFields
-      : (s.labelField ? [s.labelField] : []),
-    ...styleOfSet(s),
-    minZoom: s.minZoom ?? '',
-    maxZoom: s.maxZoom ?? '',
-  });
+  const openEdit = (s) => {
+    setEditMsg(null); // ဖောင် အသစ် ဖွင့်တိုင်း ယခင် အမှား မလာစေရ
+    setEdit({
+      id: s.id,
+      label: s.label,
+      fields: Array.isArray(s.fields) ? s.fields : [],
+      labelFields: Array.isArray(s.labelFields) && s.labelFields.length
+        ? s.labelFields
+        : (s.labelField ? [s.labelField] : []),
+      ...styleOfSet(s),
+      minZoom: s.minZoom ?? '',
+      maxZoom: s.maxZoom ?? '',
+    });
+  };
   const saveEdit = async () => {
     if (!edit) return;
     setBusy(true);
@@ -500,6 +754,8 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
         // halo — အရောင် ဗလာ (သို့) အထူ 0 → server က ဖျက်မည် (နားလိုက် မပြ)
         haloColor: edit.haloWidth > 0 ? (edit.haloColor || '#ffffff') : '',
         haloWidth: Number(edit.haloWidth) || 0,
+        // 🎨 ရွေးချယ်မှု အရောင် — ရှာရင် အကွက် ဘောင်ခတ်သည့် အရောင် (MapSearchBox က သုံး)
+        selectColor: edit.selectColor,
         // ကော်လံ အလုံး ဖြုတ်ထားလျှင် null (= import ချိန် ကော်လံ တစ်ခုတည်း ပြန်ပြ)
         labelFields: edit.labelFields.length ? edit.labelFields : null,
         minZoom: edit.minZoom === '' ? null : Number(edit.minZoom),
@@ -511,6 +767,9 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
       setMsg({ kind: 'ok', text: t('ချိန်ညှိပြီး — မြေပုံ ဖွင့်ထားသူများ ၁ မိနစ်အတွင်း ပြောင်းသည်') });
       if (onImported) onImported(null);
     } catch (e) {
+      // ⚠️ အမှားကို **ဖောင် အတွင်းမှာတင်** ပြသည် (မူလက စာမျက်နှာ ထိပ်က ကတ်တွင် သာ
+      // ပေါ်သဖြင့် အောက်ဘက် ဖောင်မှ မမြင်ရ — 2026-10-06 တိုင်ချက်)
+      setEditMsg({ kind: 'err', text: e.message });
       setMsg({ kind: 'err', text: e.message });
     } finally {
       setBusy(false);
@@ -685,6 +944,12 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
               {t('နံပါတ် အနားလိုက် အထူ (0 = ပိတ်)')}
               <input type="number" className="input" min="0" max="8" step="0.5" value={edit.haloWidth} onChange={(e) => setEdit({ ...edit, haloWidth: e.target.value })} />
             </label>
+            {/* 🎨 ရွေးချယ်မှု အရောင် — QGIS တင်သွင်းသည့် ဤနေရာမှ ချိန်သည် (QGIS export ထဲ
+                selection color မပါသဖြင့် app ဘက်မှ ချိန်ရသည်) · ရှာဖွေရေးတွင် အကွက် ဘောင်ခတ်ရန် */}
+            <label className="text-sm">
+              {t('ရွေးချယ်မှု အရောင် (ရှာရင် ဘောင်ခတ်သည့်အရောင်)')}
+              <input type="color" className="input" value={/^#[0-9a-f]{6}$/i.test(edit.selectColor) ? edit.selectColor : SELECT_COLOR_DEFAULT} onChange={(e) => setEdit({ ...edit, selectColor: e.target.value })} style={{ width: '100%', height: 36, padding: 2 }} />
+            </label>
             <label className="text-sm">
               {t('Zoom အနိမ့်ဆုံး (ဗလာ = အကန့်အသတ်မရှိ)')}
               <input type="number" className="input" min="0" max="22" value={edit.minZoom} onChange={(e) => setEdit({ ...edit, minZoom: e.target.value })} placeholder="—" />
@@ -694,6 +959,21 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
               <input type="number" className="input" min="0" max="22" value={edit.maxZoom} onChange={(e) => setEdit({ ...edit, maxZoom: e.target.value })} placeholder="—" />
             </label>
           </div>
+          {editMsg && (
+            <div
+              role="alert"
+              style={{
+                marginTop: 12, padding: '10px 12px', borderRadius: 8, fontSize: 13.5, lineHeight: 1.7,
+                fontWeight: 600,
+                border: '1px solid var(--danger, #dc2626)',
+                background: 'rgba(220, 38, 38, 0.08)',
+                color: 'var(--danger, #dc2626)',
+              }}
+            >
+              <span aria-hidden="true">⚠️ </span>
+              {editMsg.text}
+            </div>
+          )}
           <div className="row" style={{ gap: 8, marginTop: 12 }}>
             <button type="button" className="btn btn-primary" disabled={busy} onClick={saveEdit}>{t('သိမ်းမည်')}</button>
             <button type="button" className="btn btn-outline" disabled={busy} onClick={() => setEdit(null)}>{t('မလုပ်တော့ပါ')}</button>
@@ -707,41 +987,50 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
       <div className="card card-pad">
         <div className="card-title">{t('QGIS မြေပုံ တင်သွင်းရန်')}</div>
         <p className="text-sm muted" style={{ marginTop: 4 }}>
-          {t('QGIS တွင် Export → Export to web map (qgis2web) ဖြင့် ထုတ်ပြီး၊ ထို ဖိုဒါကို zip လုပ်၍ (သို့) ဖိုဒါကို တိုက်ရိုက် ရွေး၍ တင်ပါ — QGIS ၏ အရောင်၊ နံပါတ်၊ zoom အတိုင်း မြေပုံပေါ် ချက်ချင်း ပေါ်လာမည်')}
+          {t('QGIS တွင် Export → Export to web map (qgis2web) ဖြင့် ထုတ်ပြီး၊ zip ဖိုင် (သို့) export ဖိုဒါကို အောက်က နေရာထဲ ဆွဲထည့်ပါ — zip ဖိုင်ဖြင့် ဆွဲထည့်ခြင်းက အတိုဆုံး လမ်း ဖြစ်သည်')}
         </p>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
           <input ref={zipRef} type="file" accept=".zip" style={{ display: 'none' }} onChange={pickZip} />
           <input ref={dirRef} type="file" webkitdirectory="" directory="" multiple style={{ display: 'none' }} onChange={pickDir} />
-          {/* 🖱 Modern drop zone — ဖိုဒါ/ဖိုင် ဒီမှာ ဆွဲထည့်လျှင် OS dialog/browser "Upload N files?"
-              ခွင့်ပြုချက် **မပေါ်ပါ** (webkitdirectory picker ကသာ မေးသည်)။ နှိပ်လျှင် zip ရွေးမည်။ */}
+          {/* 🖱 **အဓိက လမ်း** — zip / drag & drop။ ဖိုဒါ/zip ကို ဒီမှာ ဆွဲထည့်လျှင် OS dialog နှင့်
+              browser "Upload N files?" ခွင့်ပြုချက် **မပေါ်ပါ** (webkitdirectory picker ကသာ မေးသည်)။
+              နေရာတစ်ခုလုံး နှိပ်လျှင်လည်း zip ရွေးသည့် dialog ဖွင့်သည် (keyboard အတွက် အောက်က
+              ခလုတ်များ ရှိသည်)။ */}
           <div
             className={`qgis-dropzone${dragging ? ' dragging' : ''}`}
-            role="button"
-            tabIndex={0}
-            aria-label={t('QGIS export ဖိုဒါ/zip ကို ဒီမှာ ဆွဲထည့်ပါ — နှိပ်လျှင် zip ရွေးမည်')}
+            role="group"
+            aria-label={t('QGIS export ဖိုဒါ/zip ဆွဲထည့်ရန် နေရာ')}
             onClick={() => zipRef.current?.click()}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); zipRef.current?.click(); } }}
             onDragEnter={(e) => e.preventDefault()}
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
             onDrop={handleDrop}
           >
-            <span className="qgis-dropzone-icon" aria-hidden="true">🗂️</span>
-            <span className="qgis-dropzone-main">{t('QGIS export ဖိုဒါကို ဒီမှာ ဆွဲထည့်ပါ')}</span>
-            <span className="qgis-dropzone-sub">{t('ဖိုဒါ (သို့) zip — ဆွဲထည့်လျှင် ခွင့်ပြုချက် မေးမည် မဟုတ်ပါ · နှိပ်လျှင် zip ရွေး')}</span>
-          </div>
-          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => zipRef.current?.click()}>
-              📦 {t('zip ဖိုင် တင်ရန်')}
-            </button>
+            <span className="qgis-dropzone-icon" aria-hidden="true">📦</span>
+            <span className="qgis-dropzone-main">{t('zip ဖိုင် (သို့) QGIS export ဖိုဒါကို ဒီမှာ ဆွဲထည့်ပါ')}</span>
+            <span className="qgis-dropzone-sub">{t('ဆွဲထည့်လျှင် ခွင့်ပြုချက် မေးမည် မဟုတ်ပါ · zip ဖိုင် ဖြစ်လျှင် အမြန်ဆုံး')}</span>
             <button
               type="button"
-              className="btn btn-outline"
+              className="btn btn-primary btn-lg qgis-dropzone-pick"
               disabled={busy}
-              title={t('Chrome သည် ဖိုဒါ ရွေးပြီးပါက အတည်ပြုချက် မေးနိုင်သည် — ဆွဲထည့်ခြင်း သုံးလျှင် မမေးပါ')}
-              onClick={() => dirRef.current?.click()}
+              onClick={(e) => { e.stopPropagation(); zipRef.current?.click(); }}
             >
-              📂 {t('QGIS export ဖိုဒါ ရွေးရန်')}
+              📦 {t('zip ဖိုင် တင်ရန်')}
+            </button>
+          </div>
+          {/* 📂 ဖိုဒါ တိုက်ရိုက် ရွေးခြင်း — **အရန် လမ်း** ဖြစ်သဖြင့် သေးငယ်သော စာသား ခလုတ် အဖြစ်
+              ထားသည် (မူလက btn-outline အကြီးအဖြစ် zip ခလုတ်နှင့် တန်းတူ ပေါ်သဖြင့် မည်သည့်
+              လမ်းက အဓိက ဖြစ်သည်ကို ခွဲခြားမရ — 2026-10-07 တောင်းဆိုချက်) */}
+          <div className="qgis-folder-line">
+            <span className="muted text-xs">{t('zip မလုပ်လိုလျှင် —')}</span>
+            <button
+              type="button"
+              className="qgis-folder-mini"
+              disabled={busy}
+              title={t('Chrome/Edge တွင် "Upload N files?" ခွင့်ပြုချက် မမေးတော့ပါ · အခြား browser ဆိုလျှင် ဖိုဒါကို ဆွဲထည့်ခြင်းဖြင့် ရှောင်နိုင်သည်')}
+              onClick={pickDirectory}
+            >
+              📂 {t('ဖိုဒါ ရွေးရန်')}
             </button>
             {busy && !prog && <span className="muted text-sm">{t('လုပ်ဆောင်နေသည်')}</span>}
           </div>
@@ -749,17 +1038,75 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
             <UploadProgress
               pct={prog.pct}
               label={
-                prog.phase === 'upload' ? t('QGIS ဖိုင်များ တင်နေသည်…')
-                  : prog.phase === 'parse' ? t('ဆာဗာမှ layer များ ဖတ်နေသည်…')
-                    : t('ဒေတာဘေ့စ် သိမ်းနေသည်…')
+                // 📡 ပြတ်ကျပြီး အလိုအလျောက် ပြန်စမ်းနေသည် — user က အခြေအနေ သိရန်
+                prog.phase === 'retry' ? `${t('ဆက်သွယ်မှု ပြတ်ခဲ့သည် — ထပ်စမ်းနေသည်')} (${prog.attempt}/${prog.attempts})`
+                  : prog.phase === 'upload' ? t('QGIS ဖိုင်များ တင်နေသည်…')
+                    : prog.phase === 'parse' ? t('ဆာဗာမှ layer များ ဖတ်နေသည်…')
+                      : t('ဒေတာဘေ့စ် သိမ်းနေသည်…')
               }
-              sub={`${t('ဖိုင်')} ${prog.n}${prog.total ? ` · ${fmtMB(prog.loaded)} / ${fmtMB(prog.total)}` : ''}`}
+              sub={prog.totalParts
+                ? `${t('အပိုင်း')} ${prog.n || 1}/${prog.totalParts}${prog.total ? ` · ${fmtMB(prog.loaded)} / ${fmtMB(prog.total)}` : ''}`
+                : `${t('ဖိုင်')} ${prog.n}${prog.total ? ` · ${fmtMB(prog.loaded)} / ${fmtMB(prog.total)}` : ''}`}
             />
           )}
         </div>
+        {/* 🛑 အင်တာနက် ပြတ်ကျသွားလျှင် — တင်ပြီးသား အပိုင်းများကို ဆာဗာပေါ်တွင် သိမ်းထားသည်။
+            ဖိုင်ကို ပြန်ရွေးစရာ မလိုဘဲ **ကျန်သည့် အပိုင်းများသာ** ဆက်တင်နိုင်သည်
+            (2026-10-07 တောင်းဆိုချက် — "အင်တာနက် ပြတ်ကျသွားလျှင် တင်သွင်းမှုကို ပြန်စနိုင်ရမည်") */}
+        {resume && (
+          <div
+            role="alert"
+            style={{
+              marginTop: 12, padding: '11px 13px', borderRadius: 8, fontSize: 13.5, lineHeight: 1.75,
+              border: '1px solid var(--warning, #d97706)',
+              background: 'rgba(217, 119, 6, 0.10)',
+            }}
+          >
+            <div style={{ fontWeight: 700 }}>
+              <span aria-hidden="true">📡 </span>
+              {t('အင်တာနက် ပြတ်ကျသွားသည် — တင်ပြီးသားများ ဆာဗာပေါ်တွင် သိမ်းထားသည်')}
+            </div>
+            <div className="text-sm" style={{ marginTop: 2 }}>
+              {/* ⚠️ တစ်ကြောင်းတည်း (text node တစ်ခု) အဖြစ် ပြသည် — စာသား ခွဲထွက်နေလျှင်
+                  test/getByText ဖြင့် ရှာရ ခက်ပြီး ဖတ်ရလည်း ရှုပ်သည် */}
+              {`${t('အပိုင်း')} ${resume.received}/${resume.parts} ${t('တင်ပြီး')} — ${t('ဖိုင်ကို ပြန်ရွေးစရာ မလိုပါ')}${resume.message ? ` · ${resume.message}` : ''}`}
+            </div>
+            <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={resumeUpload}>
+                🔁 {t('ပြန်စမည် (ကျန်သည့် အပိုင်းများသာ)')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={busy}
+                title={t('တင်ပြီးသား အပိုင်းများကို ဖျက်၍ ဖိုင်ကို အစမှ တင်မည်')}
+                onClick={restartUpload}
+              >
+                🗑 {t('အစမှ ပြန်စမည်')}
+              </button>
+              {/* ⏳ ဆာဗာသည် session ကို ၃၀ မိနစ် သိမ်းထားသည် — အချိန် ကုန်လျှင် အလိုအလျောက် ဖျက်သည် */}
+              <span className="muted text-xs">
+                {t('⏳ session ကို ၃၀ မိနစ် အထိ သိမ်းထားသည် — အချိန်ကုန်လျှင် အစမှ ပြန်ရမည်')}
+              </span>
+            </div>
+          </div>
+        )}
+        {/* ⚠️/✅ တင်သွင်းမှု ရလဒ် — အုပ်စု (bulkMsg) · layer ချင်း (editMsg) တို့နှင့် **တူညီသော**
+            ထင်ရှားသည့် အကွက်။ မူလက `text-sm` အရောင် စာသားလေးသာ ဖြစ်သဖြင့် အမှား ဖြစ်နေသည်ကို
+            လွတ်သွားနိုင်သည် ("ဆိုပြနေတယ် · မမြင်ရဘူး" — 2026-10-06 အသုံးပြုသူ တိုင်ချက်) */}
         {msg && (
-          <div className="text-sm" role={msg.kind === 'ok' ? 'status' : 'alert'} style={{ marginTop: 10, color: msg.kind === 'ok' ? 'var(--brand-600)' : 'var(--danger, #dc2626)' }}>
-            {msg.kind === 'ok' ? '✅ ' : '⚠️ '}{msg.text}
+          <div
+            role={msg.kind === 'ok' ? 'status' : 'alert'}
+            style={{
+              marginTop: 12, padding: '10px 12px', borderRadius: 8, fontSize: 13.5, lineHeight: 1.7,
+              fontWeight: 600,
+              border: `1px solid ${msg.kind === 'ok' ? 'var(--brand-600, #16a34a)' : 'var(--danger, #dc2626)'}`,
+              background: msg.kind === 'ok' ? 'rgba(22, 163, 74, 0.10)' : 'rgba(220, 38, 38, 0.08)',
+              color: msg.kind === 'ok' ? 'var(--brand-700, #15803d)' : 'var(--danger, #dc2626)',
+            }}
+          >
+            <span aria-hidden="true">{msg.kind === 'ok' ? '✅ ' : '⚠️ '}</span>
+            {msg.text}
           </div>
         )}
       </div>
@@ -770,6 +1117,74 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
           <p className="text-sm muted" style={{ marginTop: 4 }}>
             export: <b>{preview.export || '—'}</b> · layer {preview.sets.length} · {t('အရေအတွက်')} {preview.plots}
           </p>
+          {/* 🎨 အရောင် ရွေးချယ်မှု — အသစ် တင်လျှင် APP မှာ ချိန်ထားသည့် အရောင် ဆက်သုံးမည် (သို့)
+              QGIS export ထဲက အရောင် အတိုင်း ပြောင်းမည် (2026-10-06 တောင်းဆိုချက် —
+              "QGIS က အနီ ဆွဲထားတယ် · APP မှာ အပြာ ဆို အပြာအတိုင်း ဆက်ထားချင်တယ်") */}
+          <div style={{ marginTop: 12 }} role="radiogroup" aria-label={t('အရောင် ရွေးချယ်မှု')}>
+            <div className="text-sm bold">🎨 {t('အရောင် ရွေးချယ်မှု — အသစ် တင်လျှင်')}</div>
+            <div
+              className="row"
+              style={{
+                gap: 0, marginTop: 8, display: 'inline-flex', padding: 4, borderRadius: 10,
+                background: 'rgba(127,127,127,0.12)', border: '1px solid var(--border, rgba(127,127,127,0.3))',
+              }}
+            >
+              {[
+                { v: 'app', icon: '🎨', label: t('APP ချိန်ထားသည့် အရောင် ဆက်သုံးမည်') },
+                { v: 'qgis', icon: '🗺️', label: t('QGIS အရောင် အသုံးပြုမည်') },
+              ].map((o) => (
+                <button
+                  key={o.v}
+                  type="button"
+                  role="radio"
+                  aria-checked={styleFrom === o.v}
+                  className={`btn ${styleFrom === o.v ? 'btn-primary' : 'btn-outline'}`}
+                  style={{ borderRadius: 7, fontSize: 13 }}
+                  onClick={() => setStyleFrom(o.v)}
+                >
+                  {o.icon} {o.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs muted" style={{ marginTop: 6 }}>
+              {styleFrom === 'app'
+                ? t('APP မှာ ချိန်ပြီးသည့် အရောင်/ပုံစံ မပျက်စေရ · layer အသစ်များက QGIS အရောင် အတိုင်း ပါလာမည်')
+                : t('QGIS export ထဲက အရောင်/ပုံစံ အတိုင်း ပြောင်းမည် · APP ချိန်ထားသည့် အရောင် အစားထိုးမည်')}
+            </p>
+          </div>
+          {/* 🎨 zoom ရွေးချယ်မှု — styleFrom ၏ အစိတ်အပိုင်း — App (အားလုံး) ၏ zoom ဆက်သုံးမည် */}
+          <div style={{ marginTop: 12 }} role="radiogroup" aria-label={t('Zoom ရွေးချယ်မှု')}>
+            <div className="text-sm bold">🔍 {t('Zoom ရွေးချယ်မှု — အသစ် တင်လျှင်')}</div>
+            <div
+              className="row"
+              style={{
+                gap: 0, marginTop: 8, display: 'inline-flex', padding: 4, borderRadius: 10,
+                background: 'rgba(127,127,127,0.12)', border: '1px solid var(--border, rgba(127,127,127,0.3))',
+              }}
+            >
+              {[
+                { v: 'app', icon: '🔍', label: t('APP ချိန်ထားသည့် Zoom ဆက်သုံးမည်') },
+                { v: 'qgis', icon: '🗺️', label: t('QGIS Zoom အသုံးပြုမည်') },
+              ].map((o) => (
+                <button
+                  key={o.v}
+                  type="button"
+                  role="radio"
+                  aria-checked={zoomFrom === o.v}
+                  className={`btn ${zoomFrom === o.v ? 'btn-primary' : 'btn-outline'}`}
+                  style={{ borderRadius: 7, fontSize: 13 }}
+                  onClick={() => setZoomFrom(o.v)}
+                >
+                  {o.icon} {o.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs muted" style={{ marginTop: 6 }}>
+              {zoomFrom === 'app'
+                ? t('Layer အားလုံးကို မြင်ရသည့် zoom ချိန်ထားချက် ဆက်သုံးမည် · layer အသစ်များက QGIS zoom အားလုံး ပါလာမည်')
+                : t('QGIS export ထဲက zoom အားလုံး အသုံးပြုမည် · APP ချိန်ထားသည့် zoom ပျက်မည်')}
+            </p>
+          </div>
           <div className="table-wrap" style={{ marginTop: 8 }}>
             <div className="table-scroll">
               <table className="data-table">
@@ -792,6 +1207,24 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
                       <td>
                         <span style={{ display: 'inline-block', width: 16, height: 16, borderRadius: 4, border: '1px solid var(--border)', verticalAlign: 'middle', marginRight: 6, ...patternSwatchCss({ fill: s.style?.fill || 'transparent', fillStyle: s.style?.fillStyle }) }} />
                         <span className="muted text-xs">{s.style?.fill || '—'}</span>
+                        {/* 🎨 styleFrom='app' — ဤ layer ၏ အရောင်ကို APP မှ ချိန်ထားသည့်အတိုင်း ဆက်သုံးမည် */}
+                        {s.styleKept && (
+                          <span
+                            className="text-xs"
+                            style={{ marginLeft: 6, padding: '1px 8px', borderRadius: 99, border: '1px solid var(--brand-600, #16a34a)', color: 'var(--brand-700, #15803d)', fontWeight: 600, verticalAlign: 'middle' }}
+                          >
+                            <span aria-hidden="true">🎨 </span>{t('APP အရောင်')}
+                          </span>
+                        )}
+                        {/* 🔍 zoomFrom='app' — ဤ layer ၏ zoom ကို APP မှ ချိန်ထားသည့်အတိုင်း ဆက်သုံးမည် */}
+                        {s.zoomKept && (
+                          <span
+                            className="text-xs"
+                            style={{ marginLeft: 6, padding: '1px 8px', borderRadius: 99, border: '1px solid var(--brand-600, #16a34a)', color: 'var(--brand-700, #15803d)', fontWeight: 600, verticalAlign: 'middle' }}
+                          >
+                            <span aria-hidden="true">🔍 </span>{t('APP Zoom')}
+                          </span>
+                        )}
                       </td>
                       <td className="text-xs muted">{zoomText(s)}</td>
                       <td className="text-xs muted">{s.labelField || '—'}{s.sampleLabel ? ` (${s.sampleLabel})` : ''}</td>
@@ -852,6 +1285,11 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
 
             {bulkField('fill', t('အကွက် အရောင် (fill)'), (
               <input type="color" className="input" value={/^#[0-9a-f]{6}$/i.test(bulk.fill) ? bulk.fill : '#22c55e'} onChange={(e) => setBulk({ ...bulk, fill: e.target.value })} style={{ width: '100%', height: 34, padding: 2 }} />
+            ))}
+
+            {/* 🎨 ရွေးချယ်မှု အရောင် — ရှာဖွေရေး ရလဒ်ကို ဤအရောင်ဖြင့် ဘောင်ခတ်သည် (MapSearchBox) */}
+            {bulkField('selectColor', t('ရွေးချယ်မှု အရောင် (ရှာရင် ဘောင်ခတ်သည့်အရောင်)'), (
+              <input type="color" className="input" value={/^#[0-9a-f]{6}$/i.test(bulk.selectColor) ? bulk.selectColor : SELECT_COLOR_DEFAULT} onChange={(e) => setBulk({ ...bulk, selectColor: e.target.value })} style={{ width: '100%', height: 34, padding: 2 }} />
             ))}
 
             <label className="text-sm">
@@ -916,15 +1354,30 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
               🟦 {t('ရပ်ကွက် — အပြာ (ဖျော့)')}
             </button>
           </div>
+          {/* ⚠️/✅ ရလဒ် — **ခလုတ် အပေါ်**တွင် ထင်ရှားသည့် အကွက်ဖြင့် ပြသည်။
+              မူလက ခလုတ် **အောက်** စာသားလေး ဖြစ်သဖြင့် အမှား ဖြစ်နေသည်ကို သတိမမူမိ
+              ("ဆိုပြနေတယ် · မမြင်ရဘူး" — 2026-10-06 အသုံးပြုသူ တိုင်ချက်) */}
+          {bulkMsg && (
+            <div
+              ref={bulkMsgRef}
+              role={bulkMsg.kind === 'err' ? 'alert' : 'status'}
+              style={{
+                marginTop: 12, padding: '10px 12px', borderRadius: 8, fontSize: 13.5, lineHeight: 1.7,
+                fontWeight: 600,
+                border: `1px solid ${bulkMsg.kind === 'err' ? 'var(--danger, #dc2626)' : 'var(--brand-600, #16a34a)'}`,
+                background: bulkMsg.kind === 'err' ? 'rgba(220, 38, 38, 0.08)' : 'rgba(22, 163, 74, 0.10)',
+                color: bulkMsg.kind === 'err' ? 'var(--danger, #dc2626)' : 'var(--brand-700, #15803d)',
+              }}
+            >
+              {/* icon ကို သီးခြား span — စာသား ရှာသည့် test နှင့် screen reader အပေါ် မထိခိုက်စေရ */}
+              <span aria-hidden="true">{bulkMsg.kind === 'err' ? '⚠️ ' : '✅ '}</span>
+              {bulkMsg.text}
+            </div>
+          )}
           <div className="row" style={{ gap: 8, marginTop: 12, alignItems: 'center' }}>
             <button type="button" className="btn btn-primary" disabled={busy} onClick={saveBulk}>{t('အားလုံး ချိန်ညှိမည်')}</button>
             <span className="text-xs muted">{t('checkbox မထားသည့် အချက်များကို မပြောင်းပါ')}</span>
           </div>
-          {bulkMsg && (
-            <p className="text-sm" style={{ marginTop: 8, color: bulkMsg.kind === 'err' ? 'var(--danger)' : 'var(--brand)' }}>
-              {bulkMsg.text}
-            </p>
-          )}
         </div>
       )}
 

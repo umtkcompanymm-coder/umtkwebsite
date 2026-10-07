@@ -11,7 +11,7 @@ import { useLang } from '../../context/LangContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import { confirmLargeFiles } from '../../lib/largeFileConfirm.js';
-import { OPTION_DEFAULTS, UNIT_LABELS, TYPE_LABELS, STATUS_LABELS, mergeDropdowns, fmtNum, kyatToLakh, lakhToKyat, labelOptions } from '../../components/Labels.jsx';
+import { OPTION_DEFAULTS, UNIT_LABELS, TYPE_LABELS, STATUS_LABELS, mergeDropdowns, fmtNum, kyatToLakh, lakhToKyat, KYAT_UNITS, kyatToUnit, unitToKyat, labelOptions } from '../../components/Labels.jsx';
 import SocialEditor, { PROPERTY_SOCIAL_ROWS } from '../../components/SocialEditor.jsx';
 import SocialContentModal from '../../components/SocialContentModal.jsx';
 import MediaUploader from '../../components/MediaUploader.jsx';
@@ -72,6 +72,12 @@ export default function PropertyForm({ initial = null, importMode = false, impor
   // အမျိုးအစား အတွက် "key:label" ပုံစံ ထည့်နိုင် (ဥပမာ villa:ဗီလာ)
   const dd = settings ? mergeDropdowns(settings.dropdown_options) : null;
   const OPTIONS = dd || OPTION_DEFAULTS;
+  // ဈေးနှုန်း ယူနစ် ရွေးစရာများ (ကျပ် · သိန်း) — ကြော်ငြာဈေး ဖောင်နှင့် တူညီသော ဇယား
+  // (DB တွင် အလုံးစုံ ကျပ် (base) အဖြစ်သာ သိမ်းသည် — ရွေးထားသော ယူနစ်က input/ပြသမှုအတွက်သာ)
+  const PRICE_UNIT_OPTIONS = KYAT_UNITS.map((u) => ({ value: u.value, label: t(u.label) }));
+  // Default ယူနစ် — Settings → ရွေးထားသော money_unit (ကျပ်/သိန်း) · မရ/ဆက်တင်ဟောင်း လျှင် သိန်း
+  // (ကြော်ငြာဈေး row အသစ်များနှင့် edit ဖွင့်ချိန် ပြသယူနစ် အလိုအလျောက် ဖြစ်စေရန်)
+  const defUnit = settings?.money_unit === 'kyat' ? 'kyat' : 'lakh';
   const typeOptions = (OPTIONS.property_types || []).map((t) => {
     const i = t.indexOf(':');
     return i > 0 ? { key: t.slice(0, i).trim(), label: t.slice(i + 1).trim() || t } : { key: t, label: TYPE_LABELS[t] || t };
@@ -257,7 +263,7 @@ export default function PropertyForm({ initial = null, importMode = false, impor
           .filter((a) => a.status === 'active')
           .map((a) => ({
             ad_id: a.ad_id || '', ad_website: a.ad_website || '', ad_date: toYmd(a.ad_date),
-            ad_price: a.price ?? '', ad_currency: a.currency || 'MMK',
+            ad_price: a.price ?? '', ad_currency: a.currency || 'MMK', ad_unit: defUnit,
           }));
         setForm({
           title: p.title || '', type: p.type, status: p.status, purpose: p.purpose,
@@ -384,7 +390,8 @@ export default function PropertyForm({ initial = null, importMode = false, impor
     ? [...wardOpts, form.ward_village] : wardOpts;
 
   // ---- Online ကြော်ငြာမှတ်တမ်း — list (row ထည့်/ပြင်/ဖယ်) ----
-  const EMPTY_AD_ROW = { ad_id: '', ad_website: '', ad_date: '', ad_price: '', ad_currency: 'MMK' };
+  // ad_unit — ကြော်ငြာဈေး ရိုက်ေသာ ယူနစ် (ကျပ်/သိန်း) · ad_price သည် အမြဲ ကျပ် (base) — timeline/trend တွက်ချက်မှု မပျက်စေရ
+  const EMPTY_AD_ROW = { ad_id: '', ad_website: '', ad_date: '', ad_price: '', ad_currency: 'MMK', ad_unit: defUnit };
   const addAdRow = () => setForm((f) => ({ ...f, ads: [...f.ads, { ...EMPTY_AD_ROW }] }));
   const setAdRow = (i, k, v) => setForm((f) => ({ ...f, ads: f.ads.map((a, j) => (j === i ? { ...a, [k]: v } : a)) }));
   const removeAdRow = (i) => setForm((f) => ({ ...f, ads: f.ads.filter((_, j) => j !== i) }));
@@ -424,12 +431,14 @@ export default function PropertyForm({ initial = null, importMode = false, impor
     return { ...f, price_per_sqft: '' };
   };
 
-  // သိန်း/ကျပ် ယူနစ်အတိုင်း ဈေးနှုန်းကို ကျပ်အဖြစ် သိမ်းပေး — သိန်း 1500 = ကျပ် 150,000,000
+  // ရွေးထားသော ယူနစ်အတိုင်း ဈေးနှုန်းကို ကျပ် (base) အဖြစ် သိမ်းပေး — သိန်း 1500 = ကျပ် 150,000,000
+  // · သိန်း 15000 = ကျပ် 1,500,000,000 (unitToKyat — ကြော်ငြာဈေးဖောင်နှင့် တူညီသော ယူနစ်ဇယား)
   const setPrice = (k, v, unitKey) => {
     setForm((f) => {
       const unit = f.currency === 'MMK' ? (f[unitKey] || 'lakh') : 'kyat';
-      const n = v === '' ? '' : parseFloat(v);
-      const kyat = n === '' || isNaN(n) ? '' : unit === 'lakh' ? n * 100000 : n;
+      const kyat = f.currency === 'MMK'
+        ? unitToKyat(v, unit)
+        : (v === '' || v === null || v === undefined ? '' : String(v).replace(/[^0-9.]/g, ''));
       const next = { ...f, [k]: kyat };
       // ရောင်းဈေး ထည့်လိုက်ရင် 1sqft ဈေးကိုပါ auto တွက်ပေး
       return k === 'price' ? autoPerSqft(next) : next;
@@ -454,14 +463,11 @@ export default function PropertyForm({ initial = null, importMode = false, impor
     return `= ${Number(kyat).toLocaleString()} ကျပ် (တစ်စတုရန်းပေ) · သိန်းဖြင့် ရိုက်ပါ (1 သိန်း = 100,000 ကျပ်)`;
   };
 
-  const displayPrice = (kyat, unit) => {
-    if (kyat === '' || kyat === null || kyat === undefined) return '';
-    const n = Number(kyat);
-    if (isNaN(n)) return '';
-    return String(unit === 'lakh' ? n / 100000 : n);
-  };
+  // ကျပ် (base) → ရွေးထားသော ယူနစ်၏ ဂဏန်း (kyatToUnit — ကျပ်/သိန်း)
+  const displayPrice = (kyat, unit) => kyatToUnit(kyat, unit);
 
-  const priceHint = (kyat, currency) => {
+  // ရိုက်ထားသော ဂဏန်း၏ တကယ့်တန်ဖိုး (ကျပ် အပြည့်အစုံ) + ရွေးထားသည့် ယူနစ်ဖြင့် တန်ဖိုး
+  const priceHint = (kyat, currency, unit = 'kyat') => {
     if (currency !== 'MMK') {
       if (kyat === '' || kyat === null || kyat === undefined || isNaN(Number(kyat))) {
         return `တန်ဖိုးကို ${currency} ဖြင့် တိုက်ရိုက် ရိုက်ပါ — ဥပမာ ${currency === 'USD' ? '50,000' : '1,500,000'}`;
@@ -469,11 +475,13 @@ export default function PropertyForm({ initial = null, importMode = false, impor
       return `= ${currency} ${Number(kyat).toLocaleString()}`;
     }
     if (kyat === '' || kyat === null || kyat === undefined || isNaN(Number(kyat))) {
-      return 'သိန်းဖြင့် ရိုက်ပါ — ဥပမာ 1500 = ကျပ် 150,000,000 (ကျပ်ဖြင့်လည်း ရိုက်နိုင်သည်)';
+      return 'သိန်းဖြင့် ရိုက်ပါ — ဥပမာ 1500 = ကျပ် 150,000,000 (ကျပ်/သိန်း ဖြင့်လည်း ရိုက်နိုင်သည်)';
     }
     const n = Number(kyat);
-    const lakh = (n / 100000).toLocaleString(undefined, { maximumFractionDigits: 2 });
-    return `= ${currency || 'MMK'} ${n.toLocaleString()} (${lakh} သိန်း)`;
+    if (unit === 'kyat') return `= ${currency || 'MMK'} ${n.toLocaleString()}`;
+    const unitLabel = t((KYAT_UNITS.find((u) => u.value === unit) || KYAT_UNITS[1]).label);
+    const shown = Number(kyatToUnit(n, unit)).toLocaleString();
+    return `= ${currency || 'MMK'} ${n.toLocaleString()} (${shown} ${unitLabel})`;
   };
 
   // အလျား × အနံ ထည့်လိုက်ရင် ဧရိယာ (စတုရန်းပေ) ကို အလိုအလျောက် တွက်ပြီး 1sqft ဈေးကိုပါ auto ပေး
@@ -784,50 +792,43 @@ export default function PropertyForm({ initial = null, importMode = false, impor
                       placeholder={t('အခြေအနေ')} />
                   </div>
                 )}
-                {!importMode && (
                 <div className="field">
-                  <label>{t('ငွေကြေး')}</label>
-                  <SearchableSelect
-                    options={allCurrencies}
-                    value={newOpts.currency || form.currency}
-                    onChange={(v) => { setAddingOpt(null); clearNewOpt('currency'); setCurrency(v); }}
-                    addLabel={t('➕ ငွေကြေးသစ် ထည့်မည်…')}
-                    onAdd={(q) => addNewOpt('currency', q)}
-                  />
+                  <label>{t('ဈေးနှုန်း')} ({form.currency})</label>
+                  {/* ယူနစ် + ငွေကြေး — ဈေးရိုက်ကွက်နှင့် ကပ်လျက် အကျဉ်း (ငွေကြေးအတွက် ကော်လံ သီးသန့် မလိုတော့ပါ) */}
+                  <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+                    <MoneyInput style={{ flex: 1, minWidth: 0 }} value={displayPrice(form.price, form.price_unit)}
+                      onChange={(d) => setPrice('price', d, 'price_unit')} placeholder={form.currency === 'MMK' ? t('ဥပမာ 1500') : t('ဥပမာ 50000')} />
+                    {form.currency === 'MMK' && (
+                      <SearchableSelect style={{ width: 104, flex: '0 0 auto' }} options={PRICE_UNIT_OPTIONS} value={form.price_unit} onChange={(v) => set('price_unit', v)} placeholder={t('ယူနစ်')} />
+                    )}
+                    {!importMode ? (
+                      <SearchableSelect style={{ width: 96, flex: '0 0 auto' }} options={allCurrencies}
+                        value={newOpts.currency || form.currency}
+                        onChange={(v) => { setAddingOpt(null); clearNewOpt('currency'); setCurrency(v); }}
+                        addLabel={t('➕ ငွေကြေးသစ် ထည့်မည်…')}
+                        onAdd={(q) => addNewOpt('currency', q)} />
+                    ) : (form.currency !== 'MMK' && <span className="price-unit-tag">{form.currency}</span>)}
+                  </div>
                   {addingOpt === 'currency' && (
-                    <div className="field" style={{ padding: '10px 12px', border: '1px dashed var(--border)', borderRadius: 8 }}>
+                    <div className="field" style={{ padding: '10px 12px', border: '1px dashed var(--border)', borderRadius: 8, marginTop: 8 }}>
                       <div className="muted text-xs mb-1">{t('🆕 ငွေကြေးသစ် — အမည် (ကုဒ်) ထည့်လျှင် သိမ်းလိုက်သည်နှင့် စနစ်စာရင်းတွင် ပါသွားမည်')}</div>
                       <input className="input" value={newOpts.currency || ''} onChange={(e) => setNewLocOpt('currency', e.target.value)} placeholder={t('ဥပမာ — CNY')} autoFocus />
                     </div>
                   )}
-                </div>
-                )}
-                <div className="field">
-                  <label>{t('ဈေးနှုန်း')} ({form.currency})</label>
-                  <div className="row" style={{ gap: 8 }}>
-                    <MoneyInput value={displayPrice(form.price, form.price_unit)}
-                      onChange={(d) => setPrice('price', d, 'price_unit')} placeholder={form.currency === 'MMK' ? t('ဥပမာ 1500') : t('ဥပမာ 50000')} />
-                    {form.currency === 'MMK' ? (
-                      <SearchableSelect style={{ width: 130 }} options={[{ value: 'lakh', label: t('သိန်း') }, { value: 'kyat', label: t('ကျပ်') }]} value={form.price_unit} onChange={(v) => set('price_unit', v)} placeholder={t('ယူနစ်')} />
-                    ) : (
-                      <span className="price-unit-tag">{form.currency}</span>
-                    )}
-                  </div>
-                  <div className="hint">{priceHint(form.price, form.currency)}</div>
+                  <div className="hint">{priceHint(form.price, form.currency, form.price_unit)}</div>
                 </div>
                 {(!importMode || hasVal(displayPrice(form.rent_price, form.rent_unit))) && (
                 <div className="field">
                   <label>{t('ငှားဈေး/လ')} ({form.currency})</label>
-                  <div className="row" style={{ gap: 8 }}>
-                    <MoneyInput value={displayPrice(form.rent_price, form.rent_unit)}
+                  {/* ယူနစ် — ငွေကြေးကို အပေါ် (ဈေးနှုန်း) ကွက်တွင် ရွေးသည် · MMK မဟုတ်လျှင် ယူနစ် မလိုပါ */}
+                  <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+                    <MoneyInput style={{ flex: 1, minWidth: 0 }} value={displayPrice(form.rent_price, form.rent_unit)}
                       onChange={(d) => setPrice('rent_price', d, 'rent_unit')} placeholder={form.currency === 'MMK' ? t('ဥပမာ 15') : t('ဥပမာ 1000')} />
-                    {form.currency === 'MMK' ? (
-                      <SearchableSelect style={{ width: 130 }} options={[{ value: 'lakh', label: t('သိန်း') }, { value: 'kyat', label: t('ကျပ်') }]} value={form.rent_unit} onChange={(v) => set('rent_unit', v)} placeholder={t('ယူနစ်')} />
-                    ) : (
-                      <span className="price-unit-tag">{form.currency}</span>
+                    {form.currency === 'MMK' && (
+                      <SearchableSelect style={{ width: 104, flex: '0 0 auto' }} options={PRICE_UNIT_OPTIONS} value={form.rent_unit} onChange={(v) => set('rent_unit', v)} placeholder={t('ယူနစ်')} />
                     )}
                   </div>
-                  <div className="hint">{priceHint(form.rent_price, form.currency)}</div>
+                  <div className="hint">{priceHint(form.rent_price, form.currency, form.rent_unit)}</div>
                 </div>
                 )}
                 <div className="field">
@@ -1081,6 +1082,9 @@ export default function PropertyForm({ initial = null, importMode = false, impor
                 onChange={onMapChange}
                 height={480}
                 gmapLinkInit={form.google_map_url}
+                // 🗺 QGIS မှ သွင်းထားသည့် အကွက် နံပါတ်များကို စာရင်းသွင်းစဉ်ပါ မြင်ရအောင်
+                // (ကြည့်ရှုရန် အလွှာ — နေရာရွေး/ဆွဲခြင်းကို မနှောင့်ယှက်)
+                plots
               />
               <div className="grid grid-2 grid-stack mt-4">
                 <div className="field">
@@ -1181,10 +1185,27 @@ export default function PropertyForm({ initial = null, importMode = false, impor
                     <div className="field" style={{ margin: 0 }}><label>{t('ကြော်ငြာတင်သည့် Website')}</label><input className="input" value={ad.ad_website} onChange={(e) => setAdRow(i, 'ad_website', e.target.value)} placeholder="iMyanmarHouse.com" /></div>
                     <div className="field" style={{ margin: 0 }}><label>{t('ကြော်ငြာတင်သည့်ရက်')}</label><input className="input" type="date" value={ad.ad_date} onChange={(e) => setAdRow(i, 'ad_date', e.target.value)} /></div>
                   </div>
-                  <div className="grid grid-2 grid-stack" style={{ marginTop: 10 }}>
-                    <div className="field" style={{ margin: 0 }}><label>{t('ကြော်ငြာတင်သည့် ဈေးနှုန်း')}</label><input className="input" type="number" min="0" step="any" value={ad.ad_price} onChange={(e) => setAdRow(i, 'ad_price', e.target.value)} placeholder={t('ကျပ်')} /></div>
-                    <div className="field" style={{ margin: 0 }}><label>{t('ကြော်ငြာ ငွေကြေး')}</label>
-                      <SearchableSelect options={OPTIONS.currencies} value={ad.ad_currency} onChange={(v) => setAdRow(i, 'ad_currency', v)} placeholder={t('ငွေကြေး')} />
+                  <div style={{ marginTop: 10 }}>
+                    <div className="field" style={{ margin: 0 }}>
+                      <label>{t('ကြော်ငြာတင်သည့် ဈေးနှုန်း')}</label>
+                      {/* ယူနစ် + ငွေကြေး — ဈေးရိုက်ကွက်နှင့် ကပ်လျက် အကျဉ်း */}
+                      <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+                        <MoneyInput decimals={ad.ad_currency === 'MMK' && (ad.ad_unit || defUnit) !== 'kyat' ? 2 : 0}
+                          value={ad.ad_currency === 'MMK' ? kyatToUnit(ad.ad_price, ad.ad_unit || defUnit) : ad.ad_price}
+                          onChange={(v) => setAdRow(i, 'ad_price', ad.ad_currency === 'MMK' ? unitToKyat(v, ad.ad_unit || defUnit) : v)}
+                          placeholder={ad.ad_currency === 'MMK' ? t('ကျပ်') : (ad.ad_currency || '')}
+                          style={{ flex: 1, minWidth: 0 }} />
+                        {ad.ad_currency === 'MMK' && (
+                          <SearchableSelect style={{ width: 104, flex: '0 0 auto' }} options={PRICE_UNIT_OPTIONS} value={ad.ad_unit || defUnit}
+                            onChange={(v) => setAdRow(i, 'ad_unit', v)} placeholder={t('ယူနစ်')} />
+                        )}
+                        <SearchableSelect style={{ width: 96, flex: '0 0 auto' }} options={OPTIONS.currencies} value={ad.ad_currency}
+                          onChange={(v) => setAdRow(i, 'ad_currency', v)} placeholder={t('ငွေကြေး')} />
+                      </div>
+                      {ad.ad_currency === 'MMK' && ad.ad_price !== '' && ad.ad_price != null && (
+                        // ad_price သည် ကျပ် (base) ဖြစ်နှင့်ပြီး — timeline/trend တွင် တူတူတန်ဖိုး မှတ်တမ်းဝင်မည်
+                        <div className="hint" style={{ marginTop: 4 }}>= {Number(ad.ad_price).toLocaleString()} {t('ကျပ်')}</div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1261,9 +1282,11 @@ export default function PropertyForm({ initial = null, importMode = false, impor
               </div>
             ))}
           </div>
-          {/* Description preview */}
+          {/* Description preview — နောက်ခံ/စာသား နှစ်ခုလုံး theme token ဖြစ်ရမည်။ ရှေးက fallback အဖြူ (#f8fafc)
+              box ပေါ် dark mode ၏ --text-2 (ပေါ့သောအရောင်) မိရာ စာမမြင်ရဖြစ်ခဲ့သည် —
+              --card-2 ကို base.css တွင် light/dark နှစ်ဘီးလုံး သတ်မှတ်ပြီး */}
           {form.description && (
-            <div style={{ background: 'var(--card-2, #f8fafc)', borderRadius: 8, padding: '10px 12px', fontSize: 12, color: 'var(--text-2)', lineHeight: 1.5, maxHeight: 80, overflow: 'hidden' }}>
+            <div style={{ background: 'var(--card-2)', border: '1px solid var(--border)', borderRadius: 8, padding: '10px 12px', fontSize: 12, color: 'var(--text-2)', lineHeight: 1.5, maxHeight: 80, overflow: 'hidden' }}>
               {form.description.slice(0, 200)}{form.description.length > 200 ? '…' : ''}
             </div>
           )}

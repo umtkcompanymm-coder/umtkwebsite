@@ -136,16 +136,45 @@
 /* နယ်နိမိတ်မျဉ်း (မြို့နယ်/ခရိုင်/တိုင်း) — Overpass API မှ · toggle button + lines
    (bottom-right — attribution အပေါ်ဘက် — Google Maps ၏ layers button ပုံစံ ·
     layer toggle/locate/fullscreen (top-right) များနှင့် မထိအောင် အောက်ဘက်တွင် ထားသည်) */
-.map-boundary-wrap {
+/* ညာဘက်အောက် ထောင့် — ခလုတ်/အရောင် အညွှန်း အားလုံး **တစ်တန်းတည်း** (attribution အပေါ်)
+   (၂၀၂၆-၁၀-၀၇ — ယခင် ခလုတ်တစ်ခုချင်း absolute ဖြစ်သဖြင့် "နယ်နိမိတ် အရောင်" အညွှန်း ဖွင့်လျှင်
+    အကွက် ခလုတ်/အညွှန်းနှင့် ထပ်၍ ဖုံးသွားသည် — flow အဖြစ် ပြောင်းပြီး အညွှန်း ဖွင့်ချိန်
+    အပေါ်သို့ တွန်း (ဘယ်တော့မှ မထပ်)။ */
+.map-corner-stack {
   position: absolute;
-  /* ညာဘက်အောက် ထောင့် — QGIS အကွက် ခလုတ်၏ အောက်တွင် (attribution အပေါ်) */
   bottom: 26px;
   right: 10px;
   z-index: 1000;
   display: flex;
-  flex-direction: column;
+  /* DOM အစီအစဉ် — [နယ်နိမိတ် ...][အကွက် ...] → အောက်ဆုံးတွင် နယ်နိမိတ် ခလုတ် (ယခင် အတိုင်း) */
+  flex-direction: column-reverse;
   align-items: flex-end;
-  gap: 6px;
+  gap: 4px;
+  /* ထိပ်ညာ ခလုတ်စု (layer toggle + locate + fullscreen ≈ ၁၂၈px) နှင့် မထိစေရန် အမြင့် ကန့်သတ်
+     (bottom 26px + ကြားထား 6px — အပေါ်ဘက် နေရာ မလုံလောက်လျှင် အညွှန်း ကိုယ်တိုင် scroll) */
+  max-height: calc(100% - 160px);
+}
+/* အညွှန်း ပါဝင်သည့် အပိုင်း နှစ်ခု — နေရာ လုံလောက်လျှင် အပြည့် · မလုံလောက်လျှင်
+   ကိုယ်တိုင် လျော့၍ scroll (မည်သည့် အခြေအနေတွင်မူ အထက်ရှိ ခလုတ်များနှင့်
+   မထပ်စေရ — ၂၀၂၆-၁၀-၀၇) */
+.map-corner-stack > .map-boundary-wrap,
+.map-corner-stack > .map-plots-wrap {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+/* ခလုတ်များ/အကွက် အရေအတွက် အညွှန်း — အရွယ် မလျော့ရ */
+.map-boundary-wrap > .map-boundary-btn { flex: none; }
+.map-plots-wrap > .map-boundary-btn { flex: none; }
+.map-plots-wrap > .map-plots-hint { flex: none; }
+.map-plots-wrap > .map-plots-err { flex: none; }
+/* အကွက် အရောင် အညွှန်း — ကျဉ်းလျှင် scroll */
+.map-plots-wrap > .map-plots-legend { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.map-boundary-wrap {
+  display: flex;
+  /* DOM — [ခလုတ်][အရောင် အညွှန်း] → အညွှန်းက ခလုတ်၏ **အပေါ်** (flow — နေရာ ယူသည်) */
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 4px;
 }
 .map-boundary-btn {
   display: flex;
@@ -174,43 +203,47 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* နယ်နိမိတ် အရောင် popup — ခလုတ်၏ အပေါ်တွင် · ခလုတ် နှိပ်မှသာ ပေါ်သည် (click toggle) */
+/* နယ်နိမိတ် အရောင် အညွှန်း — ခလုတ်၏ အပေါ်တွင် · ခလုတ် နှိပ်မှသာ ပေါ်သည် (click toggle)
+   (absolute မဟုတ်တော့ပါ — ထပ်မကျစေရန် flow ထဲတွင် ရှိ၍ ဖွင့်ချိန် အထက်ရှိ ခလုတ်များကို တွန်းသည် ·
+    နေရာ ကျဉ်းသည့် မြေပုံ (ဥပမာ ပင်မ စာမျက်နှာမှ ၄၀၀px box) တွင် လိုင်း အနည်းငယ် ကျစ်စေရန်
+    padding/စာလုံး အနည်းငယ် ချုံ့ထားသည် — ၄ လိုင်းလုံး မြင်ရသည်) */
 .map-boundary-legend {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  right: 0;
+  display: none;
   background: rgba(255, 255, 255, 0.95);
   border: 1px solid var(--border-2);
   border-radius: 10px;
-  padding: 8px 11px;
+  padding: 6px 10px;
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.22);
   font-size: calc(12px * var(--font-scale));
   line-height: 1.4;
   backdrop-filter: blur(4px);
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(4px);
-  transition: opacity 0.15s ease, transform 0.15s ease;
-  pointer-events: none;
   white-space: nowrap;
-  z-index: 1001;
+}
+/* ဖွင့်ချိန် — ပေါ်လာသည့် animation (display toggle ဖြစ်သဖြင့် transition မဟုတ်) */
+@keyframes mlLegendIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 .map-boundary-wrap.show-legend .map-boundary-legend {
-  opacity: 1;
-  visibility: visible;
-  transform: translateY(0);
-  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  /* နေရာ ကျဉ်းလျှင် ကိုယ်တိုင် လျော့၍ scroll (အထက်ရှိ ခလုတ်များနှင့် ဘယ်တော့မှ မထပ်စေရ) */
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: mlLegendIn 0.15s ease both;
 }
 .map-boundary-legend .ml-title {
   font-weight: 700;
   color: var(--text, #0f172a);
-  margin-bottom: 4px;
-  font-size: calc(11px * var(--font-scale));
+  margin-bottom: 2px;
+  font-size: calc(10.5px * var(--font-scale));
   text-transform: uppercase;
   letter-spacing: 0.04em;
   opacity: 0.75;
 }
-.map-boundary-legend .ml-item { display: flex; align-items: center; gap: 7px; padding: 1.5px 0; }
+.map-boundary-legend .ml-item { display: flex; align-items: center; gap: 7px; padding: 0.5px 0; }
 .map-boundary-legend .ml-dot {
   width: 11px;
   height: 11px;
@@ -224,14 +257,10 @@
 .map-boundary-legend .ml-item.active .ml-label { color: var(--text, #0f172a); }
 /* ---- QGIS အကွက် (plot) များ — ခလုတ်က နယ်နိမိတ် ခလုတ် အပေါ်တွင် ---- */
 .map-plots-wrap {
-  position: absolute;
-  bottom: 74px;
-  right: 10px;
-  z-index: 1000;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 6px;
+  gap: 4px;
 }
 /* အကွက် အရေအတွက် (မဖွင့်မီ အကြိုသိရန်) */
 .map-plots-hint {
@@ -330,8 +359,9 @@
 }
 .dark-mode .map-plots-legend { background: rgba(15, 23, 42, 0.94); border-color: var(--border-2); }
 .dark-mode .map-plots-legend .mpl-text { color: var(--text); }
-/* fullscreen တွင် layer toggle က အပေါ်သို့ ရွှေ့သဖြင့် အောက်ဘက် ခလုတ်များ မပြောင်း */
-.map-box.full .map-plots-wrap { bottom: 74px; }
+/* fullscreen တွင် layer toggle က အပေါ်သို့ ရွှေ့သဖြင့် အောက်ဘက် ခလုတ်များ မပြောင်း
+   (အကွက် ခလုတ်က ယခု တူညီသော ထောင့် stack ထဲ — အောက်ခြေ ၂၆px မှ စ၍ အပေါ်သို့ တန်း) */
+.map-box.full .map-corner-stack { bottom: 26px; }
 
 /* Dark mode — button ကိုလဲ panel နှင့် လိုက်သည် */
 .dark-mode .map-boundary-btn { background: var(--surface-2); border-color: var(--border-2); color: var(--text-2); }
@@ -553,6 +583,48 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* 🏘 ရပ်ကွက် အလိုက် ခွဲပြသည့် chip များ — အကွက် နံပါတ် တူညီသော်လည်း ရပ်ကွက် မတူသည့်
+   ရလဒ် (ဥပမာ "103" — 16A · 16B · 16 Ward) တွင် လိုချင်သည့် ရပ်ကွက် ကို တိုက်ရိုက် ရွေးရန်
+   (၂၀၂၆-၁၀-၀၇ — "16B Ward ထဲက 103 ကို အလွယ်တကူ ရှာချင်သည်") */
+.map-search-item-wrap { border-bottom: 1px solid #e2e8f0; }
+.map-search-item-wrap:last-child { border-bottom: none; }
+/* ဘောင်ကို wrapper က ယူသဖြင့် အတွင်းပိုင်း ခလုတ်တွင် ထပ် မလိုပါ */
+.map-search-item-wrap .map-search-item { border-bottom: none; }
+.map-search-wards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 12px 9px 36px;
+  background: #fff;
+}
+.map-search-ward {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--brand, #007a2d);
+  background: #fff;
+  color: var(--brand, #007a2d);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.map-search-ward:hover { background: var(--brand, #007a2d); color: #fff; }
+.map-search-ward .msw-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.map-search-ward .msw-count {
+  background: rgba(15, 23, 42, 0.08);
+  border-radius: 999px;
+  padding: 0 6px;
+  font-size: calc(10px * var(--font-scale));
 }
 /* ရလဒ် ရွေးပြီး ကျသော brand အရောင် pin (purpose marker ကဲ့သို့ ပုံစံ) */
 .map-search-pin { background: transparent; border: none; }

@@ -70,6 +70,41 @@ describe('index.js — express.static cache policy', () => {
   });
 });
 
+// ============================================================
+//  🚫 API cache policy — "Star နှိပ်လိုက်တာ Refresh နှိပ်မှ ပြတယ်" အမျိုးအစား bug ကာကွယ်ရန်
+// ------------------------------------------------------------
+//  ဖြစ်ခဲ့သည် (2026-10-03) — Portal "ကျွန်ုပ်၏ စာရင်းများ" တွင် ⭐ ထိပ်တန်း ခလုတ်ကို နှိပ်လိုက်သော်
+//  server က အောင်မြင်စွာ သတ်မှတ်ပြီး refetch လုပ်သော်လည်း **browser cache** က
+//  အဟောင်း /api/agent/properties ကို ပြန်ကျွေးသဖြင့် UI မပြောင်း — စာမျက်နှာ Refresh မှသာ ပြ။
+//  အကြောင်းရင်း: API response တွင် Cache-Control လုံးဝ မပါ (ETag သာ) → Chrome က
+//  ကိုယ်တိုင် cache လုပ်မိသည်။
+//  မူဝါဒ: /api/* အားလုံး → **no-store** (server) + client fetch များတွင် cache: 'no-store'
+// ============================================================
+describe('API cache policy — no-store (mutation အပြီး refetch stale မဖြစ်ရ)', () => {
+  it('index.js — /api middleware သည် Cache-Control: no-store ထည့်ရမည်', () => {
+    const src = read('src/index.js');
+    const m = src.match(/app\.use\('\/api',\s*\(req,\s*res,\s*next\)\s*=>\s*\{[\s\S]*?\n\}\);/);
+    assert.ok(m, '/api no-store middleware ရှိရမည်');
+    assert.match(m[0], /Cache-Control',\s*'no-store/);
+    assert.match(m[0], /Pragma',\s*'no-cache'/);
+  });
+
+  it('client api.js — fetch တိုင်းတွင် cache: \'no-store\' (browser cache မှ ပြန်မကောက်ရ)', () => {
+    const js = fs.readFileSync(path.join(SERVER_ROOT, '..', 'client', 'src', 'api.js'), 'utf8');
+    const windows = [...js.matchAll(/fetch\(/g)].map((m) => js.slice(m.index, m.index + 400));
+    assert.ok(windows.length >= 2, 'api.js fetch များ ရှိရမည်');
+    for (const w of windows) assert.match(w, /cache:\s*'no-store'/, `fetch တွင် no-store မပါ: ${w.split('\n')[0].slice(0, 90)}`);
+  });
+
+  it('PortalListings — ⭐ နှိပ်ချင်း row ကို နေရာတွင်တင် ပြင်သည် (refetch စောင့်စရာ မလို)', () => {
+    const js = fs.readFileSync(path.join(SERVER_ROOT, '..', 'client', 'src', 'pages', 'portal', 'PortalListings.jsx'), 'utf8');
+    assert.match(js, /applyFeature\(p\.id,\s*r\?\.featured_until/);
+    // Free (featured_limit = 0) တွင် ⭐ ခလုတ်ကို ပိတ်ထားရမည် — 403 error မမြင်ရ
+    assert.match(js, /canFeature/);
+    assert.match(js, /featured_limit/);
+  });
+});
+
 describe('sw.js — service worker policy (stale shell မဖြစ်ရ)', () => {
   const sw = read('../client/public/sw.js');
 

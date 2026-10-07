@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { api, fmtDate, toYmd, downloadWithAuth } from '../../api.js';
 import { useToast } from '../../components/Toast.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
-import { fmtNum, locLine, fmtAreaNum } from '../../components/Labels.jsx';
+import { fmtNum, locLine, areaText, KYAT_UNITS, kyatToUnit, unitToKyat } from '../../components/Labels.jsx';
+import MoneyInput from '../../components/MoneyInput.jsx';
 import Modal from '../../components/Modal.jsx';
 import useDraftCommit from '../../lib/useDraftCommit.js';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
@@ -64,6 +65,16 @@ function AddAdModal({ open, onClose, onSaved, editing, preSelect }) {
   const [busy, setBusy] = useState(false);
   const [qRes, setQRes] = useState([]);
 
+  // ကြော်ငြာဈေး — ယူနစ် (ကျပ်/သိန်း) ရွေးပြီး ဂဏန်းသာ ရိုက်ရန် (1 သိန်း = 100,000 ကျပ်)
+  // ⚠️ DB/API သို့ ကျပ် (base) အဖြစ်သာ ပို့သည် — ဈေးနှိုင်းယှဉ်မှု (trend/price-alert) မပျက်စေရန်
+  const { settings } = useSettings();
+  // ရွေးနိုင်သည့် ယူနစ်များ — ကျပ် / သိန်း သာ (သန်း/ကုဋေ ဖြုတ်ပြီး) · ဆက်တင်ဟောင်း ဆိုလျှင်ပါ သိန်းသို့ ချိန်
+  const defUnit = settings?.money_unit === 'kyat' ? 'kyat' : 'lakh';
+  const [priceUnit, setPriceUnit] = useState('lakh');
+  const [priceInput, setPriceInput] = useState('');        // ရွေးထားသော ယူနစ်အလိုက် ဂဏန်း (string)
+  const [priceTouched, setPriceTouched] = useState(false); // ကိုယ်တိုင် ရိုက်/ပြင်ထားလျှင် submit တွင် ပြောင်းလဲသည်
+  const isMmk = (form.currency || 'MMK') === 'MMK';
+
   // ပွင့်တိုင်း — edit ဆိုလျှင် ရှိပြီးသား တန်ဖိုးများ ဖြည့်ပေး · အသစ်ဆိုလျှင် ဗလာ
   const [q, setQ] = useDraftCommit('', async (v) => {
     if (!v.trim()) { setQRes([]); return; }
@@ -79,6 +90,12 @@ function AddAdModal({ open, onClose, onSaved, editing, preSelect }) {
     setChecked(false);
     setQRes([]);
     setQ('');
+    // ကြော်ငြာဈေး — ယူနစ်ကို ဆက်တင် money_unit (မူလ) သို့ ပြန်ချိန်၊ ဂဏန်းကို ထိုယူနစ်ဖြင့် ပြသည် (ကျပ် မဟုတ်သော ငွေကြေးဆိုလျှင် မူရင်းအတိုင်း)
+    setPriceUnit(defUnit);
+    setPriceTouched(false);
+    setPriceInput(editing && editing.price != null && editing.price !== ''
+      ? ((editing.currency || 'MMK') === 'MMK' ? kyatToUnit(editing.price, defUnit) : String(editing.price))
+      : '');
     if (editing) {
       setForm({
         ad_id: editing.ad_id || '',
@@ -104,6 +121,28 @@ function AddAdModal({ open, onClose, onSaved, editing, preSelect }) {
 
   const setLocF = (k, v) => setLoc((f) => ({ ...f, [k]: v }));
 
+  // ယူနစ် ပြောင်းလျှင် တန်ဖိုးအမှန် (ကျပ်) ကို မပြောင်းဘဲ ဂဏန်းကို အသစ်ယူနစ်ဖြင့် ပြသည်
+  // (15000 သိန်း ↔ 1,500,000,000 ကျပ် — တူညီသော တန်ဖိုး · priceTouched ကို မထိ)
+  const changePriceUnit = (next) => {
+    if (next === priceUnit) return;
+    if (priceInput !== '') setPriceInput(kyatToUnit(unitToKyat(priceInput, priceUnit), next));
+    setPriceUnit(next);
+  };
+
+  // ငွေကြေး ပြောင်းလျှင် ယူနစ်၏ အဓိပ္ပာယ်ပါ ပြောင်းသဖြင့် ဂဏန်းကို base သို့ ပြန်ပြီး အသစ်ပြသည်
+  // (MMK ⇄ အခြားငွေကြေး — ကျပ် မဟုတ်သော ငွေကြေးတွင် ယူနစ် selector မရှိ)
+  const changeCurrency = (cur) => {
+    const next = cur || 'MMK';
+    const toMmk = next === 'MMK';
+    if (toMmk !== isMmk && priceInput !== '') {
+      const base = isMmk ? unitToKyat(priceInput, priceUnit) : String(priceInput).replace(/[^0-9.]/g, '');
+      setPriceInput(toMmk ? kyatToUnit(base, defUnit) : base);
+      setPriceTouched(true);
+    }
+    if (toMmk) setPriceUnit(defUnit);
+    setForm({ ...form, currency: next });
+  };
+
   // မြေကွက်တူရှာရန် — မြို့နယ်/ရပ်ကွက်/လမ်း/အိမ်အမှတ် ဖြင့်
   const findSimilar = async () => {
     setSearching(true);
@@ -123,7 +162,13 @@ function AddAdModal({ open, onClose, onSaved, editing, preSelect }) {
     if (!selected) { toast(t('အိမ်ခြံမြေ ရွေးပါ — မြေကွက်တူရှာ သို့မဟုတ် ရှာဖွေ၍ ရွေးပါ'), 'warning'); return; }
     setBusy(true);
     try {
-      const payload = { property_id: selected.id, ...form, price: form.price === '' ? null : form.price };
+      // ကြော်ငြာဈေး — ရွေးထားသော ယူနစ် + ဂဏန်း → ကျပ် (MMK) / အခြားငွေကြေးဆိုလျှင် ဂဏန်းအတိုင်း
+      // မထိထားလျှင် (priceTouched=false) မူလတန်ဖိုးအတိုင်း — ဒဿမ အကြွင်းအကျန် မဆုံးရှုံးရ
+      const unitPrice = priceInput === ''
+        ? null
+        : (isMmk ? unitToKyat(priceInput, priceUnit) : String(priceInput).replace(/[^0-9.]/g, ''));
+      const price = priceTouched ? unitPrice : (form.price === '' || form.price == null ? null : form.price);
+      const payload = { property_id: selected.id, ...form, price };
       if (editing) {
         await api.put(`/api/ads/${editing.id}`, payload);
         toast(t('ကြော်ငြာမှတ်တမ်း ပြင်ဆင်ပြီးပါပြီ'));
@@ -139,6 +184,9 @@ function AddAdModal({ open, onClose, onSaved, editing, preSelect }) {
         setChecked(false);
         setQ('');
         setQRes([]);
+        setPriceInput('');
+        setPriceTouched(false);
+        setPriceUnit(defUnit);
         toast(t('ထည့်ပြီးပါပြီ — နောက်တစ်ခု ဆက်ထည့်နိုင်ပါသည်'));
         onSaved(true); // စာရင်း refresh သာ — modal မပိတ်
       } else {
@@ -217,9 +265,28 @@ function AddAdModal({ open, onClose, onSaved, editing, preSelect }) {
               <div className="field" style={{ margin: 0 }}><label>{t('ကြော်ငြာတင်သည့်ရက်')}</label><input className="input" type="date" value={form.ad_date} onChange={(e) => setForm({ ...form, ad_date: e.target.value })} /></div>
               <div className="field" style={{ margin: 0 }}><label>Website</label><input className="input" value={form.ad_website} onChange={(e) => setForm({ ...form, ad_website: e.target.value })} placeholder="iMyanmarHouse.com" /></div>
               <div className="field" style={{ margin: 0 }}><label>{t('ကြော်ငြာ ID')}</label><input className="input mono" value={form.ad_id} onChange={(e) => setForm({ ...form, ad_id: e.target.value })} placeholder="iMyanmar-12345" /></div>
-              <div className="field" style={{ margin: 0 }}><label>{t('ကြော်ငြာဈေး')}</label><input className="input" type="number" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder={t('ကျပ်')} /></div>
-              <div className="field" style={{ margin: 0 }}><label>{t('ငွေကြေး')}</label>
-                <SearchableSelect options={['MMK', 'USD', 'THB', 'SGD']} value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} placeholder={t('ငွေကြေး')} />
+              {/* ညာဘက် ကော်လံ ကျဉ်းသဖြင့် ဈေးကွက်ကို အတန်းလုံး ယူစေသည် — ဂဏန်း + ယူနစ် + ငွေကြေး တစ်တန်းတည်း ရှိနိုင်ရန် */}
+              <div className="field" style={{ margin: 0, gridColumn: '1 / -1' }}>
+                <label>{t('ကြော်ငြာဈေး')}</label>
+                <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+                  <MoneyInput value={priceInput} decimals={isMmk && priceUnit === 'kyat' ? 0 : 2}
+                    onChange={(v) => { setPriceInput(v); setPriceTouched(true); }}
+                    placeholder={isMmk ? t('ကျပ်') : (form.currency || '')}
+                    style={{ flex: 1, minWidth: 0 }} />
+                  {isMmk && (
+                    <select className="select" style={{ width: 96, flex: '0 0 auto' }} value={priceUnit}
+                      onChange={(e) => changePriceUnit(e.target.value)} title={t('ယူနစ်')} aria-label={t('ယူနစ်')}>
+                      {KYAT_UNITS.map((u) => <option key={u.value} value={u.value}>{t(u.label)}</option>)}
+                    </select>
+                  )}
+                  {/* ငွေကြေး — ယူနစ်နှင့် ကပ်လျက် (ကော်လံ သီးသန့် မလိုတော့ပါ) */}
+                  <SearchableSelect style={{ width: 88, flex: '0 0 auto' }} options={['MMK', 'USD', 'THB', 'SGD']}
+                    value={form.currency} onChange={changeCurrency} placeholder={t('ငွေကြေး')} />
+                </div>
+                {isMmk && priceInput !== '' && (
+                  // ရိုက်ထားသော ဂဏန်း၏ တကယ့် တန်ဖိုး — ကျပ် အပြည့်အစုံ (မှားထည့်ခြင်း မဖြစ်စေရန်)
+                  <div className="hint" style={{ marginTop: 4 }}>= {Number(unitToKyat(priceInput, priceUnit) || 0).toLocaleString()} {t('ကျပ်')}</div>
+                )}
               </div>
               <div className="field" style={{ margin: 0 }}><label>{t('မှတ်စု')}</label><input className="input" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder={t('ကြော်ငြာအကြောင်း')} /></div>
               <div className="field" style={{ margin: 0 }}><label>{t('အခြေအနေ')}</label>
@@ -519,7 +586,8 @@ export default function MarketWatch() {
                       {[p.region, p.township, p.ward_village, p.street].filter(Boolean).join('၊ ') || '—'}
                     </td>
                     <td className="text-sm">{p.land_type || '—'}</td>
-                    <td className="text-sm">{p.area_value != null ? `${fmtAreaNum(p.area_value)} ${p.area_unit || ''}`.trim() : p.polygon_area_acres != null ? `${fmtAreaNum(p.polygon_area_acres)} ${t('ဧက')}` : '—'}</td>
+                    {/* ဧရိယာ — စာရင်းသွင်းတုန်း တန်ဖိုးအတိုင်း (40×60 ပေ · 2,400 စတုရန်းပေ · 0.5 ဧက) — raw 'sqft' မပြောင်းပါ */}
+                    <td className="text-sm">{areaText(p)}</td>
                     <td>
                       <div className="mw-cell">
                         {prices.length >= 2 && <Sparkline prices={prices} dark={effDark} />}
@@ -593,7 +661,7 @@ export default function MarketWatch() {
                 </div>
                 <div className="mw-sum-chips">
                   {p.land_type && <span className="chip">🏷 {p.land_type}</span>}
-                  {p.area_value != null && <span className="chip">📐 {fmtAreaNum(p.area_value)} {p.area_unit || ''}</span>}
+                  {(p.area_value != null || p.dim_length || p.polygon_area_acres != null) && <span className="chip">📐 {areaText(p)}</span>}
                   {[p.lot_no, p.parcel_no].filter(Boolean).length > 0 && <span className="chip">🔢 {[p.lot_no, p.parcel_no].filter(Boolean).join(' · ')}</span>}
                   <span className="chip">📊 {view.ads.length} {t('ခု')}</span>
                 </div>

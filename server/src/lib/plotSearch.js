@@ -18,11 +18,21 @@
 //  မြန်မာဂဏန်း ↔ အာရပ်ဂဏန်း၊ စာလုံးအကြီး/အသေး၊ ပိုလျှံ ကွက်လပ် — အားလုံး normalize လုပ်ပြီး
 //  နှိုင်းယှဉ်သဖြင့် "၃၉၅" / "395" / "395  " အားလုံး တူညီသည့် ရလဒ် ရသည်။
 // ============================================================
-import { outerRings, ringCenter, toArabicDigits } from './qgisPlots.js';
+import { outerRings, pointInRing, ringCenter, toArabicDigits } from './qgisPlots.js';
 import { PLOT_KEY_RE } from './qgisExport.js';
 
 /** ရှာဖွေမှုတွင် မပါစေရမည့် ကော်လံ — QGIS ကိုယ်တိုင် ထည့်သည့် feature id (အဓိပ္ပာယ် မရှိ) */
 export const SEARCH_SKIP_KEYS = new Set(['fid']);
+
+/**
+ * 🏘 ရပ်ကွက် ကော်လံ မှတ်အသား — feature ၏ ကိုယ်ပိုင် ကော်လံ အစစ် မဟုတ်ဘဲ
+ * `attachAreas()` က ရပ်ကွက် (area) polygon အတွင်း ကျကြောင်း တွက်ပြီး ထည့်သည့် တန်ဖိုး။
+ * (client က ဤ အမည်ကို ဘာသာပြန်၍ ပြသည် — စာရင်း တွင် အစစ် ကော်လံ များနှင့် မရોနေစေရ)
+ */
+export const AREA_FIELD = '@area';
+
+/** ရပ်ကွက်/ဇုန် အမည် ဖော်ပြသည့် ကော်လံ ပုံစံ (area feature မှ အမည် ရွေးရန်) */
+const AREA_NAME_KEY_RE = /ward|ရပ်ကွက်|quarter|zone|block/i;
 
 /** ရလဒ် တစ်အုပ်စုအတွင်း ပြန်ပေးမည့် polygon အများဆုံး အရေအတွက် (payload မကြီးစေရ) */
 export const MAX_RESULT_RINGS = 200;
@@ -94,7 +104,8 @@ export function searchableProps(props) {
  * @param {{ setId:string, label?:string, kind?:string, minZoom?:number|null, maxZoom?:number|null,
  *           style?:object, geojson?:object }} layer
  * @returns {{ setId:string, label:string, kind:string, minZoom:number|null, maxZoom:number|null,
- *            fill:string|null, items:Array<{search:Array, ring:Array, bbox:number[]}> }|null}
+ *            fill:string|null, selectColor:string|null,
+ *            items:Array<{search:Array, ring:Array, bbox:number[]}> }|null}
  */
 export function packLayer({ setId, label, kind, minZoom, maxZoom, style, geojson } = {}) {
   const id = String(setId || '').trim();
@@ -115,8 +126,62 @@ export function packLayer({ setId, label, kind, minZoom, maxZoom, style, geojson
     minZoom: minZoom == null ? null : Number(minZoom),
     maxZoom: maxZoom == null ? null : Number(maxZoom),
     fill: (style && typeof style.fill === 'string' && style.fill.trim()) || null,
+    // 🎨 ရွေးချယ်မှု အရောင် — Admin (QGIS import panel) က ချိန်ထားလျှင် client က
+    // ထို အရောင်ဖြင့် အကွက်ကို ဘောင်ခတ်သည် (မရှိလျှင် client ၏ ပုံသေ)
+    selectColor: (style && typeof style.selectColor === 'string' && style.selectColor.trim()) || null,
     items,
   };
+}
+
+/**
+ * area layer (ရပ်ကွက်/ဇုန်) feature တစ်ခုမှ ၎င်း၏ **အမည်** — ကော်လံ အမည် က `ward|ရပ်ကွက်|zone…`
+ * နှင့် ကိုက်သည့် တန်ဖိုးကို ဦးစား · မရှိလျှင် ပထမဆုံး တန်ဖိုး။
+ * @param {{search:Array}} item packLayer() မှ item
+ */
+function areaNameOf(item) {
+  const pref = item.search.find(([k]) => AREA_NAME_KEY_RE.test(String(k)));
+  const v = pref ? pref[1] : (item.search[0] ? item.search[0][1] : '');
+  return String(v || '').trim();
+}
+
+/**
+ * 🏘 အကွက် item တစ်ခုချင်းစီအား **ရပ်ကွက် (area) အမည်** ချိတ်သည် — ring အလယ်ဗဟို
+ * point-in-polygon ဖြင့် (QGIS ဒေတာ ထဲတွင် အကွက် feature ကိုယ်တိုင် ရပ်ကွက် ကော်လံ
+ * မပါသည့် အတွက် — ဥပမာ "NorthDagon_1" layer ထဲက 103 က ဘယ် ရပ်ကွက် လဲ သိရန်)။
+ *
+ * ရလဒ် — ထို item ၏
+ *   · `area`  = ရပ်ကွက် အမည် (ဥပမာ "16B Ward")
+ *   · `search` တွင် `AREA_FIELD` entry အသစ် — ရပ်ကွက် အမည်ဖြင့်ပါ ရှာနိုင်ရန်
+ *     ("16b 103" ကဲ့သို့ စကားလုံး ၂ လုံး ရိုက်လျှင် ထို ရပ်ကွက် ထဲက အကွက် ကိုသာ ရ)
+ *
+ * area layer မရှိလျှင် မည်သည့် အပြောင်းအလဲ မလုပ် (ယခင် အတိုင်း)။
+ * @param {Array} layers packLayer() အစု (area layer ပါ ဝင်ရမည်)
+ */
+export function attachAreas(layers) {
+  if (!Array.isArray(layers)) return layers;
+  const areas = [];
+  for (const l of layers) {
+    if (!l || l.kind !== 'area' || !Array.isArray(l.items)) continue;
+    for (const it of l.items) {
+      if (!it.ring || it.ring.length < 3) continue;
+      const name = areaNameOf(it);
+      if (!name) continue;
+      areas.push({ name, norm: normalizeSearchText(name), ring: it.ring });
+    }
+  }
+  if (!areas.length) return layers;
+  for (const l of layers) {
+    if (!l || l.kind === 'area' || !Array.isArray(l.items)) continue;
+    for (const it of l.items) {
+      const c = it.ring && ringCenter(it.ring);
+      if (!c) continue;
+      const hit = areas.find((a) => pointInRing(c.lng, c.lat, a.ring));
+      if (!hit) continue;
+      it.area = hit.name;
+      it.search.push([AREA_FIELD, hit.name, hit.norm]);
+    }
+  }
+  return layers;
 }
 
 /**
@@ -131,12 +196,17 @@ export function packLayer({ setId, label, kind, minZoom, maxZoom, style, geojson
 export function searchPlotLayers(layers, q, { limit = 8 } = {}) {
   const nq = normalizeSearchText(q);
   if (!nq || !Array.isArray(layers)) return [];
+  // 🏘 စကားလုံး ၂ လုံး နှင့် အထက် ("16b 103" · "59 ward 5") — token တိုင်း **တစ်ကွက် တည်း**
+  // ၏ တန်ဖိုး တစ်ခုခုထဲ ပါရမည် (ကော်လံ မတူလည်း ရ — ရပ်ကွက် + အကွက်နံပါတ် တွဲရှာရန်)
+  const tokens = nq.split(' ').filter(Boolean);
+  const multi = tokens.length > 1;
   const groups = new Map();
   for (const layer of layers) {
     if (!layer || !Array.isArray(layer.items)) continue;
     for (const it of layer.items) {
+      if (multi && !tokens.every((tk) => it.search.some(([, , v]) => v.includes(tk)))) continue;
       for (const [field, value, norm] of it.search) {
-        if (!norm.includes(nq)) continue;
+        if (!norm.includes(nq) && !tokens.some((tk) => norm.includes(tk))) continue;
         // key — တူညီသည့် layer + ကော်လံ + တန်ဖိုး ကို တစ်အုပ်စု တည်း စု
         const key = `${layer.setId}\u0000${field}\u0000${norm}`;
         let g = groups.get(key);
@@ -152,15 +222,21 @@ export function searchPlotLayers(layers, q, { limit = 8 } = {}) {
             count: 0,
             bbox: null,
             rings: [],
+            ringWards: [],
             minZoom: layer.minZoom,
             maxZoom: layer.maxZoom,
             fill: layer.fill,
+            selectColor: layer.selectColor,
           };
           groups.set(key, g);
         }
         g.count += 1;
         g.bbox = unionBBox(g.bbox, it.bbox);
-        if (g.rings.length < MAX_RESULT_RINGS) g.rings.push(it.ring);
+        // rings နှင့် ringWards သည် index အလိုက် တွဲနေရမည် (client က ရပ်ကွက် အလိုက် ခွဲရန်)
+        if (g.rings.length < MAX_RESULT_RINGS) {
+          g.rings.push(it.ring);
+          g.ringWards.push(it.area || null);
+        }
       }
     }
   }
@@ -182,9 +258,12 @@ export function searchPlotLayers(layers, q, { limit = 8 } = {}) {
     minZoom: g.minZoom,
     maxZoom: g.maxZoom,
     fill: g.fill,
+    selectColor: g.selectColor,
     bbox: g.bbox,
     center: { lat: (g.bbox[0] + g.bbox[2]) / 2, lng: (g.bbox[1] + g.bbox[3]) / 2 },
     rings: g.rings,
+    // 🏘 rings နှင့် တွဲနေသည့် ရပ်ကွက် အမည် စာရင်း (မရှိလျှင် null) — client က chip များ ပြရန်
+    ringWards: g.ringWards,
   }));
 }
 

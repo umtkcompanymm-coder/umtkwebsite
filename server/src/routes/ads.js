@@ -6,8 +6,10 @@ import { logActivity } from '../lib/audit.js';
 import { buildPdf, fmtMoney, brandingPdfFields } from '../lib/pdf.js';
 import { getBranding } from '../lib/branding.js';
 import { xlsxBuffer } from '../lib/excel.js';
+// 📐 ဧရိယာ ပြသမှု — စာရင်းသွင်းတုန်း တန်ဖိုးအတိုင်း (ယူနစ် မပြောင်း · 'sqft' → 'စတုရန်းပေ') — lib/areaDisplay.js
+import { areaDisplay } from '../lib/areaDisplay.js';
 
-// ဧရိယာ ကိန်းဂဏန်း — ဒဿမ ၂ နေရာ အထိသာ · 2400.0000 → 2,400 · 2400.5678 → 2,400.57
+// (fmtAreaNum — ကျန်ရှိသည့် နေရာများအတွက် ထားသည် — အသစ် ရေးသင့်သည့်အခါ areaDisplay ကို သုံးပါ)
 function fmtAreaNum(v) {
   if (v === null || v === undefined || v === '') return '—';
   const n = Number(v);
@@ -156,7 +158,8 @@ router.get('/price-history/:propertyId', requirePerm('properties.view'), async (
 // ---------------- MARKET WATCH (ဈေးကွက် စောင့်ကြည့်မှတ်တမ်း) ----------------
 // အိမ်ခြံမြေအားလုံး၏ ကြော်ငြာမှတ်တမ်းများကို တစ်နေရာတည်း ဇယားပြ —
 // "ဒီမြေကွက်ကို ဘယ်အကျိုးဆောင်က ဘယ်နေ့က ဘယ်ဈေးခေါ်ထားလဲ" ကြည့်ရန်
-const MARKET_SELECT = `a.*, p.code AS property_code, p.title AS property_title, p.type, p.land_type, p.region, p.township, p.ward_village, p.street, p.lot_no, p.parcel_no, p.address, p.area_value, p.area_unit`;
+// dim_length/dim_width/polygon_area_acres — ဧရိယာ စာရင်းသွင်းတုန်း တန်ဖိုးအတိုင်း ပြန်ပြရန် (client areaText / server areaDisplay နှင့် တူညီ)
+const MARKET_SELECT = `a.*, p.code AS property_code, p.title AS property_title, p.type, p.land_type, p.region, p.township, p.ward_village, p.street, p.lot_no, p.parcel_no, p.address, p.area_value, p.area_unit, p.dim_length, p.dim_width, p.polygon_area_acres`;
 
 // filter များ (township/agent/website/from/to/status) ကို WHERE clause အဖြစ် ပြောင်း — export နှင့် အတူတူ ဖြစ်ရန်
 function marketWhere(queryObj) {
@@ -285,7 +288,7 @@ router.get('/market/export', requirePerm('properties.export'), async (req, res) 
       'အမှတ်': [p.lot_no, p.parcel_no].filter(Boolean).join(' · '),
       'နေရာ': [p.region, p.township, p.ward_village, p.street].filter(Boolean).join('၊ '),
       'မြေအမျိုးအစား': p.land_type || '',
-      'ဧရိယာ': p.area_value != null ? `${fmtAreaNum(p.area_value)} ${p.area_unit || ''}`.trim() : p.polygon_area_acres != null ? `${fmtAreaNum(p.polygon_area_acres)} ဧက` : '',
+      'ဧရိယာ': areaDisplay(p, ''),
       'လက်ရှိဈေး': fmtMoney(last.price, last.currency, moneyUnit),
       'ကြော်ငြာမှတ်တမ်း': timelineText(g, moneyUnit),
     };
@@ -352,7 +355,7 @@ async function buildMarketPdf(src, user) {
         lot: [p.lot_no, p.parcel_no].filter(Boolean).join(' · ') || '—',
         location: [p.region, p.township, p.ward_village, p.street].filter(Boolean).join('၊ ') || '—',
         land_type: p.land_type || '—',
-        area: p.area_value != null ? `${fmtAreaNum(p.area_value)} ${p.area_unit || ''}`.trim() : p.polygon_area_acres != null ? `${fmtAreaNum(p.polygon_area_acres)} ဧက` : '—',
+        area: areaDisplay(p, '—'),
         last_price: fmtMoney(last.price, last.currency, moneyUnit),
         timeline: timelineText(g, moneyUnit),
       };

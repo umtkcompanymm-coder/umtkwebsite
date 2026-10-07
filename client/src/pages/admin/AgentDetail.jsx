@@ -158,7 +158,7 @@ export default function AgentDetail() {
                   <td>{tr.client_name || '—'}</td>
                   <td><span className={`badge badge-${tr.kind}`}>{tr.kind === 'sale' ? t('ရောင်း') : t('ငှား')}</span></td>
                   <td className="bold" style={{ whiteSpace: 'nowrap' }}>{fmtNum(tr.price, tr.currency)}</td>
-                  <td>{fmtNum(tr.commission)}</td>
+                  <td>{fmtNum(tr.commission, tr.currency)}</td>
                   <td>{fmtDate(tr.deal_date)}</td>
                   <td><span className={`badge badge-${tr.status}`}>{STATUS_LABELS[tr.status] || tr.status}</span></td>
                 </tr>

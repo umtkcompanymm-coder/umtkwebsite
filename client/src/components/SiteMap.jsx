@@ -196,7 +196,13 @@ export default function SiteMap({ items, height = 420 }) {
             </button>
           )}
           <MapLayerToggle satellite={satellite} onChange={setLayer} />
-          <MapBoundaryToggle mapRef={mapRef} />
+          {/* ညာဘက်အောက်ထောင့် ထိန်းချုပ်ခလုတ်များ — တစ်တန်းတည်း (နယ်နိမိတ် အရောင် အညွှန်း ဖွင့်လျှင်
+              အထက်ရှိ အကွက် ခလုတ်များကို တွန်း၍ မထပ်စေရ — ၂၀၂၆-၁၀-၀၇) */}
+          <div className="map-corner-stack">
+            <MapBoundaryToggle mapRef={mapRef} />
+            {/* QGIS မှ သွင်းထားသော အကွက် (plot) များ — မရှိလျှင် ခလုတ် မပေါ်ပါ */}
+            <PlotsLayer mapRef={mapRef} />
+          </div>
           {/* 🖥 မျက်နှာပြင် အပြည့် ကြည့်ရန် — မြေပုံကို viewport တစ်ခုလုံး ဖုံးပြသည် (Esc / ခလုတ်ဖြင့် ပိတ်) */}
           <button
             type="button"
@@ -208,8 +214,6 @@ export default function SiteMap({ items, height = 420 }) {
           >
             {full ? <IconShrink /> : <IconExpand />}
           </button>
-          {/* QGIS မှ သွင်းထားသော အကွက် (plot) များ — မရှိလျှင် ခလုတ် မပေါ်ပါ */}
-          <PlotsLayer mapRef={mapRef} />
           <MapLegend colors={colors} />
         </>
       )}

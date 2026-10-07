@@ -99,6 +99,18 @@ CREATE INDEX IF NOT EXISTS idx_users_plan_id ON users(plan_id);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data TEXT DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_mime TEXT DEFAULT '';
 
+-- ============================================================
+-- 💳 Per-account plan override — Admin မှ အကောင့်တစ်ခုချင်းစီအတွက်
+--    စိတ်ကြိုက်စီမံနိုင်ရန် (Plan ကိုယ်တိုင်က အများပြည့်သည်ကို အဖြည်မဖုံးဘဲ)
+--   featured_limit     — ⭐ ထိပ်တန်းစာရင်း အများဆုံး (999999 = Plan အတိုင်း auto)
+--   direct_contact     — ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်ခွင့် (NULL = Plan အတိုင်း)
+--   plan_price_monthly — ထိုအကောင့်အတွက် သီးသန့် လစဉ်ကြေး (NULL = Plan ဈေး)
+--   (listing_limit ကို 003 တွင် ပြီးသား — ဤသည်နှင့် တူညီသော သီးသန့်သတ်မှတ်)
+-- ============================================================
+ALTER TABLE users ADD COLUMN IF NOT EXISTS featured_limit INTEGER NOT NULL DEFAULT 999999;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS direct_contact BOOLEAN;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_price_monthly NUMERIC(12,2);
+
 -- 📛 email duplicate ကာကွယ် — partial unique (လွတ်နေသော email များကို ချန်သည်)
 -- (register/admin create က 409 ပြန်သည် — ဤ index က hard guarantee)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique ON users (LOWER(email)) WHERE email <> '';

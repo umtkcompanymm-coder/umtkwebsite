@@ -187,7 +187,9 @@ router.get('/users', requirePerm('users.manage'), async (req, res) => {
   const rows = await query(
     `SELECT u.id, u.username, u.full_name, u.email, u.phone, u.role, u.group_id,
             u.permissions, u.active, u.last_login, u.created_at, u.plan_tier, u.plan_until,
-            u.listing_limit, u.plan_id, p.key AS plan_key, p.label AS plan_label,
+            u.listing_limit, u.featured_limit, u.direct_contact, u.plan_price_monthly,
+            u.plan_id, p.key AS plan_key, p.label AS plan_label, p.price_monthly AS plan_price_monthly_default,
+            p.features AS plan_features,
             u.credit_balance, g.name AS group_name
      FROM users u
      LEFT JOIN plans p ON p.id = u.plan_id
@@ -197,7 +199,8 @@ router.get('/users', requirePerm('users.manage'), async (req, res) => {
 });
 
 // 🔐 Login OTP channel audit — otp_enabled='1' ဖြစ်နေချိန်တွင် OTP မေးလို့မရသော (code ပို့စရာ လမ်းမရှိ)
-// အကောင့်များကို Admin ကို သိသာစွာ ပြရန် — ဤအကောင့်များသည် စကားဝှက်ဖြင့်သာ ဝင်ခွင့်ရသည် (2FA မကာကွယ်)။
+// အကောင့်များကို Admin ကို သိသာစွာ ပြရန် — role:agent/customer မှလွဲ၍ no_delivery_channel
+// အကောင့်များ (staff/admin/manager/viewer) သည် **ဝင်ခွင့် မရှိတော့ပါ** (login 403 · login_otp_blocked)။
 // User ဘက်တွင် 400 dead-end error မပေးတော့ဘဲ admin ဘက်မှ ဖြေရှင်းနိုင်ရန် (email/ဖုန်း ထည့် · Email/SMS ဆက်တင် ဖွင့်)
 router.get('/otp-channel-audit', requirePerm('users.manage', 'settings.manage'), async (req, res) => {
   const rows = await query(
@@ -220,6 +223,38 @@ router.get('/otp-channel-audit', requirePerm('users.manage', 'settings.manage'),
     })),
   });
 });
+
+// 💳 Per-account overrides — အကောင့်တစ်ခုချင်းစီအတွက် စိတ်ကြိုက်သတ်မှတ်
+//   featured_limit     — ⭐ ထိပ်တန်းစာရင်း အများဆုံး (999999 = Plan အတိုင်း)
+//   direct_contact     — ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်ခွင့် (null/'' = Plan အတိုင်း)
+//   plan_price_monthly — ထိုအကောင့်အတွက် သီးသန့် လစဉ်ကြေး (null/'' = Plan ဈေး)
+// (listing_limit ကို အောက်တွင် သီးသန့်စစ်သည် — sentinel စနစ်တူညီ)
+function parsePerAccountFields(b) {
+  const out = {};
+  if (b.featured_limit !== undefined) {
+    const fl = b.featured_limit === null || b.featured_limit === '' || b.featured_limit === 'auto'
+      ? 999999
+      : parseInt(b.featured_limit, 10);
+    if (Number.isNaN(fl) || fl < 0) return { error: 'Invalid featured_limit' };
+    out.featured_limit = fl;
+  }
+  if (b.direct_contact !== undefined) {
+    if (b.direct_contact === null || b.direct_contact === '' || b.direct_contact === 'auto') out.direct_contact = null;
+    else if (typeof b.direct_contact === 'boolean') out.direct_contact = b.direct_contact;
+    else if (b.direct_contact === 'true') out.direct_contact = true;
+    else if (b.direct_contact === 'false') out.direct_contact = false;
+    else return { error: 'Invalid direct_contact' };
+  }
+  if (b.plan_price_monthly !== undefined) {
+    if (b.plan_price_monthly === null || b.plan_price_monthly === '' || b.plan_price_monthly === 'auto') out.plan_price_monthly = null;
+    else {
+      const p = Number(b.plan_price_monthly);
+      if (!Number.isFinite(p) || p < 0) return { error: 'Invalid plan_price_monthly' };
+      out.plan_price_monthly = p;
+    }
+  }
+  return out;
+}
 
 // plan_id (သို့) plan_tier → plan_id နှင့် plan_tier (compat) နှစ်ခုစလုံး သတ်မှတ်ပေးသည်
 async function resolvePlanFields(b) {
@@ -265,11 +300,16 @@ router.post('/users', requirePerm('users.manage'), async (req, res) => {
     const listingLimit = b.listing_limit === undefined || b.listing_limit === null || b.listing_limit === ''
       ? 999999
       : Math.max(0, parseInt(b.listing_limit, 10) || 0);
+    // 💳 per-account overrides — featured_limit · direct_contact · plan_price_monthly
+    const pa = parsePerAccountFields(b);
+    if (pa.error) return res.status(400).json({ error: pa.error });
+    const featuredLimit = pa.featured_limit !== undefined ? pa.featured_limit : 999999;
     const row = await q1(
-      `INSERT INTO users (username, password_hash, full_name, email, phone, role, group_id, permissions, active, plan_tier, plan_until, plan_id, listing_limit)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id, username, full_name, role, group_id, permissions, active, plan_tier, plan_until, plan_id, listing_limit`,
+      `INSERT INTO users (username, password_hash, full_name, email, phone, role, group_id, permissions, active, plan_tier, plan_until, plan_id, listing_limit, featured_limit, direct_contact, plan_price_monthly)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id, username, full_name, role, group_id, permissions, active, plan_tier, plan_until, plan_id, listing_limit, featured_limit, direct_contact, plan_price_monthly`,
       [b.username.trim(), hash, b.full_name || '', b.email || '', b.phone || '', b.role || 'staff',
-       b.group_id ? parseInt(b.group_id, 10) : null, Array.isArray(b.permissions) ? b.permissions : [], b.active !== false, planTier, planUntil, planId, listingLimit]
+       b.group_id ? parseInt(b.group_id, 10) : null, Array.isArray(b.permissions) ? b.permissions : [], b.active !== false, planTier, planUntil, planId, listingLimit,
+       featuredLimit, pa.direct_contact !== undefined ? pa.direct_contact : null, pa.plan_price_monthly !== undefined ? pa.plan_price_monthly : null]
     );
     await logActivity(req.user, 'create_user', 'user', row.id, { username: row.username });
     res.status(201).json({ user: row });
@@ -314,6 +354,12 @@ router.put('/users/:id', requirePerm('users.manage'), async (req, res) => {
     const ll = b.listing_limit === null || b.listing_limit === '' ? 999999 : parseInt(b.listing_limit, 10);
     if (Number.isNaN(ll) || ll < 0) return res.status(400).json({ error: 'Invalid listing_limit' });
     params.push(ll); sets.push(`listing_limit = $${params.length}`);
+  }
+  // 💳 per-account overrides (⭐ featured · ဖောက်သည် တိုက်ရိုက် · လစဉ်ကြေး) — Plan အတိုင်း ပြန်သွားရန် '' / null / 'auto'
+  const pa = parsePerAccountFields(b);
+  if (pa.error) return res.status(400).json({ error: pa.error });
+  for (const f of ['featured_limit', 'direct_contact', 'plan_price_monthly']) {
+    if (pa[f] !== undefined) { params.push(pa[f]); sets.push(`${f} = $${params.length}`); }
   }
   if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
   params.push(editId);

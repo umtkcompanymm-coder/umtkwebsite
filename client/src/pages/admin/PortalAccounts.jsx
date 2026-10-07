@@ -202,6 +202,18 @@ export default function PortalAccounts() {
                       {Number(u.credit_balance) > 0 && (
                         <span className="badge" style={{ background: '#ecfdf5', color: '#065f46' }}>💳 {Number(u.credit_balance)}</span>
                       )}
+                      {/* ✎ per-account override — Plan ကိုယ်တိုင်ကမဟုတ်ဘဲ ဤအကောင့်အတွက်သာ သတ်မှတ်ထားခြင်း */}
+                      {(() => {
+                        const ov = [];
+                        if (Number(u.listing_limit) !== 999999) ov.push(`📋 ${u.listing_limit}`);
+                        if (Number(u.featured_limit) !== 999999) ov.push(`⭐ ${u.featured_limit}`);
+                        if (u.direct_contact !== null && u.direct_contact !== undefined) ov.push(`📞 ${u.direct_contact ? '✓' : '✗'}`);
+                        if (u.plan_price_monthly !== null && u.plan_price_monthly !== undefined && u.plan_price_monthly !== '') ov.push(`💰 ${Number(u.plan_price_monthly)}`);
+                        if (!ov.length) return null;
+                        return (
+                          <span className="badge" style={{ background: '#eef2ff', color: '#4338ca' }} title={ov.join(' · ')}>✎ {ov.join(' · ')}</span>
+                        );
+                      })()}
                     </div>
                   </td>
                   <td className="text-sm">{u.email || '—'}{u.phone ? ` · ${u.phone}` : ''}</td>
@@ -264,19 +276,32 @@ export default function PortalAccounts() {
 function PortalAccountFormModal({ open, onClose, editing, plans, onSaved }) {
   const { t } = useLang();
   const { toast } = useToast();
-  const [form, setForm] = useState({ username: '', full_name: '', email: '', phone: '', password: '', plan_id: '', plan_until: '', listing_limit: '', active: true });
+  // 💳 per-account overrides — 'auto'/'' = Plan အတိုင်း (server sentinel 999999 / NULL)
+  const [form, setForm] = useState({ username: '', full_name: '', email: '', phone: '', password: '', plan_id: '', plan_until: '', listing_limit: '', featured_limit: '', direct_contact: 'auto', plan_price_monthly: '', active: true });
   useEffect(() => {
     if (open) setForm(editing
-      ? { username: editing.username || '', full_name: editing.full_name || '', email: editing.email || '', phone: editing.phone || '', password: '', plan_id: editing.plan_id ? String(editing.plan_id) : '', plan_until: editing.plan_until ? String(editing.plan_until).slice(0, 10) : '', listing_limit: editing.listing_limit !== undefined && editing.listing_limit !== null && Number(editing.listing_limit) !== 999999 ? String(editing.listing_limit) : '', active: !!editing.active }
-      : { username: '', full_name: '', email: '', phone: '', password: '', plan_id: '', plan_until: '', listing_limit: '', active: true });
+      ? { username: editing.username || '', full_name: editing.full_name || '', email: editing.email || '', phone: editing.phone || '', password: '', plan_id: editing.plan_id ? String(editing.plan_id) : '', plan_until: editing.plan_until ? String(editing.plan_until).slice(0, 10) : '', listing_limit: editing.listing_limit !== undefined && editing.listing_limit !== null && Number(editing.listing_limit) !== 999999 ? String(editing.listing_limit) : '', featured_limit: editing.featured_limit !== undefined && editing.featured_limit !== null && Number(editing.featured_limit) !== 999999 ? String(editing.featured_limit) : '', direct_contact: editing.direct_contact === true ? 'true' : editing.direct_contact === false ? 'false' : 'auto', plan_price_monthly: editing.plan_price_monthly === null || editing.plan_price_monthly === undefined || editing.plan_price_monthly === '' ? '' : String(Number(editing.plan_price_monthly)), active: !!editing.active }
+      : { username: '', full_name: '', email: '', phone: '', password: '', plan_id: '', plan_until: '', listing_limit: '', featured_limit: '', direct_contact: 'auto', plan_price_monthly: '', active: true });
   }, [open, editing]);
+  // 💎 ရွေးထားသော Plan ၏ default တန်ဖိုးများ (ဗလာထားသော field များမှာ ဤသည်ကို အသုံးပြု)
+  const selPlan = (plans || []).find((p) => String(p.id) === String(form.plan_id));
+  const planFeat = selPlan?.features || null;
+  const limText = (v) => (v === null || v === undefined || v === '' ? t('အကန့်အသတ်မဲ့') : String(v));
 
   const submit = async () => {
     if (!form.username.trim()) { toast(t('Username ထည့်ပါ'), 'warning'); return; }
     if (!editing && form.password.length < 6) { toast(t('စကားဝှက် အနည်းဆုံး 6 လုံး'), 'warning'); return; }
     try {
       const body = { full_name: form.full_name, email: form.email, phone: form.phone, active: form.active, listing_limit: form.listing_limit === '' ? 999999 : parseInt(form.listing_limit, 10) };
-      const planBody = { ...body, plan_id: form.plan_id ? parseInt(form.plan_id, 10) : null, plan_until: form.plan_until || null };
+      // 💳 per-account overrides — '' ⇒ Plan အတိုင်း (server သို့ 999999 / null)
+      const planBody = {
+        ...body,
+        plan_id: form.plan_id ? parseInt(form.plan_id, 10) : null,
+        plan_until: form.plan_until || null,
+        featured_limit: form.featured_limit === '' ? 999999 : parseInt(form.featured_limit, 10),
+        direct_contact: form.direct_contact === 'auto' ? null : form.direct_contact === 'true',
+        plan_price_monthly: form.plan_price_monthly === '' ? null : Number(form.plan_price_monthly),
+      };
       if (editing) {
         await api.put(`/api/admin/users/${editing.id}`, planBody);
       } else {
@@ -308,7 +333,24 @@ function PortalAccountFormModal({ open, onClose, editing, plans, onSaved }) {
         </div>
         <div className="field"><label>{t('စာရင်း Limit (ကိုယ်တိုင် — ဗလာထားလျှင် Plan အတိုင်း)')}</label>
           <input className="input mono" type="number" min="0" value={form.listing_limit} onChange={(e) => setForm({ ...form, listing_limit: e.target.value })} placeholder={t('Plan အတိုင်း')} />
-          <div className="hint">{t('Free = ၃ ခု · ⭐ Paid = အကန့်အသတ်မဲ့ — ဂဏန်းထည့်ပါက ထိုအကောင့်အတွက် သီးသန့် သတ်မှတ်သည်')}</div>
+          <div className="hint">{t('Free = ၃ ခု · ⭐ Paid = အကန့်အသတ်မဲ့ — ဂဏန်းထည့်ပါက ထိုအကောင့်အတွက် သီးသန့် သတ်မှတ်သည်')}{planFeat ? ` · ${t('Plan')}: ${limText(planFeat.listing_limit)}` : ''}</div>
+        </div>
+        {/* 💳 အကောင့်တစ်ခုချင်းစီ စိတ်ကြိုက်စီမံချက် — Plan ကိုယ်တိုင်ကို မဖုံးဘဲ ဤအကောင့်အတွက်သာ သတ်မှတ်နိုင်သည် */}
+        <div className="field"><label>{t('⭐ ထိပ်တန်းစာရင်း Limit (ကိုယ်တိုင် — ဗလာထားလျှင် Plan အတိုင်း)')}</label>
+          <input className="input mono" type="number" min="0" value={form.featured_limit} onChange={(e) => setForm({ ...form, featured_limit: e.target.value })} placeholder={t('Plan အတိုင်း')} />
+          <div className="hint">{t('Free = 0 · Starter = ၂ · ⭐ Paid = အကန့်အသတ်မဲ့ — ဂဏန်းထည့်ပါက ထိုအကောင့်အတွက်သာ သတ်မှတ်မည်')}{planFeat ? ` · ${t('Plan')}: ${limText(planFeat.featured_limit)}` : ''}</div>
+        </div>
+        <div className="field"><label>{t('လစဉ်ကြေး (ကိုယ်တိုင် — ဗလာထားလျှင် Plan ဈေး)')}</label>
+          <input className="input mono" type="number" min="0" step="1000" value={form.plan_price_monthly} onChange={(e) => setForm({ ...form, plan_price_monthly: e.target.value })} placeholder={t('Plan ဈေး')} />
+          <div className="hint">{t('ထိုအကောင့်အတွက် သီးသန့် လစဉ်ကြေး (ကျပ်) — သက်တမ်း/အကြောင်းကြားများတွင် ပေါ်လာမည်')}{selPlan ? ` · ${t('Plan')}: ${Number(selPlan.price_monthly) || 0}` : ''}</div>
+        </div>
+        <div className="field"><label>{t('ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်ခွင့် (ကိုယ်တိုင်)')}</label>
+          <select className="select" value={form.direct_contact} onChange={(e) => setForm({ ...form, direct_contact: e.target.value })}>
+            <option value="auto">{t('Plan အတိုင်း')}</option>
+            <option value="true">{t('ရ — ဖုန်း/အီးမေးလ် တိုက်ရိုက် ပေါ်လာမည်')}</option>
+            <option value="false">{t('မ — Company မှတဆင့်သာ')}</option>
+          </select>
+          <div className="hint">{t('Free → Company မှတဆင့်သာ ဆက်သွယ် · ⭐ Paid → တိုက်ရိုက် ဆက်သွယ်နိုင်')}{planFeat ? ` · ${t('Plan')}: ${planFeat.direct_contact ? '✓' : '✗'}` : ''}</div>
         </div>
         <div className="field"><label>{t('စကားဝှက်')} {editing ? t('(ပြောင်းရန် မလိုပါက ချန်ထားပါ)') : '*'}</label><input className="input" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></div>
       </div>

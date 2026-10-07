@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
+import { areaText } from '../../components/Labels.jsx';
 import { useToast } from '../../components/Toast.jsx';
 
 // ============================================================
@@ -639,7 +640,7 @@ function HealthTab({ t }) {
                           <div className="col" style={{ gap: 2 }}>
                             <span className="text-sm bold">{r.code ? <span className="mono">{r.code}</span> : null} {r.title || '(ခေါင်းစဉ် မရှိ)'}</span>
                             <span className="text-xs muted">
-                              {r.township || '—'}{r.price != null && r.price > 0 ? ` · ${lakh(r.price)}` : ''}{r.rent_price ? ` · ငှား ${lakh(r.rent_price)}` : ''}{r.area_value ? ` · ${Number(r.area_value).toLocaleString()} ${r.area_unit || ''}` : ''}
+                              {r.township || '—'}{r.price != null && r.price > 0 ? ` · ${lakh(r.price)}` : ''}{r.rent_price ? ` · ငှား ${lakh(r.rent_price)}` : ''}{r.area_value ? ` · ${areaText(r)}` : ''}
                             </span>
                           </div>
                           <button type="button" className="btn btn-sm btn-outline" onClick={() => navigate(`/app/properties/${r.id}/edit`)}>

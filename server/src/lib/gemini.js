@@ -12,6 +12,12 @@ import { q1 } from '../db.js';
 // 🔐 M-5 — settings ထဲ စာဝှက်ထားသော gemini_api_key ဖြည်ရန်
 import { decryptSecretsInPlace } from './secretCrypto.js';
 
+// 🤖 မူလငန် model — အရင် `gemini-2.5-flash` ကို Google က "no longer available to new users"
+//    ဟု ပြောပြီး API က `gemini-3.8-flash` ကို အကြံပြုထားသည် (2026-10 တွင် API error message မှ အတည်ပြုထား)။
+//    ⚠️ DB setting `gemini_model` က အချိန်ကုန်ပြီး အဟောင်းတန်ဖိုးနေပါက ဒီ default ကို ကျော်မည် → Admin → Settings
+//    တွင် ပြောင်းနိုင်သည် (သို့မဟုတ် env GEMINI_MODEL)။ ပြောင်းပြီး "Test connection" နှိပ်စစ်နိုင်သည်။
+export const DEFAULT_MODEL = 'gemini-3.8-flash';
+
 let keyCache = null;      // null = မဖတ်ရသေး · '' = key မရှိ
 let modelCache = null;
 let loading = null;       // တစ်ပြိုင်နက် ခေါ်မှု များလျှင် တစ်ကြိမ်တည်း ဖတ်ရန် in-flight promise
@@ -21,7 +27,7 @@ async function loadOnce() {
   if (loading) return loading;
   loading = (async () => {
     let k = process.env.GEMINI_API_KEY || '';
-    let m = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+    let m = process.env.GEMINI_MODEL || DEFAULT_MODEL;
     try {
       const kRow = await q1(`SELECT value FROM settings WHERE key = 'gemini_api_key'`);
       // 🔐 M-5 — စာဝှက်ထားလျှင် ပြန်ဖြည် (legacy plaintext မထိ) · decrypt မရလျှင် '' → env fallback
@@ -110,7 +116,7 @@ export async function testGeminiConnection(apiKey, model) {
   if (!effKey) {
     return { ok: false, error: 'Gemini API key မထည့်ရသေးပါ — အပေါ်က အကွက်တွင် key ထည့်ပြီး စမ်းပါ (သို့မဟုတ် server/.env → GEMINI_API_KEY ထည့်ပါ)' };
   }
-  const m = String(model || '').trim() || (await getModel()) || 'gemini-2.5-flash';
+  const m = String(model || '').trim() || (await getModel()) || DEFAULT_MODEL;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   try {

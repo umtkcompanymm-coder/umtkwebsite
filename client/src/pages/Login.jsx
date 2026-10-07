@@ -8,6 +8,8 @@ import { useLang } from '../context/LangContext.jsx';
 import { OTP_RESEND_SECONDS } from '../lib/otpResend.js';
 // 🔐 M-11 — register CAPTCHA (Cloudflare Turnstile) — key မချိတ်ရသေးလျှင် ပိတ် (ဘာမှ မပြ)
 import TurnstileBox from '../components/TurnstileBox.jsx';
+// 📧📞 English-only contact inputs — email တွင် @ လိုအပ် · မြန်မာဂဏန်း → အင်္ဂလိပ် (lib/contactInput.js)
+import { sanitizeEmailInput, sanitizePhoneInput, isEmailLike, hasAt, isMyanmarPhone } from '../lib/contactInput.js';
 
 // ============================================================
 // 🔐 Unified Login — Form တစ်ခုတည်း (Admin/Staff · ကုမ္ပဏီ/အကျိုးဆောင် · Customer)
@@ -34,7 +36,7 @@ const I = {
 };
 
 // မြန်မာ ဖုန်းနံပါတ် စစ်ဆေးချက် — 09xxxxxxxxx / +959xxxxxxxxx (space/dash လွတ်) — phone OTP groundwork
-const myanmarPhoneOk = (v) => /^(09\d{7,9}|959\d{7,9})$/.test(String(v || '').replace(/[^0-9]/g, ''));
+const myanmarPhoneOk = isMyanmarPhone; // lib/contactInput.js သို့ ရွှေ့ပြီး — အမည်ဟောင်းအတိုင်း ဆက်သုံးရန် alias
 
 const FIELD = ({ icon, ...rest }) => (
   <div className="pl-input">
@@ -108,13 +110,13 @@ export default function Login() {
 
   // 🏪 ကုမ္ပဏီ/အကျိုးဆောင် (agent) — **Email နှင့် ဖုန်းနံပါတ် နှစ်ခုလုံး** လိုသည် (email = OTP/ဝင်ရန်)
   // (customer — email (သို့) ဖုန်း တစ်ခု)
-  const emailValid = !reg.email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim());
-  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim());
+  const emailValid = !reg.email.trim() || isEmailLike(reg.email);
+  const emailOk = isEmailLike(reg.email); // lib/contactInput.js — server regex နှင့် တူ (single source)
   // Customer — ရွေးထားသော contact mode အတိုင်း validate (email mode = email · phone mode = ဖုန်း)
   const phoneValid = !reg.phone.trim() || !!myanmarPhoneOk(reg.phone);
   const custValid = !!(reg.full_name.trim()
     && (custContact === 'email'
-      ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim())
+      ? isEmailLike(reg.email)
       : myanmarPhoneOk(reg.phone))
     && reg.password.length >= 8);
   const step1Valid = !!(reg.full_name.trim()
@@ -122,6 +124,11 @@ export default function Login() {
     && myanmarPhoneOk(reg.phone)
     && reg.password.length >= 8);
   const set = (fn) => (k) => (e) => fn((f) => ({ ...f, [k]: e.target.value }));
+  // 📧📞 English-only — email/ဖုန်း ကွက်တွင် မြန်မာစာ/emoji ရိုက်မိလျှင် ချက်ချင်း ဖြုတ် (မြန်မာဂဏန်း → အင်္ဂလိပ်)
+  const setContact = (fn) => (k) => (e) => fn((f) => ({
+    ...f,
+    [k]: k === 'email' ? sanitizeEmailInput(e.target.value) : sanitizePhoneInput(e.target.value),
+  }));
 
   const applyErr = (err) => {
     setError(err.message);
@@ -397,7 +404,7 @@ export default function Login() {
               <>
                 <div className="field">
                   <label htmlFor="login-forgot">{t('အကောင့်၏ Email')}</label>
-                  <FIELD icon={I.mail} id="login-forgot" className="input" type="email" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} placeholder="you@example.com" autoFocus />
+                  <FIELD icon={I.mail} id="login-forgot" className="input" type="email" value={forgotEmail} onChange={(e) => setForgotEmail(sanitizeEmailInput(e.target.value))} placeholder="you@example.com" autoFocus />
                 </div>
                 <button className="pl-btn" disabled={busy || !forgotEmail} type="submit">
                   {busy ? t('ပို့နေသည်…') : t('📧 Reset Link ပို့မည်')}
@@ -448,13 +455,15 @@ export default function Login() {
                     {custContact === 'email' ? (
                       <div className="field">
                         <label htmlFor="pl-c-email">{t('Email')} *</label>
-                        <FIELD icon={I.mail} id="pl-c-email" className="input" type="email" value={reg.email} onChange={set(setReg)('email')} autoFocus autoComplete="email" placeholder="you@example.com" />
-                        {reg.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reg.email.trim()) && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('Email မှန်ကန်စွာ ထည့်ပါ')}</div>}
+                        <FIELD icon={I.mail} id="pl-c-email" className="input" type="email" value={reg.email} onChange={setContact(setReg)('email')} autoFocus autoComplete="email" placeholder="you@example.com" />
+                        {reg.email && !hasAt(reg.email) && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('Email တွင် @ ပါရမည် — ဥပမာ you@gmail.com')}</div>}
+                        {reg.email && hasAt(reg.email) && !emailValid && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('Email မှန်ကန်စွာ ထည့်ပါ')}</div>}
+                        <div className="hint text-xs muted" style={{ marginTop: 4 }}>{t('English စာလုံးသာ — မြန်မာစာ ရိုက်၍ မရပါ')}</div>
                       </div>
                     ) : (
                       <div className="field">
                         <label htmlFor="pl-c-phone">{t('ဖုန်းနံပါတ်')} *</label>
-                        <FIELD icon={I.phone} id="pl-c-phone" className="input" type="tel" value={reg.phone} onChange={set(setReg)('phone')} autoFocus autoComplete="tel" placeholder="09xxxxxxxxx" />
+                        <FIELD icon={I.phone} id="pl-c-phone" className="input" type="tel" value={reg.phone} onChange={setContact(setReg)('phone')} autoFocus autoComplete="tel" placeholder="09xxxxxxxxx" />
                         {reg.phone && !phoneValid && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('ဖုန်းနံပါတ် မှန်ကန်စွာ ထည့်ပါ — 09xxxxxxxxx သို့မဟုတ် +959xxxxxxxxx')}</div>}
                       </div>
                     )}
@@ -509,13 +518,15 @@ export default function Login() {
                     </div>
                     <div className="field">
                       <label htmlFor="pl-r-email">Email *</label>
-                      <FIELD icon={I.mail} id="pl-r-email" className="input" type="email" value={reg.email} onChange={set(setReg)('email')} autoComplete="email" placeholder="you@company.com" />
-                      {reg.email && !emailValid && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('Email မှန်ကန်စွာ ထည့်ပါ')}</div>}
+                      <FIELD icon={I.mail} id="pl-r-email" className="input" type="email" value={reg.email} onChange={setContact(setReg)('email')} autoComplete="email" placeholder="you@company.com" />
+                      {reg.email && !hasAt(reg.email) && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('Email တွင် @ ပါရမည် — ဥပမာ you@gmail.com')}</div>}
+                      {reg.email && hasAt(reg.email) && !emailValid && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('Email မှန်ကန်စွာ ထည့်ပါ')}</div>}
+                      <div className="hint text-xs muted" style={{ marginTop: 4 }}>{t('English စာလုံးသာ — မြန်မာစာ ရိုက်၍ မရပါ')}</div>
                       <div className="hint text-xs muted" style={{ marginTop: 4 }}>{t('အတည်ပြုကုဒ် (OTP) နှင့် အကောင့်ဝင်ရန် Email လိုအပ်သည် — ဖုန်းနံပါတ်လည်း ထည့်ရမည်')}</div>
                     </div>
                     <div className="field">
                       <label htmlFor="pl-r-phone">{t('ဖုန်းနံပါတ်')} *</label>
-                      <FIELD icon={I.phone} id="pl-r-phone" className="input" value={reg.phone} onChange={set(setReg)('phone')} autoComplete="tel" placeholder="09xxxxxxxxx" />
+                      <FIELD icon={I.phone} id="pl-r-phone" className="input" value={reg.phone} onChange={setContact(setReg)('phone')} autoComplete="tel" placeholder="09xxxxxxxxx" />
                       {reg.phone && !myanmarPhoneOk(reg.phone) && <div className="hint" style={{ color: 'var(--danger-readable, #ef4444)' }}>{t('ဖုန်းနံပါတ် မှန်ကန်စွာ ထည့်ပါ — 09xxxxxxxxx သို့မဟုတ် +959xxxxxxxxx')}</div>}
                     </div>
                     <div className="field">

@@ -94,7 +94,7 @@
 // ============================================================
 
 // 🌐 ဘာသာပြန် bridge — ဒီဖိုင်က React component မဟုတ်လို့ useLang() မရပါ
-// (formatMMKAmount ရဲ့ 'သိန်း/သန်း/ကုဋေ' ယူနစ်များကို English/中文 တွင် ဘာသာပြန်ရန်)
+// (formatMMKAmount ရဲ့ 'သိန်း' ယူနစ် စာသားကို English/中文 တွင် ဘာသာပြန်ရန်)
 import { T, currentLangCode } from './lib/i18nRuntime.js';
 
 // ============================================================
@@ -124,7 +124,7 @@ function getCsrfToken() {
 async function ensureCsrf() {
   if (getCsrfToken()) return;
   try {
-    await fetch('/api/auth/csrf', { method: 'GET', credentials: 'include' });
+    await fetch('/api/auth/csrf', { method: 'GET', credentials: 'include', cache: 'no-store' });
   } catch { /* offline — server က 403 ပြန်လျှင် user က refresh လုပ်ရမည် */ }
 }
 
@@ -233,7 +233,10 @@ async function request(path, options = {}) {
     const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
     try {
       // credentials: 'include' — httpOnly session cookie (re_session) ကို တွဲပို့သည်
-      res = await fetch(withLang(path), { ...options, method, headers, credentials: 'include', signal: ctrl ? ctrl.signal : undefined });
+      // 🚫 cache: 'no-store' — API GET များကို browser cache ထဲမှ ပြန်မကောက်စေရ
+      // (ယခင်က Cache-Control မပါသောကြောင့် mutation အပြီး refetch လုပ်သော်လည်း
+      //  cached ဟောင်း ပြန်ရပြီး UI မပြောင်းခဲ့သည် — server ဘက်မှာလည်း no-store ထားပြီး)
+      res = await fetch(withLang(path), { ...options, method, headers, credentials: 'include', cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
       lastErr = null;
       break;
     } catch (e) {
@@ -335,6 +338,83 @@ export const api = {
         xhr.send(formData);
       })().catch(reject);
     }),
+
+  /**
+   * 📡 အပိုင်းလိုက် တင်ခြင်း (resumable import) — `File`/`Blob` တစ်ခုကို FormData ဖြင့် ပို့သည်။
+   * `uploadProgress` နှင့် တူညီသည့် timeout/CSRF/progress အပြုအမူ (ဖိုင်ကြီး zip များ အပိုင်းလိုက်
+   * ဖြတ်၍ တင်ရန် — အင်တာနက် ပြတ်လျှင် ကျန်သည့် အပိုင်းများသာ ပြန်တင်နိုင်)။
+   * fields — `{ chunk: Blob }` (zip အပိုင်း) (သို့) `{ files: File[] }` (ဖိုဒါ ဖိုင် အစု)
+   */
+  uploadFields: (path, fields, onProgress, opts = {}) =>
+    new Promise((resolve, reject) => {
+      (async () => {
+        if (!opts.skipGuard) await guardMutate(path);
+        await ensureCsrf();
+        const form = new FormData();
+        const names = [];
+        let bytes = 0;
+        for (const [k, v] of Object.entries(fields || {})) {
+          const list = Array.isArray(v) ? v : [v];
+          for (const item of list) {
+            if (!item) continue;
+            // ⚠️ ဖိုဒါ တင်လျှင် နှိုင်းရ path (layers/Wards_2.js) ကို ဖိုင်နာမည်အဖြစ် ပို့ရမည် —
+            // server က ထို path ဖြင့်သာ QGIS export ဖွဲ့စည်းပုံကို ဖတ်နိုင်သည်
+            const fname = item.name && !/^blob:|^https?:/.test(String(item.name)) ? String(item.name) : undefined;
+            form.append(k, item.blob || item, fname);
+            names.push(k);
+            bytes += Number(item.size ?? item.blob?.size ?? 0) || 0;
+          }
+        }
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', path);
+        xhr.withCredentials = true;
+        const csrf = getCsrfToken();
+        if (csrf) xhr.setRequestHeader('X-CSRF-Token', csrf);
+        const idleMs = opts.idleTimeout || UPLOAD_IDLE_TIMEOUT_MS;
+        const hardMs = opts.timeout || uploadTimeoutMs(bytes);
+        const startedAt = Date.now();
+        let timedOut = false;
+        let timer = null;
+        const arm = (ms) => {
+          if (timer) clearTimeout(timer);
+          const left = hardMs - (Date.now() - startedAt);
+          timer = setTimeout(() => { timedOut = true; xhr.abort(); }, Math.min(ms, Math.max(1000, left)));
+        };
+        arm(idleMs);
+        xhr.upload.onprogress = (e) => {
+          arm(idleMs);
+          if (e.lengthComputable && onProgress) {
+            onProgress({ loaded: e.loaded, total: e.total, pct: Math.min(100, Math.round((e.loaded / e.total) * 100)) });
+          }
+        };
+        xhr.onload = () => {
+          clearTimeout(timer);
+          let data = null;
+          try { data = JSON.parse(xhr.responseText || 'null'); } catch { /* non-JSON */ }
+          if (xhr.status === 401 && data) {
+            window.dispatchEvent(new CustomEvent('reauth'));
+          }
+          if (xhr.status >= 200 && xhr.status < 300) { resolve(data); return; }
+          const e = new Error(isServerError(xhr.status) ? SERVER_ERROR_MSG : ((data && data.error) || `Request failed (${xhr.status})`));
+          e.data = data;
+          e.status = xhr.status;
+          reject(e);
+        };
+        xhr.onerror = () => {
+          clearTimeout(timer);
+          const e = new Error('အင်တာနက် ချိတ်ဆက်မှု ပြဿနာရှိသည် — ဆက်သွယ်မှု ပြန်ရပြီးမှ ထပ်စမ်းကြည့်ပါ');
+          e.network = true;
+          reject(e);
+        };
+        xhr.onabort = () => {
+          clearTimeout(timer);
+          const e = new Error(timedOut ? 'အပိုင်း တင်ပို့နေစဉ် တိုးတက်မှု မရှိတော့ပါ — ဆက်သွယ်မှု စစ်ပြီး ပြန်စပါ' : 'တင်ခြင်း ရပ်စဲလိုက်ပါပြီ');
+          e.network = true;
+          reject(e);
+        };
+        xhr.send(form);
+      })().catch(reject);
+    }),
 };
 
 export function downloadFile(url, filename) {
@@ -377,26 +457,20 @@ export async function downloadWithAuth(path, filename, opts = {}) {
   URL.revokeObjectURL(url);
 }
 
-// ငွေပမာဏ ပြသယူနစ် — 'lakh' (သိန်း) / 'million' (သန်း) / 'crore' (ကုဋေ) — Administration → ဆက်တင်မှ ပြောင်းနိုင်သည်
+// ငွေပမာဏ ပြသယူနစ် — 'lakh' (သိန်း) / 'kyat' (ကျပ် အလုံးစုံ) — Administration → ဆက်တင်မှ ပြောင်းနိုင်သည်
 // 🌐 ယူနစ် စာသားများကို T() ဖြင့် ဖတ်သည် — English/中文 တွင် '3,500 Lakh' ဖြစ်လာသည်
 // (မြန်မာ default တွင် T() က မူရင်းစာသားကိုပင် ပြန်သဖြင့် လုံးဝ မပြောင်း)
+// ⚠️ ဆက်တင်ဟောင်း ('million'/'crore' = သန်း/ကုဋေ) ကျန်နေလျှင် သိန်း အဖြစ်သာ ပြသည် — သန်း/ကုဋေ ဖြုတ်ပြီး
 let moneyUnit = 'lakh';
-export function setMoneyUnit(u) { moneyUnit = ['lakh', 'million', 'crore'].includes(u) ? u : 'lakh'; }
+export function setMoneyUnit(u) { moneyUnit = u === 'kyat' ? 'kyat' : 'lakh'; }
 
 // MMK ပမာဏကြီးများကို ရွေးထားသော ယူနစ်ဖြင့် အပြည့်တန်ဖိုး ဖော်ပြသည် — နေရာအားလုံး (api.fmtMoney + Labels.fmtNum) တစ်ပြေးညီ ဖြစ်ရန်
-//   1,930,000,000 → lakh: 19,300 သိန်း · million: 1,930 သန်း · crore: 193 ကုဋေ
+//   1,930,000,000 → lakh: 19,300 သိန်း · kyat: 1,930,000,000 (အလုံးစုံ)
 export function formatMMKAmount(num) {
+  // ကျပ် အလုံးစုံ — ကော်မာဖြင့် အတိအကျ (ဥပမာ 1,930,000,000)
+  if (moneyUnit === 'kyat') return num.toLocaleString();
+  // သိန်း — 1 သိန်း = 100,000 ကျပ် (သိန်း ၁ အောက် သေးသော ပမာဏမှာ ကျပ် အတိုင်း ပြသည်)
   const abs = Math.abs(num);
-  if (moneyUnit === 'lakh') {
-    if (abs >= 1e5) return `${(num / 1e5).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${T('သိန်း')}`;
-    return num.toLocaleString();
-  }
-  if (moneyUnit === 'million') {
-    if (abs >= 1e6) return `${(num / 1e6).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${T('သန်း')}`;
-    return num.toLocaleString();
-  }
-  // crore
-  if (abs >= 1e7) return `${(num / 1e7).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${T('ကုဋေ')}`;
   if (abs >= 1e5) return `${(num / 1e5).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${T('သိန်း')}`;
   return num.toLocaleString();
 }

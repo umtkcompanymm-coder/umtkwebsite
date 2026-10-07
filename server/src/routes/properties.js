@@ -72,6 +72,11 @@ export async function syncPropertyAds(req, propertyId, body, fallback) {
   }
 }
 
+// 📐 ဧရိယာ ပြသမှု — စာရင်းသွင်းတုန်း တန်ဖိုးအတိုင်း (ယူနစ် မပြောင်း) — lib/areaDisplay.js
+import { areaDisplay } from '../lib/areaDisplay.js';
+// 📥 ဧရိယာ ကော်လံ parser — export ဖိုင် ("40×60 ပေ") ကို ပြန်သွင်းတင်သည့်အခါ ဧရိယာ မပျောက်စေရ
+import { parseAreaCell } from '../lib/importAreaCell.js';
+
 const PROPERTY_FIELDS = [
   'code', 'title', 'type', 'status', 'purpose', 'price', 'rent_price', 'currency',
   'area_value', 'area_unit', 'description', 'address', 'township', 'region',
@@ -244,10 +249,24 @@ const AREA_ACRES_SQL = `COALESCE(
       ELSE p.area_value END,
     p.area_computed, 0)`;
 
+// ⚠️ ဧရိယာ မကိုက်ညီ filter — dim_length×dim_width (စတုရန်းပေ) နှင့် area_value (ယူနစ်အလိုက်
+// စတုရန်းပေ အဖြစ် ပြောင်း) ကွာဟမှု 1% (အနည်းဆုံး 1 စတုရန်းပေ) ကျော်လျှင် “မကိုက်ညီ” ဟု မှတ်သည်။
+// ⚠️ client/src/lib/areaMismatch.js နှင့် ကိန်းဂဏန်းများ တူညီရမည် — server/test/area-display.test.js က စစ်သည်
+const AREA_SQFT_SQL = `(CASE p.area_unit
+      WHEN 'acres' THEN p.area_value * 43560
+      WHEN 'sqft' THEN p.area_value
+      WHEN 'sqm' THEN p.area_value * 10.763910416709722
+      WHEN 'perches' THEN p.area_value * 272.25
+      WHEN 'hectares' THEN p.area_value * 107639.10416709722
+      ELSE NULL END)`;
+const AREA_MISMATCH_SQL = `(p.dim_length > 0 AND p.dim_width > 0 AND p.area_value > 0
+      AND ${AREA_SQFT_SQL} IS NOT NULL
+      AND ABS(p.dim_length * p.dim_width - ${AREA_SQFT_SQL}) > GREATEST(p.dim_length * p.dim_width * 0.01, 1))`;
+
 // ---------------- LIST ----------------
 router.get('/', requirePerm('properties.view'), async (req, res) => {
   const { q, type, status, purpose, township, ward, agent, min_price, max_price, min_area, max_area,
-          page = 1, per_page = 20, sort = 'created_at', dir = 'desc', client = 0, land_type, doc_type } = req.query;
+          area_mismatch, page = 1, per_page = 20, sort = 'created_at', dir = 'desc', client = 0, land_type, doc_type } = req.query;
   const where = ['1=1'];
   const params = [];
 
@@ -276,6 +295,8 @@ router.get('/', requirePerm('properties.view'), async (req, res) => {
   if (max_price) add(`(COALESCE(p.price,0) <= $${params.length + 1})`, parseFloat(max_price));
   if (min_area) add(`(${AREA_ACRES_SQL} >= $${params.length + 1})`, parseFloat(min_area));
   if (max_area) add(`(${AREA_ACRES_SQL} <= $${params.length + 1})`, parseFloat(max_area));
+  // ⚠️ ဧရိယာ မကိုက်ညီ — dims နှင့် area_value မကိုက်သော စာရင်းများသာ
+  if (area_mismatch === '1') where.push(AREA_MISMATCH_SQL);
 
   const whereSql = where.join(' AND ');
   const allowedSorts = ['created_at', 'updated_at', 'price', 'area_value', 'title', 'views', 'township', 'ward_village'];
@@ -559,9 +580,17 @@ router.post('/import', requirePerm('properties.import'), upload.single('file'), 
     const priceRes = importPrice(pick, currency);
     const price = priceRes.price;
     if (priceRes.lakhDetected) priceLakhRows++;
-    const areaValue = pickNum('area_value', ['area_value', 'ဧရိယာ']);
+    // 📐 ဧရိယာ — ကော်လံထဲမှာ export စာသား ("40×60 ပေ" · "2,400 စတုရန်းပေ") ပါလျှင်
+    // တန်ဖိုး+ယူနစ်+အလျားအနံ အဖြစ် ခွဲထုတ်သည် (ယခင် — "40×60 ပေ" ကို parseFloat
+    // လုပ်သည့်အစား 40 ဟု အလိုအလျောက်ယူသွားသဖြင့် ဧရိယာ မှားစားမှု ဖြစ်နိုင်သည်)
+    const rawAreaCell = pick('area_value', ['area_value', 'ဧရိယာ']);
+    const parsedArea = parseAreaCell(rawAreaCell, mapUnit);
+    const areaValue = parsedArea ? parsedArea.value : null;
     // ယူနစ်ကို canonical (acres/sqft/sqm/perches) သို့ ပြောင်း — Excel တွင် 'စတုရန်းပေ' ရေးထားလည် ကိုက်သည်
-    const areaUnit = mapUnit(pick('area_unit', ['area_unit', 'ယူနစ်'])) || 'acres';
+    // (သီးသန့် 'area_unit' ကော်လံရှိလျှင် အဲဒါက ဦးစွာ — မရှိမှ ဧရိယာစာသားထဲမှ ယူနစ်ကို ယူသည်)
+    const areaUnit = mapUnit(pick('area_unit', ['area_unit', 'ယူနစ်'])) || parsedArea?.unit || 'acres';
+    const dimLength = pickNum('dim_length', ['dim_length']) ?? parsedArea?.dim_length ?? null;
+    const dimWidth = pickNum('dim_width', ['dim_width']) ?? parsedArea?.dim_width ?? null;
     // 🆕 Excel တွင် 1sqft ဈေး ကော်လံ မပါ/ဗလာဖြစ်လျှင် ဈေး ÷ ဧရိယာ ဖြင့် အလိုအလျောက် တွက်သည်
     // (ယခင် — import လုပ်ပြီးလျှင် ဤအကွက် ဗလာကျန်ခဲ့သဖြင့် ဖောင်တွင် ယူနစ်/ဈေး ပြန်ရွေးမှ ပေါ်လာသည်)
     // ကော်လံ ပါလျှင် — ကျပ်/သိန်း ကွာဟမှုကို resolvePerSqft က ဖြေရှင်းသည် (0.94 သိန်း → 94,000 ကျပ်)
@@ -603,8 +632,8 @@ router.post('/import', requirePerm('properties.import'), upload.single('file'), 
       land_type: pick('land_type', ['land_type', 'မြေအမျိုးအစား']),
       doc_type: pick('doc_type', ['doc_type', 'စာရွက်စာတမ်းအမျိုးအစား']),
       owner_status: pick('owner_status', ['owner_status']),
-      dim_length: pickNum('dim_length', ['dim_length']),
-      dim_width: pickNum('dim_width', ['dim_width']),
+      dim_length: dimLength,
+      dim_width: dimWidth,
       frontage_ft: pickNum('frontage_ft', ['frontage_ft']),
       price_per_sqft: pricePerSqft,
       latitude: pickNum('latitude', ['latitude']),
@@ -692,7 +721,7 @@ function fmtYmd(d) {
 
 // Export/Email များ အတွက် ဘုံ filter + sort ဆောက်လုပ်မှု — list (GET /api/properties) နှင့် တူညီသော စည်းမျဉ်း
 function buildPropFilter(src) {
-  const { q, type, status, purpose, region, township, ward, agent, min_price, max_price, min_area, max_area, land_type, doc_type, sort = 'created_at', dir = 'desc' } = src;
+  const { q, type, status, purpose, region, township, ward, agent, min_price, max_price, min_area, max_area, area_mismatch, land_type, doc_type, sort = 'created_at', dir = 'desc' } = src;
   const where = ['1=1'];
   const params = [];
   if (q) { where.push(`(p.title ILIKE $${params.length+1} OR p.code ILIKE $${params.length+1} OR p.township ILIKE $${params.length+1})`); params.push(`%${q}%`); }
@@ -712,6 +741,8 @@ function buildPropFilter(src) {
   if (max_price) { where.push(`(COALESCE(p.price,0) <= $${params.length+1})`); params.push(parseFloat(max_price)); }
   if (min_area) { where.push(`(${AREA_ACRES_SQL} >= $${params.length+1})`); params.push(parseFloat(min_area)); }
   if (max_area) { where.push(`(${AREA_ACRES_SQL} <= $${params.length+1})`); params.push(parseFloat(max_area)); }
+  // ⚠️ ဧရိယာ မကိုက်ညီ — list (GET /api/properties) နှင့် တူညီသော စည်းမျဉ်း (Excel/PDF export လည်း လိုက်နာသည်)
+  if (area_mismatch === '1') where.push(AREA_MISMATCH_SQL);
   // List (GET /api/properties) နှင့် တူညီသော sort စည်းမျဉ်း — export က လက်ရှိစာရင်း အစီအစဉ်အတိုင်း ထွက်သည်
   const allowedSorts = ['created_at', 'updated_at', 'price', 'area_value', 'title', 'views', 'township', 'ward_village'];
   const sortCol = allowedSorts.includes(sort) ? sort : 'created_at';
@@ -774,7 +805,9 @@ async function buildPropertiesPdf(src, user) {
       agent_phone2: r.agent_phone2 || '',
       owner_name: r.owner_name || '—',
       owner_phone: r.owner_phone || '—',
-      area: `${r.area_value ?? ''} ${r.area_unit || ''}`.trim() || '—',
+      // ဧရိယာ — စာရင်းသွင်းတုန်း တန်ဖိုး + ယူနစ် အတိုင်း ('2,400 စတုရန်းပေ' · '0.5 ဧက')
+      // (ယခင် — `${area_value} ${area_unit}` raw key 'sqft' ဖြင့် ပြခဲ့သည်)
+      area: areaDisplay(r, '—'),
       entry_date: r.entry_date ? fmtYmd(r.entry_date) : '—',
       updated_at: r.updated_at ? fmtYmd(r.updated_at) : '—',
     })),

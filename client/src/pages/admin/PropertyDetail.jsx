@@ -1,7 +1,10 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
+// 🔐 ခွင့်ပြုချက် စစ်ဆေးမှု — ရောင်း/ငှား မှတ်တမ်း ခလုတ်များကို transactions.create ရှိသူသာ
+// (AdminLayout nav · App.jsx RequirePerm နှင့် တူညီသော စည်းမျဉ်း — server 403 ထိမီ ဖျောက်)
+import { can } from '../../lib/permissions.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
@@ -12,7 +15,13 @@ import { PageSkeleton, SkMap } from '../../components/Skeleton.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import Modal from '../../components/Modal.jsx';
 import MediaUploader from '../../components/MediaUploader.jsx';
-import { TYPE_LABELS, STATUS_LABELS, PURPOSE_LABELS, UNIT_LABELS, areaText, priceText, fmtNum, perSqftText, CLIENT_TYPE_LABELS, docMeta } from '../../components/Labels.jsx';
+// 🧾 ရောင်း/ငှားမှု မှတ်တမ်း၏ မီဒီယာ panel — မှတ်တမ်း ထည့်/ပြင် modal တွင်ပါ တူတူ သုံးသည်
+import TransactionMediaPanel from '../../components/TransactionMediaPanel.jsx';
+import TransactionDetailModal from '../../components/TransactionDetailModal.jsx';
+// 🧾 မှတ်တမ်း အသေးစိတ် modal — ရောင်း/ငှား မှတ်တမ်း page နှင့် တူတူ (record row ကို double-click)
+// 💰 ကော်မရှင် — ပမာဏ (ကျပ်/သိန်း ရွေး) + % (နှစ်လမ်းသွား တွက်ချက်) — ရောင်း/ငှားမှု modal များ
+import CommissionFields from '../../components/CommissionFields.jsx';
+import { TYPE_LABELS, STATUS_LABELS, PURPOSE_LABELS, UNIT_LABELS, areaText, AreaMismatchBadge, priceText, fmtNum, perSqftText, CLIENT_TYPE_LABELS, docMeta } from '../../components/Labels.jsx';
 import { fmtDate, fmtDateTime, timeAgo, toYmd, downloadDoc } from '../../api.js';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import MoneyInput from '../../components/MoneyInput.jsx';
@@ -124,9 +133,11 @@ export default function PropertyDetail() {
   const { t } = useLang();
   const { toast } = useToast();
   const confirm = useConfirm();
+  const { user } = useAuth();
   const [data, setData] = useState(null);
   const [tab, setTab] = useState('overview');
   const [showTx, setShowTx] = useState(false);
+  const [txDetail, setTxDetail] = useState(null); // 🧾 row double-click → { transaction, media }
   const [showFollow, setShowFollow] = useState(false);
   const [clients, setClients] = useState([]);
   const [lbIndex, setLbIndex] = useState(null);
@@ -215,6 +226,19 @@ export default function PropertyDetail() {
   };
 
   const openTxModal = () => { loadClients(); setShowTx(true); };
+  // 🧾 မှတ်တမ်း အသေးစိတ် (row ကို double-click) — Transactions page နှင့် တူတူ modal
+  const openTxDetail = async (tx) => {
+    try {
+      const res = await api.get(`/api/transactions/${tx.id}`);
+      setTxDetail(res);
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  // မီဒီယာ ဖျက်/တင် ပြီးတိုင်း detail ကို ပြန်ဆွဲ (မီဒီယာ panel က onChanged ခေါ်သည်)
+  const refreshTxDetail = async () => {
+    const id = txDetail?.transaction?.id;
+    if (!id) return;
+    try { setTxDetail(await api.get(`/api/transactions/${id}`)); } catch { /* detail ဟောင်း ဆက်ပြ */ }
+  };
   const openFollowModal = () => { loadClients(); setShowFollow(true); };
 
   // ---------- ကြော်ငြာမှတ်တမ်း (Ads) ----------
@@ -255,6 +279,11 @@ export default function PropertyDetail() {
   if (!data) return <PageSkeleton variant="detail" />;
   const p = data.property;
   const isFeatured = isFeaturedOf(p); // ⭐ p declare ပြီးမှ တွက် (TDZ bug fix)
+  // 🔐 ရောင်း/ငှား မှတ်တမ်း ထည့်နိုင်ခွင့် — မရှိသူအတွက် ခလုတ် (header + tab) မပြပါ
+  // (server က transactions.create လိုအပ်သဖြင့် ခလုတ်ပြလျှင် 403 error သာ ရမည်)
+  const canTxCreate = can(user?.permissions, 'transactions.create');
+  // 🔐 အသေးစိတ် တင်၍ ကြည့်ခြင်းသည် transactions.view လိုသည် (Transactions page ၏ route နှင့် တူ)
+  const canTxView = can(user?.permissions, 'transactions.view');
   const photos = data.media.filter((m) => m.kind === 'photo');
   const videos = data.media.filter((m) => m.kind === 'video');
   const docs = data.media.filter((m) => m.kind === 'document');
@@ -273,6 +302,11 @@ export default function PropertyDetail() {
       <div className="row-between mb-4">
         <Link to="/app/properties" className="btn btn-outline btn-sm">← {t('စာရင်းသို့')}</Link>
         <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+          {/* 💰 ရောင်း/ငှား မှတ်တမ်းတင်ရန် — ရှိပြီးသား modal (property ချိတ်ပြီး · purpose အလိုက် ရောင်း/ငှား ဖြည့်ပြီး)
+              မှတ်တမ်း tab ထဲ ဝင်ရှာစရာ မလိုတော့ပါ။ သိမ်းပြီးလျှင် အသစ်ထည့်သည့် မှတ်တမ်းကို မြင်ရအောင် tab ကို လှည့်ပေးသည် */}
+          {canTxCreate && (<button className="btn btn-primary btn-sm" onClick={openTxModal} title={t('ရောင်း/ငှား မှတ်တမ်းတင်ရန်')}>
+            💰 {t('ရောင်း/ငှား မှတ်တမ်းတင်ရန်')}
+          </button>)}
           <ChatButtons s={s} p={p} compact />
           <PropertySocialLinks p={p} />
           <button className="btn btn-accent btn-sm" onClick={() => setShowSocial(true)} title={t('Script Studio မှ FB/TikTok + Video Script ထုတ်ပေးရန်')}>✨ {t('FB/TikTok Script')}</button>
@@ -362,7 +396,7 @@ export default function PropertyDetail() {
           <div className="spec-grid mb-4">
             <div className="spec-item"><div className="k">{t('ဈေး')}</div><div className="v">{fmtNum(p.price, p.currency)}</div></div>
             <div className="spec-item"><div className="k">{t('ငှားဈေး/လ')}</div><div className="v">{fmtNum(p.rent_price, p.currency)}</div></div>
-            <div className="spec-item"><div className="k">{t('ဧရိယာ')}</div><div className="v">{areaText(p)}</div></div>
+            <div className="spec-item"><div className="k">{t('ဧရိယာ')}</div><div className="v">{areaText(p)}<AreaMismatchBadge p={p} /></div></div>
             <div className="spec-item"><div className="k">{t('မြေပုံဧရိယာ')}</div><div className="v">{p.polygon_area_acres ? `${Number(p.polygon_area_acres).toLocaleString(undefined, { maximumFractionDigits: 3 })} ${t('ဧက')}` : '—'}</div></div>
             <div className="spec-item"><div className="k">{t('အိပ်ခန်း')}</div><div className="v">{p.bedrooms || '—'}</div></div>
             <div className="spec-item"><div className="k">{t('ရေချိုးခန်း')}</div><div className="v">{p.bathrooms || '—'}</div></div>
@@ -560,7 +594,7 @@ export default function PropertyDetail() {
         <div>
           <div className="row-between mb-4">
             <div className="muted text-sm">{t('ဤ အိမ်ခြံမြေကို ရောင်း/ငှားခဲ့သည့် မှတ်တမ်းအားလုံး — တစ်အိမ်တည်းကို အကြိမ်များစွာ ရောင်းဝယ်လျှင်လည်း အားလုံးထည့်နိုင်သည်')}</div>
-            <button className="btn btn-primary" onClick={openTxModal}><IconPlus /> {t('ရောင်း/ငှားမှု ထည့်ရန်')}</button>
+            {canTxCreate && <button className="btn btn-primary" onClick={openTxModal}><IconPlus /> {t('ရောင်း/ငှားမှု ထည့်ရန်')}</button>}
           </div>
           <div className="table-wrap">
             <div className="table-scroll">
@@ -577,13 +611,17 @@ export default function PropertyDetail() {
                   <th style={{ minWidth: colWidths[7] }}>{t('မှတ်စု')}<ResizeHandle idx={7} onResize={startResize} /></th>
                 </tr></thead>
                 <tbody>
+                  {/* 🧾 Row ကို နှစ်ချက်နှိပ်လျှင် အသေးစိတ် (Transactions page ၏ row click နှင့် တူတူ modal) —
+                      transactions.view ရှိသူသာ (မရှိလျှင် server 403 ဖြစ်သဖြင့် နှိပ်လို့ မရစေရ) */}
                   {data.transactions.map((tx, i) => (
-                    <tr key={tx.id}>
+                    <tr key={tx.id} className={canTxView ? 'clickable' : undefined}
+                      onDoubleClick={canTxView ? () => openTxDetail(tx) : undefined}
+                      title={canTxView ? t('Row ကို နှစ်ချက်နှိပ်ပါ — အသေးစိတ် ကြည့်ရန်') : undefined}>
                       <td className="muted">{i + 1}</td>
                       <td><span className={`badge badge-${tx.kind}`}>{tx.kind === 'sale' ? t('ရောင်း') : t('ငှား')}</span></td>
                       <td>{tx.client_name || '—'}</td>
                       <td className="bold">{fmtNum(tx.price, tx.currency)}</td>
-                      <td>{fmtNum(tx.commission)}</td>
+                      <td>{fmtNum(tx.commission, tx.currency)}</td>
                       <td>{fmtDate(tx.deal_date)}</td>
                       <td><span className={`badge badge-${tx.status}`}>{STATUS_LABELS[tx.status] || tx.status}</span></td>
                       <td className="text-sm muted" style={{ maxWidth: 200 }}>{tx.notes}</td>
@@ -593,6 +631,10 @@ export default function PropertyDetail() {
               </table>
               <TableMoreHint />
             </div>
+            {/* 🧾 Row ကို နှစ်ချက်နှိပ်လျှင် အသေးစိတ် (tooltip နှင့် တူတူ) — ရှာမတွေ့မှာ မဟုတ်စေရ */}
+            {!!data.transactions.length && canTxView && (
+              <div className="muted text-xs" style={{ marginTop: 8 }}>💡 {t('Row ကို နှစ်ချက်နှိပ်ပါ — အသေးစိတ် ကြည့်ရန်')}</div>
+            )}
             {!data.transactions.length && <div className="empty">{t('ရောင်း/ငှားမှု မရှိသေးပါ')}</div>}
           </div>
         </div>
@@ -671,7 +713,9 @@ export default function PropertyDetail() {
         </div>
       )}
 
-      <AddTransactionModal open={showTx} onClose={() => setShowTx(false)} property={p} clients={clients} setClients={setClients} onSaved={() => { setShowTx(false); load(); }} />
+      <AddTransactionModal open={showTx} onClose={() => setShowTx(false)} property={p} clients={clients} setClients={setClients} onSaved={() => { setShowTx(false); setTab('transactions'); load(); }} onChanged={load} />
+      {/* 🧾 row double-click → အသေးစိတ် modal (Transactions page နှင့် တူတူ component) */}
+      <TransactionDetailModal detail={txDetail} onClose={() => setTxDetail(null)} onChanged={refreshTxDetail} />
       <AddFollowUpModal open={showFollow} onClose={() => setShowFollow(false)} property={p} clients={clients} setClients={setClients} onSaved={() => { setShowFollow(false); load(); }} />
 
       {/* Lightbox */}
@@ -712,15 +756,31 @@ function formatVal(field, v) {
   return String(v);
 }
 
-function AddTransactionModal({ open, onClose, property, clients, setClients, onSaved }) {
+function AddTransactionModal({ open, onClose, property, clients, setClients, onSaved, onChanged }) {
   const { toast } = useToast();
   const { t: tr } = useLang();
+  const { settings } = useSettings() || {};
   const [form, setForm] = useState({ kind: 'sale', client_id: '', price: property?.price ?? '', currency: 'MMK', commission: '', commission_pct: '', deal_date: new Date().toISOString().slice(0, 10), status: 'completed', notes: '' });
   const [priceUnit, setPriceUnit] = useState('lakh'); // သိန်း (lakh) / ကျပ် (kyat) — MMK အတွက် ရွေးရန်
+  // ဆက်တင် money_unit ကို လိုက် (ဖောင်ဖွင့်ချိန် ပမာဏများ၏ ယူနစ် မူလတန်ဖိုး)
+  const defUnit = settings?.money_unit === 'kyat' ? 'kyat' : 'lakh';
   const [busy, setBusy] = useState(false);
+  // 🧾 မှတ်တမ်း သိမ်းပြီးမှ ရသည့် id — ရောင်းငှားမှု လုပ်လိုက်တုန်း ဓာတ်ပုံ/ဗီဒီယို/စာချုပ်
+  // တွဲနိုင်ရန် (id မရှိဘဲ `/api/media/transaction/<id>` သို့ တင်၍ မရပါ — ပြဿနာ 2026-10-01)
+  const [txId, setTxId] = useState(null);
+  const [media, setMedia] = useState([]);
   const [showClientForm, setShowClientForm] = useState(false);
   const [clientForm, setClientForm] = useState({ name: '', phone: '', type: 'buyer' });
   const [clientBusy, setClientBusy] = useState(false);
+
+  // ဖောင့် ပြန်ဖွင့်တိုင်း ယခင် မှတ်တမ်း၏ မီဒီယာ မကပ်ကျန်စေရ
+  useEffect(() => { if (open) { setTxId(null); setMedia([]); } }, [open]);
+
+  const loadMedia = useCallback(async (id) => {
+    if (!id) { setMedia([]); return; }
+    try { const r = await api.get(`/api/transactions/${id}`); setMedia(r.media || []); }
+    catch { setMedia([]); }
+  }, []);
 
   useEffect(() => {
     if (open && property) setForm((f) => ({ ...f, price: property.price ?? '', kind: property.purpose === 'rent' ? 'rent' : 'sale' }));
@@ -750,9 +810,19 @@ function AddTransactionModal({ open, onClose, property, clients, setClients, onS
     if (!form.client_id) { toast(tr('Client ရွေးပါ'), 'warning'); return; }
     setBusy(true);
     try {
-      await api.post('/api/transactions', { ...form, property_id: property.id });
-      toast(tr('ရောင်း/ငှားမှု မှတ်တမ်း ထည့်ပြီးပါပြီ'));
-      onSaved();
+      // 🧾 သိမ်းပြီးသည့်နှင့် ဖောင့်ကို မပိတ်ဘဲ မီဒီယာ တွဲရန် အခွင့်အရေး ပေးသည်
+      // (ယခင်: ချက်ချင်း ပိတ်သဖြင့် ရောင်းငှားမှု လုပ်လိုက်တုန်း ဖိုင် တွဲလို့ မရခဲ့ပါ)
+      if (txId) {
+        await api.put(`/api/transactions/${txId}`, { ...form, property_id: property.id });
+        toast(tr('ရောင်း/ငှားမှု မှတ်တမ်း ပြင်ဆင်ပြီးပါပြီ'));
+        onSaved();
+      } else {
+        const res = await api.post('/api/transactions', { ...form, property_id: property.id });
+        setTxId(res.transaction?.id || res.id || null);
+        setMedia([]);
+        toast(tr('မှတ်တမ်းသစ် ထည့်ပြီးပါပြီ — ဓာတ်ပုံ · ဗီဒီယို · စာချုပ်/စာရွက်စာတမ်း တွဲနိုင်ပါသည်'));
+        onChanged?.();
+      }
     } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
   };
 
@@ -785,8 +855,14 @@ function AddTransactionModal({ open, onClose, property, clients, setClients, onS
             )}
           </div>
           <div className="field"><label>{tr('ငွေကြေး')}</label><SearchableSelect options={['MMK', 'USD', 'THB', 'SGD']} value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} placeholder={tr('ငွေကြေး')} /></div>
-          <div className="field"><label>{tr('ကော်မရှင်')}</label><MoneyInput value={form.commission} onChange={(d) => setForm((f) => ({ ...f, commission: d }))} /></div>
-          <div className="field"><label>{tr('ကော်မရှင် %')}</label><input className="input" type="number" value={form.commission_pct} onChange={(e) => setForm({ ...form, commission_pct: e.target.value })} /></div>
+          {/* ကော်မရှင် — ပမာဏ (ကျပ်/သိန်း ရွေး) + % (နှစ်လမ်းသွား အလိုအလျောက် ချိန်) */}
+          <CommissionFields
+            price={form.price}
+            currency={form.currency}
+            commission={form.commission}
+            commissionPct={form.commission_pct}
+            defaultUnit={defUnit}
+            onChange={(patch) => setForm((f) => ({ ...f, ...patch }))} />
           <div className="field"><label>{tr('ရက်')}</label><input className="input" type="date" value={form.deal_date} onChange={(e) => setForm({ ...form, deal_date: e.target.value })} /></div>
           <div className="field"><label>{tr('အခြေအနေ')}</label>
             <SearchableSelect options={[{ value: 'pending', label: tr('လုပ်ဆောင်ဆဲ') }, { value: 'completed', label: tr('ပြီးစီး') }, { value: 'cancelled', label: tr('ပယ်ဖျက်') }]} value={form.status} onChange={(v) => setForm({ ...form, status: v })} placeholder={tr('အခြေအနေ')} />
@@ -794,6 +870,11 @@ function AddTransactionModal({ open, onClose, property, clients, setClients, onS
         </div>
         <div className="field"><label>{tr('မှတ်စု')}</label><textarea className="textarea" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder={tr('ဥပမာ — ပထမအကြိမ် ရောင်းချမှု')} /></div>
       </form>
+      {/* 🧾 ရောင်း/ငှားမှု လုပ်လိုက်တုန်း ဓာတ်ပုံ/ဗီဒီယို/စာချုပ် တွဲရန် — မှတ်တမ်း သိမ်းပြီးသည့်နှင့်
+          ဤနေရာတွင် uploader ပေါ်လာသည် (id မရှိသေးလျှင် သိမ်းရန် သတိပေးစာ သာ ပြသည်) */}
+      <div style={{ marginTop: 16 }}>
+        <TransactionMediaPanel transactionId={txId} media={media} onChanged={() => { loadMedia(txId); onChanged?.(); }} />
+      </div>
     </Modal>
 
     {/* Client အသစ် Form Modal */}

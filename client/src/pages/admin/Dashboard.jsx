@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, fmtMoney, fmtDate } from '../../api.js';
 import StatCard from '../../components/StatCard.jsx';
 import ClientAvatar from '../../components/ClientAvatar.jsx';
-import { AreaTimeChart, SimpleBarChart, DealsHBar, DonutChart, TownshipLines, barChartHeight } from '../../components/Charts.jsx';
+import { SimpleBarChart, DealsHBar, DonutChart, TownshipLines, barChartHeight } from '../../components/Charts.jsx';
 import { TYPE_LABELS, STATUS_LABELS } from '../../components/Labels.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
@@ -12,16 +12,17 @@ import { IconHome, IconChart, IconUsers, IconAlert, IconMoney, IconLayers, IconC
 import { PageSkeleton } from '../../components/Skeleton.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
-import { getPurposeColors, SEMANTIC_TYPES, SEMANTIC_STATUS, hashColor } from '../../lib/chartColors.js';
-import { useSettings } from '../../context/SettingsContext.jsx';
+import { SEMANTIC_TYPES, SEMANTIC_STATUS, hashColor } from '../../lib/chartColors.js';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Cell } from 'recharts';
 import TableMoreHint from '../../components/TableMoreHint.jsx';
+import RevenueMonthSummary from '../../components/RevenueMonthSummary.jsx';
+// 📈 ငွေကြေးစီးဆင်းမှု chart + လအလိုက် ဇယားကို "အစီရင်ခံစာ" (Reports) တွင်သာ ထားထားသည် —
+// Dashboard တွင် ထပ်မံမဖွဲ့စည်းရ (တစ်နေရာတည်းသာ ရှိရမည် · 2026-10-03)။
+// Dashboard မှာ "ဒီလ ငွေကြေးအခြေအနေ" ကတ်သာ (နောက်ဆုံးလ + MoM % + spark bar) ကျန်ရှိနေသည်။
 
 export default function Dashboard() {
   const { t } = useLang();
   const { user } = useAuth();
-  const settings = useSettings();
-  const purposeColors = getPurposeColors(settings);
   const perms = user?.permissions || [];
   const canReports = can(perms, 'reports.view');
   const canTransactions = can(perms, 'transactions.view');
@@ -30,7 +31,7 @@ export default function Dashboard() {
   const canInquiries = can(perms, 'inquiries.manage');
 
   const [data, setData] = useState(null);
-  const [timeline, setTimeline] = useState([]);
+  const [timeline, setTimeline] = useState([]);   // "ဒီလ ငွေကြေးအခြေအနေ" ကတ်အတွက် (Reports ဇယားနှင့် တူညီသော data)
   const [townships, setTownships] = useState([]);
   const [loading, setLoading] = useState(true);
   const [regions, setRegions] = useState([]);
@@ -66,7 +67,7 @@ export default function Dashboard() {
       const jobs = [];
       if (canReports) {
         jobs.push(api.get('/api/reports/summary').then((s) => setData(s)).catch(() => {}));
-        jobs.push(api.get('/api/reports/timeline?granularity=month').then((t) => setTimeline(t.items || [])).catch(() => {}));
+        jobs.push(api.get('/api/reports/timeline?granularity=month').then((r) => setTimeline(r.items || [])).catch(() => {}));
         jobs.push(api.get('/api/reports/breakdown').then((b) => setTownships(b.by_township || [])).catch(() => {}));
         jobs.push(api.get('/api/reports/geo').then((g) => setRegions(g.regions || [])).catch(() => {}));
       } else if (canProperties) {
@@ -261,37 +262,34 @@ export default function Dashboard() {
 
       {canReports && (
         <>
-          <div className="grid grid-stack mb-4" style={{ gridTemplateColumns: '1.6fr 1fr' }}>
+          <RevenueMonthSummary data={timeline} />
+
+          {/* 📈 ငွေကြေးစီးဆင်းမှု chart နှင့် လအလိုက် ဇယားကို "အစီရင်ခံစာ" စာမျက်နှာတွင်သာ
+              ထားထားသည် (Dashboard တွင် မဆက်ဖွဲ့စည်းရ — မေးမြန်းချက်အရ ၂ နေရာတည်း) —
+              ငွေပမာဏအသေးစိတ်အတွက် အောက်ပါ ခလုပ်ဆောင်မှုများမှ တိုက်ရိုက်သွားနိုင်သည်။ */}
+          <div className="grid grid-stack mb-4" style={{ gridTemplateColumns: '1fr 1fr' }}>
             <div className="chart-card">
-              <div className="card-title">{t('ရောင်း/ငှား ငွေကြေးစီးဆင်းမှု (လအလိုက်)')}</div>
-              <div className="chart-wrap">
-                <AreaTimeChart data={timeline} series={[
-                  { key: 'sale_amount', name: t('ရောင်းရငွေ'), color: purposeColors.sale },
-                  { key: 'rent_amount', name: t('ငှားရငွေ'), color: purposeColors.rent },
-                ]} />
+              <div className="row-between" style={{ alignItems: 'center', gap: 8 }}>
+                <div className="card-title">{t('အမျိုးအစားအလိုက် ဖြန့်ဖြူးမှု')}</div>
+                <Link to="/app/reports" className="btn btn-sm btn-outline">{t('အစီရင်ခံစာ')} →</Link>
               </div>
-            </div>
-            <div className="chart-card">
-              <div className="card-title">{t('အမျိုးအစားအလိုက် ဖြန့်ဖြူးမှု')}</div>
               <div className="chart-wrap">
                 <DonutChart data={typeData} colors={typeData.map((d) => SEMANTIC_TYPES[d.type] || SEMANTIC_TYPES.other)} />
               </div>
             </div>
-          </div>
-
-          <div className="grid grid-stack mb-4" style={{ gridTemplateColumns: '1fr 1.4fr' }}>
             <div className="chart-card">
               <div className="card-title">{t('အခြေအနေအလိုက်')}</div>
               <div className="chart-wrap">
                 <DonutChart data={statusData} colors={statusData.map((d) => SEMANTIC_STATUS[d.status] || SEMANTIC_STATUS.pending)} />
               </div>
             </div>
-            <div className="chart-card">
-              <div className="card-title">{t('မြို့နယ်အလိုက် အိမ်ခြံမြေအရေအတွက်')}</div>
-              <div className="chart-note">{t('စာရင်းထဲရှိ အိမ်ခြံမြေများ အကုန်အစုံ')} ({t('မြို့နယ်')} {townshipData.length})</div>
-              <div className="chart-wrap" style={{ height: barChartHeight(townshipData) }}>
-                <TownshipColorBar data={townshipData} />
-              </div>
+          </div>
+
+          <div className="chart-card mb-4">
+            <div className="card-title">{t('မြို့နယ်အလိုက် အိမ်ခြံမြေအရေအတွက်')}</div>
+            <div className="chart-note">{t('စာရင်းထဲရှိ အိမ်ခြံမြေများ အကုန်အစုံ')} ({t('မြို့နယ်')} {townshipData.length})</div>
+            <div className="chart-wrap" style={{ height: barChartHeight(townshipData) }}>
+              <TownshipColorBar data={townshipData} />
             </div>
           </div>
         </>

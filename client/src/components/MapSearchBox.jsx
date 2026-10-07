@@ -1,6 +1,12 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import L from 'leaflet';
 import { useLang } from '../context/LangContext.jsx';
+import { fitMaxZoom, selectColorOf } from '../lib/plots.js';
+import { ringCenter } from '../lib/parcelDraw.js';
+
+/** server (src/lib/plotSearch.js) က ရပ်ကွက် (area) polygon အတွင်း ကျ၍ ထည့်သည့် ကော်လံ အမည် —
+ *  အစစ် ကော်လံ မဟုတ်သဖြင့် UI တွင် ဘာသာပြန်၍ ပြသည် (`fieldLabel`) */
+const AREA_FIELD = '@area';
 
 // Google Maps ပုံစံ နေရာရှာဖွေရေး — မြေပုံအပေါ်တွင် ရှာစကားဝင်း + ရလဒ်စာရင်း dropdown
 // "မရမ်းကုန်း" စသည့် မြို့နယ်/နေရာ အမည်ကို ရိုက်လျှင် Nominatim (OpenStreetMap — အခမဲ့၊ API key မလို) မှ
@@ -11,6 +17,8 @@ import { useLang } from '../context/LangContext.jsx';
 //      အကွက် နံပါတ် (Plot_No) · ရပ်ကွက် (Ward) စသည့် property မည်သည့် တန်ဖိုးမဆို။
 //      layer ကို မြေပုံပေါ် ဖွင့်မထားလည် ရသည် · ရလဒ်တွင် polygon (ring) များ ပါသဖြင့်
 //      ရွေးလျှင် ထို အကွက်(များ)ကို ဘောင်ခတ်၍ ချဲ့ပြသည် (OSM နှင့် မရောနှော — အပေါ်ပိုင်းတွင် သီးခြား ပြသည်)။
+//      ဘောင်ခတ်သည့် **ရွေးချယ်မှု အရောင်** ကို QGIS တင်သွင်းသည့် panel တွင် layer အလိုက်
+//      ချိန်နိုင်သည် (`style.selectColor` — lib/plots.js ၏ selectColorOf)။
 //   ② OSM/Nominatim — နေရာအမည် · လမ်း · အိမ်အမှတ် (အရင် အတိုင်း)။
 // mapRef — Leaflet map instance ရှိသော ref (SiteMap / MapPage စသည်မှ ပေးသည်)
 // onPick — ပေးလျှင် ကိုယ့် brand pin မချဘဲ ရွေးထားသော နေရာကို callback ပြန်ပေးသည်
@@ -307,38 +315,71 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
       return;
     }
     // 🗺 မြေပုံ ကိုယ်တိုင်၏ ဒေတာ (QGIS အကွက် · ရပ်ကွက်) — ထို အကွက်(များ)ကို
-    // dashed ဘောင်ခတ်၍ (ရွေးထားသည့် နယ်မြေ ပုံစံ အတိုင်း) ၎င်းတို့ အားလုံး မြင်ရသည့် zoom သို့ ချဲ့သည်။
-    // zoom သည် layer ၏ QGIS အပိုင်းအခြား (minZoom…maxZoom) ထဲ ရောက်စေရ —
-    // မဟုတ်လျှင် ချဲ့ပြီးချိန် အကွက်သည် ပျောက်နေမည် (QGIS က ထို zoom မှ ဖွင့်သည်)
+    // dashed ဘောင်ခတ် (ရွေးချယ်မှု အရောင် = layer ၏ `style.selectColor`) ၍
+    // ၎င်းတို့ အားလုံး မြင်ရသည့် zoom သို့ ချဲ့သည်။
+    // ⚠️ fit zoom ကို `maxZoom` အကြမ်းဖျင်း မယုံရ — QGIS ဒေတာတွင် `maxZoom: 0` ပါလာနိုင်သဖြင့်
+    // ထို တန်ဖိုးကို တိုက်ရိုက် ပေးလျှင် မြေပုံ တစ်ကမ္ဘာလုံး ချုံ့သွားမည် (ပြဿနာ 2026-10-06) —
+    // `fitMaxZoom` (lib/plots.js) က အကွက်/ရပ်ကွက် အလိုက် လုံခြုံသည့် အတိုင်း ဆုံးဖြတ်သည်
     if (r.kind === 'plot') {
       if (pinRef.current) { try { pinRef.current.remove(); } catch { /* ဖယ်ပြီးသား */ } pinRef.current = null; }
       if (boundaryRef.current) { try { boundaryRef.current.remove(); } catch { /* ဖယ်ပြီးသား */ } boundaryRef.current = null; }
       const map = mapRef.current;
       const rings = Array.isArray(r.rings) ? r.rings : [];
-      const zMin = r.minZoom == null ? 17 : Number(r.minZoom);
-      const zMax = r.maxZoom == null ? 20 : Number(r.maxZoom);
+      // 🎯 fitBounds ၏ အများဆုံး zoom — QGIS ဒေတာ၏ `maxZoom` ကို မယုံ (0 ဖြစ်နိုင်သဖြင့်
+      // မြေပုံ တစ်ကမ္ဘာလုံး ချုံ့သွားသည့် ပြဿနာ 2026-10-06) — lib/plots.js ၏ fitMaxZoom က ဆုံးဖြတ်သည်
+      const cap = fitMaxZoom(r);
+      // 🎨 ရွေးချယ်မှု အရောင် — QGIS တင်သွင်းသည့် panel မှ ချိန်ထားသည့် `selectColor` ·
+      // မရှိလျှင် ပုံသေ အနီ (SELECT_COLOR_DEFAULT)
+      const sel = selectColorOf(r);
       if (map) {
         if (rings.length) {
+          // 🔍 တူညီသည့် နံပါတ် အကွက် များစွာ (ဥပမာ NorthDagon မှာ "110" ၃ ကွက်) —
+          // **အားလုံး union fit** လုပ်လျှင် မြင်ကွင်း ကျယ်လွန်း၍ အကွက် သေးငယ်စွာ မြင်ရသည်
+          // (ပြဿနာ 2026-10-07 — "ရှာရင် zoom-out အဝေးကြီး မြင်ကွင်း ပြနေတာ")။
+          // မြေပုံ **လက်ရှိ ဗဟိုအနီးဆုံး** ring ကိုသာ fit လုပ်ပြီး ကျန် match များကိုလည်း
+          // dashed ဘောင်အဖြစ် ဆက်ပြထားသည် — အသုံးပြုသူ အနီးဆုံး အကွက် ကြီးကြီး မြင်ရမည်။
+          let focusRings = rings;
+          if (rings.length > 1) {
+            const c = map.getCenter();
+            // အဝေးတွက် — lat/lng ကွာခြားမှု တိုက်ရိုက် ပေါင်း (lat ~111km/° · lng ~107km/° ·
+            // ဒီ ဒေသတွင်) — map.distance() ထက် ပိုမြန်ပြီး stub map များတွင်လည်း အလုပ်လုပ်သည်
+            const ringDist = (ring) => {
+              const cc = ringCenter(ring);
+              return cc ? Math.abs(cc[0] - c.lat) + 0.95 * Math.abs(cc[1] - c.lng) : Infinity;
+            };
+            let best = null, bestD = Infinity;
+            for (const ring of rings) {
+              const d = ringDist(ring);
+              if (d < bestD) { bestD = d; best = ring; }
+            }
+            if (best && bestD < 0.03) focusRings = [best]; // ~3km အတွင်းဆုံး — ဝေးလွန်းလျှင် union fit (ဆက်တောင်းဆိုချက် 2026-10-06)
+          }
           const group = L.featureGroup().addTo(map);
           for (const ring of rings) {
             // GeoJSON [lng,lat] → Leaflet [lat,lng]
             L.polygon(ring.map(([lng, lat]) => [lat, lng]), {
-              color: '#ea4335',
+              color: sel,
               weight: 3,
               dashArray: '6 4',
-              fillColor: r.fill || '#ea4335',
+              fillColor: sel,
               fillOpacity: 0.22,
               interactive: false,
               className: 'map-search-boundary',
             }).addTo(group);
           }
           boundaryRef.current = group;
-          const b = group.getBounds();
-          // အကွက် တစ်ကွက် တည်း ဖြစ်လျှင် အနီးကပ် (zMax အထိ) · အုပ်စု ဖြစ်လျှင် အလိုအလျောက်
-          const cap = Math.min(zMax, Math.max(zMin, 19));
-          if (b.isValid()) map.flyToBounds(b, { padding: [70, 70], maxZoom: cap });
+          if (focusRings.length < rings.length) {
+            // focus ring သာ fit — ကျန် dashed ဘောင်များ မြင်ကွင်းအပြင် ရှိနေနိုင် (ဆက်ပြထားသည်)
+            const fg = L.featureGroup(focusRings.map((ring) => L.polygon(ring.map(([lng, lat]) => [lat, lng]))));
+            const fb = fg.getBounds();
+            if (fb.isValid()) map.flyToBounds(fb, { padding: [70, 70], maxZoom: cap });
+          } else {
+            const b = group.getBounds();
+            if (b.isValid()) map.flyToBounds(b, { padding: [70, 70], maxZoom: cap });
+          }
         } else if (r.center) {
-          map.flyTo([r.center.lat, r.center.lng], Math.max(map.getZoom(), zMin));
+          // ring မပါသော ရလဒ် (အဆင့်နိမ့် ဒေတာ) — ဗဟိုသို့ သာ · လက်ရှိ zoom ပိုနက်နေလျှင် မချုံ့ပါ
+          map.flyTo([r.center.lat, r.center.lng], Math.max(map.getZoom(), cap));
         }
       }
       setQ(r.value);
@@ -416,6 +457,34 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
 
   const ph = placeholder || t('နေရာရှာရန်… ဥပမာ မရမ်းကုန်း');
 
+  /** server (plotSearch.js) က ရပ်ကွက် (area polygon) အတွင်း ကျ၍ ထည့်သည့် ကော်လံ အမည် —
+   *  အစစ် ကော်လံ မဟုတ်သဖြင့် UI တွင် ဘာသာပြန်၍ ပြသည် */
+  const fieldLabel = (f) => (f === AREA_FIELD ? t('ရပ်ကွက်') : f);
+
+  /**
+   * 🏘 ရလဒ် တစ်ခု အတွင်း — **ရပ်ကွက် အလိုက်** အကွက် များ (rings + ringWards တွဲနေသည် ·
+   * server က point-in-polygon ဖြင့် ချိတ်ထားသည်)။
+   *
+   * ဘာကြောင့် လိုသလဲ — အကွက် နံပါတ် တူညီသည့် အကွက် များစွာ ရပ်ကွက် မတူ ရှိနိုင်သည်
+   * ("103" က 16A · 16B · 16 Ward သုံးခုလုံးတွင် ရှိသည်) — ဤ chip များက လိုချင်သည့်
+   * ရပ်ကွက် ထဲက အကွက်ကို တိုက်ရိုက် ချဲ့ပြသည်။
+   * @param {object} r ရှာဖွေမှု ရလဒ်
+   * @returns {Array<{name:string, rings:Array}>}
+   */
+  const wardGroupsOf = (r) => {
+    const wards = Array.isArray(r.ringWards) ? r.ringWards : [];
+    if (!Array.isArray(r.rings) || !wards.length) return [];
+    const byWard = new Map();
+    r.rings.forEach((ring, i) => {
+      const w = wards[i];
+      if (!w) return;
+      const g = byWard.get(w) || { name: w, rings: [] };
+      g.rings.push(ring);
+      byWard.set(w, g);
+    });
+    return [...byWard.values()];
+  };
+
   return (
     <div className="map-search" ref={boxRef}>
       <div className="map-search-input-wrap">
@@ -446,27 +515,52 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
           {error && <div className="map-search-msg">{error}</div>}
           {!error && !loading && results && results.length === 0 && !local.length && <div className="map-search-msg">{t('ရှာမတွေ့ပါ')}</div>}
           {/* 🗺 မြေပုံ ကိုယ်တိုင်၏ ဒေတာ (QGIS layer) — OSM ရလဒ် အပေါ်တွင် သီးခြား စု */}
-          {local.length > 0 && <div className="map-search-head">{t('မြေပုံ ဒေတာ (အကွက် · ရပ်ကွက်)')}</div>}
-          {local.map((r, i) => (
-            <button
-              key={`q-${r.setId}-${r.field}-${r.value}-${i}`}
-              type="button"
-              className="map-search-item"
-              onClick={() => pick(r)}
-            >
-              <span className="msi-pin" aria-hidden="true">🗺</span>
-              <span className="msi-text">
-                <span className="msi-main">{r.value}</span>
-                <span className="msi-sub">
-                  {[
-                    r.field,
-                    r.setLabel,
-                    r.count > 1 ? `${r.count} ${t('အကွက်')}` : null,
-                  ].filter(Boolean).join(' · ')}
-                </span>
-              </span>
-            </button>
-          ))}
+          {/* ခေါင်းစီး — ရပ်ကွက် + အကွက်နံပါတ် တွဲ၍ ရှာနိုင်ကြောင်း ကြိုပြ ("16B 103") */}
+          {local.length > 0 && <div className="map-search-head">{t('မြေပုံ ဒေတာ (အကွက် · ရပ်ကွက်) — 16B 103 ကဲ့သို့ တွဲရှာနိုင်')}</div>}
+          {local.map((r, i) => {
+            // 🏘 ရပ်ကွက် မတူ ၂ ခု အထက် ပါသည့် ရလဒ် ("103" ကဲ့သို့) — ရပ်ကွက် အလိုက်
+            // chip များ ထည့်၍ တိုက်ရိုက် ရွေးနိုင်စေရ (၂၀၂၆-၁၀-၀၇)
+            const wardGroups = wardGroupsOf(r);
+            return (
+              <div key={`q-${r.setId}-${r.field}-${r.value}-${i}`} className="map-search-item-wrap">
+                <button
+                  type="button"
+                  className="map-search-item"
+                  onClick={() => pick(r)}
+                >
+                  <span className="msi-pin" aria-hidden="true">🗺</span>
+                  <span className="msi-text">
+                    <span className="msi-main">{r.value}</span>
+                    <span className="msi-sub">
+                      {[
+                        fieldLabel(r.field),
+                        r.setLabel,
+                        r.count > 1 ? `${r.count} ${t('အကွက်')}` : null,
+                      ].filter(Boolean).join(' · ')}
+                    </span>
+                  </span>
+                </button>
+                {wardGroups.length > 1 && (
+                  <div className="map-search-wards">
+                    {wardGroups.map((w) => (
+                      <button
+                        key={w.name}
+                        type="button"
+                        className="map-search-ward"
+                        // ထို ရပ်ကွက် ၏ ring များသာ ပေး — `pick` က fit အလုပ် ဆက် လုပ်သည်
+                        onClick={() => pick({ ...r, rings: w.rings })}
+                        title={t('ဤ ရပ်ကွက် ထဲက အကွက်သာ ချဲ့ပြရန်')}
+                      >
+                        <span className="msw-dot" aria-hidden="true" />
+                        {w.name}
+                        {w.rings.length > 1 && <span className="msw-count">{w.rings.length}</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
           {local.length > 0 && results && results.length > 0 && <div className="map-search-head">{t('နေရာ · လိပ်စာ')}</div>}
           {!error && results && results.length > 0 && results.map((r, i) => {
             const parts = (r.display_name || '').split(',').map((s) => s.trim()).filter(Boolean);

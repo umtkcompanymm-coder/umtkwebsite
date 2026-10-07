@@ -156,7 +156,7 @@ npm run dev       # sync:docs → vite → http://localhost:5173  (API ကို
 2. **CSRF** — `re_csrf` cookie ကို `X-CSRF-Token` header ဖြင့် ပြန်ပို့ရမည်; `Bearer` header ဖြင့် လာသော API client များ ကျော်ခွင့်ရသည် (cross-site မှ header ထည့်၍ မရ)
 3. **Idle timeout** — ၁၂ နာရီ (`SESSION_IDLE_MS`) · DB write ကို ၅ မိနစ်တစ်ကြိမ်သာ (`SESSION_TOUCH_MS`)
 4. **Permission** — `shared/permissions-catalog.js` (single source) · server: `requirePerm('properties.edit')` · client: `<RequirePerm perm="…">` (route တိုင်း ကာထားသည်)
-5. **2FA/OTP** — Email/SMS/Telegram/Authenticator · OTP လမ်းမရှိလျှင် မမေးဘဲ ဝင်ခွင့် (log တွင် `login_otp_skipped`) · `npm run otp:on|off|otp:status` ဖြင့် ထိန်း
+5. **2FA/OTP** — Email/SMS/Telegram/Authenticator · role `agent`/`customer` သာ OTP မမေး (website အကောင့် — log တွင် `login_otp_skipped`) · ⚠️ **၂၀၂၆-၁၀-၀၄ မှ** Admin/Manager/Staff/Viewer ကို code ပို့နိုင်သော လမ်း (Email · SMS · Telegram · Authenticator) မရှိလျှင် **၄၀၃ `otp_no_channel` ဖြင့် ဝင်ခွင့် မပေး** (log တွင် `login_otp_blocked`) — စကားဝှက်ဖြင့်သာလည်း မဝင် · admin endpoint `/api/admin/otp-channel-audit` (Admin → ဆက်တင် → 🔐 လုံခြုံရေး · OTP) က ထိုအကောင့်များကို စာရင်းပြသည် · `npm run otp:on|off|otp:status` ဖြင့် ထိန်း
 
 **အားနည်းသော `JWT_SECRET`** (32 လုံးအောက်) ဖြစ်လျှင် server က **မတက်ဘဲ ရပ်သည်** — ရည်ရွယ်ချက်ရှိရှိ (fake token မထုတ်နိုင်ရန်)။
 
@@ -348,9 +348,10 @@ Leaflet export အတွက် QGIS ကိန်းများ အတိအက�
 | **🖌 အဖြည့် ပုံစံ (Fill style)** | QGIS ၏ `Solid` · `No Brush` · `Horizontal` · `Vertical` · `Cross` · `BDiagonal` · `FDiagonal` · `Diagonal X` · `Dense 1–7` (၁၅ မျိုး)။ qgis2web က pattern ကို မထုတ်သဖြင့် **app ကိုယ်တိုင် ဆွဲသည်** — `lib/plotPatterns.js` က offscreen canvas ပေါ်တွင် tile ဆွဲ၍ `createPattern` ဖြင့် ပုံစံ အဖြစ် ပြောင်းပြီး Leaflet canvas renderer ၏ `fillColor` အဖြစ် ပေးသည် (SVG/jsdom ကဲ့သို့ မရလျှင် အရောင် တစ်မျိုးတည်း ပြန်ကျ · app မကျ) · `No Brush` = အဖြည့် လုံးဝ မပြ · key စာရင်းကို server (`lib/plotPatterns.js`) နှင့် `constantsSync.test.js` က ညီအောင် ကာ |
 | **နံပါတ် (label) ကော်လံ** | layer ၏ **တကယ့် ကော်လံ များ** (`Plot_No` · `Ward` …) ကို checkbox ဖြင့် ရွေး — တစ်ခုချင်းသော် ၄ ခုအထိ၊ `' · '` ဖြင့် ဆက်ပြသည်။ QGIS export ထဲ "အကျယ်/Size" ကော်လံ မပါလျှင် **အကျယ် (စတုရန်းပေ/မီတာ/ဧက)** ကို **polygon မှ client ကိုယ်တိုင် တွက်၍** ပြနိုင်သည် (`__area_sqft` … အတုအယောက် key · server က လက်ခံ) |
 | **နံပါတ် အရောင်/အရွယ်** | QGIS ၏ label color/font — အရွယ်ကို ၈–၆၄px |
+| **🎨 ရွေးချယ်မှု အရောင် (Selection color)** | ရှာဖွေရေး (§၅.၈) တွင် အကွက်ကို ဘောင်ခတ်သည့် အရောင် (`style.selectColor`)။ QGIS export ထဲ **selection color မပါ** သဖြင့် app ဘက်မှ — ဤနေရာမှ — ချိန်သည် (ပုံသေ `#ea4335`) · layer တစ်ခုချင်း + 🎨 အုပ်စု နှစ်မျိုးလုံး |
 | **zoom အပိုင်းအခြား** | မည်သည့် zoom တွင် layer ပေါ်မည် (min/max · ဗလာ = အကန့်အသတ်မရှိ) |
 | **သိမ်းခြင်း** | `PATCH /api/plots/:id/style` (perm `properties.import`) — geojson/hash မထိသဖြင့် browser cache မပျက် · **ဖွင့်ထားသူများ ၁ မိနစ်အတွင်း အလိုအလျောက် ပြောင်း** |
-| **export အသစ် ပြန်တင်လျှင်** | ထို layer ၏ ချိန်ညှိချက်/label ကော်လံ ရွေးချယ်မှုကို QGIS အတိုင်း ပြန်ချိန်သည် (export သည် source of truth) |
+| **export အသစ် ပြန်တင်လျှင်** | ထို layer ၏ ချိန်ညှိချက်/label ကော်လံ ရွေးချယ်မှုကို QGIS အတိုင်း ပြန်ချိန်သည် (export သည် source of truth)။ **ခြွင်းချက် — 🎨 ရွေးချယ်မှု အရောင်** သည် QGIS export ထဲ မပါသဖြင့် မပျောက်စေရ — `saveRows()` (routes/plots.js) က လက်ရှိ `selectColor` ကို ဆက်ထိန်းသည် (မဟုတ်လျှင် "ချိန်ပြီး ပြန်တင်တိုင်း ပြန်ပျောက်") |
 | **🎨 အုပ်စု တစ်ပြိုင်နက်** | "အားလုံးကို တစ်နေရာတည်းမှ ချိန်ညှိရန်" ကတ် — **layer အားလုံး / အကွက် layer များ / ရပ်ကွက် layer များ** ကို တစ်ကြိမ်တည်း အရောင် · အဖြည့် ပုံစံ · ဖျော့မှု · stroke · နံပါတ် · halo ချိန်သည် (`PATCH /api/plots/style` · ကော်လံ တစ်ခုချင်း၏ "ထိ" checkbox မထားလျှင် ထို အချက် မပြောင်း)။ ⚠️ `zoom` (အကွက် z17+ · ရပ်ကွက် z3–16) နှင့် `labelFields` ကို **မထိ** — ၎င်းတို့သည် layer တစ်ခုချင်း၏ သဘောသဘာဝ။ validation သည် `lib/plotStylePatch.js` တစ်နေရာတည်းမှ ဖြစ်သဖြင့် layer တစ်ခုချင်း ချိန်သည့် route နှင့် တိတိကျကျ တူသည် |
 
 #### (က) လွယ်ဆုံး — အကွက်နေရာများကို App မြေပုံပေါ်တွင် ပြရန်
@@ -366,7 +367,8 @@ QGIS → Export → Export to web map (qgis2web) ထုတ်
 | အချက် | အသေးစိတ် |
 |---|---|
 | **လိုအပ်သည့် ဖိုင်** | OpenLayers — `layers/<name>.js` + `layers/layers.js` + `styles/<name>_style.js` · Leaflet — `data/<name>.js` + `index.html` (QGIS က ထုတ်ပေးပြီးသား) — `images/`·webfont/vendored `js/` များ မလို (zip ထဲ ပါလာလျှင်လည်း ကျော်သည်) |
-| **ဖိုဒါ တိုက်ရိုက်** | zip မလုပ်ဘဲ "QGIS export ဖိုဒါ ရွေးရန်" ဖြင့်လည်း ရ (browser က folder upload ခွင့်တောင်းသည်) |
+| **ဖိုဒါ တိုက်ရိုက်** | zip မလုပ်ဘဲ "QGIS export ဖိုဒါ ရွေးရန်" ဖြင့်လည်း ရ။ **Chrome/Edge** တွင် File System Access API (`showDirectoryPicker` — `filesFromDirectoryHandle` ဖြင့် recursive ဖတ်) ကို သုံးသဖြင့် browser ၏ **"Upload N files to this site?" (file ၅၄ ခု → "upload ၅၄ ခု")** dialog မပေါ်တော့ပါ (2026-10-06 အသုံးပြုသူ တိုင်ချက် — `<input webkitdirectory>` က ထို dialog ကို ဖြစ်စေသည်၊ JS ဖြင့် ဖျောက်၍ မရ)။ API မရသော browser (Safari/Firefox) သို့ API က SecurityError ဖြင့် ကျလျှင် မူလ hidden input သို့ ပြန်ကျ — ထိုအခါ browser ကိုယ်တိုင် မေးနိုင်။ **dialog လုံးဝ မလိုလျှင်** — `zip တင်ခြင်း` သို့မဟုတ် **ဖိုဒါ/zip ကို drop zone ပေါ် ဆွဲထည့်ခြင်း** (webkitGetAsEntry traversal · dialog မရှိ) |
+| **ဖိုဒါ folder ၅၄ ဖိုင် → upload ၅၄ ခု?** | မူလ `<input type="file" webkitdirectory>` ၏ ခွင့်ပြုချက် — browser security၊ code ဖြင့် ဖျောက်၍ မရ။ ဖြေရှင်း — ① zip (ဖိုင် တစ်ခုတည်း → dialog မရှိ) ② drag & drop (dialog မရှိ) ③ ဖိုဒါ ခလုတ်တွင် `showDirectoryPicker` (form upload မဟုတ် → dialog မရှိ) |
 | **သိမ်းရာ** | server DB `plot_layers` ဇယား (migration 025 · label ကော်လံ ရွေးချယ်မှုက 026) — ဆာဗာ restart လည် မပျောက် |
 | **ကျွေးသည့် route** | `GET /plots/index.json` + `/plots/<id>.geojson` — **DB တွင် ရှိလျှင် ဦးစားပေး** · မရှိလျှင် build-time bundle ဆက်ကျွေး (backward compatible) |
 | **🔄 Auto-update** | Admin တင်ပြီး/ချိန်ညှိပြီးလျှင် မြေပုံ ဖွင့်ထားသော စာမျက်နှာများက **၆၀ စက္ကန့်အတွင်း အလိုအလျောက် ပြန်ဆွဲသည်** (refresh မလုပ်ရ — PlotsLayer က index fingerprint တွင် အရောင် · ဖျော့မှု · label ကော်လံ · zoom များကိုပါ ထည့်စစ်၍ layer များကို ပြန်ဆွဲသည်) · ခလုတ် ပြန်နှိပ်လျှင်လည်း ချက်ချင်း အသစ် ဆွဲသည် |
@@ -455,12 +457,72 @@ QGIS layer ထဲက အကွက် နံပါတ် (`Plot_No`) · ရပ်
 * **တန်ဖိုး နှိုင်းယှဉ်မှု** — မြန်မာဂဏန်း ↔ အာရပ် (`၃၉၅` = `395`) · စာလုံးအကြီး/အသေး · ပိုလျှံ ကွက်လပ်။
   `fid` မပါ · `lot` မိတ္တူ (Plot_No ရှိလျှင်) မထပ်။
 * **အုပ်စုဖွဲ့မှု** — တူညီသည့် တန်ဖိုး (ဥပမာ ရပ်ကွက် တစ်ခုထဲက အကွက် ၃၀၀) ကို အုပ်စု တစ်ခုတည်း ပြ၍
-  `count` + ပေါင်းစပ် bbox + ring များ ပြန်သည် → ရွေးလျှင် ထို အကွက်(များ)ကို dashed ဘောင်ခတ်၍
-  QGIS ၏ zoom အပိုင်းအခြား (`minZoom…maxZoom`) အတွင်းသို့ ချဲ့သည်။
+  `count` + ပေါင်းစပ် bbox + ring များ ပြန်သည် → ရွေးလျှင် ထို အကွက်(များ)ကို **ရွေးချယ်မှု အရောင်** dashed ဖြင့် ဘောင်ခတ်၍
+  ၎င်းတို့ အားလုံး မြင်ရသည့် zoom သို့ ချဲ့သည်။
+* **🎯 fit zoom စည်းမျဉ်း (`fitMaxZoom` · `lib/plots.js`)** — အကွက် = **၁၉** အထိ (အနီးကပ်) · ရပ်ကွက်/နယ်နိမိတ် = ၁၆။
+  ⚠️ QGIS ဒေတာထဲက `maxZoom` ကို **တိုက်ရိုက် မယူရ** — ထုတ်လုပ်မှုတွင် `NorthDagon_1` က `maxZoom: 0` ပါလာသဖြင့်
+  `flyToBounds(…, { maxZoom: 0 })` ဖြစ်ကာ **မြေပုံ တစ်ကမ္ဘာလုံး ချုံ့သွား** ခဲ့သည် ("Plot_No/Ward ရှာလျှင် zoom out ဖြစ်သည်၊
+  အကွက်ကို အနီးကပ် မပြဘူး" — 2026-10-06 အသုံးပြုသူ တိုင်ချက်)။ အကွက်သည် `maxZoom` ဖြင့် မဖျောက်ခံရသည့် စည်းမျဉ်း
+  (`layerVisibleAtZoom`) နှင့် ညီအောင် fit တွင်လည်း maxZoom ကို မယုံတော့ပါ။ `minZoom` က default ထက် ကြီးလျှင် ထိုတန်ဖိုးကို လေးစားသည် (အကွက် မပျောက်စေရ)။
+* **🎨 ရွေးချယ်မှု အရောင် (2026-10-06)** — ရှာရွေးလျှင် အကွက် ဘောင်ခတ်သည့် အရောင်ကို Admin → မြေပုံ → QGIS တင်သွင်းရန် →
+  "ချိန်ညှိရန်" (layer တစ်ခုချင်း) သို့မဟုတ် 🎨 အုပ်စု ကတ်မှ ချိန်သည် (`PATCH /api/plots/:id/style` · `PATCH /api/plots/style` → `style.selectColor`)။
+  `/plots/search` ရလဒ်တွင် `selectColor` ပါလာ၍ client က ထို အရောင်ဖြင့် dashed ဘောင်ခတ်သည် · မမှန်/မရှိလျှင် ပုံသေ `#ea4335`
+  (`selectColorOf` — Leaflet ထဲ ကျပန်း စာသား မရောက်စေရ)။
 * **အမြန် ပေါ်မှု** — မြေပုံ ဒေတာ (local) နှင့် OSM ကို တစ်ပြိုင်နက် ခေါ်ပြီး local ရလဒ်သည် ချက်ချင်း ပေါ်သည်
   (OSM ၏ ၉–၁၂ စက္ကန့် timeout ကို စောင့်နေစရာ မလို) · seq guard ဖြင့် ရလဒ် အဟောင်း မလွှမ်းစေရ။
-* **စမ်းသပ်ချက်** — `server/test/plot-search.test.js` (pure) · `server/test/plots-api.test.js` (`/plots/search` API) ·
-  `client/src/components/MapSearchBox.test.jsx` (🗺 ရလဒ် ပြ + ရွေးလျှင် ချဲ့မှု)
+* **စမ်းသပ်ချက်** — `server/test/plot-search.test.js` (၁၁ — pure · `selectColor` ပို့) · `server/test/plots-api.test.js` (၂၂ — `/plots/search` API · `selectColor` patch/ဖျက် · re-import တွင် မပျောက်မှု) ·
+  `client/src/lib/plots.test.js` (`fitMaxZoom` · `selectColorOf` — zoom out ပြန်မဖြစ်စေရ) ·
+  `client/src/components/MapSearchBox.test.jsx` (၉ — 🗺 ရလဒ် ပြ · **ရွေးလျှင် အနီးကပ် ချဲ့ခြင်း (zoom out မဖြစ်ရ)** · ရွေးချယ်မှု အရောင်)
+
+---
+
+### ၅.၉ Website AI Chatbot — RAG + Multi-Provider AI ("train" မလိုဘဲ domain AI)
+
+> **"AI ကို train လုပ်ရနိုင်လား" ဆိုတဲ့အတွက် အဖြေ** — ရနိုင်ပါတယ်၊ ဒါပေမယ့် **fine-tune မလိုပါ**။
+> real-estate လိုသော domain တစ်ခုအတွက် အကောင်းဆုံး နည်းလမ်းက **RAG + prompt** ဖြစ်ပြီး၊ fine-tune လုပ်ရင်
+> dataset (input→output ၅၀၀+ pairs) လိုပါတယ်လောက် ပိုများပြီး Burmese tone တစ်ခုတည်းသာ ပိုကောင်းလို့ လာမယ်။
+
+**Chatbot အဖြေပေးမှု အဆင့် ၄ ဆင့်** (`routes/public.js` → `searchSiteContent()`)
+
+| အဆင့် | ဘာလုပ်သလဲ | ကုန်စရိတ် |
+|---|---|---|
+| 1. rule-based | greeting · Admin FAQ · ဆက်သွယ်ရန် · ကုမ္ပဏီအကြောင်း · built-in feature ရှင်းပြမှု | **မရှိ** (DB query) |
+| 2. ဆောင်းပါး/ကြော်ငြာ | `knowledge` + `announcements` token ကိုက်ညီမှု | မရှိ |
+| 3. **AI step (RAG)** | `lib/chatRag.js` — အောက်ပါ context ကို ပေါင်းစပ်ပြီး `lib/aiProviders.js` မှတစ်ဆင့် prompt အဖြစ် ပေးပို့ | **Groq ဆို → OpenRouter ဆို** failover call (**နောက်ဆုံးအဆင့်တွင်သာ**) |
+| 4. fallback | "အဖြေ မရှိသေးပါ" + suggestion chips | မရှိ |
+
+**context ထဲ ဘာတွေ ပါသလဲ** — သင့် site အချက်အလက်ပါပဲ (hallucination မဖြစ်ရ) —
+ကုန်စရိတ်/ဆက်သွယ်ရန် (secret မပါ) · လက်ရောင်းချောင်း စာရင်း/မြို့နယ်/ဈေးနှုန်းအတွက် site အကျဉ်း · FAQ (top 3) · ဆောင်းပါး (top 3) · ကြော်ငြာ (top 2)
+
+* **ကာကွယ်မှု** — context ≤ 4,000 chars · တူညီသော မေးခွန်း များကို မေးခွန်း cache (၁၀ မိနစ်) · endpoint rate limit (၁ မိနစ်/၂၀) ·
+  key မရှိ/အမှားတွေကို swallow လုပ်ပြီး **နဂရိတ် rule-based အဖြေပြန်** (bot က ဘယ်တော့မှ ရပ်ကြောင်းမဟုတ်) ·
+  system prompt တွင် OTP/password/admin/API key မဖော်ရန် ပိတ်ဆိုင်းချက် · markdown/code fence ဖျောက်ပြီး plain text ပြသည်
+* **ဘာသာ** — `?lang=my|en|zh` (မြန်မာဘာသာ default) — system prompt ကို ဘာသာနိုင်သည်
+* **စမ်းသပ်ချက်** — `server/test/chat-rag.test.js` (retrieval/prompt/cleanup pure + public.js wiring guard) · `server/test/ai-providers.test.js` (chain parse · failover · 429)
+
+**Provider chain (`server/src/lib/aiProviders.js`)** — `groq` ကို အသင့်ပြန်ရှိသလို ပထမဆုံးလိုက်ပြီး၊
+အမှား (key မရ/429/5xx) ဖြစ်လျှင် chain ထဲက နောက်တစ်ခုသို့ အလိုအလျောက်တိုက်ရိုက်ပါသည် — **နဂရိတ် error မပြပါ**။
+provider အားလုံး ကျသွားလျှင် `null` → rule-based အဖြေသို့ ပြန်ပြီး bot မရပ်ပါ။
+
+| provider | ဘာကိုသုံးသလဲ | အကန့်အသတ် | မှတ်ချက် |
+|---|---|---|---|
+| **groq** ⚡ | OpenAI-compatible (`/openai/v1/chat/completions`) | ၃၀ RPM · **၁,၀၀၀/day** · 128K ctx | default ပထမဆုံး · card မလို |
+| **openrouter** 🌐 | OpenAI-compatible (`/api/v1/chat/completions`) | ၂၀ RPM · ၅၀/day · credit ဖြည့်ရင် ၁,၀၀၀/day | free model ၂၀+ (`nvidia/nemotron-3-super-120b-a12b:free` default) |
+| **gemini** | native REST | free tier | ⚠️ geo-block (အောက်က ကြည့်ပါ) |
+
+* **Settings သစ်** — `groq_api_key` · `groq_model` · `openrouter_api_key` · `openrouter_model` · `ai_provider_chain` (ဥပမာ `groq,openrouter`) —
+  env fallback — `GROQ_API_KEY`/`GROQ_MODEL` · `OPENROUTER_API_KEY`/`OPENROUTER_MODEL` · `AI_PROVIDER_CHAIN`
+* **စမ်းသပ်ချက် endpoint** — `POST /api/settings/test-ai-provider` `{ provider, apiKey?, model? }` → Admin → API Keys ရှိ 🔀/⚡/🌐 card တိုင်း ရဲ `"Test connection"`
+* **Admin UI** — `client/src/pages/admin/AdminPanel.jsx` → `ApiKeysTab()` (`GROUPS` array — 🔀 chain · ⚡ Groq · 🌐 OpenRouter)
+
+⚠️ **Gemini ကို မြန်မာ/တရုတ် network ကနေ ခေါ်လို့ မရပါ** — API က `User location is not supported for the API use.`
+ပြန်ပါသည် (key မှန်ကန်ဖြစ်သော်လည်း network ကြောင့်)။ ထိုအခါ AI step က `null` ပြန်ပြီး rule-based အဖြေပဲ ပေးမယ် —
+ဒါကြောင့် **default chain က `groq,openrouter`** ဟု သတ်မှတ်ထားပြီး (၂ ခုလုံး ဒီနိုင်ငံက ရောက်နိုင်)။
+
+⚠️ **Model** — Gemini အတွက် `gemini-2.5-flash` က Google က *"no longer available to new users"* ဟု ပြောပြီး API က `gemini-3.8-flash`
+ကို အကြံပြုထားသည် → `DEFAULT_MODEL` ကို ပြောင်းထားပြီး၊ DB ထဲက အဟောင်းတန်ဖိုးကို **Admin → ဆက်တင် → `gemini_model`**
+တွင် ပြောင်းပြီး "Test connection" နှိပ်စစ်ရမည် (သို့မဟုတ် env `GEMINI_MODEL`)။ OpenRouter model များကိုလည်း
+အချိန်နဲ့တူ ပြောင်းနေသည် (`:free` suffix မပါသည့် model = ငွေကုန်) — free အသုံးပြုရန် `:free` ထည့်ပါ။
 
 ---
 

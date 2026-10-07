@@ -11,7 +11,7 @@ import path from 'path';
 import { query, q1 } from '../db.js';
 import { store as rateStore } from '../lib/rateLimitStore.js';
 import { requireAuth, requireAgent } from '../middleware/auth.js';
-import { getMonetizationConfig, isEffectivelyPaid, getPlanFeatures, getPlanFeatureValue } from '../lib/monetization.js';
+import { getMonetizationConfig, isEffectivelyPaid, getPlanFeatures, getPlanFeatureValue, accountOverrideFlags } from '../lib/monetization.js';
 import { logActivity } from '../lib/audit.js';
 import { recordPropertyChanges } from '../lib/history.js';
 import { makePhotoThumb } from '../lib/images.js';
@@ -33,8 +33,12 @@ async function ownProperty(id, userId) {
 }
 
 // 💳 Plan — req.user (JWT/session) တွင် plan fields မပါ — DB မှ လတ်တလော plan fields ဖတ်ရန်
+// 💳 Plan/override context — limit enforce ချိန်များတွင် သုံးသည်
+// (per-account override များ — featured_limit · direct_contact · plan_price_monthly — ပါမူရမည်။
+//  မပါလျှင် Admin ရဲဲပြီးသော အကောင့်တစ်ခုချင်းရဲ့ override များ enforce မဖြစ်ဘူး —
+//  SELECT * အသုံးပြုထားသဖြင့် အသစ်သော override column အသစ်လည်း အလိုအလျောက် ပါလာမည်)
 async function planUser(req) {
-  return q1('SELECT id, plan_tier, plan_until, plan_id, listing_limit FROM users WHERE id = $1', [req.user.id]);
+  return q1('SELECT * FROM users WHERE id = $1', [req.user.id]);
 }
 
 // ---------------- Profile + stats (dashboard) ----------------
@@ -58,6 +62,12 @@ router.get('/me', async (req, res) => {
     `SELECT COUNT(*)::int AS n FROM properties WHERE owner_user_id = $1 AND is_active = true AND status = 'available'`,
     [req.user.id]
   );
+  // 💳 Quota — ⭐ featured အသုံးပြုမှု (UI တွင် Free = မပါဝင် · Starter = ၂ ခုအထိ ပြရန်)
+  // — server enforce နှင့် တူညီသော တွက်ချက်မှု: featured_until > now()
+  const featuredUsed = await q1(
+    `SELECT COUNT(*)::int AS n FROM properties WHERE owner_user_id = $1 AND featured_until > now()`,
+    [req.user.id]
+  );
   res.json({
     user: {
       id: me.id, username: me.username, full_name: me.full_name, email: me.email,
@@ -74,7 +84,9 @@ router.get('/me', async (req, res) => {
     // 💳 Plan — feature entitlements (tier · label · direct_contact · listing_limit · featured_limit)
     plan: feats,
     // 💳 Quota — စာရင်း limit ၏ လက်ရှိအသုံးပြုမှု (UI မှာ upgrade CTA ပြရန်)
-    quota: { used: quotaUsed.n, limit: feats.listing_limit },
+    quota: { used: quotaUsed.n, limit: feats.listing_limit, featured_used: featuredUsed.n, featured_limit: feats.featured_limit },
+    // 🏷️ Overrides — ဘယ် field တွေက Plan အတိုင်း မဟုတ်ဘဲ ဤအကောင့်အတွက်သာ သတ်မှတ်ထားခြင်း (Portal တွင် ✎ ပြရန်)
+    overrides: accountOverrideFlags(me),
     monetization: { mode: mcfg.mode, free_until: mcfg.free_until, price_monthly: mcfg.price_monthly },
     stats,
   });
@@ -126,6 +138,76 @@ router.delete('/me/logo', requireAgent, async (req, res) => {
   await q1(`UPDATE users SET agency_logo = '', agency_logo_data = '', agency_logo_mime = '' WHERE id = $1`, [req.user.id]);
   await logActivity(req.user, 'remove_agency_logo', 'user', req.user.id);
   res.json({ ok: true });
+});
+
+// ---------------- 📊 Own analytics (Dashboard charts) ----------------
+// 🔐 Tenant isolation — ဤ endpoint သည် **ကိုယ့်စာရင်းများပါ** မှသာ အချက်အလက်ပေးသည် (owner_user_id = req.user.id)
+//    (ကမ္ဘာ့စုစုပေါင်း မဖွဲ့စည်းဘဲ tenant-scoped · အခြေအနေရှင်းလင်းရှင်း)
+router.get('/stats/analytics', async (req, res) => {
+  // လအရေအတွက်နောက်ဆုံး N လ (default ၁၂ · အများဆုံး ၂၄) — ရက်အတွက် window များစား N လ window
+  const months = Math.min(24, Math.max(1, parseInt(req.query.months, 10) || 12));
+  const since = new Date();
+  since.setMonth(since.getMonth() - (months - 1));
+  since.setDate(1);
+  since.setHours(0, 0, 0, 0);
+  const sinceDay = since.toISOString().slice(0, 10);   // 'YYYY-MM-DD' — date/timestamptz နှစ်မျိုးလုံးနှင့် တူညီအောင်
+
+  // 📈 လအလိုက်အလိုက် · ကိုယ့်စာရင်းများကိုသာ အခြေခံ (views · leads · တင်သော စာရင်း · ရောင်း/ငှားပြီး)
+  // (views — property_view_log (IP+ရက် unique) · leads — inquiries · deals — completed transactions)
+  const trend = await query(
+    `WITH own AS (SELECT id, created_at FROM properties WHERE owner_user_id = $1)
+     SELECT 'views' AS metric, to_char(v.viewed_at, 'YYYY-MM') AS period, COUNT(*)::int AS n
+       FROM property_view_log v JOIN own o ON o.id = v.property_id
+      WHERE v.viewed_at >= $2::date GROUP BY 2
+     UNION ALL
+     SELECT 'inquiries', to_char(i.created_at, 'YYYY-MM'), COUNT(*)::int
+       FROM inquiries i JOIN own o ON o.id = i.property_id
+      WHERE i.created_at >= $2::date GROUP BY 2
+     UNION ALL
+     SELECT 'listings', to_char(created_at, 'YYYY-MM'), COUNT(*)::int
+       FROM own WHERE created_at >= $2::date GROUP BY 2
+     UNION ALL
+     SELECT 'deals', to_char(COALESCE(t.deal_date, t.created_at::date), 'YYYY-MM'), COUNT(*)::int
+       FROM transactions t JOIN own o ON o.id = t.property_id
+      WHERE t.status = 'completed'
+        AND COALESCE(t.deal_date, t.created_at::date) >= $2::date
+      GROUP BY 2`,
+    [req.user.id, sinceDay],
+  );
+
+  // ပထမဆုံးလမှ နောက်ဆုံးလအထိ ဆက်ပြီး ရှိသည်သမျှသော period ကို စီမည် (မှတ်တမ်းမရှသောလ = မပါ)
+  // (လကွက်ကြောင်း ဖုံးခြင်းကို client helper (monthlyRevenueRows) က လုပ်သည် — ရက်အောက်တွင် period မရှိလျှင် chart က ကြောင်းကြောင်းဖြစ်မည်)
+  const byPeriod = new Map();
+  for (const r of trend.rows) {
+    const cur = byPeriod.get(r.period) || { period: r.period, views: 0, inquiries: 0, listings: 0, deals: 0 };
+    cur[r.metric] = r.n;
+    byPeriod.set(r.period, cur);
+  }
+  const items = [...byPeriod.values()].sort((a, b) => (a.period < b.period ? -1 : 1));
+
+  // 🥧 စာရင်း အခြေအနေ ဖြန့်ဖြူးမှု (ကိုယ်တိုင်းသာ)
+  const byStatus = await query(
+    `SELECT status, COUNT(*)::int AS n FROM properties WHERE owner_user_id = $1 GROUP BY status ORDER BY n DESC`,
+    [req.user.id],
+  );
+  // 📊 မြို့နယ်အလိုက် စာရင်း အရေအတွက် (အများဆုံး ၁၀ မြို့နယ်)
+  const byTownship = await query(
+    `SELECT COALESCE(NULLIF(township, ''), '—') AS label, COUNT(*)::int AS n
+       FROM properties WHERE owner_user_id = $1
+      GROUP BY 1 HAVING COUNT(*) > 0 ORDER BY n DESC, label LIMIT 10`,
+    [req.user.id],
+  );
+
+  res.json({
+    items,
+    months,
+    by_status: byStatus.rows,
+    by_township: byTownship.rows,
+    totals: items.reduce((a, r) => ({
+      views: a.views + r.views, inquiries: a.inquiries + r.inquiries,
+      listings: a.listings + r.listings, deals: a.deals + r.deals,
+    }), { views: 0, inquiries: 0, listings: 0, deals: 0 }),
+  });
 });
 
 // ---------------- Own properties ----------------

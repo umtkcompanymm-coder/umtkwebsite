@@ -299,6 +299,73 @@ export function splitColor(color) {
   return { hex: null, alpha: null };
 }
 
+// ============================================================
+//  🎯 ရှာဖွေမှု ရလဒ်ကို ချဲ့ပြခြင်း (fitBounds) — QGIS zoom အတိုင်း
+// ============================================================
+
+/** အကွက် တစ်ကွက်/အုပ်စု ကို ချဲ့ပြရာတွင် အများဆုံး zoom (Leaflet `maxZoom` option) */
+export const PLOT_FIT_MAX_ZOOM = 19;
+/** ရပ်ကွက်/နယ်နိမိတ် (area) ကို ချဲ့ပြရာတွင် အများဆုံး zoom (ဧရိယာ ကြီး — အလွန်ဝေး မချဲ့ရ) */
+export const AREA_FIT_MAX_ZOOM = 16;
+
+/**
+ * 🔎 ရှာဖွေမှု ရလဒ် (QGIS layer ထဲက အကွက် · ရပ်ကွက်) ကို **`flyToBounds(bounds, { maxZoom })`**
+ * ဖြင့် ချဲ့ပြရာတွင် သုံးမည့် အများဆုံး zoom ကို ဖြေသည်။
+ *
+ * ⚠️ ဘာကြောင့် helper လိုသလဲ (ပြဿနာ 2026-10-06 —
+ *    "Plot_No / Ward ရှာလျှင် မြေပုံ **zoom out** ဖြစ်သွားသည် — အကွက်ကို အနီးကပ် မပြဘူး")။
+ *    QGIS export မှ ရလာသည့် layer များတွင် `maxZoom` သည် **0** ဖြစ်နိုင်သည်
+ *    (ဥပမာ အတွင်းပိုင်း export တွင် `maxScale = 0` → zoom 0)။ မူလ ကုဒ်က
+ *    `Math.min(maxZoom, Math.max(minZoom, 19))` ဟု တွက်သဖြင့် ထို အခြေအနေတွင် **0** ရကာ
+ *    `flyToBounds({ maxZoom: 0 })` ဖြစ်၍ မြေပုံ တစ်ကမ္ဘာလုံး ချုံ့သွားခဲ့သည်။
+ *
+ * စည်းမျဉ်း —
+ *  · **အကွက်** (kind ≠ 'area') — `maxZoom` ကို **မယုံ** (`layerVisibleAtZoom` ကလည်း
+ *    အကွက်ကို `maxZoom` ဖြင့် မဖျောက်သဖြင့် fit တွင်လည်း အကန့်အသတ် မထားသင့်)။
+ *    `PLOT_FIT_MAX_ZOOM` (19) အထိ ချဲ့နိုင် · `minZoom` က ပိုကြီးလျှင် ထိုတန်ဖိုး (အကွက် မပျောက်စေရ)။
+ *  · **ရပ်ကွက်/နယ်နိမိတ်** — သတ်မှတ်ထားသည့် `maxZoom` (0/မမှန် မဟုတ်လျှင်) အတိုင်း ·
+ *    မရှိ/မမှန် လျှင် `AREA_FIT_MAX_ZOOM` (16)။
+ * @param {{kind?:string, setKind?:string, minZoom?:number|null, maxZoom?:number|null}} set
+ * @param {{plot?:number, area?:number}} [opts]
+ * @returns {number} Leaflet ၏ `maxZoom` option အဖြစ် တိုက်ရိုက် ပေးနိုင်သည့် ကိန်း
+ */
+export function fitMaxZoom(set, { plot = PLOT_FIT_MAX_ZOOM, area = AREA_FIT_MAX_ZOOM } = {}) {
+  const s = set && typeof set === 'object' ? set : {};
+  const zMin = int(s.minZoom);
+  const zMax = int(s.maxZoom);
+  const isArea = s.kind === 'area' || s.setKind === 'area';
+  const base = isArea
+    ? (zMax != null && zMax > 0 ? Math.min(area, zMax) : area)
+    : plot;
+  return Math.max(base, zMin != null && zMin > 0 ? zMin : 0);
+}
+
+// ============================================================
+//  🎨 ရွေးချယ်မှု အရောင် (selection color)
+// ============================================================
+
+/** ရွေးချယ်မှု အရောင် ပုံသေ — QGIS layer က မသတ်မှတ်ထားလျှင် ဤအရောင် (Google Maps ၏ အနီ) */
+export const SELECT_COLOR_DEFAULT = '#ea4335';
+
+/**
+ * 🎨 ရှာဖွေမှု ရလဒ် (သို့) layer ကို မြေပုံပေါ်တွင် **ရွေးထားသည်** အဖြစ် ဘောင်ခတ်/အရောင်တင်ရာတွင်
+ * သုံးမည့် အရောင် — QGIS တင်သွင်းသည့် panel (QGIS Import → layer ချိန်ညှိရန်)
+ * မှ `style.selectColor` ဖြင့် ချိန်နိုင်သည်။
+ *
+ * `selectColor` ကို ရလဒ် ၂ ပုံစံ လက်ခံသည် —
+ *  ① `/plots/search` ရလဒ် (top-level `selectColor`)
+ *  ② `/plots/index.json` ၏ set (`style.selectColor`)
+ * အရောင် မမှန် (ဗလာ · `#zzz` · ကျပန်း စာသား) ဖြစ်လျှင် ပုံသေ (`SELECT_COLOR_DEFAULT`) ပြန်သည် —
+ * `<input type="color">`/Leaflet ထဲ ကျပန်း စာသား မရောက်စေရ။
+ * @param {object|null} set ရလဒ် (သို့) index set
+ * @returns {string} `#rrggbb`
+ */
+export function selectColorOf(set) {
+  const s = set && typeof set === 'object' ? set : {};
+  const own = str(s.selectColor) || (s.style && typeof s.style === 'object' ? str(s.style.selectColor) : null);
+  return (own && splitColor(own).hex) || SELECT_COLOR_DEFAULT;
+}
+
 /** ဧရိယာ → ပြစာသား (`__area_sqft` / `__area_sqm` / `__area_acre`) */
 export function formatSize(key, sqm) {
   const v = Number(sqm);
@@ -401,6 +468,8 @@ export function parsePlotsIndex(raw) {
         labelColor: str(style.labelColor),
         haloColor: str(style.haloColor),
         haloWidth: num(style.haloWidth),
+        // 🎨 ရွေးချယ်မှု အရောင် — QGIS တင်သွင်းသည့် panel မှ ချိန်နိုင် (MapSearchBox က အကွက် ဘောင်ခတ်ရာတွင် သုံး)
+        selectColor: str(style.selectColor),
         offsetX: num(style.offsetX) ?? 0,
         offsetY: num(style.offsetY) ?? 0,
         textAlign: str(style.textAlign),
@@ -472,7 +541,15 @@ export function areaLabel(sets) {
 
 /**
  * အကွက် layer များ ဖွင့်ထားသော်လည်း လက်ရှိ zoom တွင် မမြင်ရလျှင် **ချိန်ရမည့် zoom**
- * (ချုံ့၍ အကွက် ၏ minZoom အောက် ရောက်နေလျှင် — ချဲ့ရမည့် zoom ပြန်သည်။)
+ * နှစ်မျိုးလုံးကို ဖြေသည်:
+ *  ① ချုံ့၍ အကွက် ၏ minZoom အောက် ရောက်နေလျှင် — ထို minZoom (ချဲ့ရမည့် zoom)။
+ *  ② minZoom ရောက်ပြီးသား ဖြစ်သော်လည်း **Ward ဦးစားပေး စည်းမျဉ်း** က ဖျောက်ထားလျှင်
+ *     (area layer မြင်ရနေစဉ် — ထို area layer ၏ maxZoom ကျော်မှ အကွက် ပြန်ပေါ်သည်) —
+ *     ထို zoom (maxZoom + 1)။
+ *
+ *  ⚠️ ② မပါခဲ့လျှင် — ထုတ်လုပ်မှု ဒေတာ (အကွက် minZoom = null · ရပ်ကွက် max 15) တွင်
+ *  "အကွက်" ခလုတ် နှိပ်၍ ဘာမှ မပေါ်ဘဲ သတိပေးချက်လည်း မရှိသဖြင့် "အကွက် မပေါ်ဘူး" ဟု
+ *  ထင်ရသည် (ပြဿနာ 2026-10-01)။
  * @returns {number|null}
  */
 export function zoomHintFor(sets, zoom) {
@@ -481,9 +558,14 @@ export function zoomHintFor(sets, zoom) {
   const plots = list.filter((s) => s && s.kind === 'plot' && s.visible !== false);
   if (!plots.length || !Number.isFinite(z)) return null;
   const mins = plots.map((s) => s.minZoom).filter((m) => m != null);
-  if (!mins.length) return null;
-  const need = Math.max(...mins);
-  return z < need ? need : null;
+  const need = mins.length ? Math.max(...mins) : null;
+  if (need != null && z < need) return need;
+  // ② zoom ရောက်ပြီးသား — အကွက် မြင်ရနေလျှင် သတိပေးချက် မလို
+  if (visibleSets(list, z).some((s) => s && s.kind === 'plot')) return null;
+  const areas = list.filter((s) => s && s.kind === 'area' && s.visible !== false && layerVisibleAtZoom(s, z));
+  const maxs = areas.map((s) => s.maxZoom).filter((m) => m != null);
+  if (!areas.length || !maxs.length) return null;
+  return Math.max(...maxs) + 1;
 }
 
 /**

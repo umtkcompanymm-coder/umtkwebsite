@@ -1,35 +1,41 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, fmtDate, downloadDoc } from '../../api.js';
+import { api, fmtDate } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
+// 💰 ကော်မရှင် — ပမာဏ (ယူနစ် ရွေး) + % (နှစ်လမ်းသွား တွက်ချက်) — PropertyDetail modal နှင့် တူတူ
+import CommissionFields from '../../components/CommissionFields.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import Modal from '../../components/Modal.jsx';
 import Pagination from '../../components/Pagination.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
+// 🔐 ခလုတ်များကို ခွင့်ပြုချက်အလိုက်သာ — server 403 ပြန်မည့် ခလုတ်ကို ပြမထားရ (App.jsx RequirePerm နှင့် တူ)
+import { can } from '../../lib/permissions.js';
 import useDraftCommit from '../../lib/useDraftCommit.js';
-import MediaUploader from '../../components/MediaUploader.jsx';
-import { fmtNum, CLIENT_TYPE_LABELS, STATUS_LABELS, docMeta } from '../../components/Labels.jsx';
+// 🧾 မှတ်တမ်း၏ မီဒီယာ (ဓာတ်ပုံ · ဗီဒီယို · စာချုပ်/စာရွက်စာတမ်း) — အသေးစိတ် နှင့် ထည့်/ပြင် modal နှစ်ခုလုံးတွင်
+// တူတူ သုံးသည် (ဖိုင် တွဲသည့် နေရာ တစ်မျိုးတည်း — ပြဿနာ 2026-10-01)
+import TransactionMediaPanel from '../../components/TransactionMediaPanel.jsx';
+// 🧾 မှတ်တမ်း အသေးစိတ် modal — အိမ်ခြံမြေ အသေးစိတ်မှပါ တူတူ သုံးရန် မျှသုံး component
+// (ယခင် — ဤဖိုင် အတွင်းတွင်သာ ရှိခဲ့သည် · နှစ်နေရာလုံး တူတူ shared)
+import TransactionDetailModal from '../../components/TransactionDetailModal.jsx';
+import { fmtNum, CLIENT_TYPE_LABELS, STATUS_LABELS, KYAT_UNITS, kyatToUnit, unitToKyat } from '../../components/Labels.jsx';
 import { IconSearch, IconPlus, IconTrash, IconEdit } from '../../components/Icons.jsx';
-import ImgFallback from '../../components/ImgFallback.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import MoneyInput from '../../components/MoneyInput.jsx';
-import Lightbox from '../../components/Lightbox.jsx';
+import { useSettings } from '../../context/SettingsContext.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
 import TableMoreHint from '../../components/TableMoreHint.jsx';
-
-const fileUrl = (m) => m?.url || (m?.kind && m?.filename ? `/uploads/${m.kind}/${m.filename}` : '');
-// 🔐 F-07 — document များကို signed URL (၅ မိနစ် သက်တမ်း — login+ownership စစ်ပြီးမှ ရ) ဖြင့် ဒေါင်းလုဒ်
-const docDl = (m) => downloadDoc('transaction_media', m?.id, m?.original_name);
-// ကီးဘုတ် (Enter/Space) ဖြင့်လည်း gallery item ကို ဖွင့်နိုင်ရန် — အတွင်းက ခလုတ်/link များကိုမူ မသက်ရောက်စေရ
-const openOnKey = (fn) => (e) => {
-  if (e.target !== e.currentTarget) return;
-  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); }
-};
 
 export default function Transactions() {
   const { t } = useLang();
   const { toast } = useToast();
   const confirm = useConfirm();
+  const { user } = useAuth();
+  const perms = user?.permissions || [];
+  // 🔐 ဤစာမျက်နှာသည် transactions.view လိုသည် (route/router) — အတွင်းခလုတ်များသည် သက်ဆိုင်ရာ permission
+  const canCreate = can(perms, 'transactions.create');
+  const canEdit = can(perms, 'transactions.edit');
+  const canDelete = can(perms, 'transactions.delete');
   const [data, setData] = useState({ items: [], total: 0 });
   const [filters, setFilters] = useState({ q: '', kind: '', status: '', from: '', to: '' });
   const [page, setPage] = useState(1);
@@ -102,7 +108,7 @@ export default function Transactions() {
           <h1 style={{ marginBottom: 2 }}>{t('ရောင်း/ငှား မှတ်တမ်း')}</h1>
           <div className="muted text-sm">{t('စုစုပေါင်း')} {data.total} — {t('တစ်အိမ်တည်းကို အကြိမ်များစွာ ရောင်းဝယ်မှုလည်း မှတ်တမ်းတင်နိုင်သည်')}</div>
         </div>
-        <button className="btn btn-primary" onClick={openCreate}><IconPlus /> {t('မှတ်တမ်းသစ်')}</button>
+        {canCreate && <button className="btn btn-primary" onClick={openCreate}><IconPlus /> {t('မှတ်တမ်းသစ်')}</button>}
       </div>
 
       <div className="filter-bar mb-4">
@@ -155,14 +161,16 @@ export default function Transactions() {
                   <td>{tx.agent_name || '—'}</td>
                   <td><span className={`badge badge-${tx.kind}`}>{tx.kind === 'sale' ? t('ရောင်း') : t('ငှား')}</span></td>
                   <td className="bold" style={{ whiteSpace: 'nowrap' }}>{fmtNum(tx.price, tx.currency)}</td>
-                  <td>{fmtNum(tx.commission)}</td>
+                  {/* ⚠️ ငွေကြေးကို ပါ ပေးရ — MMK မဟုတ်လျှင် symbol ($/฿/…) နှင့် ပြရန်
+                      (ယခင်— fmtNum(tx.commission) သီးသန့် ဖြစ်သဖြင့် USD deal များပါ "သိန်း" ဖြင့် ပြခဲ့သည်) */}
+                  <td>{fmtNum(tx.commission, tx.currency)}</td>
                   <td>{fmtDate(tx.deal_date)}</td>
                   <td><span className={`badge badge-${tx.status}`}>{STATUS_LABELS[tx.status] || tx.status}</span></td>
                   <td>{tx.media_count ? `${tx.media_count} ${t('ခု')}` : '—'}</td>
                   <td onClick={(e) => e.stopPropagation()}>
                     <div className="row" style={{ gap: 5 }}>
-                      <button className="icon-btn" title={t('ပြင်ရန်')} onClick={() => openEdit(tx)}><IconEdit /></button>
-                      <button className="icon-btn danger" title={t('ဖျက်ရန်')} onClick={() => del(tx)}><IconTrash /></button>
+                      {canEdit && <button className="icon-btn" title={t('ပြင်ရန်')} onClick={() => openEdit(tx)}><IconEdit /></button>}
+                      {canDelete && <button className="icon-btn danger" title={t('ဖျက်ရန်')} onClick={() => del(tx)}><IconTrash /></button>}
                     </div>
                   </td>
                 </tr>
@@ -175,23 +183,43 @@ export default function Transactions() {
       </div>
 
       <TxFormModal open={showForm} onClose={() => setShowForm(false)} editing={editing}
-        properties={properties} clients={clients} setClients={setClients} agents={agents} onSaved={() => { setShowForm(false); load(); }} />
+        properties={properties} clients={clients} setClients={setClients} agents={agents} onSaved={() => { setShowForm(false); load(); }} onChanged={load} />
 
-      <TxDetailModal detail={detail} onClose={() => setDetail(null)} onChanged={() => openDetail(detail.transaction)} />
+      <TransactionDetailModal detail={detail} onClose={() => setDetail(null)} onChanged={() => openDetail(detail.transaction)} />
     </div>
   );
 }
 
-function TxFormModal({ open, onClose, editing, properties, clients, setClients, agents, onSaved }) {
+function TxFormModal({ open, onClose, editing, properties, clients, setClients, agents, onSaved, onChanged }) {
   const { t: tr } = useLang();
+  const { settings } = useSettings() || {};
   const { toast } = useToast();
   const [form, setForm] = useState({ property_id: '', client_id: '', agent_name: '', agent_phone: '', kind: 'sale', price: '', currency: 'MMK', commission: '', commission_pct: '', deal_date: new Date().toISOString().slice(0, 10), status: 'completed', notes: '' });
   const [priceUnit, setPriceUnit] = useState('lakh'); // သိန်း (lakh) / ကျပ် (kyat) — MMK အတွက် ရွေးရန်
+  // ဆက်တင် money_unit (ကျပ်/သိန်း) ကို လိုက် — ဖောင်ဖွင့်ချိန် ပမာဏများ၏ ယူနစ် မူလတန်ဖိုး
+  const defUnit = settings?.money_unit === 'kyat' ? 'kyat' : 'lakh';
   const [busy, setBusy] = useState(false);
+  // 🧾 မီဒီယာ (ဓာတ်ပုံ · ဗီဒီယို · စာရွက်စာတမ်း) — မှတ်တမ်း သိမ်းပြီးမှ တွဲနိုင်သည်။
+  // `savedId` — ဤဖောင့်ထဲမှ စ တည်ဆောက်လိုက်သည့် မှတ်တမ်း id (သိမ်းပြီးသည့်နှင့် uploader ပေါ်လာသည် —
+  // "ရောင်းငှားမှု လုပ်လိုက်တုန်း ဖိုင် တွဲလို့ မရ" ပြဿနာ 2026-10-01)
+  const [savedId, setSavedId] = useState(null);
+  const [media, setMedia] = useState([]);
+  // ပြင်ဆင်ခြင်း (ယခင် မှတ်တမ်း) သို့ အသစ် သိမ်းပြီး (savedId) — id ရှိပြီးသား
+  const txId = editing ? editing.id : savedId;
+
+  const loadMedia = useCallback(async (id) => {
+    if (!id) { setMedia([]); return; }
+    try { const r = await api.get(`/api/transactions/${id}`); setMedia(r.media || []); }
+    catch { setMedia([]); }
+  }, []);
 
   useEffect(() => {
     if (!open) return;
+    // မှတ်တမ်းအသစ် ဖွင့်တိုင်း အဟောင်း savedId/media မကျန်စေရ
+    setSavedId(null);
+    setMedia([]);
     if (editing) {
+      loadMedia(editing.id);
       setForm({
         property_id: editing.property_id, client_id: editing.client_id || '', kind: editing.kind, price: editing.price ?? '',
         agent_name: editing.agent_name || '', agent_phone: editing.agent_phone || '',
@@ -199,7 +227,7 @@ function TxFormModal({ open, onClose, editing, properties, clients, setClients, 
         deal_date: (editing.deal_date || new Date().toISOString().slice(0, 10)).slice(0, 10),
         status: editing.status, notes: editing.notes || '',
       });
-      setPriceUnit('lakh');
+      setPriceUnit(defUnit);
     } else {
       setForm({ property_id: '', client_id: '', agent_name: '', agent_phone: '', kind: 'sale', price: '', currency: 'MMK', commission: '', commission_pct: '', deal_date: new Date().toISOString().slice(0, 10), status: 'completed', notes: '' });
     }
@@ -220,28 +248,34 @@ function TxFormModal({ open, onClose, editing, properties, clients, setClients, 
     setForm((f) => ({ ...f, property_id: id, price: p ? (f.kind === 'rent' ? p.rent_price ?? '' : p.price ?? '') : f.price }));
   };
 
-  // ပမာဏ ရိုက်ထည့်ခြင်း — ရွေးထားသော ယူနစ်အလိုက် ကျပ် (DB) အဖြစ် ပြောင်းသည် (PropertyForm ပုံစံအတိုင်း)
-  const displayPrice = (kyat, unit) => {
-    if (kyat === '' || kyat === null || kyat === undefined) return '';
-    const n = Number(kyat);
-    if (isNaN(n)) return '';
-    return String(unit === 'lakh' ? n / 100000 : n);
-  };
+  // ပမာဏ ရိုက်ထည့်ခြင်း — ရွေးထားသော ယူနစ်အလိုက် ကျပ် (DB) အဖြစ် ပြောင်းသည် (PropertyForm/ကြော်ငြာဈေး ပုံစံအတိုင်း)
+  // ယူနစ် — ကျပ် · သိန်း (KYAT_UNITS — တစ်နေရာတည်း ဇယား)
+  const displayPrice = (kyat, unit) => kyatToUnit(kyat, unit);
   const setPrice = (v, unit) => {
-    const n = v === '' ? '' : parseFloat(v);
-    const kyat = n === '' || isNaN(n) ? '' : unit === 'lakh' ? n * 100000 : n;
-    setForm((f) => ({ ...f, price: kyat }));
+    setForm((f) => ({ ...f, price: unitToKyat(v, unit) }));
   };
+  // ယူနစ် ရွေးစရာများ
+  const unitOptions = KYAT_UNITS.map((u) => ({ value: u.value, label: tr(u.label) }));
 
   const submit = async (e) => {
     e.preventDefault();
     if (!form.property_id) { toast(tr('အိမ်ခြံမြေ ရွေးပါ'), 'warning'); return; }
     setBusy(true);
     try {
-      if (editing) await api.put(`/api/transactions/${editing.id}`, form);
-      else await api.post('/api/transactions', form);
-      toast(editing ? tr('ပြင်ဆင်ပြီးပါပြီ') : tr('မှတ်တမ်းသစ် ထည့်ပြီးပါပြီ'));
-      onSaved();
+      if (txId) {
+        await api.put(`/api/transactions/${txId}`, form);
+        toast(tr('ပြင်ဆင်ပြီးပါပြီ'));
+        onSaved();
+      } else {
+        // 🧾 မှတ်တမ်းသစ် — သိမ်းပြီးသည့်နှင့် ဖောင့်ကို မပိတ်ဘဲ မီဒီယာ တွဲရန် အခွင့်အရေး ပေးသည်
+        // (ယခင်: ချက်ချင်း ပိတ်သဖြင့် ရောင်းငှားမှု လုပ်လိုက်တုန်း ဖိုင် တွဲလို့ မရခဲ့ပါ)
+        const res = await api.post('/api/transactions', form);
+        const id = res.transaction?.id || res.id;
+        setSavedId(id || null);
+        setMedia([]);
+        toast(tr('မှတ်တမ်းသစ် ထည့်ပြီးပါပြီ — ဓာတ်ပုံ · ဗီဒီယို · စာချုပ်/စာရွက်စာတမ်း တွဲနိုင်ပါသည်'));
+        onChanged?.();
+      }
     } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
   };
 
@@ -268,106 +302,42 @@ function TxFormModal({ open, onClose, editing, properties, clients, setClients, 
               }} emptyLabel={tr('— အကျိုးဆောင် မရွေးပါ —')} placeholder={tr('အကျိုးဆောင်')} />
           </div>
           <div className="field"><label>{tr('ပမာဏ')}</label>
-            <div className="row" style={{ gap: 8 }}>
-              <MoneyInput value={displayPrice(form.price, form.currency === 'MMK' ? priceUnit : 'kyat')}
+            {/* ယူနစ် + ငွေကြေး — ပမာဏရိုက်ကွက်နှင့် ကပ်လျက် အကျဉ်း (ကော်လံ သီးသန့် မလိုတော့ပါ) */}
+            <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+              <MoneyInput style={{ flex: 1, minWidth: 0 }} value={displayPrice(form.price, form.currency === 'MMK' ? priceUnit : 'kyat')}
                 onChange={(d) => setPrice(d, form.currency === 'MMK' ? priceUnit : 'kyat')}
-                placeholder={form.currency === 'MMK' ? (priceUnit === 'lakh' ? tr('ဥပမာ 1500') : tr('ဥပမာ 150000000')) : tr('ဥပမာ 50000')} />
-              {form.currency === 'MMK' ? (
-                <SearchableSelect style={{ width: 130 }} options={[{ value: 'lakh', label: tr('သိန်း') }, { value: 'kyat', label: tr('ကျပ်') }]}
+                placeholder={form.currency === 'MMK' ? (priceUnit === 'kyat' ? tr('ဥပမာ 150000000') : tr('ဥပမာ 1500')) : tr('ဥပမာ 50000')} />
+              {form.currency === 'MMK' && (
+                <SearchableSelect style={{ width: 104, flex: '0 0 auto' }} options={unitOptions}
                   value={priceUnit} onChange={(v) => setPriceUnit(v)} placeholder={tr('ယူနစ်')} />
-              ) : (
-                <span className="price-unit-tag">{form.currency}</span>
               )}
+              <SearchableSelect style={{ width: 96, flex: '0 0 auto' }} options={['MMK', 'USD', 'THB', 'SGD', 'EUR', 'JPY']}
+                value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} placeholder={tr('ငွေကြေး')} />
             </div>
             {form.currency === 'MMK' && form.price !== '' && form.price != null && !isNaN(Number(form.price)) && (
               <div className="hint">= MMK {Number(form.price).toLocaleString()} {priceUnit === 'lakh' ? `(${(Number(form.price) / 100000).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${tr('သိန်း')})` : ''}</div>
             )}
           </div>
-          <div className="field"><label>{tr('ငွေကြေး')}</label>
-            <SearchableSelect options={['MMK', 'USD', 'THB', 'SGD', 'EUR', 'JPY']} value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} placeholder={tr('ငွေကြေး')} />
-          </div>
           <div className="field"><label>{tr('ရက်')}</label><input className="input" type="date" value={form.deal_date} onChange={(e) => setForm({ ...form, deal_date: e.target.value })} /></div>
-          <div className="field"><label>{tr('ကော်မရှင်')}</label><MoneyInput value={form.commission} onChange={(d) => setForm((f) => ({ ...f, commission: d }))} /></div>
-          <div className="field"><label>{tr('ကော်မရှင် %')}</label><input className="input" type="number" value={form.commission_pct} onChange={(e) => setForm({ ...form, commission_pct: e.target.value })} /></div>
+          {/* ကော်မရှင် — ပမာဏ (ကျပ်/သိန်း ရွေး) + % (ရိုက်လျှင် ပမာဏ အလိုအလျောက် ချိန် · ပမာဏ ရိုက်လျှင် % ပြန်တွက်) */}
+          <CommissionFields
+            price={form.price}
+            currency={form.currency}
+            commission={form.commission}
+            commissionPct={form.commission_pct}
+            defaultUnit={defUnit}
+            onChange={(patch) => setForm((f) => ({ ...f, ...patch }))} />
           <div className="field"><label>{tr('အခြေအနေ')}</label>
             <SearchableSelect options={[{ value: 'pending', label: tr('လုပ်ဆောင်ဆဲ') }, { value: 'completed', label: tr('ပြီးစီး') }, { value: 'cancelled', label: tr('ပယ်ဖျက်') }]} value={form.status} onChange={(v) => setForm({ ...form, status: v })} placeholder={tr('အခြေအနေ')} />
           </div>
         </div>
         <div className="field"><label>{tr('မှတ်စု')}</label><textarea className="textarea" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder={tr('ကြိမ်ဖန်များစွာ ရောင်းဝယ်မှုအတွက် မှတ်စုရေးပါ')} /></div>
       </form>
+      {/* 🧾 မှတ်တမ်း၏ ဓာတ်ပုံ/ဗီဒီယို/စာချုပ် — မှတ်တမ်း သိမ်းပြီးသည့်နှင့် ဤနေရာတွင် တွဲနိုင်သည် */}
+      <div style={{ marginTop: 16 }}>
+        <TransactionMediaPanel transactionId={txId} media={media} onChanged={() => { loadMedia(txId); onChanged?.(); }} />
+      </div>
     </Modal>
   );
 }
 
-function TxDetailModal({ detail, onClose, onChanged }) {
-  const { t: tr } = useLang();
-  const { toast } = useToast();
-  const confirm = useConfirm();
-  const [lbIndex, setLbIndex] = useState(null);
-  // မှတ်တမ်းတစ်ခုမှ တစ်ခုသို့ ပြောင်းသည့်အခါ ပိတ်ထားသော lightbox index များ မကပ်ကျန်စေရန်
-  useEffect(() => { setLbIndex(null); }, [detail?.transaction?.id]);
-  if (!detail) return null;
-  const t = detail.transaction;
-  const photos = detail.media.filter((m) => m.kind === 'photo');
-  const videos = detail.media.filter((m) => m.kind === 'video');
-  const docs = detail.media.filter((m) => m.kind === 'document');
-  const mediaItems = [...photos, ...videos, ...docs];
-
-  const delMedia = async (m) => {
-    if (!(await confirm({ title: tr('ဖျက်မည်'), message: tr('ဖျက်မည်လား?'), danger: true, okText: tr('ဖျက်မည်') }))) return;
-    try { await api.del(`/api/media/transaction-media/${m.id}`); toast(tr('ဖျက်ပြီးပါပြီ')); onChanged(); }
-    catch (e) { toast(e.message, 'error'); }
-  };
-
-  return (
-    <Modal open onClose={onClose} title={`${t.property_code} — ${t.kind === 'sale' ? tr('ရောင်းချမှု') : tr('ငှားရမ်းမှု')}`} size="lg">
-      <div className="spec-grid mb-4">
-        <div className="spec-item"><div className="k">{tr('အိမ်ခြံမြေ')}</div><div className="v" style={{ fontSize: 13 }}>{t.property_title}</div></div>
-        <div className="spec-item"><div className="k">Client</div><div className="v">{t.client_name || '—'}</div></div>
-        <div className="spec-item"><div className="k">{tr('အကျိုးဆောင်')}</div><div className="v">{t.agent_name || '—'}{t.agent_phone && <div className="text-xs muted">{t.agent_phone}</div>}</div></div>
-        <div className="spec-item"><div className="k">{tr('ပမာဏ')}</div><div className="v">{fmtNum(t.price, t.currency)}</div></div>
-        <div className="spec-item"><div className="k">{tr('ကော်မရှင်')}</div><div className="v">{fmtNum(t.commission)}</div></div>
-        <div className="spec-item"><div className="k">{tr('ရက်')}</div><div className="v">{fmtDate(t.deal_date)}</div></div>
-        <div className="spec-item"><div className="k">{tr('အခြေအနေ')}</div><div className="v"><span className={`badge badge-${t.status}`}>{STATUS_LABELS[t.status]}</span></div></div>
-      </div>
-      {t.notes && <p className="mb-4 text-sm">{t.notes}</p>}
-
-      <div className="card card-pad mb-4">
-        <div className="card-title">{tr('ရောင်း/ငှားမှု မီဒီယာ (ဓာတ်ပုံ၊ ဗီဒီယို၊ စာချုပ်/စာရွက်စာတမ်း)')}</div>
-        <MediaUploader url={`/api/media/transaction/${t.id}`} onUploaded={onChanged} />
-      </div>
-
-      {(photos.length > 0) && <div className="gallery mb-4">{photos.map((m, k) => (          <div key={m.id} role="button" tabIndex={0} className="gallery-item" onClick={() => setLbIndex(k)} onKeyDown={openOnKey(() => setLbIndex(k))} aria-label={m.original_name || `${tr('ဓာတ်ပုံ')} ${k + 1}`}>
-          <ImgFallback src={fileUrl(m)} alt="" fallbackClass="gallery-item-fb" />
-          <span className="g-zoom" title={tr('ချဲ့ကြည့်ရန်')}>🔍</span>
-          <div className="g-overlay"><button className="del" onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button></div>
-        </div>
-      ))}</div>}
-      {(videos.length > 0) && <div className="gallery mb-4">{videos.map((m, k) => (
-        <div key={m.id} role="button" tabIndex={0} className="gallery-item gallery-item-video" onClick={() => setLbIndex(photos.length + k)} onKeyDown={openOnKey(() => setLbIndex(photos.length + k))} aria-label={m.original_name || tr('ဗီဒီယို')}>
-          <video src={fileUrl(m)} muted preload="metadata" className="gallery-video-thumb" />
-          <span className="g-video"><i>▶</i></span>
-          <div className="g-overlay"><button className="del" onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button></div>
-        </div>
-      ))}</div>}
-      {docs.length > 0 && <div className="doc-list mb-4">{docs.map((m, k) => {
-        const dm = docMeta(m.original_name);
-        return (
-          <div key={m.id} role="button" tabIndex={0} className="doc-item" onClick={() => setLbIndex(photos.length + videos.length + k)} onKeyDown={openOnKey(() => setLbIndex(photos.length + videos.length + k))} aria-label={m.original_name}>
-            <span className="doc-ic" style={{ background: dm.color + '1a', color: dm.color }}>{dm.icon}</span>
-            <div className="flex-1" style={{ minWidth: 0 }}>
-              <div className="text-sm bold ellipsis">{m.original_name}</div>
-              <div className="text-xs muted">{dm.ext.toUpperCase()} {tr('ဖိုင်')}</div>
-            </div>
-            <span className="g-zoom small" title={tr('ကြည့်ရန်')}>👁</span>
-            <button className="doc-dl" title={tr('ဒေါင်းလုဒ်')} onClick={(e) => { e.stopPropagation(); docDl(m); }}>⬇</button>
-            <button className="icon-btn danger" title={tr('ဖျက်ရန်')} onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button>
-          </div>
-        );
-      })}</div>}
-      {lbIndex !== null && mediaItems.length > 0 && (
-        <Lightbox items={mediaItems} index={lbIndex} onClose={() => setLbIndex(null)} />
-      )}
-    </Modal>
-  );
-}

@@ -318,6 +318,42 @@ describe('PlotsLayer', () => {
     await waitFor(() => expect(container.querySelector('.map-plots-hint')?.textContent).toContain('zoom 17+'));
   });
 
+  // 👁 interactive={false} — စာရင်းသွင်းသည့် မြေပုံများ (MapDrawer) တွင် အကွက်များကို
+  // "ကြည့်ရှုရန် အလွှာ" အဖြစ်သာ ဆွဲသည် — polygon click/popup များက မြေပုံပေါ် နေရာရွေးခြင်း၊
+  // ခြံကွက်ဆွဲခြင်း (leaflet-draw) ကို မနှောင့်ယှက်ရ
+  it('👁 interactive={false} — အကွက် များကို ကြည့်ရှုရန် အလွှာ အဖြစ် ဆွဲသည် (popup မချိတ်)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? qgisIndex : oneFeature({ Plot_No: 773 }))));
+    const user = userEvent.setup();
+    const map = { ...fakeMap, getZoom: () => 17 };
+    renderLayer(map, { interactive: false });
+    await user.click(await screen.findByRole('button', { name: 'အကွက်' }));
+    await waitFor(() => expect(geoCalls.some((c) => c.opts.className === 'plot-parcel')).toBe(true));
+    const parcel = geoCalls.find((c) => c.opts.className === 'plot-parcel');
+    // Leaflet ကို interactive=false ပေး — click များသည် မြေပုံ (နောက်ခံ) သို့ တိုက်ရိုက် ရောက်သည်
+    expect(parcel.opts.interactive).toBe(false);
+    // popup မချိတ် (mock က onEachFeature ကို မခေါ်သဖြင့် ကိုယ်တိုင် ခေါ်၍ စစ်သည်)
+    const popups = [];
+    const child = { bindPopup: (h) => { popups.push(h); return child; } };
+    parcel.opts.onEachFeature({ properties: { Plot_No: 773 } }, child);
+    expect(popups).toHaveLength(0);
+  });
+
+  it('👁 interactive (ပုံမှန်) — အကွက် click လျှင် popup (အကွက်အမှတ် · ရပ်ကွက်) ချိတ်သည်', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? qgisIndex : oneFeature({ Plot_No: 773 }))));
+    const user = userEvent.setup();
+    const map = { ...fakeMap, getZoom: () => 17 };
+    renderLayer(map);
+    await user.click(await screen.findByRole('button', { name: 'အကွက်' }));
+    await waitFor(() => expect(geoCalls.some((c) => c.opts.className === 'plot-parcel')).toBe(true));
+    const parcel = geoCalls.find((c) => c.opts.className === 'plot-parcel');
+    expect(parcel.opts.interactive).toBe(true);
+    const popups = [];
+    const child = { bindPopup: (h) => { popups.push(h); return child; } };
+    parcel.opts.onEachFeature({ properties: { Plot_No: 773 } }, child);
+    expect(popups).toHaveLength(1);
+    expect(popups[0]).toContain('773');
+  });
+
   it('🚫 base tile ကို လုံးဝ မထိ — အကွက် ဖွင့်/ပိတ်လျှင်လည်း OSM အတိုင်း ဆက်ရှိ (CARTO watermark fix)', async () => {
     // ⚠️ ယခင် base-swap (CARTO voyager_nolabels) ကို ဖျက်ထားသည် — CARTO က API key လိုအပ်လာပြီး
     // key မပါလျှင် "API KEY REQUIRED" watermark tile ပြန်သဖြင့် မြေပုံတစ်ခုလုံး watermark ဖြစ်ခဲ့သည်။

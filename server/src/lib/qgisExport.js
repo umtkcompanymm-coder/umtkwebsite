@@ -343,7 +343,10 @@ export function parseQgisExport(entries, { name, label, digits = 6 } = {}) {
     // (parse မရလျှင် တိတ်ဆိတ်စွာ ကျော် — သတိပေးချက် မထုတ်)
     layerFiles = list.filter((e) => {
       const base = String(e.path || '').replace(/\\/g, '/').split('/').pop();
-      return /\.(js|json)$/i.test(base) && !/_style\.js$/i.test(base) && /["']features["']\s*:/.test(String(e.text || '').slice(0, 400));
+      // ⚠️ `"features":` ကို **၂၀၀၀ အက္ခရာ အထိ** ရှာသည် (မူလ ၄၀၀) — QGIS OL export များတွင်
+      // `crs`/`name`/ကော်လံ ဖော်ပြချက် ကြားထား၍ `features` သည် ၄၀၀ ကျော်နိုင်သည်;
+      // (ဖိုဒါ ဖိုင်၏ path မပါဘဲ တင်လာသည့် — cache ထဲ ကျန်နေသည့် client — အခြေအနေအတွက် အရန် လမ်း)
+      return /\.(js|json)$/i.test(base) && !/_style\.js$/i.test(base) && /["']features["']\s*:/.test(String(e.text || '').slice(0, 2000));
     });
   }
   if (!layerFiles.length) {

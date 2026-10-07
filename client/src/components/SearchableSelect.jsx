@@ -13,6 +13,22 @@ import { IconChevronDown } from './Icons.jsx';
 // options: string[] သို့မဟုတ် { value, label }[]
 // emptyLabel — "အားလုံး"/"— ရွေးပါ —" ကဲ့သို့ ဗလာ option (မလိုပါက ထားခဲ့ပါ)
 // addLabel + onAdd — "➕ အသစ်ထည့်မည်…" ကဲ့သို့ menu အောက်ဆုံး ခလုတ်
+//
+// ⌨️ Tab — menu က portal (document.body အောက်ဆုံး) ဖြစ်နေသဖြင့် browser ၏ default Tab အစီအစဉ်က
+//    menu ထဲက option ခလုတ်များဆီ ရောက်သွားသည် (option များလျှင် Tab အကြိမ်များစွာ နှိပ်ရ —
+//    ဖောင်တစ်ကွက်မှ တစ်ကွက်သို့ သွားလို့မရသလို ခံစားရသည်)။
+//    ထို့ကြောင့် option များကို tabIndex=-1 ထား (↑/↓/Enter ဖြင့် ရွေးသည်) ပြီး Tab နှိပ်လျှင်
+//    menu ပိတ်၍ trigger ၏ နောက် (Shift ဆိုလျှင် အရှေ့) ကွက်သို့ ကိုယ်တိုင် ဆက်ပို့သည်။
+const TABBABLE_SEL = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+function focusNextFrom(from, backwards = false) {
+  if (!from || !from.ownerDocument) return;
+  const doc = from.ownerDocument;
+  const all = [...doc.querySelectorAll(TABBABLE_SEL)].filter((el) => !el.closest('.ss-menu') && el !== doc.body);
+  const i = all.indexOf(from);
+  if (i < 0) return;
+  const next = all[i + (backwards ? -1 : 1)];
+  if (next) next.focus();
+}
 export default function SearchableSelect({
   options = [], value = '', onChange,
   placeholder = '— ရွေးပါ —',
@@ -32,6 +48,7 @@ export default function SearchableSelect({
   const [justAdded, setJustAdded] = useState('');
   const ref = useRef(null);
   const menuRef = useRef(null);
+  const triggerRef = useRef(null);
 
   const close = () => setOpen(false);
 
@@ -120,9 +137,11 @@ export default function SearchableSelect({
     };
   }, [open]);
 
-  // menu အတွင်း ကီးဘုတ် — ↓/↑/Home/End/Enter/Escape
+  // menu အတွင်း ကီးဘုတ် — ↓/↑/Home/End/Enter/Escape/Tab
   const onMenuKey = (e) => {
     if (e.key === 'Escape') { e.preventDefault(); close(); }
+    // Tab — menu ပိတ်ပြီး ဖောင်ထဲက နောက် ကွက်သို့ ဆက်သွား (dropdown ထဲ ပိတ်မနေစေရ)
+    else if (e.key === 'Tab') { e.preventDefault(); close(); focusNextFrom(triggerRef.current, e.shiftKey); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(h + 1, items.length - 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
     else if (e.key === 'Home') { e.preventDefault(); setHi(0); }
@@ -157,7 +176,7 @@ export default function SearchableSelect({
         {items.map((it, i) => {
           if (it.kind === 'empty') {
             return (
-              <button key="__empty__" type="button" role="option" aria-selected={!value}
+              <button key="__empty__" type="button" role="option" aria-selected={!value} tabIndex={-1}
                 className={`ss-opt ${!value ? 'active' : ''} ${i === hiSafe ? 'hi' : ''}`}
                 onClick={() => selectAt(i)} onMouseEnter={() => setHi(i)}>{emptyLabel}</button>
             );
@@ -169,13 +188,13 @@ export default function SearchableSelect({
               ? `➕ "${qTrimmed}" ${T('ကို အသစ် ထည့်မည်')}`
               : addLabel;
             return (
-              <button key="__add__" type="button" className={`ss-opt ss-add ${i === hiSafe ? 'hi' : ''}`}
+              <button key="__add__" type="button" tabIndex={-1} className={`ss-opt ss-add ${i === hiSafe ? 'hi' : ''}`}
                 onClick={addFromQuery}
                 onMouseEnter={() => setHi(i)}>{directLabel}</button>
             );
           }
           return (
-            <button key={it.o.value} type="button" role="option" aria-selected={String(it.o.value) === sv}
+            <button key={it.o.value} type="button" role="option" aria-selected={String(it.o.value) === sv} tabIndex={-1}
               className={`ss-opt ${String(it.o.value) === sv ? 'active' : ''} ${i === hiSafe ? 'hi' : ''}`}
               onClick={() => selectAt(i)} onMouseEnter={() => setHi(i)}>{it.o.label}</button>
           );
@@ -187,7 +206,7 @@ export default function SearchableSelect({
 
   return (
     <div className="searchable-select" ref={ref} style={style}>
-      <div className={`ss-trigger ${open ? 'open' : ''} ${disabled ? 'disabled' : ''}`} role="button" tabIndex={disabled ? -1 : 0}
+      <div className={`ss-trigger ${open ? 'open' : ''} ${disabled ? 'disabled' : ''}`} role="button" tabIndex={disabled ? -1 : 0} ref={triggerRef}
         aria-haspopup="listbox" aria-expanded={open}
         onClick={() => { if (!disabled) toggle(); }}
         onKeyDown={onTriggerKey}>

@@ -2372,9 +2372,48 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
   transform: scale(1.01);
   box-shadow: 0 10px 30px -18px rgba(0, 122, 45, 0.65);
 }
-.qgis-dropzone-icon { font-size: 28px; line-height: 1; }
-.qgis-dropzone-main { font-weight: 700; font-size: 15px; }
+.qgis-dropzone-icon { font-size: 30px; line-height: 1; }
+.qgis-dropzone-main { font-weight: 700; font-size: 15.5px; }
 .qgis-dropzone-sub { font-size: 12px; opacity: 0.65; }
+/* 📦 zip လမ်းသည် အဓိက — drop zone အတွင်း၌ပင် ကြီးမားသည့် primary ခလုတ် (နှိပ်၍ zip ရွေးနိုင်) */
+.qgis-dropzone-pick { margin-top: 8px; }
+.qgis-dropzone-pick:active { transform: translateY(0); }
+
+/* 📂 ဖိုဒါ တိုက်ရိုက် ရွေးခြင်း — အရန် လမ်းသာ ဖြစ်သဖြင့် စာသားခလုတ် သေးသေး (2026-10-07) */
+.qgis-folder-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  width: 100%;
+  margin-top: 2px;
+}
+.qgis-folder-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: calc(12px * var(--font-scale, 1));
+  opacity: 0.72;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: opacity 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+.qgis-folder-mini:hover:not(:disabled) {
+  opacity: 1;
+  color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 8%, transparent);
+}
+.qgis-folder-mini:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.qgis-folder-mini:disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* ✏️ layer တစ်ခုချင်း ချိန်ညှိမှု ဖောင် — နှိပ်လိုက်သည့် layer ၏ **အောက်တွင် တိုက်ရိုက်**
    ပေါ်သည် (ဇယား အတွင်း inline row)။ မူလက သီးသန့် ကတ် ဖြစ်သဖြင့် စာမျက်နှာ အောက်တွင် ပေါ်၍
