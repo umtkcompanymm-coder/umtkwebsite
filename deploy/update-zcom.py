@@ -227,6 +227,11 @@ def main():
             sys.exit(0)
     bundle = bundle or "app-update.bundle"
 
+    # SSH target — SSH/SFTP helper များသည် `host` ကို parameter အဖြစ် လက်ခံသည်။
+    # ⚠️ ဤစာလုံး ဖျောက်လျှင် [5/7] upload တွင် NameError (name 'host' is not defined)
+    #    ဖြစ်ပြီး bundle မ တင်ဘဲ deploy ရပ်သွားသည် (2026-10-07 တွင် ဖြစ်ခဲ့သည်)။
+    host = HOST
+
     # Auto-install paramiko if missing
     try:
         import paramiko
@@ -235,11 +240,11 @@ def main():
         subprocess.check_call([sys.executable, '-m', 'pip', 'install', 'paramiko'])
         import paramiko
 
-    password = os.environ.get("RE_ROOT_PASSWORD") or getpass.getpass(f"{USER}@{HOST} password: ")
+    password = os.environ.get("RE_ROOT_PASSWORD") or getpass.getpass(f"{USER}@{host} password: ")
 
     print("=" * 60)
     print("  UMTK Real Estate - z.com Live Update")
-    print(f"  {SITE_URL}  ({HOST})")
+    print(f"  {SITE_URL}  ({host})")
     print("=" * 60)
 
     # ---------- [1/6] guard / optional commit ----------
