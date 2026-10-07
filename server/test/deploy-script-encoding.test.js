@@ -300,3 +300,52 @@ describe('🙅 rollback cancel — FAIL မ ပြရ · exit 0 · ရိုက�
     }
   });
 });
+
+// ============================================================
+//  🔀 server history ကွဲနေလျှင် (unrelated histories) deploy မ ရပ်ရ — 2026-10-07 bug
+// ------------------------------------------------------------
+//  ဖြစ်ခဲ့သည် — server HEAD (51c404f5b5b4) သည် local master ၏ မျိုးဆက် မ ဟုတ်တော့သဖြင့်
+//  `git merge --ff-only FETCH_HEAD` က "fatal: refusing to merge unrelated histories" ဖြင့် ကျပြီး
+//  update.sh သည် [2/6] တွင် abort ဖြစ်ခဲ့သည် (set -e ရှိသဖြင့် script တစ်ခုလုံး ရပ်)။
+//  Server သည် deploy target သာဖြစ်သဖြင့် ထို အခြေအနေတွင် **bundle commit သို့ reset** လုပ်ရမည်။
+//  `--allow-unrelated-histories` merge ဖြင့် ဖြေလျှင် merge commit ဖြစ်ပြီး အောက်ရှိ
+//  "server HEAD == bundle commit" guard ကိုယ်တိုင် ကျမည် (deploy မ ပြီးမြောက်)။
+// ============================================================
+describe('🔀 update.sh — history ကွဲနေလျှင် bundle commit သို့ reset (deploy မ ရပ်ရ)', () => {
+  const src = fs.readFileSync(path.join(DEPLOY_DIR, 'update.sh'), 'utf8');
+
+  it('merge ကို `if !` ဖြင့် ကာထားရမည် — set -e ရှိသဖြင့် ကျလျှင် script abort ဖြစ်မည်', () => {
+    assert.match(
+      src,
+      /if\s*!\s*MERGE_ERR="\$\(git merge --ff-only FETCH_HEAD/,
+      'update.sh — `git merge --ff-only` သည် ထိပ်တန်း bare command အဖြစ် ကျန်နေသည် — ' +
+        'history ကွဲသည့် server ပေါ်တွင် set -e ကြောင့် [2/6] တွင် deploy တစ်ခုလုံး abort ဖြစ်မည်'
+    );
+  });
+
+  it('fast-forward မ ရလျှင် bundle commit သို့ reset (+ ဟောင်း HEAD ကို predeploy tag ဖြင့် မှတ်) ရမည်', () => {
+    assert.match(
+      src,
+      /git reset --hard FETCH_HEAD/,
+      'update.sh — ff မ ရသည့် အခါ bundle commit သို့ reset လုပ်သည့် လမ်း မ ရှိပါ (deploy ရပ်နေမည်)'
+    );
+    assert.match(
+      src,
+      /git tag -f "predeploy-/,
+      'update.sh — reset မလုပ်မီ ဟောင်း HEAD ကို tag ဖြင့် မ မှတ်ထားပါ (ပြန်ဆွဲရန် အရန်လမ်း ကောင်း မ ကျန်)'
+    );
+    assert.equal(
+      /allow-unrelated-histories/.test(src),
+      false,
+      'update.sh — merge commit ဖန်တီးသည့် လမ်းကို သုံးနေသည် — အောက်ရှိ HEAD == bundle guard ကျမည်'
+    );
+  });
+
+  it('pull ပြီးနောက် server HEAD == bundle commit စစ်ချက် ကျန်ရမည်', () => {
+    assert.match(
+      src,
+      /!=\s*"\$BUNDLE_COMMIT"/,
+      'update.sh — pull ပြီးနောက် HEAD == bundle commit စစ်ချက် ပျောက်နေသည် (bundle မှား တင်နိုင်)'
+    );
+  });
+});

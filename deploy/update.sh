@@ -45,7 +45,7 @@ fi
 if [[ ! -d "$APP_DIR/.git" ]]; then echo "❌ $APP_DIR is not a git repo — install first via setup.sh"; exit 1; fi
 
 cd "$APP_DIR"
-# bundle ရဲ့ commit hash ကို ကြိုတင် မှတ်သည် — merge ပြီးနောက် server HEAD နှင့် ကိုက်ညီကြောင်း စစ်ရန်
+# bundle ရဲ့ commit hash ကို ကြိုတင် မှတ်သည် — pull/reset ပြီးနောက် server HEAD နှင့် ကိုက်ညီကြောင်း စစ်ရန်
 # branch နာမည်: **master** (repo တွင် ကျန်ရှိသည့် တစ်ခုတည်းသော branch) —
 # အဟောင်း bundle (main) များနှင့် လိုက်လျောညီထွေရန် main ကိုပါ လက်ခံသည် (transition period)။
 # (သတိ: ဟောင်းသော git များတွင် `list-heads <bundle> <ref>` (refname filter) မရ — အကုန်ထုတ်ပြီး awk ဖြင့် ရွေးသည်)
@@ -96,9 +96,22 @@ if [[ -n "$(git status --porcelain --untracked-files=all)" ]]; then
   git clean -fd
 fi
 git fetch "$BUNDLE" "$BUNDLE_REF"
-git merge --ff-only FETCH_HEAD
 
-# merge ပြီးနောက် — server HEAD သည် bundle ထဲက commit နှင့် အတိအကျ တူရမည် (deploy မှား ကာကွယ်)
+# ⚠️ server HEAD သည် bundle commit ၏ မျိုးဆက် မဟုတ်တော့လျှင် (local history rewrite /
+#    branch unification / အဟောင်း bundle ဖြင့် တင်ခဲ့သော server) `git merge` သည်
+#    "fatal: refusing to merge unrelated histories" ဖြင့် ကျသည်။
+#    Server သည် deploy target သာဖြစ်သဖြင့် ထိုအခါ bundle commit သို့ အတိအကျ reset လုပ်သည်
+#    (ဟောင်း HEAD ကို predeploy-* tag ဖြင့် မှတ်ထား — rollback.sh အတွက် နောက်ဆုံး အရန်လမ်း)။
+#    `if !` ဖြစ်ရသည် — set -e ရှိသည်။
+if ! MERGE_ERR="$(git merge --ff-only FETCH_HEAD 2>&1)"; then
+  echo "   ⚠️ fast-forward မရပါ: $MERGE_ERR"
+  OLD_HEAD="$(git rev-parse HEAD)"
+  git tag -f "predeploy-$(date -u +%Y%m%dT%H%M%SZ)" "$OLD_HEAD" >/dev/null 2>&1 || true
+  echo "   → history ကွဲနေသည် — bundle commit ($BUNDLE_COMMIT) သို့ reset လုပ်သည် (ဟောင်း HEAD = ${OLD_HEAD:0:7})"
+  git reset --hard FETCH_HEAD
+fi
+
+# pull ပြီးနောက် — server HEAD သည် bundle ထဲက commit နှင့် အတိအကျ တူရမည် (deploy မှား ကာကွယ်)
 if [[ "$(git rev-parse HEAD)" != "$BUNDLE_COMMIT" ]]; then
   echo "❌ server HEAD ($(git rev-parse HEAD)) ≠ bundle ${BUNDLE_REF#refs/heads/} ($BUNDLE_COMMIT) — update ရပ်သည်"
   exit 1
