@@ -7,7 +7,6 @@ import {
   parsePlotsIndex,
   plotsFileUrl,
   normalizeLot,
-  plotCount,
   areaLabel,
   visibleSets,
   autoShowAtView,
@@ -16,10 +15,11 @@ import {
   boundsIntersect,
   fitLabelPx,
   labelFitsOnBox,
+  pickLabels,
+  pointInRect,
   indexFingerprint,
   labelPointOf,
   labelTextOf,
-  paddedView,
 } from '../lib/plots.js';
 
 // ============================================================
@@ -54,6 +54,10 @@ import {
 //    layer အားလုံး ကြိုဆွဲသည်)။ (၂) Vector များကို canvas renderer တစ်ခုတည်းဖြင့် ဆွဲ
 //    (SVG path ထောင်ချီ DOM အစား)။ (၃) permanent tooltip (နံပါတ်) MAX_LABELS လုံးသာ။
 //  · အကွက် ပေါ် click → popup (အကွက်အမှတ် + ရပ်ကွက်) — canvas hit-detection ဖြင့် အလုပ်လုပ်သည်
+//  · 🧱 **ညာဘက်အောက်ထောင့် ခလုတ်စု** — ယင်း ခလုတ်များ၏ မျက်နှာပြင် ဧရိယာ (ခလုတ် ၂ ခု **ကြားကွက်**
+//    အပါ) အောက်တွင် အကွက်နံပါတ် မပေါ်စေရ (2026-10-08 တောင်းဆိုချက်: ‟အကွက် နဲ့ နယ်နိမိတ် Button
+//    ကြားမှာ ဟနေတယ်၊ အဲ့ကြားထဲ နံပါတ်ပြနေတာရှိရင် ဖျောက်လိုက်ပါ”)။ အရေအတွက်/zoom အကြိုပြသည်လည်း
+//    ခလုတ်၏ အောက်တွင် သီးသန့် pill အဖြစ် မပေါ်တော့ဘဲ **ခလုတ် ထဲတွင်သာ** ပြသည် (ကြားကွက် ထဲ နံပါတ် မကျန်ရ)။
 //  · 🏷 base prop ပေးထားလျှင် — အကွက် ဖွင့်ချိန် base မြေပုံ (OSM/ဂြိုဟ်တု) ကို **label မပါ** street
 //    tile သို့ ခေတ္တ အစားထိုးသည် — OSM tile ထဲ ရိုက်ပါလာသော အိမ်/အကွက် နံပါတ်များ (z17+)
 //    QGIS အကွက် နံပါတ်များနှင့် မရောစေရန်။ ပိတ်လျှင် မူလ base ပြန်ရောက်သည်။
@@ -61,16 +65,28 @@ import {
 //  ဒေတာသည် client/public/plots/ မှ — `cd client && npm run plots:import` ဖြင့် ထုတ်သည်။
 //  Server/DB မလိုပါ · မသွင်းရသေးလျှင် ဤခလုတ် လုံးဝ မပေါ်ပါ။
 //  .map-box (position: relative) အတွင်းတွင် ထည့်သုံးပါ — mapRef လိုအပ်သည်။
-// ============================================================
-
-// Tooltip (နံပါတ်) အများဆုံး အရေအတွက် — perf ကာကွယ်ရန်။ permanent tooltip တစ်ခုချင်းစီသည်
+// ============================================================// Tooltip (နံပါတ်) အများဆုံး အရေအတွက် — perf ကာကွယ်ရန်။ permanent tooltip တစ်ခုချင်းစီသည်
 // DOM element ဖြစ်ပြီး zoom/pan တိုင်း position ပြန်တွက်သဖြင့် ထောင်ချီ ချိတ်လျှင် နှေးသည်။
 // cap ကျော်သည့် feature များတွင် label မပါသော်လည်း အကွက် (canvas) + click popup ရှိနေသည်။
 // ⚠️ cap ကို **မြင်ကွင်း (viewport) အတွင်း features** အပေါ်သာ ရေတွက်သည် — ဖိုင် အစီအစဉ် မဟုတ်။
 // (ဖိုင် အစီအစဉ် ပထမ 400 ကိုသာ ချိတ်ခဲ့လျှင် ဒေတာ နေရာ ကွဲနေသည့် အတိုင်း တစ် အစုလုံး label လုံးဝ မပေါ်နိုင် —
 // ပြဿနာ 2026-09-25: ‟Plot No မပေါ်ဘူး” — 730 အကွက် ဖိုင်တွင် ပထမ 400 က အနောက် အစု၌ စုနေသဖြင့်
-// ကြည့်နေသည့် အရှေ့ အစုမှာ label 0 လုံး ကျန်ခဲ့သည်။)
-const MAX_LABELS = 400;
+// ကြည့်နေသည့် အရှေ့ အစု မှာ label 0 လုံး ကျန်ခဲ့သည်။)
+//
+// 2026-10-08 — ကန့်သတ်ချက် **အတွင်း** ရွေးချယ်သည့် အစီအစဉ်ကို ပြင်သည် (@see pickLabels · lib/plots.js)။
+// ယခင် — မြင်ကွင်း အတွင်း ကွက်များကို **ဖိုင် အစီအစဉ်** (QGIS ထုတ်လုပ်သည့် အစီအစဉ် ≈ မြောက်→တောင်)
+// အတိုင်း ပထမ 400 ခု ယူသဖြင့် — 400 ကျော်သည့် ဒေသတွင် မြောက်ဘက် အစုသာ နံပါတ် ပေါ်ပြီး
+// တောင်ဘက် (= မြေပုံ အောက်ပိုင်း) လုံးဝ ပျောက်သည် (အသုံးပြုသူ တိုင်ချက်: ‟Zoom တူတူ၊
+// အပေါ်ပိုင်းလောက်ပဲ အကွက် ပေါ်တယ်၊ အောက်ရောက်တာနဲ့ အကွက်နံပါတ် ပျောက်တယ်”)။
+// ထုတ်လုပ်မှု ဒေတာ (northdagon-1 = 1458 ကွက်) z17 တွင် တိုင်းတာ — မြင်ကွင်း အတွင်း ၅၅၅ ကွက် ·
+// padded view (×1.5) တွင် ၇၇၉ ကွက် ရှိသဖြင့် 400 သည် ၅၁% သာ ဖုံးခဲ့သည်။
+// ယခု — ၈၀၀ (ထို အထူဆုံး ဒေသကိုပါ အပြည့် ဖုံးရန်) + အလယ်ဗဟို ဦးစားပေး ရွေးချယ်မှု။
+// ကန့်သတ်ချက် ကျော်သည့် ဒေတာ (ဥပမာ ၅၀၀၀ ကွက်) တွင်မူ မြင်ကွင်း အလယ်က အကွက်များ ပေါ်မည်။
+const MAX_LABELS = 800;
+
+// 🧱 ညာဘက်အောက်ထောင့် ခလုတ်စု box ကို ဤမျှ (px) ချဲ့၍ စစ်သည် — tooltip သည် anchor ၏ **အလယ်**တွင်
+// ရှိသဖြင့် box အပြင်ဘက် အနည်းငယ်မှ anchor ဖြစ်လည် စာသား တစ်ဝက်ခန့် အတွင်းသို့ ကျော်ဝင်နိုင်သည်။
+const CORNER_PAD_PX = 12;
 
 // ⚠️ base tile ကို **မထိ**ပါ — ယခင် "အကွက် ဖွင့်ချိန် CARTO no-labels tile ဖြင့် အစားထိုးခြင်း"
 // ကို ဖျက်လိုက်သည် (CARTO က API key လိုအပ်လာပြီး key မပါလျှင် watermark tile ပြန် → မြေပုံတစ်ခုလုံး
@@ -344,22 +360,68 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
    * ထို feature (polygon) မြေပုံပေါ်တွင် မည်မျှ ကြီးသည်ကို ကြည့်ပြီး အံဝင်သည့် အရွယ် ချိန်သည်
    * (zoom ပြောင်းတိုင်း ပြန်ချိန် — နယ်နိမိတ် ကျော်လွန်ခြင်း မရှိစေရ)။
    */
+  /** feature (polygon) ၏ မြေပုံပေါ် အရွယ် (px) — bbox ကို container point ၂ ခု ပြောင်း၍ တွက် */
+  const boxOf = (fl, map) => {
+    if (!fl || !map || typeof fl.getBounds !== 'function') return null;
+    try {
+      const b = fl.getBounds();
+      const sw = map.latLngToContainerPoint(b.getSouthWest());
+      const ne = map.latLngToContainerPoint(b.getNorthEast());
+      return { w: Math.abs(ne.x - sw.x), h: Math.abs(ne.y - sw.y) };
+    } catch { return null; /* မြေပုံ မရ — QGIS အရွယ်အတိုင်း ထား */ }
+  };
+
+  /**
+   * 🧱 ညာဘက်အောက်ထောင့် ခလုတ်စု (`.map-corner-stack`) ၏ မျက်နှာပြင် box — မြေပုံ container px
+   * အဖြစ် ({x, y} = ဘယ်ထိပ် · {w, h} = အကျယ်/အမြင့်)။
+   *
+   * ⚠️ ခလုတ်စုသည် `.map-box` ထဲ (မြေပုံ container ၏ **ညီအစ်ကို** — အထဲ မဟုတ်) တွင် ရှိသဖြင့်
+   * `map.getContainer()` တစ်ခုတည်း ဆဲါလျှင် မတွေ့ပါ — `.map-box` (မရလျှင် parent) မှ ရှာသည်။
+   * box မရ/မြေပုံ မရ လျှင် null — updateLabels က မစစ်ထုတ်ဘဲ ဆက်လုပ်သည် (label များ ပုံမှန်အတိုင်း)။
+   */
+  const cornerBoxOf = (map) => {
+    try {
+      const container = map && typeof map.getContainer === 'function' ? map.getContainer() : null;
+      if (!container || typeof container.getBoundingClientRect !== 'function') return null;
+      const host = (container.closest && container.closest('.map-box')) || container.parentElement || container;
+      const stack = host && host.querySelector ? host.querySelector('.map-corner-stack') : null;
+      if (!stack || typeof stack.getBoundingClientRect !== 'function') return null;
+      const cr = container.getBoundingClientRect();
+      const sr = stack.getBoundingClientRect();
+      if (!sr || !(sr.width > 0) || !(sr.height > 0)) return null;
+      return { x: sr.left - cr.left, y: sr.top - cr.top, w: sr.width, h: sr.height };
+    } catch { return null; /* မြေပုံ/box မရ — မစစ်ထုတ် */ }
+  };
+
+  /**
+   * 🏷 label ၏ anchor (polygon အတွင်းအမှတ် · မရလျှင် bbox အလယ်) ကို မြေပုံ container px အဖြစ်
+   * — label ကို ထို အမှတ်တွင် ချထားသဖြင့် ထောင့် ခလုတ်စု အောက် ကျ/မကျ ဤ အမှတ်ဖြင့် စစ်သည်။
+   * မရ/မမှန် လျှင် null — ချိတ်ခြင်း ကို မပိတ်ရ (anchor မရသည့် ကွက်များ နံပါတ် မဆုံးရှုံးစေရ)။
+   */
+  const labelAnchorPx = (item, map) => {
+    if (!item || !map || typeof map.latLngToContainerPoint !== 'function') return null;
+    let anchor = item.latLng;
+    if (!anchor && item.fl && typeof item.fl.getBounds === 'function') {
+      try {
+        const b = item.fl.getBounds();
+        anchor = b && typeof b.getCenter === 'function' ? b.getCenter() : null;
+      } catch { anchor = null; }
+    }
+    if (!anchor) return null;
+    try { return map.latLngToContainerPoint(anchor); } catch { return null; }
+  };
+
   const styleLabelEl = (set, el, layer, map) => {
     if (!el) return;
     const s = set.style || {};
     if (s.labelFont) el.style.font = s.labelFont;
+    // 🖋 နံပါတ် အထူ — `font` shorthand သည် font-weight ကို reset လုပ်သဖြင့် **အလွန်** ချိန်ရမည်။
+    // မသတ်မှတ်ထားလျှင် (null) — CSS မူလ (`.plot-label` 600 · `.plot-label-area` 800) အတိုင်း ထား
+    el.style.fontWeight = s.labelWeight ? String(s.labelWeight) : '';
     if (s.labelColor) el.style.color = s.labelColor;
     // feature ၏ မြေပုံပေါ် အရွယ် (px) — (၁) အံဝင်သည့် label အရွယ် ချိန်ရန် (၂) zoom အဝေးတွင်
     // နံပါတ်များ တစ်ခုပေါ်တစ်ခု ထပ်၍ မြေပုံ ဖုံးမသွားစေရန် label ဖျောက်/ပြ ဆုံးဖြတ်ရန်
-    let box = null;
-    if (layer && map && layer.getBounds) {
-      try {
-        const b = layer.getBounds();
-        const sw = map.latLngToContainerPoint(b.getSouthWest());
-        const ne = map.latLngToContainerPoint(b.getNorthEast());
-        box = { w: Math.abs(ne.x - sw.x), h: Math.abs(ne.y - sw.y) };
-      } catch { box = null; /* မြေပုံ မရ — QGIS အရွယ်အတိုင်း ထား */ }
-    }
+    const box = boxOf(layer, map);
     if (box) {
       const fits = labelFitsOnBox({ boxWidthPx: box.w, boxHeightPx: box.h });
       el.style.display = fits ? '' : 'none';
@@ -380,28 +442,41 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
    * အနောက်/အရှေ့ အစု နှစ်ခု) တွင်လည်း ကြည့်နေသည့် အစုမှာ နံပါတ်များ အမြဲ ပေါ်သည်။
    * pan/zoom ပြီးတိုင်း ခေါ်သည် — ချိတ်ပြီးသား tooltip များကို မထိဘဲ ကွဲသည့်များကိုသာ ပြောင်းသည်
    * (DOM လုပ်ငန်း အနည်းဆုံး)။ view မရလျှင် ဘာမှ မလုပ် (မူလ အခြေအနေ ဆက်)။
-   */
+   * ⚠️ 2026-10-08 — (က) ဤ zoom တွင် နံပါတ် မထည့်နိုင်သည့် (feature သေးလွန်းသည့်) ကွက်များကို
+   *             မူလက **ချိတ်ပြီးမှ** `display:none` လုပ်သဖြင့် zoom အဝေး (z15–16) တွင် DOM ရာနှင့်ချီ
+   *             အလကား ဖန်တီး၍ cap ကို ဖြုန်းခဲ့သည် — ယခု မချိတ်တော့ (box ကို ကြိုစစ်)။
+   *             (ခ) ရွေးချယ်မှုကို ဖိုင် အစီအစဉ် အစား **မြင်ကွင်း အလယ်ဗဟို ဦးစားပေး** ဖြင့် ရွေးသည်     *             (@see pickLabels) — ဖိုင် အစီအစဉ်အတိုင်း ဖြတ်လျှင် မြောက်ဘက် အစုသာ ပေါ်ခဲ့သည်။
+     *             (ဂ) ညာဘက်အောက်ထောင့် ခလုတ်စု (`.map-corner-stack` — အကွက်/နယ်နိမိတ် ခလုတ်များ) ၏
+     *             မျက်နှာပြင် ဧရိယာ အောက်တွင် ကျသည့် label များကို ချန်သည် — ခလုတ် ၂ ခု ကြားကွက်
+     *             ထဲမှ အကွက်နံပါတ် ခိုးပေါ်ခြင်း ကာရန် (2026-10-08၊ @see pointInRect · lib/plots.js)။
+     */
   const updateLabels = useCallback(async (map) => {
     const group = groupRef.current;
     if (!map || !group) return;
     let view = null;
     try {
       const b = map.getBounds();
-      if (b && typeof b.getSouth === 'function') view = paddedView([b.getSouth(), b.getWest(), b.getNorth(), b.getEast()], 0.25);
+      if (b && typeof b.getSouth === 'function') view = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()];
     } catch { view = null; }
     if (!view) return; // မြင်ကွင်း မရ — မှတ်ထားသည့် label များ ဆက်သုံး
     const seq = ++labelSeqRef.current;
-    const want = []; // { fl, text, latLng, set, box }
+    // ဤ zoom တွင် နံပါတ် ပြနိုင်သည့် ကွက်များသာ စာရင်း (box မရ = မြေပုံ မရ — ချိတ်သည်)
+    const candidates = [];
+    // 🧱 ထောင့် ခလုတ်စု box (မြေပုံ မရ/null လျှင် null) — ၎င်း အောက်တွင် နံပါတ် မပေါ်စေရ
+    const corner = cornerBoxOf(map);
     for (const entry of labelRegRef.current.values()) {
-      if (!group.hasLayer(entry.layer)) continue; // zoom အပိုင်းအခြား ပြင်ပ — ပျုက်နှင့် မထိ
+      if (!group.hasLayer(entry.layer)) continue; // zoom အပိုင်းအခြား ပြင်ပ — ချိတ်ထားသူများနှင့် မထိ
       for (const item of entry.items.values()) {
-        if (item.latLng && item.latLng[0] >= view[0] && item.latLng[0] <= view[2] && item.latLng[1] >= view[1] && item.latLng[1] <= view[3]) {
-          want.push({ item, set: entry.set });
-          if (want.length >= MAX_LABELS) break;
-        }
+        if (!item.latLng) continue;
+        const box = boxOf(item.fl, map);
+        if (box && !labelFitsOnBox({ boxWidthPx: box.w, boxHeightPx: box.h })) continue;
+        // 🧱 ညာဘက်အောက်ထောင့် ခလုတ်စု (အကွက်/နယ်နိမိတ်) အောက် ကျလျှင် ချန် — ကြားကွက် ထဲ နံပါတ် မပေါ်ရ
+        if (corner && pointInRect(labelAnchorPx(item, map), corner, CORNER_PAD_PX)) continue;
+        candidates.push({ item, set: entry.set });
       }
-      if (want.length >= MAX_LABELS) break;
     }
+    // 🏷 padded view အတွင်း ကွက်များထဲမှ မြင်ကွင်း အလယ် အနီးဆုံး MAX_LABELS ခု
+    const want = pickLabels(candidates, view, { max: MAX_LABELS });
     const wantSet = new Set(want.map((w) => w.item.fl));
     for (const fl of [...boundRef.current]) {
       if (!wantSet.has(fl)) {
@@ -612,7 +687,15 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
 
   if (!sets.length) return null;
 
-  const total = plotCount(sets);
+  // 🔢 ခလုတ်၏ status စာသား — ၂၀၂၆-၁၀-၀၈ အသုံးပြုသူ တောင်းဆိုချက်:
+  // ‟အကွက် Button ထဲမှာ ဘာဂဏန်းမှ မပြစေချင်ပါ” → ဤ ခလုတ်ထဲတွင် **ဂဏန်း လုံးဝ မပြ**တော့ပါ။
+  //  · ဖွင့်ရန် နှိပ်ချိန်တွင် ချဲ့ရမည့် zoom ရှိလျှင် auto-jump လုပ်ပြီးသား ဖြစ်သဖြင့် အစဉ်အမြဲ
+  //    ဂဏန်း ဖတ်ရန် မလိုပါ။
+  //  · ဖွင့်ထားပြီး လက်ရှိ zoom တွင် အကွက် မမြင်ရသေးလျှင် (info ဗလာ + zoomHint ရှိ) — ဂဏန်း
+  //    မပါသော အကြံပြ "ချဲ့ကြည့်ရန်" သာ ပြသည် (အသုံးပြုသူ ဘာမှ မမြင်ရခြင်းကို ရှင်းသည်)။
+  //  · အရေအတွက် အကြိုပြ (စုစုပေါင်း/မြင်ရသည့် အရေအတွက်) များကို ချန်လှပ် — legend popup
+  //    (`.map-plots-legend` · `mpl-count`) တွင်သာ အရေအတွက် ရှိနေဆဲ။
+  const status = on && !info && zoomHint != null ? `🔍 ${t('ချဲ့ကြည့်ရန်')}` : '';
 
   return (
     <div className="map-plots-wrap">
@@ -640,15 +723,9 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
           <path d="M3 8v8l9 5 9-5V8" />
         </svg>
         <span>{t('အကွက်')}</span>
-        {info && <span className="map-boundary-info">{info}</span>}
+        {status && <span className="map-boundary-info">{status}</span>}
       </button>
       {err && <span className="map-plots-err" role="alert">{err}</span>}
-      {zoomHint != null && (
-        <span className="map-plots-hint">
-          🔍 zoom {zoomHint.value}+
-        </span>
-      )}
-      {!on && !err && total > 0 && <span className="map-plots-hint">{total}</span>}
     </div>
   );
 }

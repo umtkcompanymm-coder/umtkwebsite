@@ -500,13 +500,19 @@
      ဆွဲဆန့်သော rule များကို အနိုင်ရရန် */
   width: 14% !important;
   height: auto !important;
-  aspect-ratio: 1 / 1;
+  /* ⚠️ ၂၀၂၆-၁၀-၀၈ — aspect-ratio + object-fit ကိုလည်း !important မဖြစ်မနေ လိုသည်။
+     `.site-detail-hero img { width:100%; aspect-ratio: 16/7; object-fit: cover }` (specificity 0,1,1)
+     သည် `.wm-logo` (0,1,0) ကို specificity ဖြင့် အနိုင်ရသဖြင့် (rule အစီအစဉ်လည်း နောက်ကျ)
+     hero ပေါ်က logo သည် 16:7 box ထဲ cover ဖြစ်သွားပြီး စတုရန်း logo ၏ အပေါ်/အောက် ဖြတ်ခံရသည်
+     ("logo ပြတ်နေသည်" ဆိုသည့် ပြဿနာ)။ ကတ်/ gallery တွင်လည်း object-fit: cover က logo ကို
+     ဖြတ်နိုင်သဖြင့် နေရာအားလုံးအတွက် ဤနှစ်ကြောင်းကို အတူတူ !important ထားသည်။ */
+  aspect-ratio: 1 / 1 !important;
   max-width: 150px;
   max-height: 150px;
   /* min — ပုံသေးများတွင် (gallery ဘေးပုံ ~200px) ပင် logo ရှင်းရှင်း မြင်ရရန် */
   min-width: 48px !important;
   min-height: 48px !important;
-  object-fit: contain;
+  object-fit: contain !important;
   /* background chip မပါ — logo ပွင့်လင်းမြင်သာစွာ photo ပေါ်တွင် တိုက်ရိုက် */
   opacity: 0.92; /* ပုံကို မလွှမ်းမိုးရန် အနည်းငယ် ဖျော့ */
   pointer-events: none;

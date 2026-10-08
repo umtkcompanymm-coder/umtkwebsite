@@ -2,6 +2,12 @@
 chcp 65001 >nul
 title UMTK Real Estate - One-Click Rollback
 cd /d "%~dp0.."
+rem ---- the python driver must sit next to this .bat ----
+if not exist "deploy\rollback-zcom.py" (
+  echo  [FAIL] deploy\rollback-zcom.py not found - keep this .bat in the project deploy folder
+  pause
+  exit /b 1
+)
 
 echo ============================================================
 echo    UMTK Real Estate - One-Click Rollback
@@ -49,9 +55,20 @@ echo.
 echo    STEP 3/3 - password
 echo    (VPS root password - nothing shows while you type. That is normal.)
 echo.
-if not defined RE_ROOT_PASSWORD (
-  for /f "usebackq delims=" %%p in (`powershell -NoProfile -Command "$p = Read-Host 'Root password: ' -AsSecureString; [System.Runtime.InteropServices.Marshal]::PtrToStringAuto([System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($p))"`) do set "RE_ROOT_PASSWORD=%%p"
-)
+rem ---- root password (hidden prompt; falls back when PowerShell is missing) ----
+if defined RE_ROOT_PASSWORD goto have_password
+where powershell >nul 2>&1
+if errorlevel 1 goto password_plain
+for /f "usebackq delims=" %%p in (`powershell -NoProfile -Command "$p = Read-Host 'Root password' -AsSecureString; [System.Runtime.InteropServices.Marshal]::PtrToStringAuto([System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($p))"`) do set "RE_ROOT_PASSWORD=%%p"
+goto have_password
+
+:password_plain
+echo.
+echo    PowerShell not found - the password cannot be hidden.
+echo    Type it below - it will be VISIBLE on screen.
+set /p "RE_ROOT_PASSWORD=Root password: "
+
+:have_password
 if "%RE_ROOT_PASSWORD%"=="" (
   echo.
   echo  [FAIL] Root password is empty

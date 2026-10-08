@@ -165,7 +165,6 @@
 /* ခလုတ်များ/အကွက် အရေအတွက် အညွှန်း — အရွယ် မလျော့ရ */
 .map-boundary-wrap > .map-boundary-btn { flex: none; }
 .map-plots-wrap > .map-boundary-btn { flex: none; }
-.map-plots-wrap > .map-plots-hint { flex: none; }
 .map-plots-wrap > .map-plots-err { flex: none; }
 /* အကွက် အရောင် အညွှန်း — ကျဉ်းလျှင် scroll */
 .map-plots-wrap > .map-plots-legend { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
@@ -262,15 +261,11 @@
   align-items: flex-end;
   gap: 4px;
 }
-/* အကွက် အရေအတွက် (မဖွင့်မီ အကြိုသိရန်) */
-.map-plots-hint {
-  background: rgba(15, 23, 42, 0.72);
-  color: #fff;
-  border-radius: 999px;
-  padding: 1px 8px;
-  font-size: calc(10px * var(--font-scale));
-  font-weight: 700;
-}
+/* ⚠️ ၂၀၂၆-၁၀-၀၈ — အကွက် အရေအတွက်/zoom အကြိုပြ (`.map-plots-hint` pill) ကို ဖယ်ရှားသည်။
+   ၎င်းသည် ခလုတ်၏ **အောက်**တွင် သီးသန့် pill ဖြစ်သဖြင့် အကွက် နှင့် နယ်နိမိတ် ခလုတ် ၂ ခု၏
+   **ကြားကွက်** ထဲတွင် နံပါတ် တစ်လုံး ကြားညပ် ကျန်နေသည် (အသုံးပြုသူ တိုင်ချက်: ‟အဲ့ကြားထဲ
+   နံပါတ်ပြနေတာရှိရင် ဖျောက်လိုက်ပါ”)။ ယခု ထို စာသားကို ခလုတ်၏ ထဲတွင် `.map-boundary-info`
+   အဖြစ် ပြသည် (PlotsLayer ၏ `status` — ၂၀၂၆-၁၀-၀၈)။ */
 .map-plots-err {
   max-width: 190px;
   background: #fef2f2;
@@ -324,7 +319,6 @@
 }
 .plot-label::before { display: none; } /* Leaflet ၏ မြှား (ကွက်လေး) မလိုပါ */
 .plot-label-area { font-weight: 800; }
-.dark-mode .map-plots-hint { background: rgba(226, 232, 240, 0.22); }
 .dark-mode .map-plots-err { background: #3f1d24; color: #fca5a5; border-color: #7f1d1d; }
 /* QGIS layer list ကဲ့သို့ အရောင် အတိုက်အခံ စာရင်း */
 .map-plots-legend {
@@ -476,9 +470,14 @@
   padding: 0 10px;
   transition: box-shadow 0.16s ease, border-color 0.16s ease;
 }
+/* ⌨️ Cursor ချ၍ စာရိုက်ချိန် ဤနေရာတွင် အစိမ်း (`--brand` #007a2d) ဘောင် + 3px အစိမ်း
+   အလင်း ring ကွက်ကြီး ပေါ်ခဲ့သည် — "Selection Box အစိမ်း ကွက်ကြီး ပြနေတယ်" ဟု တိုင်လာသဖြင့်
+   (၂၀၂၆-၁၀-၀၈) အရောင် ring ကို ဖယ်၍ ဘောင်ကို အနည်းငယ် ပိုမည်းစေမှု (neutral) + shadow
+   အနည်းငယ် ရှင်းစေမှုဖြင့်သာ focus ရှိကြောင်း ပြသည် (အဖြူ box ပေါ် အနက်ဘောင် ကြီးကြီး
+   မမြင်ရစေရန် စာလုံးရောင် အတိုင်း အစိမ်း မဟုတ်သော slate အရောင် သုံးသည်)။ */
 .map-search-input-wrap:focus-within {
-  border-color: var(--brand);
-  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.18), 0 4px 14px rgba(15, 23, 42, 0.22);
+  border-color: #94a3b8;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.3);
 }
 /* Search box သည် အမြဲ အဖြူ (light) ဖြစ်သည် — dark mode တွင် စာလုံးများ
    အဖြူပေါ် အဖြူ မဖြစ်စေရန် ဤအတွင်းရှိ စာလုံးအရောင်များကို မည်းသောအရောင်များ ပုံသေ သတ်မှတ်သည် */

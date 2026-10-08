@@ -349,3 +349,67 @@ describe('🔀 update.sh — history ကွဲနေလျှင် bundle commi
     );
   });
 });
+
+// ============================================================
+//  🧯 "'X' is not recognized as an internal or external command" မ ပေါ်ရ (2026-10-08)
+// ------------------------------------------------------------
+//  cmd.exe သည် run လို့ မရသည့် command တစ်ခုကို တွေ့လျှင်
+//      'X' is not recognized as an internal or external command, operable program or batch file.
+//  ကို ပြသည်။ `.bat` သုံးခုတွင် ပြင်ပ ခေါ်ဆိုမှု ၃ မျိုး ရှိသည် —
+//    ① `python`              (driver ကို run ရန်)
+//    ② `powershell`          (password ကို ဖျောက်၍ ဖတ်ရန်)
+//    ③ `deploy/<driver>.py`  (driver ဖိုင် တကယ် ရှိမရှိ)
+//  တစ်ခုချင်းစီကို **မ ခေါ်မီ စစ်ထားရမည်** — မဟုတ်လျှင် အသုံးပြုသူသည် ရိုးရိုး cmd error ကို
+//  မြင်ရပြီး ဘာလုပ်ရမည် မ သိဘဲ ရပ်နေမည် (drive-by fix: 2026-10-08)။
+// ============================================================
+describe('🧯 .bat — ပြင်ပ command များကို မ ခေါ်မီ စစ်ရမည် (raw cmd error မ ပေါ်ရ)', () => {
+  const read = (f) => fs.readFileSync(path.join(DEPLOY_DIR, f), 'utf8');
+  const CASES = [
+    ['deploy-zcom.bat', 'deploy-zcom.py'],
+    ['update-zcom.bat', 'update-zcom.py'],
+    ['rollback-zcom.bat', 'rollback-zcom.py'],
+  ];
+
+  for (const [bat, driver] of CASES) {
+    it(`${bat} — driver ဖိုင် (${driver}) ရှိမရှိ မ ခေါ်မီ စစ်သည်`, () => {
+      const src = read(bat);
+      const guard = src.indexOf('if not exist "deploy\\' + driver + '"');
+      const call = src.indexOf('python deploy\\' + driver);
+      assert.ok(call >= 0, `${bat} — python ${driver} ကို မ ခေါ်ပါ (script ပျက်နေသည်)`);
+      assert.ok(guard >= 0, `${bat} — driver ဖိုင် ရှိမရှိ စစ်ခြင်း မ ရှိပါ (ဖိုင် မ ရှိလျှင် python က ရှုပ်ထွေးသည့် error ပြမည်)`);
+      assert.ok(guard < call, `${bat} — driver စစ်ချက်သည် ခေါ်ဆိုမှု အထက် ရှိရမည်`);
+    });
+
+    it(`${bat} — python မရှိလျှင် ရိုးရိုး cmd error မ ပြရ (where python guard)`, () => {
+      const src = read(bat);
+      const guard = src.indexOf('where python >nul 2>&1');
+      const call = src.indexOf('python deploy\\' + driver);
+      assert.ok(guard >= 0, `${bat} — "where python >nul 2>&1" မ ရှိပါ (Python မ ရှိလျှင် "'python' is not recognized…" ပေါ်မည်)`);
+      assert.ok(guard < call, `${bat} — python ကို မ ခေါ်မီ စစ်ခြင်း မ ရှိပါ`);
+      assert.match(src, /\[FAIL\] Python not found/, `${bat} — Python မ ရှိလျှင် ရှင်းလင်းသည့် စာသား မ ပြပါ`);
+    });
+
+    it(`${bat} — powershell မရှိလျှင် ရိုးရိုး cmd error မ ပြရ (guard + set /p fallback)`, () => {
+      const src = read(bat);
+      const guard = src.indexOf('where powershell >nul 2>&1');
+      const use = src.indexOf('powershell -NoProfile');
+      assert.ok(use >= 0, `${bat} — powershell ကို password prompt တွင် သုံးထားသည်`);
+      assert.ok(guard >= 0, `${bat} — "where powershell >nul 2>&1" မ ရှိပါ (PowerShell မ ရှိလျှင် "'powershell' is not recognized…" ပေါ်မည်)`);
+      assert.ok(guard < use, `${bat} — powershell ကို မ ခေါ်မီ စစ်ခြင်း မ ရှိပါ`);
+      assert.match(src, /:password_plain/, `${bat} — PowerShell မ ရှိသည့် အခါအတွက် လမ်း (:password_plain) မ ရှိပါ`);
+      assert.match(src, /set \/p "RE_ROOT_PASSWORD=Root password: "/, `${bat} — အကာအကွယ် လမ်းတွင် password ဖတ်ရန် set /p မ ရှိပါ`);
+    });
+  }
+
+  it('deploy/*.bat အားလုံး — `python` ကို အကာအကွယ်မရှိဘဲ မ ခေါ်ရ', () => {
+    for (const bat of BATS) {
+      const src = read(bat);
+      const call = src.indexOf('python deploy\\');
+      if (call < 0) continue; // driver မ ခေါ်သည့် .bat (ရှိလျှင်)
+      assert.ok(
+        src.lastIndexOf('where python >nul 2>&1', call) >= 0,
+        `${bat} — python ကို မစစ်ဘဲ ခေါ်နေသည် — raw cmd error ပြနိုင်သည်`
+      );
+    }
+  });
+});

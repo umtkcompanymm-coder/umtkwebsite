@@ -13,6 +13,12 @@
 //
 //  jsdom က layout တွက်မပေးသဖြင့် computed style ဖြင့် စစ်လို့ မရပါ — ထို့ကြောင့်
 //  map.css နှင့် မြေပုံ host ဖိုင်များကို text အဖြစ် စစ်သည် (notiPanelSectionsCss.test.js နည်းတူ)။
+//
+//  🧱 ၂၀၂၆-၁၀-၀၈ — အသုံးပြုသူ တိုင်ချက်: ‟အကွက် နဲ့ နယ်နိမိတ် Button ကြားမှာ ဟနေတယ်၊ အဲ့ကြားထဲ
+//    နံပါတ်ပြနေတာရှိရင် ဖျောက်လိုက်ပါ”။ ဖြေရှင်းချက် — (၁) အရေအတွက်/zoom အကြိုပြ pill
+//    (`.map-plots-hint`) ကို ဖယ်ပြီး ထို စာသားကို ခလုတ်၏ ထဲ (`.map-boundary-info` — `status`) သို့
+//    ရွှေ့သည် (ခလုတ် ၂ ခု ကြားကွက် ထဲ နံပါတ် မကျန်ရ) · (၂) ထောင့် ခလုတ်စု အောက် ကျသည့်
+//    အကွက်နံပါတ် label များကို PlotsLayer က ချန်သည် (`pointInRect` — အောက်တွင် guard)။
 // ============================================================
 import fs from 'node:fs';
 import path from 'node:path';
@@ -72,19 +78,39 @@ describe('🗺 မြေပုံ ညာဘက်အောက်ထောင့�
     expect(hasDecl(shown, /^min-height\s*:\s*0/)).toBe(true);
   });
 
-  it('ခလုတ်များ — အရွယ် မလျော့ရ (flex: none) · အညွှန်း များ — ကိုယ်တိုင် လျော့/scroll', () => {
+  it('ခလုတ်များ/အမှား — အရွယ် မလျော့ရ (flex: none) · အညွှန်း များ — ကိုယ်တိုင် လျော့/scroll', () => {
     const btn = blockOf('.map-boundary-wrap > .map-boundary-btn');
     expect(btn, '.map-boundary-wrap > .map-boundary-btn ရှိရမည်').toBeTruthy();
     expect(hasDecl(btn, /^flex\s*:\s*none/)).toBe(true);
 
-    const hint = blockOf('.map-plots-wrap > .map-plots-hint');
-    expect(hint, '.map-plots-wrap > .map-plots-hint ရှိရမည်').toBeTruthy();
-    expect(hasDecl(hint, /^flex\s*:\s*none/)).toBe(true);
+    const err = blockOf('.map-plots-wrap > .map-plots-err');
+    expect(err, '.map-plots-wrap > .map-plots-err ရှိရမည်').toBeTruthy();
+    expect(hasDecl(err, /^flex\s*:\s*none/)).toBe(true);
 
     const shrinkable = blockOf('.map-plots-wrap > .map-plots-legend');
     expect(shrinkable, '.map-plots-wrap > .map-plots-legend ရှိရမည်').toBeTruthy();
     expect(hasDecl(shrinkable, /^flex\s*:\s*0\s+1\s+auto/)).toBe(true);
     expect(hasDecl(shrinkable, /^overflow-y\s*:\s*auto/)).toBe(true);
+  });
+
+  it('🧱 ခလုတ် ၂ ခု ကြားကွက် — အရေအတွက် pill မကျန်ရ · စာသားက ခလုတ် ထဲ · အောက်တွင် label မချိတ်ရ', () => {
+    const src = readSrc('components/PlotsLayer.jsx');
+    // (၁) ခလုတ်၏ အောက် သီးသန့် pill (ကြားကွက် ထဲ နံပါတ်) — လုံးဝ မရှိတော့
+    // (မှတ်ချက် ထဲတွင်သာ ဟောင်း class နာမည် ဖတ်ရန် ကျန် — render လုပ်ခြင်း မရှိရ)
+    expect(src).not.toContain('className="map-plots-hint"');
+    // အရေအတွက်/zoom အကြိုပြ — ခလုတ် ထဲ (`status`)
+    expect(src).toContain('<span className="map-boundary-info">{status}</span>');
+    // 🔢 ၂၀၂၆-၁၀-၀၈ မူဝါဒ — ခလုတ်၏ status တွင် **ဂဏန်း လုံးဝ မပြ**
+    // (အရေအတွက် အကြိုပြ/``zoom 17+`` များ အားလုံး ဖြုတ်ထားသည် — ဖွင့်ရန် နှိပ်လျှင် auto-jump လုပ်ပြီးသား)
+    expect(src).not.toContain('String(total)');
+    expect(src).not.toContain('zoom ${zoomHint.value}+');
+    // ဂဏန်း မပါသော အကြံပြ သာ ကျန် (zoom အလုံအလောက် မရှိလျှင်)
+    expect(src).toContain('const status = on && !info && zoomHint != null ? `🔍 ${t(\'ချဲ့ကြည့်ရန်\')}` : \'\';');
+    // (၂) ထောင့် ခလုတ်စု box ကို တိုင်း၍ label ချန်ခြင်း (PlotsLayer + pure helper)
+    expect(src).toContain("querySelector('.map-corner-stack')");
+    expect(src).toContain('pointInRect(labelAnchorPx(item, map), corner, CORNER_PAD_PX)');
+    // CSS တွင်လည်း ဟောင်း pill ၏ rule မကျန်ရ
+    expect(MAP_CSS).not.toContain('.map-plots-hint');
   });
 });
 

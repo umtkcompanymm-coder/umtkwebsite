@@ -164,7 +164,7 @@ export default function Lightbox({ items, index = 0, onClose }) {
           <div style={{ position: 'relative', display: 'inline-flex' }}>
             {s.logo && wmOn && <img className="wm-logo tr" src={s.logo} alt="" aria-hidden="true" />}
             <ImgFallback
-              src={url}
+              src={fileUrl(item)}
               alt=""
               imgStyle={{
                 maxWidth: '88vw', maxHeight: '72vh', borderRadius: 10,
@@ -176,7 +176,7 @@ export default function Lightbox({ items, index = 0, onClose }) {
             />
           </div>
         )}
-        {isVideo && <video src={url} controls autoPlay className="lb-video" />}
+        {isVideo && <video src={fileUrl(item)} controls autoPlay className="lb-video" />}
         {isDoc && (
           <div className="lb-doc" style={{ width: 'min(900px, 90vw)' }}>
             {docErr ? (

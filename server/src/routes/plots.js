@@ -340,6 +340,9 @@ async function saveRows(sets, req, opts = {}) {
     // QGIS export zoom နှင့် **လုံးဝ မတူ** နိုင်သဖြင့်) — ပြန်တင်တိုင်း မပျက်စေရ (2026-10-07)
     const keptZooms = zoomFrom === 'app' ? prevZooms.get(s.id) || null : null;
     const prevSelect = prevStyles.get(s.id)?.selectColor;
+    // 🖋 နံပါတ် အထူ — QGIS export ထဲ မပါသည့် app ချိန်ညှိချက် ဖြစ်သဖြင့် selectColor ကဲ့သို့ပင်
+    // re-import တိုင်း ဆက်ထိန်း (မဟုတ်လျှင် export အသစ် တင်တိုင်း Admin ချိန်ထားသည့် အထူ ပျောက်မည်)
+    const prevWeight = prevStyles.get(s.id)?.labelWeight;
     await q1(
       `INSERT INTO plot_layers (${COLUMNS})
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15, now())
@@ -360,6 +363,9 @@ async function saveRows(sets, req, opts = {}) {
           ...(s.style || {}),
           ...(prevSelect && !(s.style && s.style.selectColor)
             ? { selectColor: prevSelect }
+            : {}),
+          ...(prevWeight && !(s.style && s.style.labelWeight)
+            ? { labelWeight: prevWeight }
             : {}),
         }), s.bbox ? JSON.stringify(s.bbox) : null, s.count, s.hash,
         JSON.stringify({ ...s.source, by: req.user?.username || '', at: new Date().toISOString() }),

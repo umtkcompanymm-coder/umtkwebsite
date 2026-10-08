@@ -70,6 +70,26 @@ export function labelPx(font, { max = 200, fallback = 13 } = {}) {
 }
 
 /**
+ * 🖋 နံပါတ် **အထူ** (font-weight) အဆင့်များ — QGIS export ထဲ မပါသည့် app ချိန်ညှိချက်။
+ * QGIS မှာ label font ကို bold ရွေးနိုင်သကဲ့သို့ — ဤ app တွင်လည်း နံပါတ် ကို ထူ/မထူ ချိန်နိုင်ရမည်
+ * (2026-10-08 တောင်းဆိုချက်: ‟QGIS မှာ နံပါတ်အထူလဲ ချိန်လို့ရအောင်လုပ်ပေးပါ”)။
+ *
+ * ⚠️ **မသတ်မှတ်လျှင် `null`** — ထို အခါ inline font-weight ကို မထည့်ဘဲ CSS ၏ မူလ
+ * (`map.css` — `.plot-label` 600 · `.plot-label-area` 800) အတိုင်း ထား
+ * (မဟုတ်လျှင် ဤ feature မထည့်မီ ၏ အသွင်အပြင် ပျက်သွားမည် — လက်ရှိ အကွက်များ ရုတ်တရက် ပါးသွားမည်)။
+ */
+export const LABEL_WEIGHTS = [300, 400, 500, 600, 700, 800, 900];
+
+/**
+ * သိမ်းထားသည့် `labelWeight` → အသုံးပြုနိုင်သည့် font-weight (မရှိ/မမှန် = `null`)
+ * @returns {number|null} null = မသတ်မှတ် (CSS မူလ အတိုင်း)
+ */
+export function labelWeightOf(v) {
+  const n = Number(v);
+  return LABEL_WEIGHTS.includes(n) ? n : null;
+}
+
+/**
  * Label အရွယ်ကို QGIS ကိန်းအတိုင်း ယူသည် — သို့သော် **feature (polygon) ထက် ကြီးလျှင်**
  * polygon အတွင်း အံဝင်မည့် အရွယ်သာ ယူသည်။
  *  (QGIS က label ကို feature ထက် ကြီးလျှင်လည်း အတိုင်း ဆွဲသည် — ဥပမာ Ward label 130px သည်
@@ -465,6 +485,8 @@ export function parsePlotsIndex(raw) {
         fillStyle: str(style.fillStyle),
         labelFont: labelFontCss(style.labelFont),
         labelPx: labelPx(style.labelFont),
+        // 🖋 နံပါတ် အထူ (font-weight) — Admin ချိန်သည့် အဆင့် (မရှိ = 400 ပုံမှန်)
+        labelWeight: labelWeightOf(style.labelWeight),
         labelColor: str(style.labelColor),
         haloColor: str(style.haloColor),
         haloWidth: num(style.haloWidth),
@@ -631,6 +653,36 @@ export function boundsIntersect(view, box) {
 }
 
 /**
+ * 📐 point (မြေပုံ container px) တစ်ခုသည် rect အတွင်း ရှိ/မရှိ (pad px ဖြင့် အနည်းငယ် ချဲ့နိုင်)။
+ *
+ * ညာဘက်အောက်ထောင့် ခလုတ်စု (`.map-corner-stack` — ‟အကွက်” + ‟နယ်နိမိတ်” ခလုတ်များ) ၏
+ * မျက်နှာပြင် ဧရိယာ (= ခလုတ်များ + ကြားကွက်) အောက်တွင် အကွက်နံပါတ် ခိုးပေါ်နေခြင်းကို
+ * တားရန် PlotsLayer က သုံးသည် — ကွက်တစ်ကွက်၏ label ချထားသည့် အမှတ် (anchor) သည်
+ * ထို box အတွင်း ကျလျှင် `true` (= label မချိတ်ရ)။
+ * (ပြဿနာ 2026-10-08: ‟အကွက် နဲ့ နယ်နိမိတ် Button ကြားမှာ နံပါတ် ပြနေတယ် — ဖျောက်လိုက်ပါ”)။
+ *
+ * ကိန်း မမှန်/box မရ လျှင် `false` — မစစ်ထုတ်ဘဲ label များ ပုံမှန်အတိုင်း ချိတ်စေရ (မြေပုံ/box
+ * တစ်ခုခု မရသည့် အခြေအနေတွင် နံပါတ်များ လုံးဝ ပျောက်ခြင်းမှာ ပိုဆိုးသည်)။
+ *
+ * @param {{x:number,y:number}|null|undefined} point — container px
+ * @param {{x:number,y:number,w:number,h:number}|null|undefined} rect — container px (ဘယ်ထိပ် မှ စ)
+ * @param {number} [pad=0] — tooltip သည် anchor ၏ အလယ်တွင်သာ ရှိသဖြင့် အစွန်းမှ ကျော်ထွက်သည်
+ * @returns {boolean}
+ */
+export function pointInRect(point, rect, pad = 0) {
+  if (!point || !rect) return false;
+  const x = Number(point.x);
+  const y = Number(point.y);
+  const rx = Number(rect.x);
+  const ry = Number(rect.y);
+  const w = Number(rect.w);
+  const h = Number(rect.h);
+  if (![x, y, rx, ry, w, h].every(Number.isFinite)) return false;
+  const p = Number.isFinite(Number(pad)) ? Math.max(0, Number(pad)) : 0;
+  return x >= rx - p && x <= rx + w + p && y >= ry - p && y <= ry + h + p;
+}
+
+/**
  * မြင်ကွင်း (view [s,w,n,e]) ကို မြေပုံ အချိုးအစား (ratio ဆ) ဖြင့် ချဲ့ထားသည့် view —
  * ဘယ် feature များ ‟မြင်ကွင်း အနီးအနား” ဟု သတ်မှတ်ရန်။ ချဲ့ခြင်း အကြောင်းရင်း —
  * label များကို မြင်ကွင်းအတွင်းသာ ချိတ်သည့် စနစ်တွင် မြင်ကွင်း စပ်နားမှ features များ
@@ -643,4 +695,61 @@ export function paddedView(view, ratio = 0.5) {
   const dLat = (n - s) * ratio;
   const dLng = (e - w) * ratio;
   return [s - dLat, w - dLng, n + dLat, e + dLng];
+}
+
+/**
+ * 🏷 **နံပါတ် ချိတ်မည့် အကွက် ရွေးချယ်မှု** (PlotsLayer.updateLabels သုံး) —
+ * label တစ်ခုသည် DOM element တစ်ခု ဖြစ်သဖြင့် `max` ခုအထိသာ ချိတ်သည် (perf)။
+ * ပြဿနာ (2026-10-08 အသုံးပြုသူ တိုင်ချက် — ‟Zoom တူတူ၊ မြေပုံ အပေါ်ပိုင်းလောက်သာ အကွက်နံပါတ်
+ * ပေါ်တယ်၊ အောက်ရောက်တာနဲ့ ပျောက်တယ်”) — ယခင် ရွေးချယ်မှုသည် **ဖိုင် အစီအစဉ်**
+ * (QGIS ထုတ်လုပ်သည့် အစီအစဉ် ≈ မြောက်→တောင်) အတိုင်း ပထမ `max` ခုကို ယူသဖြင့် —
+ * မြင်ကွင်းအတွင်း အကွက် ၄၀၀ ကျော်ရှိသည့် နေရာတွင် **အစုတစ်ခုသာ** (အနောက်မြောက် အခြမ်း)
+ * နံပါတ် ပေါ်ပြီး ကျန်အခြမ်း လုံးဝ မပေါ်ခဲ့ခြင်း (ထုတ်လုပ်မှု ဒေတာ northdagon-1 (၁၄၅၈ ကွက်)
+ * တွင် z17 ၌ မြင်ကွင်း အတွင်း ၅၅၅ ကွက် / padded view တွင် ၇၇၉ ကွက် — ၄၀၀ သည် အစပိုင်း ဖိုင်
+ * အစီအစဉ်အလိုက် အစုလိုက် ရွေးခံရသည်)။
+ *
+ * ယခု — **မြင်ကွင်းအတွင်း အကွက်များ အရင်**၊ ပြီးမှ **မြင်ကွင်း အလယ်နှင့် အနီးဆုံး** အစီအစဉ်ဖြင့်
+ * ယူသည် (ကြည့်နေသည့် နေရာ ကို ဦးစားပေး · မြင်ကွင်း အတွင်း ကွက်ကို စွန့်၍ မြင်ကွင်းအပြင်
+ * ကွက်ကို မယူရ — pad ချဲ့ထားသည့် အစွန်းမှ ကွက်များသည် အလယ်နှင့် နီးနိုင်သဖြင့်
+ * tier ဖြင့် အရင် ခွဲထားသည်)။ အလယ်နှင့် အကွာအဝေးကို မြင်ကွင်း ၏ ထက်ဝက်
+ * အကျယ်/အမြင့်ဖြင့် စားထားသဖြင့် လတ္တီတွဒ်/လောင်ဂျီတွဒ် အချိုးအစား မတူသည့်ဒေသတွင်လည်း
+ * မျဉ်းကွေး (အလယ်ဗဟို စက်) သည် ပုံပျက် မဖြစ်ပါ။
+ *
+ * @param {Array<{item:{latLng:number[]}}>} candidates မြင်ကွင်း အနီးအနား အကွက်များ (@see PlotsLayer)
+ * @param {number[]} view [s, w, n, e] — ချဲ့ မထားသည့် မူလ မြင်ကွင်း
+ * @param {{max?:number, padRatio?:number}} [opts]
+ * @returns {Array} ရွေးချယ်ထားသည့် ကွက်များ (မူလ object အတိုင်း — အစီအစဉ် ပြောင်း)
+ */
+export function pickLabels(candidates, view, { max = 400, padRatio = 0.25 } = {}) {
+  const list = Array.isArray(candidates) ? candidates : [];
+  if (!view || !list.length || !(Number(max) > 0)) return [];
+  const [s, w, n, e] = view.map(Number);
+  if (![s, w, n, e].every(Number.isFinite)) return [];
+  const pad = paddedView([s, w, n, e], padRatio) || [s, w, n, e];
+  // ① မြင်ကွင်း အနီးအနား (ချဲ့ထားသည့် view) အတွင်း ကွက်များသာ — အပြင်ဘက် ကွက်များ label
+  //    ချိတ်ထားလျှင် pan လုပ်တိုင်း DOM ဖျက်/ပြန် ဖန်တီးရသဖြင့် နှေးသည်
+  const near = [];
+  for (const c of list) {
+    const ll = c && c.item && c.item.latLng;
+    if (!ll || !Number.isFinite(ll[0]) || !Number.isFinite(ll[1])) continue;
+    if (ll[0] >= pad[0] && ll[0] <= pad[2] && ll[1] >= pad[1] && ll[1] <= pad[3]) near.push(c);
+  }
+  if (near.length <= max) return near; // ကန့်သတ်ချက် အတွင်း — အားလုံး (အလိုအလျောက် မြင်ကွင်း အစီအစဉ် မထိ)
+  // ② ကန့်သတ်ချက် ကျော်လျှင် — အလယ်ဗဟို အနီးဆုံး အစီအစဉ်ဖြင့် ဖြတ် (ဖိုင် အစီအစဉ် မဟုတ်)
+  const cLat = (s + n) / 2;
+  const cLng = (w + e) / 2;
+  const hLat = (n - s) / 2 || 1; // မြင်ကွင်း အမြင့် တစ်ဝက် (°)
+  const hLng = (e - w) / 2 || 1; // မြင်ကွင်း အကျယ် တစ်ဝက် (°)
+  const scored = near.map((c, i) => {
+    const ll = c.item.latLng;
+    const dy = (ll[0] - cLat) / hLat;
+    const dx = (ll[1] - cLng) / hLng;
+    // tier 0 = မြင်ကွင်း အတွင်း (မျက်နှာပြင်တွင် တကယ် မြင်ရ) · tier 1 = pad ချဲ့ထားသည့် အစွန်း
+    const tier = ll[0] >= s && ll[0] <= n && ll[1] >= w && ll[1] <= e ? 0 : 1;
+    return { c, i, tier, d: dx * dx + dy * dy };
+  });
+  // မြင်ကွင်း အတွင်း အရင် → အလယ်နှင့် အနီးဆုံး → မူလ အစီအစဉ် (stable · pan လုပ်တိုင်း
+  // label ခုန်ခြင်း မဖြစ်စေရ)
+  scored.sort((a, b) => (a.tier - b.tier) || (a.d - b.d) || (a.i - b.i));
+  return scored.slice(0, max).map((x) => x.c);
 }

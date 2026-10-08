@@ -441,10 +441,12 @@ describe('🗺 /api/plots — QGIS export import', () => {
 
     const r = await request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
       method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
-      body: { fill: '#22c55e', fillOpacity: 0.45, stroke: '#15803d', weight: 2, labelColor: '#111827', labelPx: 15, minZoom: 16, maxZoom: 20, fillStyle: 'cross', selectColor: '#00ffff' },
+      body: { fill: '#22c55e', fillOpacity: 0.45, stroke: '#15803d', weight: 2, labelColor: '#111827', labelPx: 15, labelWeight: 700, minZoom: 16, maxZoom: 20, fillStyle: 'cross', selectColor: '#00ffff' },
     });
     assert.equal(r.status, 200);
     assert.equal(r.body.set.style.fill, '#22c55e');
+    // 🖋 နံပါတ် အထူ (font-weight) — QGIS export ထဲ မပါသည့် app ချိန်ညှိချက် (2026-10-08)
+    assert.equal(r.body.set.style.labelWeight, 700);
     // 🎨 ရွေးချယ်မှု အရောင် — ရှာဖွေရေး (MapSearchBox) တွင် အကွက် ဘောင်ခတ်ရန် (2026-10-06)
     assert.equal(r.body.set.style.selectColor, '#00ffff');
     assert.equal(r.body.set.style.fillOpacity, 0.45);
@@ -458,6 +460,7 @@ describe('🗺 /api/plots — QGIS export import', () => {
     const idx = await request(port, '/plots/index.json');
     const served = idx.body.sets.find((s) => s.id === plot.id);
     assert.equal(served.style.fill, '#22c55e');
+    assert.equal(served.style.labelWeight, 700);
     assert.equal(served.style.fillOpacity, 0.45);
     assert.equal(served.style.fillStyle, 'cross');
     assert.equal(served.style.selectColor, '#00ffff');
@@ -487,6 +490,12 @@ describe('🗺 /api/plots — QGIS export import', () => {
       method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body: { fillStyle: 'javascript:alert(1)' },
     });
     assert.equal(bad.status, 400);
+    // 🖋 နံပါတ် အထူ — `null` ပေးလျှင် ဖျက် (400 = ပုံမှန် ပြန်ရောက်)
+    const wBack = await request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body: { labelWeight: null },
+    });
+    assert.equal(wBack.status, 200);
+    assert.equal(wBack.body.set.style.labelWeight, undefined);
     // ပြန်လည် — အောက် test များ အတွက် hatch အဖြည့် ပြန်ထား
     await request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
       method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body: { fillStyle: 'cross' },
@@ -619,6 +628,10 @@ describe('🗺 /api/plots — QGIS export import', () => {
     assert.equal((await patch({ fill: 'javascript:alert(1)' })).status, 400);
     assert.equal((await patch({ fillOpacity: 4 })).status, 400);
     assert.equal((await patch({ labelPx: 500 })).status, 400);
+    assert.equal((await patch({ labelWeight: 450 })).status, 400); // 100 တစ်ဆင့် မဟုတ်
+    assert.equal((await patch({ labelWeight: 'bold' })).status, 400); // ကျပန်း စာသား → CSS မရောက်စေရ
+    assert.equal((await patch({ labelWeight: 900 })).status, 200); // အထူဆုံး — လက်ခံရမည်
+    assert.equal((await patch({ labelWeight: 400 })).status, 200); // 400 = ပုံမှန် → ဖျက် (index သန့်)
     assert.equal((await patch({})).status, 400); // ဘာမှ မပါ
     // staff → 403 (properties.import မရှိ)
     const r = await request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
@@ -697,17 +710,19 @@ describe('🗺 /api/plots — QGIS export import', () => {
     });
     const served = async () => (await request(port, '/plots/index.json')).body.sets.find((s) => s.id === plot.id);
 
-    assert.equal((await patch({ selectColor: '#ff00ff' })).status, 200);
+    assert.equal((await patch({ selectColor: '#ff00ff', labelWeight: 700 })).status, 200);
     assert.equal((await served()).style.selectColor, '#ff00ff');
+    assert.equal((await served()).style.labelWeight, 700);
 
     // တူညီသည့် export ကို ပြန်တင်သည် (layer id မပြောင်း) — QGIS style အတိုင်း ပြန်ချိန်သော်လည်း
-    // selectColor ကို ဆက်ထိန်းရမည်
+    // selectColor · labelWeight (QGIS export ထဲ မပါသည့် app ချိန်ညှိချက်များ) ကို ဆက်ထိန်းရမည်
     const imp = await request(port, '/api/plots/import', {
       method: 'POST', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, form: zipForm(await leafletZip()),
     });
     assert.equal(imp.status, 200);
     const after = await served();
     assert.equal(after.style.selectColor, '#ff00ff');
+    assert.equal(after.style.labelWeight, 700); // 🖋 နံပါတ် အထူ လည်း ဆက်ထိန်း
     assert.equal(after.style.fill, 'rgba(15,225,0,0.807843137254902)'); // style က QGIS အတိုင်း ပြန်ချိန်
   });
 

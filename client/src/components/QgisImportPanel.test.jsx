@@ -16,7 +16,8 @@ vi.mock('../api.js', () => ({
 }));
 
 const { api } = await import('../api.js');
-const { default: QgisImportPanel, buildBulkBody, bulkFromScopeStyle, partsFromDrop, filterParts, styleOfSet, filesFromDirectoryHandle, STYLE_PRESETS } = await import('./QgisImportPanel.jsx');
+const { default: QgisImportPanel, buildBulkBody, bulkFromScopeStyle, partsFromDrop, filterParts, styleOfSet, filesFromDirectoryHandle, STYLE_PRESETS, LABEL_WEIGHT_OPTIONS } = await import('./QgisImportPanel.jsx');
+const { LABEL_WEIGHTS, labelWeightOf } = await import('../lib/plots.js');
 const { setRetryDelaysForTest } = await import('../lib/resumableImport.js');
 setRetryDelaysForTest([0, 0]); // 🧪 retry ကို စက္ကန့်များစွာ မစောင့်ရ
 
@@ -211,6 +212,10 @@ describe('QgisImportPanel — layer ချိန်ညှိရန် (label က
     expect(screen.getByText('773')).toBeTruthy();
     expect(form.getByLabelText(/Zoom အနိမ့်ဆုံး/).value).toBe('16');
     expect(form.getByLabelText(/Zoom အမြင့်ဆုံး/).value).toBe('19');
+    // 🖋 နံပါတ် အထူ — ဤ layer တွင် မသတ်မှတ်ရသေး → 'မူလ (အတိုင်း)' (= CSS ၏ လက်ရှိ အတိုင်း)
+    const weight = form.getByLabelText(/နံပါတ် အထူ/);
+    expect(weight.value).toBe('');
+    expect([...weight.options].map((o) => o.textContent)).toContain('အထူဆုံး');
   });
 
   it('QGIS ၏ rgba alpha — ဖျော့မှု အဖြစ် ခွဲပြသည် (Ward fill 0.66 → 67%)', async () => {
@@ -318,6 +323,32 @@ describe('QgisImportPanel — 🎨 အုပ်စု ချိန်ညှိ�
 
     // အုပ်စု ဖောင် — scope ရွေးလျှင် လက်ရှိ တန်ဖိုးများ ဖြည့်ထားရမည် (ထပ် ရွေးစရာ မလို)
     expect(bulkFromScopeStyle('plot', [{ kind: 'plot', style: { selectColor: '#00ffff' } }]).selectColor).toBe('#00ffff');
+  });
+
+  // 🖋 နံပါတ် အထူ (font-weight) — QGIS export ထဲ မပါသဖြင့် app ဘက်မှ ချိန်သည်
+  // (2026-10-08 တောင်းဆိုချက်) · '' = မူလ (CSS `.plot-label` 600 / `.plot-label-area` 800)
+  it('🖋 labelWeight — "ထိ" ထားမှ ပို့ · မူလ ရွေးလျှင် null (= ဖျက် · CSS မူလ ပြန်ရောက်)', () => {
+    expect(buildBulkBody({ scope: 'all', labelWeight: 700, labelWeightOn: false }).labelWeight).toBeUndefined();
+    expect(buildBulkBody({ scope: 'plot', labelWeight: 700, labelWeightOn: true }))
+      .toEqual({ scope: 'plot', labelWeight: 700 });
+    expect(buildBulkBody({ scope: 'all', labelWeight: '', labelWeightOn: true })).toEqual({ scope: 'all', labelWeight: null });
+
+    // styleOfSet — layer ၏ တန်ဖိုး · မရှိလျှင် '' (select တွင် မူလ ရွေးထားသည့် အတိုင်း)
+    expect(styleOfSet({ style: { labelWeight: 700 } }).labelWeight).toBe(700);
+    expect(styleOfSet({ style: {} }).labelWeight).toBe('');
+    expect(styleOfSet({}).labelWeight).toBe('');
+    expect(styleOfSet({ style: { labelWeight: 'bold' } }).labelWeight).toBe(''); // ကျပန်း → မရ
+
+    // အုပ်စု ဖောင် — scope ရွေးလျှင် လက်ရှိ တန်ဖိုး ဖြည့်ထားရမည်
+    expect(bulkFromScopeStyle('plot', [{ kind: 'plot', style: { labelWeight: 800 } }]).labelWeight).toBe(800);
+
+    // UI တွင် ရွေးနိုင်သည့် အဆင့်များသည် parse/server တို့ လက်ခံသည့် စာရင်း အတွင်းသာ ဖြစ်ရမည်
+    // ('' = မူလ — မပို့ပါ)
+    for (const o of LABEL_WEIGHT_OPTIONS) {
+      if (o.value === '') continue;
+      expect(LABEL_WEIGHTS.includes(Number(o.value)), `UI option ${o.value} သည် LABEL_WEIGHTS ထဲ မရှိ`).toBe(true);
+      expect(labelWeightOf(o.value)).toBe(Number(o.value));
+    }
   });
 
   it('checkbox မထားဘဲ နှိပ်လျှင် သတိပေး — server သို့ မပို့', async () => {

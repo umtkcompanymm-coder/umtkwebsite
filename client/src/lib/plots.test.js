@@ -30,6 +30,10 @@ import {
   unionBbox,
   boundsIntersect,
   paddedView,
+  pickLabels,
+  pointInRect,
+  labelWeightOf,
+  LABEL_WEIGHTS,
   fitMaxZoom,
   selectColorOf,
   PLOTS_INDEX_URL,
@@ -426,6 +430,34 @@ describe('paddedView (မြင်ကွင်း ချဲ့ — label ရွ�
   });
 });
 
+// 🧱 ညာဘက် အောက်ထောင့် ခလုတ်စု (အကွက်/နယ်နိမိတ်) အောက်တွင် အကွက်နံပါတ် ခိုးမပေါ်စေရ —
+// PlotsLayer က label များကို ဤ စည်းဖြင့် စစ်ထုတ်သည် (၂၀၂၆-၁၀-၀၈ တိုင်ချက်)
+describe('pointInRect (ထောင့် ခလုတ်စု အောက် နံပါတ် ဖျောက်ရန်)', () => {
+  const rect = { x: 100, y: 50, w: 60, h: 40 };
+  it('အတွင်းမှတ် → true · အပြင်မှတ် → false', () => {
+    expect(pointInRect({ x: 130, y: 70 }, rect)).toBe(true);
+    expect(pointInRect({ x: 100, y: 50 }, rect)).toBe(true); // ဘယ်အပေါ်ထောင့် (= ခလုတ်စု၏ ထိပ်)
+    expect(pointInRect({ x: 160, y: 90 }, rect)).toBe(true); // ညာအောက်ထောင့်
+    expect(pointInRect({ x: 99, y: 70 }, rect)).toBe(false);
+    expect(pointInRect({ x: 130, y: 91 }, rect)).toBe(false);
+  });
+  it('pad — tooltip သည် anchor အလယ်တွင်သာ ရှိသဖြင့် အစွန်းမှ ကျော်ထွက်သည့် anchor ကိုပါ ဖမ်းသည်', () => {
+    expect(pointInRect({ x: 95, y: 45 }, rect)).toBe(false);
+    expect(pointInRect({ x: 95, y: 45 }, rect, 12)).toBe(true);
+    expect(pointInRect({ x: 172, y: 80 }, rect, 12)).toBe(true);
+    expect(pointInRect({ x: 172, y: 80 }, rect, 0)).toBe(false);
+    // pad သည် အနုတ် ဖြစ်လာလျှင် 0 အတိုင်း သာ (box ကျဉ်း၍ နံပါတ် ပြန်ပေါက်မစေရ)
+    expect(pointInRect({ x: 95, y: 45 }, rect, -50)).toBe(false);
+  });
+  it('point/rect မရ · တန်ဖိုး မမှန် (NaN) → false — စစ်ထုတ်ခြင်း မလုပ်ဘဲ label ပုံမှန် ချိတ်စေရ', () => {
+    expect(pointInRect(null, rect)).toBe(false);
+    expect(pointInRect({ x: 130, y: 70 }, null)).toBe(false);
+    expect(pointInRect({ x: NaN, y: 70 }, rect)).toBe(false);
+    expect(pointInRect({ x: 130, y: 70 }, { x: 100, y: 50, w: undefined, h: 40 })).toBe(false);
+    expect(pointInRect({ x: 130, y: 70 }, { x: 100, y: 50, w: 60 })).toBe(false);
+  });
+});
+
 // QGIS ၏ layer scale visibility ကဲ့သို့ — zoom အပိုင်းအခြား ရောက်သည်နှင့် ခလုတ် မနှိပ်ဘဲ ပေါ်ရန်
 describe('autoShowAtView (QGIS zoom ရောက်လျှင် အလိုအလျောက် ဖွင့်)', () => {
   const both = [qgisSet, wardSet];
@@ -803,5 +835,118 @@ describe('parsePlotsIndex — style.selectColor (Admin ချိန်ထား�
     });
     expect(noSel.sets[0].style.selectColor).toBe(null);
     expect(selectColorOf(noSel.sets[0])).toBe(SELECT_COLOR_DEFAULT);
+  });
+});
+
+// 🏷 label ရွေးချယ်မှု (MAX_LABELS အတွင်း) — 2026-10-08 တိုင်ချက်:
+//   ‟Zoom က အတူတူပဲ၊ မြေပုံ မြင်ရတဲ့ အပေါ်ပိုင်းလောက်ပဲ အကွက် ပေါ်နေတာ၊ အောက်ရောက်တာနဲ့ အကွက်နံပါတ် ပျောက်နေတယ်”
+//   အကြောင်းရင်း — ကန့်သတ်ချက် (400) အတွင်း ယူသည့် အစီအစဉ်သည် **ဖိုင် အစီအစဉ်** (QGIS ၏
+//   ထုတ်လုပ်သည့် အစီအစဉ် ≈ မြောက်→တောင်) ဖြစ်သဖြင့် ကွက် ၄၀၀ ကျော်သည့် နေရာတွင် မြောက်ဘက် အစုသာ
+//   နံပါတ် ပေါ်ပြီး အောက်ဘက် (= တောင်ဘက်) လုံးဝ ပျောက်ခဲ့သည်။
+describe('pickLabels — မြင်ကွင်း အတွင်း အားလုံး နံပါတ် ပေါ်ရန် (ဖိုင် အစီအစဉ် မဖြတ်ရ)', () => {
+  // ကွက် အစစ် ပုံစံ — 25 m ခန့် ကွက် ၃၀ တန်း × ၅၀ တန်း (northdagon-1 ကဲ့သို့ ဖိုင် အစီအစဉ် = မြောက်→တောင်)
+  const ROWS = 50;
+  const COLS = 30;
+  const LAT0 = 16.900;
+  const LNG0 = 96.200;
+  const STEP = 0.0004; // ≈ 44 m
+  const grid = [];
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      grid.push({
+        item: { fl: `plot-${r}-${c}`, latLng: [LAT0 - r * STEP, LNG0 + c * STEP] },
+        set: { id: 'northdagon-1' },
+      });
+    }
+  }
+  // view [s, w, n, e] — မြေပုံ အောက်ဘက် (တောင်ဘက်) အပိုင်း ကို ကြည့်နေသည်
+  // (lat သည် row တိုးလျှင် ကျသည် — ‟မြေပုံ အောက်ဘက်” = တန်း ၄၀–၄၉)
+  const view = [LAT0 - 49.5 * STEP, LNG0 - 0.003, LAT0 - 39.5 * STEP, LNG0 + (COLS * STEP) + 0.003];
+  const inBox = (ll, v) => ll[0] >= v[0] && ll[0] <= v[2] && ll[1] >= v[1] && ll[1] <= v[3];
+
+  it('မြင်ကွင်း အတွင်း ကွက် ≤ ကန့်သတ်ချက် ဖြစ်လျှင် အားလုံး ပြန်ပေးသည် (မူလ အစီအစဉ် မထိ)', () => {
+    const few = grid.filter((x) => x.item.latLng[0] <= LAT0 - 46 * STEP); // အနိမ့်ဆုံး တန်း ၄ တန်း
+    const picked = pickLabels(few, view, { max: 400 });
+    expect(picked.map((x) => x.item.fl)).toEqual(few.map((x) => x.item.fl));
+  });
+
+  it('ကန့်သတ်ချက် ကျော်လျှင် — မြင်ကွင်းအတွင်း ကွက် အားလုံး နံပါတ် ရသည် (အောက်ဘက်လည်း မလွတ်)', () => {
+    const pad = paddedView(view, 0.25);
+    const inView = grid.filter((x) => inBox(x.item.latLng, view));
+    const inPad = grid.filter((x) => inBox(x.item.latLng, pad));
+    const MAX = inView.length; // မြင်ကွင်းအတွင်း အားလုံး ဖုံးရန် လုံလောက်သည့် ကန့်သတ်ချက်
+    expect(inPad.length).toBeGreaterThan(MAX); // padded view တွင် ပိုရှိသည် (မဟုတ်လျှင် ဤ test သည် ကန့်သတ်ချက် မစမ်း)
+
+    const picked = pickLabels(grid, view, { max: MAX });
+    const got = new Set(picked.map((x) => x.item.fl));
+    expect(picked.length).toBe(MAX);
+    for (const c of inView) {
+      expect(got.has(c.item.fl), `${c.item.fl} — မြင်ကွင်းအတွင်း ကွက် ဖြစ်လျက် နံပါတ် မရ`).toBe(true);
+    }
+    // ⚠️ ယခင် စနစ် (ဖိုင် အစီအစဉ် ပထမ MAX) က ဤ အခြေအနေကို ဖုံးနိုင်ခြင်း မရှိ — test က တကယ် ဖမ်းသည်
+    const oldGot = new Set(inPad.slice(0, MAX).map((x) => x.item.fl));
+    expect(inView.every((c) => oldGot.has(c.item.fl))).toBe(false);
+  });
+
+  it('ကန့်သတ်ချက် ကျော်လျှင် — ဖိုင် အစပိုင်း (မြောက်ဘက် အစု) မဟုတ်တော့ဘဲ အလယ်ဗဟို အနီးဆုံးကို ယူသည်', () => {
+    const picked = pickLabels(grid, view, { max: 60 });
+    const cLat = (view[0] + view[2]) / 2;
+    expect(picked.length).toBe(60);
+    // အလယ်ဗဟို နှစ်ဖက်လုံးတွင် ကွက် ရှိရမည် (မြောက်ဘက် အစုတည်း မဖြစ်ရ)
+    expect(picked.some((x) => x.item.latLng[0] < cLat)).toBe(true);
+    expect(picked.some((x) => x.item.latLng[0] > cLat)).toBe(true);
+    // ဖိုင် အစီအစဉ် ပထမ ၆၀ (= မြောက်ဘက် အစွန်း တန်းများ) သည် လုံးဝ မပါရ
+    const northmost = grid.slice(0, 60).map((x) => x.item.fl);
+    const got = new Set(picked.map((x) => x.item.fl));
+    expect(northmost.some((fl) => got.has(fl))).toBe(false);
+  });
+
+  it('မြင်ကွင်း မရ / latLng မရှိ / max မမှန် → ဗလာ (မြေပုံ မကျစေရ)', () => {
+    expect(pickLabels(grid, null, { max: 10 })).toEqual([]);
+    expect(pickLabels([{ item: {} }], view, { max: 10 })).toEqual([]);
+    expect(pickLabels(grid, view, { max: 0 })).toEqual([]);
+    expect(pickLabels([], view, { max: 10 })).toEqual([]);
+    expect(pickLabels(null, view, { max: 10 })).toEqual([]);
+  });
+});
+
+// 🖋 နံပါတ် အထူ (font-weight) — QGIS export ထဲ မပါသည့် app ချိန်ညှိချက် (2026-10-08 တောင်းဆိုချက်)
+describe('labelWeight — နံပါတ် အထူ (parsePlotsIndex)', () => {
+  it('သိမ်းထားသည့် အဆင့်ကို ယူသည် · မရှိ/မမှန်လျှင် null (CSS မူလ အတိုင်း — လက်ရှိ အသွင်အပြင် မပျက်)', () => {
+    expect(labelWeightOf(700)).toBe(700);
+    expect(labelWeightOf('800')).toBe(800);
+    expect(labelWeightOf(undefined)).toBe(null);
+    expect(labelWeightOf(null)).toBe(null);
+    expect(labelWeightOf('')).toBe(null);
+    expect(labelWeightOf(450)).toBe(null); // 100 တစ်ဆင့် မဟုတ်လျှင် ငြင်း
+    expect(labelWeightOf('bold')).toBe(null); // ကျပန်း စာသား → CSS font-weight မဖြစ်စေရ
+    expect(LABEL_WEIGHTS).toContain(400);
+    expect(LABEL_WEIGHTS).not.toContain(null); // null သည် အဘိဓာန် မဟုတ်
+  });
+
+  it('server ၏ တားမြစ်စာရင်း (plotStylePatch.LABEL_WEIGHTS) နှင့် တူညီရမည် (drift ကာကွယ်)', () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const src = readFileSync(resolve(here, '../../../server/src/lib/plotStylePatch.js'), 'utf8');
+    const m = /export const LABEL_WEIGHTS = \[([^\]]+)\]/.exec(src);
+    expect(m, 'server တွင် LABEL_WEIGHTS ရှိရမည်').toBeTruthy();
+    const serverList = m[1].split(',').map((x) => Number(x.trim())).filter(Number.isFinite);
+    expect(serverList).toEqual(LABEL_WEIGHTS);
+    // မည်သည့် အဆင့်ကို ပို့လည်း accept/deny တူညီရမည် (တစ်ခုတည်း "ဟုတ်" ဖြစ်ရမည်)
+    for (const w of LABEL_WEIGHTS) {
+      expect(serverList.includes(w)).toBe(true);
+      expect(labelWeightOf(w)).toBe(w);
+    }
+  });
+
+  it('index.json ထဲက style.labelWeight ကို ယူသည်', () => {
+    const idx = parsePlotsIndex({
+      sets: [{ id: 'a', file: 'a.geojson', kind: 'plot', style: { labelFont: '13.0px Arial', labelWeight: 700 } }],
+    });
+    expect(idx.sets[0].style.labelWeight).toBe(700);
+    expect(idx.sets[0].style.labelPx).toBe(13);
+    const none = parsePlotsIndex({ sets: [{ id: 'a', file: 'a.geojson', kind: 'plot', style: {} }] });
+    expect(none.sets[0].style.labelWeight).toBe(null); // မသတ်မှတ် — CSS မူလ (600/800) အတိုင်း
+    const junk = parsePlotsIndex({ sets: [{ id: 'a', file: 'a.geojson', kind: 'plot', style: { labelWeight: 'bold' } }] });
+    expect(junk.sets[0].style.labelWeight).toBe(null);
   });
 });

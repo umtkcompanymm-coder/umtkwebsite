@@ -17,10 +17,15 @@ export const APPEARANCE_FIELDS = [
   'fill', 'fillStyle', 'fillOpacity',
   'stroke', 'weight',
   'labelColor', 'labelPx',
+  // 🖋 နံပါတ် **အထူ** (font-weight) — QGIS export ထဲ မပါသည့် app ချိန်ညှိချက် (2026-10-08)
+  'labelWeight',
   'haloColor', 'haloWidth',
   // 🎨 ရှာဖွေရေး ရလဒ်တွင် အကွက်ကို ဘောင်ခတ်ပြသည့် **ရွေးချယ်မှု အရောင်** (MapSearchBox)
   'selectColor',
 ];
+
+/** 🖋 နံပါတ် အထူ — လက်ခံသည့် အဆင့်များ (400 = ပုံမှန် · client ၏ LABEL_WEIGHTS နှင့် တူရမည်) */
+export const LABEL_WEIGHTS = [300, 400, 500, 600, 700, 800, 900];
 
 /** ကိန်း — အပိုင်းအခြား (min..max) အတွင်း မဟုတ်လျှင် undefined (ချုံ့မယူ — အမှား ပြန်ပေးရန်) */
 export const clampNum = (v, min, max) => {
@@ -93,6 +98,21 @@ export function applyAppearancePatch(style, body) {
     const font = String(next.labelFont || '');
     next.labelPx = v;
     next.labelFont = font.replace(/^[\d.]+px/, `${v}px`) || `${v}px 'Open Sans', sans-serif`;
+    touched = true;
+  }
+  // 🖋 နံပါတ် အထူ (font-weight) — Admin က နံပါတ် ကို ထူ/မထူ ချိန်သည် (QGIS export ထဲ မပါ)။
+  // `400` (ပုံမှန်) သည် မူလ တန်ဖိုး ဖြစ်သဖြင့် သိမ်း မထားဘဲ ဖျက် (index.json သန့်ရန် — client က
+  // မရှိလျှင် 400 ဟု ယူသည်) · `null/''` လည်း ဖျက် (ပုံမှန် ပြန်ရောက်)
+  if (b.labelWeight !== undefined) {
+    if (b.labelWeight === null || b.labelWeight === '') {
+      delete next.labelWeight;
+    } else {
+      const v = Number(b.labelWeight);
+      if (!LABEL_WEIGHTS.includes(v)) {
+        return { ok: false, error: 'labelWeight — 300/400/500/600/700/800/900 မှ ရွေးရမည်' };
+      }
+      if (v === 400) delete next.labelWeight; else next.labelWeight = v;
+    }
     touched = true;
   }
   // နံပါတ် အနားလိုက် (halo/buffer) — QGIS ၏ text buffer။ အရောင် `null/''` → ဖျက် (halo မပြ) ·

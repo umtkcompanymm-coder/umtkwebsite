@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { api, fmtDateTime } from '../api.js';
 import { useLang } from '../context/LangContext.jsx';
 import { useConfirm } from './ConfirmDialog.jsx';
-import { isPlotKey, normalizeLot, SELECT_COLOR_DEFAULT, selectColorOf, SIZE_KEYS, splitColor } from '../lib/plots.js';
+import { isPlotKey, labelWeightOf, normalizeLot, SELECT_COLOR_DEFAULT, selectColorOf, SIZE_KEYS, splitColor } from '../lib/plots.js';
 import { FILL_PATTERNS, isFillPattern, patternLabel, patternSwatchCss } from '../lib/plotPatterns.js';
 import {
   buildManifest, cancelImportSession, commitImportSession, fetchSession, forgetSession,
@@ -170,6 +170,8 @@ export function styleOfSet(s) {
     weight: s?.style?.weight != null ? Number(s.style.weight) : 1,
     labelColor: label.hex || '#323232',
     labelPx: s?.style?.labelPx != null ? Number(s.style.labelPx) : 13,
+    // 🖋 နံပါတ် အထူ (font-weight) — မရှိ = '' (CSS ၏ မူလ အတိုင်း — select ၏ value သည် string ဖြစ်ရမည်)
+    labelWeight: labelWeightOf(s?.style?.labelWeight) ?? '',
     haloColor: s?.style?.haloColor || '',
     haloWidth: s?.style?.haloWidth != null ? Number(s.style.haloWidth) : (s?.style?.haloColor ? 1 : 0),
     // 🎨 ရွေးချယ်မှု အရောင် — ရှာဖွေရေးတွင် အကွက်ကို ဘောင်ခတ်သည့် အရောင် (`<input type="color">`
@@ -179,7 +181,23 @@ export function styleOfSet(s) {
 }
 
 /** styleOfSet ၏ ထည့်စဉ်းစားရမည့် field များ (အုပ်စု ဖောင် အတွက်) */
-const BULK_VALUE_FIELDS = ['fill', 'fillOpacity', 'stroke', 'weight', 'labelColor', 'labelPx', 'haloWidth', 'selectColor'];
+const BULK_VALUE_FIELDS = ['fill', 'fillOpacity', 'stroke', 'weight', 'labelColor', 'labelPx', 'labelWeight', 'haloWidth', 'selectColor'];
+
+/**
+ * 🖋 နံပါတ် အထူ — font-weight အဆင့်များ (UI တွင် အမည်ဖြင့် ပြရန် · တန်ဖိုးသည်
+ * `lib/plots.js` ၏ LABEL_WEIGHTS / server ၏ plotStylePatch LABEL_WEIGHTS နှင့် တူရမည်)။
+ * နံပါတ်များသည် အင်္ဂလိပ် ဂဏန်း ဖြစ်သဖြင့် font-weight က အထူကို တကယ် ပြောင်းသည်
+ * (Open Sans ကဲ့သို့ font တွင် 300–800 အထိ ရှိသည်)။
+ * ⚠️ `''` = မသတ်မှတ် — CSS မူလ (`.plot-label` 600 · `.plot-label-area` 800) အတိုင်း ထားသည်။
+ */
+export const LABEL_WEIGHT_OPTIONS = [
+  { value: '', label: 'မူလ (အတိုင်း)' },
+  { value: 400, label: 'ပါးလွှာ' },
+  { value: 500, label: 'အလယ်အလတ်' },
+  { value: 600, label: 'ထူ' },
+  { value: 700, label: 'အလွန်ထူ' },
+  { value: 800, label: 'အထူဆုံး' },
+];
 
 /**
  * 🎨 scope (`plot` | `area` | `all`) အတွက် **လက်ရှိ** layer များ၏ တန်ဖိုးများကို
@@ -205,6 +223,7 @@ export function bulkFromScopeStyle(scope, list) {
     weight: first.weight,
     labelColor: first.labelColor,
     labelPx: first.labelPx,
+    labelWeight: first.labelWeight,
     haloColor: first.haloColor || '#ffffff',
     haloWidth: first.haloWidth,
     selectColor: first.selectColor,
@@ -229,6 +248,8 @@ export function buildBulkBody(b) {
   if (b.weightOn) body.weight = Number(b.weight);
   if (b.labelColorOn) body.labelColor = b.labelColor;
   if (b.labelPxOn) body.labelPx = Number(b.labelPx);
+  // 🖋 နံပါတ် အထူ — 'ထိ' ထားမှ ပို့ · '' (မူလ) လျှင် `null` = ဖျက် (CSS မူလ ပြန်ရောက်)
+  if (b.labelWeightOn) body.labelWeight = b.labelWeight === '' || b.labelWeight == null ? null : Number(b.labelWeight);
   // halo — အရောင် ဗလာ (သို့) အထူ 0 → server က ဖျက် (နားလိုက် မပြ = '0')
   if (b.haloOn) {
     body.haloColor = Number(b.haloWidth) > 0 ? (b.haloColor || '#ffffff') : '';
@@ -262,6 +283,7 @@ export default function QgisImportPanel({ onImported }) {
     weight: 1, weightOn: false,
     labelColor: '#323232', labelColorOn: false,
     labelPx: 14, labelPxOn: false,
+    labelWeight: '', labelWeightOn: false,
     haloColor: '#ffffff', haloWidth: 2, haloOn: false,
     // 🎨 ရွေးချယ်မှု အရောင် — ရှာဖွေရေး ရလဒ်ကို ဘောင်ခတ်သည့် အရောင် (ပုံသေ အနီ)
     selectColor: SELECT_COLOR_DEFAULT, selectColorOn: false,
@@ -751,6 +773,8 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
         weight: Number(edit.weight),
         labelColor: edit.labelColor,
         labelPx: Number(edit.labelPx),
+        // 🖋 နံပါတ် အထူ — '' (မူလ) လျှင် null ပို့ → server က ဖျက် (CSS မူလ အတိုင်း ပြန်ရောက်)
+        labelWeight: edit.labelWeight === '' || edit.labelWeight == null ? null : Number(edit.labelWeight),
         // halo — အရောင် ဗလာ (သို့) အထူ 0 → server က ဖျက်မည် (နားလိုက် မပြ)
         haloColor: edit.haloWidth > 0 ? (edit.haloColor || '#ffffff') : '',
         haloWidth: Number(edit.haloWidth) || 0,
@@ -935,6 +959,13 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
             <label className="text-sm">
               {t('နံပါတ် အရွယ် (px)')}
               <input type="number" className="input" min="8" max="64" value={edit.labelPx} onChange={(e) => setEdit({ ...edit, labelPx: e.target.value })} />
+            </label>
+            {/* 🖋 နံပါတ် အထူ — QGIS export ထဲ မပါသဖြင့် app မှ ချိန်သည် (2026-10-08 တောင်းဆိုချက်) */}
+            <label className="text-sm">
+              {t('နံပါတ် အထူ')}
+              <select className="input" value={edit.labelWeight} onChange={(e) => setEdit({ ...edit, labelWeight: e.target.value })}>
+                {LABEL_WEIGHT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{t(o.label)}</option>)}
+              </select>
             </label>
             <label className="text-sm">
               {t('နံပါတ် အနားလိုက် အရောင် (halo)')}
@@ -1330,6 +1361,13 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
 
             {bulkField('labelPx', t('နံပါတ် အရွယ် (px)'), (
               <input type="number" className="input" min="8" max="64" value={bulk.labelPx} onChange={(e) => setBulk({ ...bulk, labelPx: e.target.value })} />
+            ))}
+
+            {/* 🖋 နံပါတ် အထူ — အကွက်/ရပ်ကွက် layer အားလုံးကို တစ်ကြိမ်တည်း (checkbox မထားလျှင် မပြောင်း) */}
+            {bulkField('labelWeight', t('နံပါတ် အထူ'), (
+              <select className="input" value={bulk.labelWeight} onChange={(e) => setBulk({ ...bulk, labelWeight: e.target.value })}>
+                {LABEL_WEIGHT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{t(o.label)}</option>)}
+              </select>
             ))}
 
             {bulkField('halo', t('နံပါတ် အနားလိုက် (halo)'), (
