@@ -276,6 +276,23 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
     return maxLat - minLat <= 4 && maxLng - minLng <= 4;
   };
 
+  /** 🔍 ရှာဖွေမှု ရလဒ် pin (brand အရောင်) — နေရာ/လိပ်စာ ရလဒ်နှင့် 🗺 အကွက် ရလဒ် နှစ်မျိုးလုံး သုံးသည် */
+  const searchPinIcon = () => {
+    const color = getComputedStyle(document.documentElement).getPropertyValue('--brand').trim() || '#007a2d';
+    const svg = `<svg viewBox="0 0 24 34" width="24" height="34" xmlns="http://www.w3.org/2000/svg">
+      <path d="M12 0.8C7.6 0.8 4 4.3 4 8.7 4 15.4 12 33.6 12 33.6S20 15.4 20 8.7C20 4.3 16.4 0.8 12 0.8z" fill="${color}" stroke="#ffffff" stroke-width="1.8" />
+      <circle cx="12" cy="8.6" r="3.1" fill="#ffffff" opacity="0.95" />
+      <circle cx="12" cy="8.6" r="1.7" fill="${color}" />
+    </svg>`;
+    return L.divIcon({ className: 'map-search-pin', html: svg, iconSize: [30, 42], iconAnchor: [15, 41] });
+  };
+
+  /** 🧭 "လမ်းကြောင်းပြ" link (popup ထဲ) — destination = lat,lng
+   *  ⚠️ စာသား အတိုသာ (၂၀၂၆-၁၀-၀၈ တောင်းဆိုချက် — “စာအရမ်းရှည်တယ် · လမ်းကြောင်းပြ လောက်ဆိုရပြီ”) —
+   *  popup အနံ (230px) အတွင်း ခလုတ် ကျဉ်းကျဉ်း ဝင်ရန် */
+  const getDirectionLink = (lat, lng) =>
+    `<a class="mm-nav" href="https://www.google.com/maps/dir/?api=1&destination=${Number(lat)},${Number(lng)}" target="_blank" rel="noreferrer">🧭 ${t('လမ်းကြောင်းပြ')}</a>`;
+
   // ရလဒ် ရွေးလျှင် (OSM နေရာ/လိပ်စာ) — မြေပုံကို ထိုနေရာဆီ ရွှေ့ + brand အရောင် pin ချ။
   // ရလဒ်တွင် နယ်နိမိတ် polygon ပါလျှင် (ဥပမာ ရပ်ကွက်) — pin အစား Google Maps ကဲ့သို့
   // dashed နယ်နိမိတ် မျဉ်းကြောင်း ဆွဲပြီး ထိုနယ်မြေ တစ်ခုလုံး မြင်ရအောင် ချဲ့ပေးသည်။
@@ -331,6 +348,8 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
       // 🎨 ရွေးချယ်မှု အရောင် — QGIS တင်သွင်းသည့် panel မှ ချိန်ထားသည့် `selectColor` ·
       // မရှိလျှင် ပုံသေ အနီ (SELECT_COLOR_DEFAULT)
       const sel = selectColorOf(r);
+      // 🧭 Get Direction — ရှာတွေ့သည့် အကွက်၏ အလယ် (pin + popup ချမည့် နေရာ · ၂၀၂၆-၁၀-၀၈)
+      let focusCenter = null;
       if (map) {
         if (rings.length) {
           // 🔍 တူညီသည့် နံပါတ် အကွက် များစွာ (ဥပမာ NorthDagon မှာ "110" ၃ ကွက်) —
@@ -377,10 +396,30 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
             const b = group.getBounds();
             if (b.isValid()) map.flyToBounds(b, { padding: [70, 70], maxZoom: cap });
           }
+          // 🧭 pin အတွက် — fit လုပ်ခဲ့သည့် focus ring ၏ အလယ်
+          focusCenter = ringCenter(focusRings[0]);
         } else if (r.center) {
           // ring မပါသော ရလဒ် (အဆင့်နိမ့် ဒေတာ) — ဗဟိုသို့ သာ · လက်ရှိ zoom ပိုနက်နေလျှင် မချုံ့ပါ
           map.flyTo([r.center.lat, r.center.lng], Math.max(map.getZoom(), cap));
+          focusCenter = [r.center.lat, r.center.lng];
         }
+      }
+      // 🧭 Get Direction (၂၀၂၆-၁၀-၀၈ တောင်းဆိုချက် — “အကွက်ရှာရင်လဲ Get Direction ပေါ်စေချင်တယ်”) —
+      // ရှာတွေ့သည့် အကွက်၏ အလယ်တွင် pin ချ၍ popup ထဲ Google Maps လမ်းကြောင်းပြ link ကို
+      // ချက်ချင်း ဖွင့်ပြသည် (ဖျောက်ရန် — ရှာစာဝင်း clear / ရလဒ် အသစ် ရွေး)
+      if (map && focusCenter && Array.isArray(focusCenter)) {
+        try {
+          pinRef.current = L.marker([focusCenter[0], focusCenter[1]], {
+            icon: searchPinIcon(),
+            keyboard: false,
+            zIndexOffset: 900,
+          }).addTo(map);
+          pinRef.current.bindPopup(
+            `<div class="map-marker-popup"><div class="mm-body"><div class="mm-title">${r.value || t('အကွက်')}</div></div>${getDirectionLink(focusCenter[0], focusCenter[1])}</div>`,
+            { className: 'map-marker-popup-wrap' }
+          );
+          pinRef.current.openPopup();
+        } catch { /* မြေပုံ stub/ပုံစံ မမှန် — pin မချနိုင် (ရှာဖွေမှု မကျစေရ) */ }
       }
       setQ(r.value);
       setOpen(false);
@@ -425,14 +464,8 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
       if (onPick) {
         onPick({ lat, lng });
       } else if (map) {
-        const color = getComputedStyle(document.documentElement).getPropertyValue('--brand').trim() || '#007a2d';
-        const svg = `<svg viewBox="0 0 24 34" width="24" height="34" xmlns="http://www.w3.org/2000/svg">
-          <path d="M12 0.8C7.6 0.8 4 4.3 4 8.7 4 15.4 12 33.6 12 33.6S20 15.4 20 8.7C20 4.3 16.4 0.8 12 0.8z" fill="${color}" stroke="#ffffff" stroke-width="1.8" />
-          <circle cx="12" cy="8.6" r="3.1" fill="#ffffff" opacity="0.95" />
-          <circle cx="12" cy="8.6" r="1.7" fill="${color}" />
-        </svg>`;
         pinRef.current = L.marker([lat, lng], {
-          icon: L.divIcon({ className: 'map-search-pin', html: svg, iconSize: [30, 42], iconAnchor: [15, 41] }),
+          icon: searchPinIcon(),
           keyboard: false,
           zIndexOffset: 900,
         }).addTo(map);

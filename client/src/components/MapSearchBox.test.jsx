@@ -318,6 +318,31 @@ describe('🗺 MapSearchBox — အကွက် ရှာရင် အနီး�
     expect(group.getLayers()[0].options.color).toBe('#ea4335');
   });
 
+  // 🧭 ၂၀၂၆-၁၀-၀၈ တောင်းဆိုချက် — “အကွက်ရှာရင်လဲ Get Direction ပေါ်စေချင်တယ်”
+  //   · အကွက် ရလဒ် ရွေးလျှင် ထို အကွက်၏ အလယ်တွင် pin ချရမည်
+  //   · ထို pin ၏ popup တွင် Google Maps လမ်းကြောင်းပြ link ပါရမည် (destination = အကွက် အလယ်)
+  it('🧭 အကွက် ရလဒ် ရွေးလျှင် pin + Get Direction popup ချသည် (featureGroup/marker နှစ်မျိုးလုံး)', async () => {
+    const map = stubMap();
+    stubSearch([hit({ value: '35' })]);
+    await clickFirstResult(map);
+
+    // dashed ဘောင် (featureGroup) — ယခင် အတိုင်း ရှိနေဆဲ
+    const group = map.addLayer.mock.calls.map((c) => c[0]).find((l) => l && typeof l.getLayers === 'function');
+    expect(group).toBeTruthy();
+
+    // 🧭 pin — marker ကို ထပ်မံ ချထားသည်
+    // (⚠️ featureGroup ကလည်း getPopup ရှိသဖြင့် marker ကို getLatLng ဖြင့် ခွဲရသည်)
+    const marker = map.addLayer.mock.calls.map((c) => c[0]).find((l) => l && typeof l.getLatLng === 'function');
+    expect(marker).toBeTruthy();
+    const html = String(marker.getPopup() && marker.getPopup().getContent());
+    expect(html).toContain('35');
+    // destination = ringCenter (ring ၏ ပျမ်းမျှ အမှတ်) — lat ≈ 16.83777 · lng ≈ 96.25374
+    expect(html).toMatch(/maps\/dir\/\?api=1&destination=16\.8377\d*,96\.2537\d*/);
+    // 🧭 စာသား အတို (၂၀၂၆-၁၀-၀၈ — “စာအရမ်းရှည်တယ် · လမ်းကြောင်းပြ လောက်ဆိုရပြီ”)
+    expect(html).toContain('လမ်းကြောင်းပြ');
+    expect(html).not.toContain('Google Maps လမ်းကြောင်းပြ');
+  });
+
   // 🔍 တူညီသည့် နံပါတ် အကွက် များစွာ (ဥပမာ NorthDagon ရဲ့ "110" ၃ ကွက်) —
   // အားလုံး union fit လုပ်လျှင် zoom out အဝေးကြီး ဖြစ်သွားသည် (ပြဿနာ 2026-10-07) —
   // မြေပုံဗဟို **အနီးဆုံး ring** ကိုသာ fit ရမည် · ကျန် match များ dashed ဘောင်အဖြစ် ဆက်ပြရမည်

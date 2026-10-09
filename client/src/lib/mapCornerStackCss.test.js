@@ -93,6 +93,33 @@ describe('🗺 မြေပုံ ညာဘက်အောက်ထောင့�
     expect(hasDecl(shrinkable, /^overflow-y\s*:\s*auto/)).toBe(true);
   });
 
+  it('🧱 လမ်းကြောင်းပြ (.map-nav-btn) — အောက်ခြေမှ ခွာ · corner-stack နှင့် တန်း (26px)', () => {
+    // ၂၀၂၆-၁၀-၀၈ အသုံးပြုသူ တိုင်ချက် — “လမ်းကြောင်းပြ Button က အောက်ခြေ အရမ်းကပ်နေတယ်”
+    // (bottom: 12px — ညာဘက် corner-stack ၏ 26px ထက် ၁၄px နိမ့်၍ မြေပုံအောက်ခြေတွင် ကပ်နေ)
+    const block = blockOf('.map-nav-btn');
+    expect(block, '.map-nav-btn ရှိရမည်').toBeTruthy();
+    expect(hasDecl(block, /^position\s*:\s*absolute/)).toBe(true);
+    expect(hasDecl(block, /^bottom\s*:\s*26px/), 'corner-stack (26px) နှင့် တန်းရမည်').toBe(true);
+    expect(hasDecl(block, /^left\s*:\s*10px/)).toBe(true);
+  });
+
+  it('🧭 popup ထဲ Get Direction pill (.mm-nav) — အောက်ခြေနှင့် မကပ် · စာသား အတို (“လမ်းကြောင်းပြ” သာ)', () => {
+    // ၂၀၂၆-၁၀-၀၈ အသုံးပြုသူ တိုင်ချက် ၂ ချက်:
+    //  ① “Button က အောက်ခြေ အရမ်းကပ်နေတယ်” — `.mm-nav` ၏ မူလ margin သည် `10px 13px 0` ဖြစ်၍
+    //    `.mm-body` ၏ အောက်တွင် ရှိလျှင် popup အောက်ခြေ အနားသတ်နှင့် ကပ်နေခဲ့သည်
+    //  ② “စာအရမ်းရှည်တယ် · လမ်းကြောင်းပြ လောက်ဆိုရပြီ” — pill သည် popup အနံ (230px) အတွင်း ကျဉ်းကျဉ်း ဝင်ရ
+    const last = blockOf('.map-marker-popup .mm-nav:last-child');
+    expect(last, '.mm-nav:last-child rule ရှိရမည် (popup အောက်ခြေနှင့် မကပ်ရ)').toBeTruthy();
+    expect(hasDecl(last, /^margin-bottom\s*:\s*(1[0-9]|[2-9][0-9])px/), 'အောက်ခြေ margin ≥ 10px ရှိရမည်').toBe(true);
+    // စာသား အတို — ရှည်သည့် label ကို ဤ pill များတွင် ပြန်မသုံးရ (MapSearchBox · PlotsLayer · SiteMap)
+    for (const rel of ['components/MapSearchBox.jsx', 'components/PlotsLayer.jsx', 'components/SiteMap.jsx']) {
+      const src = readSrc(rel);
+      expect(src, `${rel} — mm-nav pill ရှိရမည်`).toContain('class="mm-nav"');
+      expect(src, `${rel} — ရှည်သည့် label မပြန်ရ`).not.toContain("t('Google Maps လမ်းကြောင်းပြ')");
+      expect(src, `${rel} — စာတိုဖြင့် ချိတ်ရမည်`).toContain("t('လမ်းကြောင်းပြ')");
+    }
+  });
+
   it('🧱 ခလုတ် ၂ ခု ကြားကွက် — အရေအတွက် pill မကျန်ရ · စာသားက ခလုတ် ထဲ · အောက်တွင် label မချိတ်ရ', () => {
     const src = readSrc('components/PlotsLayer.jsx');
     // (၁) ခလုတ်၏ အောက် သီးသန့် pill (ကြားကွက် ထဲ နံပါတ်) — လုံးဝ မရှိတော့

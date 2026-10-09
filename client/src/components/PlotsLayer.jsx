@@ -116,6 +116,7 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
   const labelRegRef = useRef(new Map());
   const boundRef = useRef(new Set()); // လက်ရှိ ချိတ်ထားပြီးသော fl (updateLabels မှ)
   const labelSeqRef = useRef(0); // updateLabels အစီအစဉ် — async build ပြီးလျှင် ဟောင်း မပြန်လုပ်ရ
+  const zoomSeqRef = useRef(0); // syncZoom အစီအစဉ် — zoom ဟောင်း၏ ရလဒ်က အသစ်ကို မလွှမ်းရ
   const updateLabelsRef = useRef(null); // moveend (pan) တွင် ခေါ်ရန် — syncZoom က label ပြန်ချိန်ရာ
   const aliveRef = useRef(true);
   const onRef = useRef(false); // effect များထဲ နောက်ကျနေသည့် state မဖတ်ရန် (auto-refresh အတွက်)
@@ -129,7 +130,30 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
   // ခလုတ်ကို အသုံးပြုသူ ကိုယ်တိုင် နှိပ်ခဲ့ပြီးလျှင် — အလိုအလျောက် ပြန်မဖွင့်/မပိတ်
   // (လူ၏ ဆုံးဖြတ်ချက်ကို လေးစားသည် — မဟုတ်လျှင် ပိတ်ထားလည် နောက် zoom တွင် ပြန်ပေါ်လာမည်)
   const manualRef = useRef(false);
-  const autoBusyRef = useRef(false); // အလိုအလျောက် ဖွင့်နေစဉ် — ထပ် ထပ်မခေါ်ရ (render တိုင်း effect လည်သည်)
+  const autoBusyRef = useRef(false); // အလိုအလျောက် ဖွင့်နေစဉ် — ထပ် ထပ် မခေါ်ရ (render တိုင်း effect လည်သည်)
+  // 🧭 **ခလုတ် နှိပ်၍ မြေပုံကို ချိန်/ရွှေ့ခဲ့သည့် အခြေအနေ** (၂၀၂၆-၁၀-၀၈ အသုံးပြုသူ တောင်းဆိုချက် —
+  // “အကွက် မဖော်ခင်အဲ့တာလေးတွေ (marker) ပေါ်တယ် · အကွက် ဖော်ရင် ကျ ဘာလို့ပျောက်သွားရတာလဲ?”)။
+  // အဖြေ — အကွက် (QGIS layer) သည် **zoom 16+ တွင်သာ** ပေါ်သဖြင့် ခလုတ်က z10 → z16/17 သို့ ချဲ့ပြီး
+  // အကွက်ရှိရာ ရွှေ့သည်။ ထို zoom တွင် မြင်ကွင်း အကျယ်သည် မီတာ ရာဂဏန်းသာ ဖြစ်သဖြင့် တစ်မြို့လုံး
+  // ဖြန့်ထားသည့် marker များသည် **မြင်ကွင်းအပြင်** ရောက်သွားသည် (ဖျက်ခြင်း မဟုတ်)။ ထို့ကြောင့်—
+  // ယခင် မြင်ကွင်းကို မှတ်ထား၍ ခလုတ်ဖြင့် ပြန်ပိတ်ချိန် (အသုံးပြုသူ ကိုယ်တိုင် မရွှေ့ထားသေးလျှင်)
+  // ထို မြင်ကွင်းသို့ **ပြန်ပို့ပေး**သည် — marker များ ချက်ချင်း ပြန်ပေါ်သည်။
+  const preJumpRef = useRef(null); // { zoom, lat, lng } — ချိန်ခြင်း မတိုင်မီ
+  const postJumpRef = useRef(null); // { lat, lng } — ချိန်ပြီးနောက် (ကိုယ်တိုင် ရွှေ့ထား/မထား စစ်ရန်)
+  // အနေအထား ဖတ် — မြေပုံ stub/မရလျှင် null (မှတ်ချက် မလုပ် · ပြန်ပို့ခြင်း မလုပ်)
+  const readView = (map) => {
+    try {
+      const c = map && typeof map.getCenter === 'function' ? map.getCenter() : null;
+      const z = map && typeof map.getZoom === 'function' ? Number(map.getZoom()) : NaN;
+      if (!c || !Number.isFinite(Number(c.lat)) || !Number.isFinite(Number(c.lng)) || !Number.isFinite(z)) return null;
+      return { zoom: z, lat: Number(c.lat), lng: Number(c.lng) };
+    } catch { return null; /* မြေပုံ မရ — မှတ်ချက် မလုပ် */ }
+  };
+  // နေရာ တူ/မတူ (≈110 m) — ရွှေ့ထားခြင်း မရှိ ဆိုသည်ကို ရည်ညွှန်း
+  const sameSpot = (a, b) => !!a && !!b && Math.abs(a.lat - b.lat) < 0.001 && Math.abs(a.lng - b.lng) < 0.001;
+  // zoom ပါ တူ/မတူ — ချိန်ခြင်းက မြေပုံကို လုံးဝ မထိခဲ့/မခဲ့ စစ်ရန် (zoom တစ်ခုတည်း ပြောင်းလည်
+  // မြင်ကွင်း ပြောင်းသည် — marker များ အတွင်းမှ ထွက်သွားနိုင်သဖြင့် "မထိ" ဟု မသတ်မှတ်ရ)
+  const sameView = (a, b) => !!a && !!b && Math.abs(a.zoom - b.zoom) < 0.01 && sameSpot(a, b);
   useEffect(() => { setsRef.current = sets; }, [sets]);
   useEffect(() => { onRef.current = on; }, [on]);
   useEffect(() => { autoRef.current = auto; }, [auto]);
@@ -256,6 +280,12 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
   const syncZoom = useCallback(async (map) => {
     const group = groupRef.current;
     if (!map || !group) return;
+    // 🔁 အစီအစဉ် (seq) — zoom မြန်မြန် ဆက်တိုက် ပြောင်းလျှင် (ဥပမာ ခလုတ် နှိပ်၍ fitBounds က z13 သို့
+    // ရောက်ပြီး ချက်ချင်း z16 သို့ ပြန်ချိန်သည့် အခါ) **အဟောင်း zoom ၏ ရလဒ်** သည် fetch/await
+    // ကြောင့် နောက်ကျမှ ပြီး၍ အသစ်၏ legend/group membership ကို လွှမ်းမိုးတတ်သည် —
+    // ခလုတ် ဖွင့်ထားသော်လည်း အကွက် မပေါ်ဘဲ legend က ရပ်ကွက် ဖြစ်နေခဲ့သည် (၂၀၂၆-၁၀-၀၈ တိုင်းတာ)။
+    // နောက်ဆုံး ခေါ်ဆိုမှုသာ ရေးရမည် — ဟောင်းများ ရလဒ် မတင်တော့။
+    const seq = ++zoomSeqRef.current;
     const z = map.getZoom();
     const show = visibleSets(setsRef.current, z);
 
@@ -264,7 +294,9 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
     const missing = show.filter((s) => !layersRef.current.has(s.id));
     for (const set of missing) {
       try { await addLayerOf(map, set); } catch { /* fetch မရ — နောက် zoomend တွင် ပြန်စစ် */ }
+      if (seq !== zoomSeqRef.current) return; // zoom အသစ် ဝင်လာ — ဤရလဒ် မလိုတော့
     }
+    if (seq !== zoomSeqRef.current) return;
 
     // zoom ပြောင်းလျှင် label အရွယ်ကို feature အလိုက် ပြန်ချိန် (QGIS ကိန်း ကျော် မကျော်စေရ)
     // + interior-point label များကို ထိုနေရာမှာ ပြန်ချ (Leaflet updatePosition က _latlng သုံးသည်)
@@ -287,6 +319,7 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
     }
     // 🏷 label များ — မြင်ကွင်းအတွင်း features အပေါ်သာ ချိတ်/ဖျုတ် (MAX_LABELS · ဖိုင် အစီအစဉ် မဟုတ်)
     await updateLabels(map);
+    if (seq !== zoomSeqRef.current) return; // အသစ် ဝင်လာပြီ — ဤ legend/info/hint မတင်ရ
     const ward = areaLabel(setsRef.current);
     setLegend(show.map((s) => ({
       id: s.id,
@@ -568,7 +601,25 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
           if (isPlot && interactiveRef.current !== false) {
             const parts = [`${t('အကွက်အမှတ်')} ${normalizeLot(raw)}`];
             if (ward) parts.push(ward);
-            fl.bindPopup(parts.join(' · '));
+            // 🧭 Get Direction (၂၀၂၆-၁၀-၀၈ တောင်းဆိုချက် — “အကွက်ရှာရင်လဲ Get Direction ပေါ်စေချင်တယ်”) —
+            // property marker popup များနှင့် တူညီစွာ အကွက် popup ထဲတွင်ပါ Google Maps လမ်းကြောင်းပြ ချိတ်သည်။
+            // destination — အကွက်၏ label anchor (မရလျှင် bounds အလယ်) · နှစ်ခုလုံး မရလျှင် link မချ
+            let dest = null;
+            try { dest = labelPointOf(feature?.geometry); } catch { /* ပုံစံမမှန် — bounds အလယ် သုံး */ }
+            if (!dest) {
+              try {
+                const b = fl.getBounds && fl.getBounds();
+                if (b && typeof b.isValid === 'function' && b.isValid()) { const c = b.getCenter(); dest = [c.lat, c.lng]; }
+              } catch { /* မရ — link မချ */ }
+            }
+            // ⚠️ စာသား အတို (၂၀၂၆-၁၀-၀၈ တောင်းဆိုချက် — “စာအရမ်းရှည်တယ် · လမ်းကြောင်းပြ လောက်ဆိုရပြီ”)
+            const nav = dest
+              ? `<a class="mm-nav" href="https://www.google.com/maps/dir/?api=1&destination=${Number(dest[0])},${Number(dest[1])}" target="_blank" rel="noreferrer">🧭 ${t('လမ်းကြောင်းပြ')}</a>`
+              : '';
+            fl.bindPopup(
+              `<div class="map-marker-popup"><div class="mm-body"><div class="mm-title">${parts.join(' · ')}</div></div>${nav}</div>`,
+              { className: 'map-marker-popup-wrap' }
+            );
           }
         },
       });
@@ -614,6 +665,9 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
     labelRegRef.current = new Map(); // 🏷 label registry ရှင်း — အသစ် ဆွဲတိုင်း ပြန်မှတ်သည်
     boundRef.current = new Set();
     labelSeqRef.current += 1; // လည်ပတ်နေသည့် updateLabels ရပ်
+    zoomSeqRef.current += 1; // လည်ပတ်နေသည့် syncZoom ရပ်
+    preJumpRef.current = null; // မြင်ကွင်း မှတ်ချက် ရှင်း (toggle က ရှေးဦး ဖတ်ပြီးသား)
+    postJumpRef.current = null;
     setLegend([]);
     setInfo('');
     setZoomHint(null);
@@ -637,6 +691,9 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
       // မြင်ရမည့် layer များကိုသာ ဆွဲသည် (မမြင်ရသည့် layer အားလုံး ကြိုဆွဲရခြင်း မရှိ — မြန်သည်)
       // animate:false — zoom animation စောင့်ချိန် မယူရ (ချက်ချက် ရောက်၍ layer ဆွဲနိုင်)
       if (jump) {
+        // ချိန်/ရွှေ့ခြင်း မတိုင်မီ အနေအထား — ပြန်ပိတ်ချိန် ပြန်ရောက်ရန်
+        preJumpRef.current = readView(map);
+        postJumpRef.current = null;
         const need = zoomHintFor(setsRef.current, map.getZoom());
         if (need != null) map.setZoom(need, { animate: false });
       }
@@ -652,6 +709,23 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
         if (!boundsIntersect(view, box)) {
           map.fitBounds([[box[0], box[1]], [box[2], box[3]]], { padding: [24, 24], animate: false });
         }
+      }
+      if (jump) {
+        const after = readView(map);
+        // ချိန်ခြင်းက မြေပုံကို လုံးဝ မထိခဲ့လျှင် (zoom ရောက်ပြီးသား · ဒေတာ နေရာလည်း မြင်ကွင်းထဲ)
+        // မှတ်ချက် မလိုတော့ — ပြန်ပို့စရာ မရှိ
+        if (!after || sameView(preJumpRef.current, after)) {
+          preJumpRef.current = null;
+          postJumpRef.current = null;
+        } else {
+          postJumpRef.current = after;
+        }
+        // 🎯 fitBounds ကို အကွက် မမြင်ရသည့် zoom အထိ ပြန်ချခဲ့လျှင် (ဥပမာ ဒေတာ bbox ကြီး) —
+        // ခလုတ် နှိပ်ပြီး အကွက် မပေါ်ဘဲ အရပ်တစ်ခုကို ရောက်နေခြင်း မဖြစ်စေရ (ပြဿနာ ၂၀၂၆-၁၀-၀၈)
+        const again = zoomHintFor(setsRef.current, map.getZoom());
+        if (again != null) map.setZoom(again, { animate: false });
+        const fixed = readView(map);
+        if (postJumpRef.current && fixed) postJumpRef.current = fixed;
       }
       syncZoom(map);
     } catch {
@@ -672,9 +746,19 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
     manualRef.current = true;
 
     if (on) {
+      // 🧭 ခလုတ်ကြောင့် ချဲ့/ရွှေ့ခဲ့သည့် မြင်ကွင်းသို့ ပြန်ပို့ရန် အရင် ဖတ်ထား (removeLayers က ရှင်းမည်)
+      const back = preJumpRef.current;
+      const post = postJumpRef.current;
       removeLayers();
       setOn(false);
       setErr('');
+      // အသုံးပြုသူ ကိုယ်တိုင် ရွှေ့/ချဲ့ မထားသေးလျှင် (ချိန်ပြီးနောက် အနေအထားအတိုင်း ရှိလျှင်) —
+      // ယခင် မြင်ကွင်းသို့ ပြန်ပို့သည် ⇒ marker များ ချက်ချင်း ပြန်ပေါ်သည်
+      try {
+        if (map && back && post && sameSpot(readView(map), post) && typeof map.setView === 'function') {
+          map.setView([back.lat, back.lng], back.zoom, { animate: false });
+        }
+      } catch { /* မြေပုံ stub/မရ — မြင်ကွင်း ပြန်ပို့ခြင်း မလုပ် */ }
       return;
     }
 

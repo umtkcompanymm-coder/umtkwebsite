@@ -321,6 +321,98 @@ describe('PlotsLayer', () => {
     expect(container.querySelector('.map-plots-legend')).toBeTruthy();
   });
 
+  // 🧭 ခလုတ်ကြောင့် ချဲ့/ရွှေ့ခဲ့သည့် မြင်ကွင်းသို့ ပြန်ပို့ခြင်း — ၂၀၂၆-၁၀-၀၈ အသုံးပြုသူ တောင်းဆိုချက်:
+  // “အကွက် မဖော်ခင်အဲ့တာလေးတွေ (marker) ပေါ်တယ် · အကွက် ဖော်ရင် ကျ ဘာလို့ပျောက်သွားရတာလဲ?”
+  // အကွက် layer သည် zoom 16+ ဝန်းကျင်တွင်သာ ပေါ်သဖြင့် ခလုတ်က ချဲ့/ရွှေ့သည် — ထို zoom တွင်
+  // မြင်ကွင်း အကျယ်သည် မီတာ ရာဂဏန်းသာ ဖြစ်သဖြင့် မြို့လုံး ဖြန့်ထားသည့် marker များ မြင်ကွင်းအပြင်သို့
+  // ရောက်သည် (ဖျက်ခြင်း မဟုတ်)။ ပြန်ပိတ်ချိန် ယခင် မြင်ကွင်းသို့ ပြန်ပို့သည် ⇒ marker များ ချက်ချင်း ပြန်ပေါ်သည်။
+  it('🧭 ခလုတ်ကြောင့် ချဲ့ခဲ့ (z10 → z17) လျှင် ပြန်ပိတ်ချိန် ယခင် မြင်ကွင်းသို့ ပြန်ပို့သည် (marker ပြန်ပေါ်ရန်)', async () => {
+    let zoom = 10;
+    let center = { lat: 16.84, lng: 96.17 };
+    const setView = vi.fn((ll, z) => { center = { lat: ll[0], lng: ll[1] }; zoom = z; });
+    const map = { ...fakeMap, getZoom: () => zoom, setZoom: (z) => { zoom = z; }, getCenter: () => ({ ...center }), setView };
+    vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? qgisIndex : oneFeature({ Plot_No: 773 }))));
+    const user = userEvent.setup();
+    renderLayer(map);
+    const btn = await screen.findByRole('button', { name: 'အကွက်' });
+    await user.click(btn);
+    await waitFor(() => expect(zoom).toBe(17)); // အကွက် မြင်ရမည့် zoom သို့ ချိန်
+    expect(setView).not.toHaveBeenCalled(); // ဖွင့်ချိန် — ပြန်ပို့ခြင်း မရှိ
+    await user.click(btn); // ပြန်ပိတ်
+    await waitFor(() => expect(setView).toHaveBeenCalledWith([16.84, 96.17], 10, { animate: false }));
+    expect(zoom).toBe(10);
+  });
+
+  it('🧭 အသုံးပြုသူ ကိုယ်တိုင် ရွှေ့ထားလျှင် ပြန်ပိတ်ချိန် မြင်ကွင်းကို ပြန်မပို့ (ရွှေ့ထားသည့်အတိုင်း ဆက်)', async () => {
+    let zoom = 10;
+    let center = { lat: 16.84, lng: 96.17 };
+    const setView = vi.fn((ll, z) => { center = { lat: ll[0], lng: ll[1] }; zoom = z; });
+    const map = { ...fakeMap, getZoom: () => zoom, setZoom: (z) => { zoom = z; }, getCenter: () => ({ ...center }), setView };
+    vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? qgisIndex : oneFeature({ Plot_No: 773 }))));
+    const user = userEvent.setup();
+    renderLayer(map);
+    const btn = await screen.findByRole('button', { name: 'အကွက်' });
+    await user.click(btn);
+    await waitFor(() => expect(zoom).toBe(17));
+    center = { lat: 16.90, lng: 96.30 }; // အသုံးပြုသူ မြေပုံကို ဆွဲရွှေ့လိုက်
+    await user.click(btn);
+    await waitFor(() => expect(btn.getAttribute('aria-pressed')).toBe('false'));
+    expect(setView).not.toHaveBeenCalled();
+  });
+
+  it('🔁 zoom မြန်မြန် ဆက်တိုက် ပြောင်းလျှင် ဟောင်း zoom ၏ syncZoom က legend ကို မလွှမ်းရ (race guard)', async () => {
+    // တိုင်းတာ တွေ့ချက် (၂၀၂၆-၁၀-၀၈) — ခလုတ် နှိပ်ချိန် fitBounds က z13 သို့ ရောက်၍ ချက်ချင်း z16 သို့
+    // ပြန်ချိန်သည်။ z13 ၏ syncZoom (အကွက် မမြင်ရ · ရပ်ကွက် သာ) က geojson fetch ကြောင့် နောက်ကျမှ
+    // ပြီးသဖြင့် **အသစ် (z16) ၏ legend/group** ကို လွှမ်းမိုးခဲ့သည် — "အကွက် ဖွင့်ထားပေမယ့် အကွက်
+    // မပေါ်" ဖြစ်သည်။ ဤ guard က နောက်ဆုံး ခေါ်ဆိုမှုသာ ရေးစေသည်။
+    let areaResolve;
+    const areaGate = new Promise((res) => { areaResolve = res; });
+    let zoom = 17;
+    const map = { ...fakeMap, getZoom: () => zoom, setZoom: (z) => { zoom = z; } };
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('index.json')) return qgisIndex;
+      if (u.includes('area')) { await areaGate; return oneFeature({ Ward: '59 Ward' }); }
+      return oneFeature({ Plot_No: 773 });
+    }));
+    const user = userEvent.setup();
+    const { container } = renderLayer(map);
+    await user.click(await screen.findByRole('button', { name: 'အကွက်' }));
+    await waitFor(() => expect(container.querySelector('.map-plots-legend')?.textContent).toContain('ဒဂုံဆိပ်ကမ်း'));
+    // z13 — ရပ်ကွက် layer ဆွဲရန် (fetch ကို ဆိုင်းထားသည်)
+    await act(async () => { zoom = 13; if (handlers.zoomend) handlers.zoomend(); });
+    // z17 ပြန်ချိန် (z13 ၏ fetch ဆိုင်းနေဆဲ) — အသစ်က ရလဒ် တင်သည်
+    await act(async () => { zoom = 17; if (handlers.zoomend) handlers.zoomend(); });
+    // ဟောင်း (z13) ရလဒ် နောက်ကျမှ ပြန်လာ — legend ကို မလွှမ်းရ
+    await act(async () => { areaResolve(); await areaGate; });
+    await waitFor(() => expect(container.querySelector('.map-plots-legend')?.textContent).toContain('ဒဂုံဆိပ်ကမ်း'));
+    expect(container.querySelector('.map-plots-legend')?.textContent || '').not.toContain('59 Ward');
+  });
+
+  it('🎯 ဒေတာ bbox ကြီးသဖြင့် fitBounds က zoom ကို ပြန်ချခဲ့လျှင် အကွက် မြင်ရမည့် zoom သို့ ပြန်ချိန်', async () => {
+    // fitBounds သည် အကွက် မမြင်ရသည့် zoom (ဥပမာ 14) သို့ ရောက်ခဲ့လျှင် — "ဖွင့်ပေမယ့် အကွက် မပေါ်"
+    // ဖြစ်ခဲ့သည် (ဒေတာ bbox နှင့် ရပ်ကွက် bbox ပေါင်းစပ်မှု ကြီးလွန်းခြင်း) — ဤနေရာတွင် ပြန်ချိန်သည်
+    let zoom = 10;
+    const center = { lat: 16.84, lng: 96.17 };
+    const map = {
+      ...fakeMap,
+      getZoom: () => zoom,
+      setZoom: (z) => { zoom = z; },
+      getCenter: () => ({ ...center }),
+      setView: vi.fn(),
+      // မြင်ကွင်းသည် ဒေတာ နေရာနှင့် မထိ (အဝေး) → fitBounds လုပ်ပြီး zoom 14 သို့ ရောက်ဟန်
+      getBounds: () => ({ getSouth: () => 16.0, getWest: () => 96.0, getNorth: () => 16.1, getEast: () => 96.1 }),
+      fitBounds: vi.fn(() => { zoom = 14; }),
+    };
+    vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? qgisIndex : oneFeature({ Plot_No: 773 }))));
+    const user = userEvent.setup();
+    renderLayer(map);
+    await user.click(await screen.findByRole('button', { name: 'အကွက်' }));
+    expect(map.fitBounds).toHaveBeenCalled();
+    // z14 တွင် အကွက် မမြင်ရ — ချိန်ရမည့် zoom (17) သို့ ပြန်ချိန်
+    await waitFor(() => expect(zoom).toBe(17));
+  });
+
   it('🔍 zoom အနိမ့်တွင် အကွက် မမြင်ရလျှင် ဂဏန်း မပါသော "ချဲ့ကြည့်ရန်" သတိပေးသည်', async () => {
     // setZoom က zoom ကို မပြောင်းဟန် (ဥပမာ — အသုံးပြုသူက ဖွင့်ပြီးနောက် ချုံ့ထားသည်)
     const map = { ...fakeMap, setZoom: vi.fn() };
@@ -367,6 +459,41 @@ describe('PlotsLayer', () => {
     parcel.opts.onEachFeature({ properties: { Plot_No: 773 } }, child);
     expect(popups).toHaveLength(1);
     expect(popups[0]).toContain('773');
+  });
+
+  // 🧭 ၂၀၂၆-၁၀-၀၈ တောင်းဆိုချက် — “အကွက်ရှာရင်လဲ Get Direction ပေါ်စေချင်တယ်”
+  // property marker popups များတွင် ပါပြီးသား Google Maps လမ်းကြောင်းပြ link ကို
+  // အကွက် (plot) popup ထဲတွင်ပါ ချိတ်ရမည် — destination = အကွက်၏ အတွင်းအမှတ် (label anchor)
+  it('🧭 အကွက် popup — Get Direction (Google Maps လမ်းကြောင်းပြ) link ပါသည်', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? qgisIndex : oneFeature({ Plot_No: 773 }))));
+    const user = userEvent.setup();
+    const map = { ...fakeMap, getZoom: () => 17 };
+    renderLayer(map);
+    await user.click(await screen.findByRole('button', { name: 'အကွက်' }));
+    await waitFor(() => expect(geoCalls.some((c) => c.opts.className === 'plot-parcel')).toBe(true));
+    const parcel = geoCalls.find((c) => c.opts.className === 'plot-parcel');
+    const popups = [];
+    const opts = [];
+    const child = { bindPopup: (h, o) => { popups.push(h); opts.push(o); return child; } };
+    // geometry ပါသော feature — labelPointOf မှ အကွက်အတွင်းအမှတ် (destination) ရသည်
+    parcel.opts.onEachFeature(
+      {
+        properties: { Plot_No: 773 },
+        geometry: { type: 'Polygon', coordinates: [[[96.25, 16.835], [96.2505, 16.835], [96.2505, 16.8353], [96.25, 16.8353], [96.25, 16.835]]] },
+      },
+      child
+    );
+    expect(popups).toHaveLength(1);
+    expect(popups[0]).toContain('773');
+    // Google Maps လမ်းကြောင်းပြ link — destination ကို lat,lng အဖြစ် ပါရမည်
+    expect(popups[0]).toContain('https://www.google.com/maps/dir/?api=1&destination=');
+    expect(popups[0]).toMatch(/destination=16\.\d+,\s*96\.\d+/);
+    // 🧭 စာသား အတို (၂၀၂၆-၁၀-၀၈ — “စာအရမ်းရှည်တယ် · လမ်းကြောင်းပြ လောက်ဆိုရပြီ”)
+    expect(popups[0]).toContain('လမ်းကြောင်းပြ');
+    expect(popups[0]).not.toContain('Google Maps လမ်းကြောင်းပြ');
+    // property marker popup များနှင့် တူညီသည့် ပုံစံ (mm-nav class + popup wrapper)
+    expect(popups[0]).toContain('class="mm-nav"');
+    expect(opts[0] && opts[0].className).toBe('map-marker-popup-wrap');
   });
 
   it('🚫 base tile ကို လုံးဝ မထိ — အကွက် ဖွင့်/ပိတ်လျှင်လည်း OSM အတိုင်း ဆက်ရှိ (CARTO watermark fix)', async () => {

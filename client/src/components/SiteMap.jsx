@@ -138,7 +138,8 @@ export default function SiteMap({ items, height = 420 }) {
             <div class="mm-sub">${[nameLabel(locNames, p.region), nameLabel(locNames, p.township)].filter(Boolean).join(t('၊ ')) || ''}</div>
             <div class="mm-price">${priceText(p)}</div>
           </div>
-          ${p.latitude && p.longitude ? `<a class="mm-nav" href="https://www.google.com/maps/dir/?api=1&destination=${Number(p.latitude)},${Number(p.longitude)}" target="_blank" rel="noreferrer">🧭 ${t('Google Maps လမ်းကြောင်းပြ')}</a>` : ''}
+          {/* 🧭 လမ်းကြောင်းပြ — စာသား အတို (၂၀၂၆-၁၀-၀၈ တောင်းဆိုချက် — “စာအရမ်းရှည်တယ် · လမ်းကြောင်းပြ လောက်ဆိုရပြီ”) */}
+          ${p.latitude && p.longitude ? `<a class="mm-nav" href="https://www.google.com/maps/dir/?api=1&destination=${Number(p.latitude)},${Number(p.longitude)}" target="_blank" rel="noreferrer">🧭 ${t('လမ်းကြောင်းပြ')}</a>` : ''}
           <a href="/properties/${p.id}" class="mm-link">${t('အသေးစိတ်ကြည့်ရန် →')}</a>
         </div>`,
         { className: 'map-marker-popup-wrap' }

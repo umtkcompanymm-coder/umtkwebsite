@@ -853,7 +853,8 @@
   pointer-events: none;
 }
 .site-detail-hero .hero-zoom {
-  position: absolute; right: 16px; bottom: 16px; z-index: 2;
+  /* 🧱 ၂၀၂၆-၁၀-၀၈ — အသုံးပြုသူ တိုင်ချက်: hero အောက်ခြေမှ ခလုတ် အရမ်းကပ်နေ — 24px ခွာထား */
+  position: absolute; right: 16px; bottom: 24px; z-index: 2;
   display: inline-flex; align-items: center; gap: 7px;
   background: rgba(255, 255, 255, 0.92); color: #0f172a;
   padding: 10px 18px; border-radius: 999px;

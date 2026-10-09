@@ -76,3 +76,19 @@ describe('photo watermark logo (.wm-logo) never gets cropped', () => {
     expect(declOf(tr[0], 'top')).toBeTruthy();
   });
 });
+
+describe('hero 🔍 ချဲ့ကြည့်ရန် pill — hero အောက်ခြေမှ ခွာထားရမည်', () => {
+  // 🧱 ၂၀၂၆-၁၀-၀၈ အသုံးပြုသူ တိုင်ချက် — hero အောက်ခြေဘက်ရှိ ခလုတ် အရမ်းကပ်နေသည်
+  // (ယခင် bottom: 16px — pill အမြင့် 41px နှင့် နှိုင်းယှဉ်၍ အောက်ခြေတွင် ကပ်နေသည်)
+  const zoom = blocks('.site-detail-hero .hero-zoom');
+
+  test('.site-detail-hero .hero-zoom rule ရှိသည်', () => {
+    expect(zoom.length).toBeGreaterThanOrEqual(1);
+  });
+
+  test('bottom = 24px — 16px ပြန်ဆင်းလျှင် တိုင်ချက်အတိုင်း အောက်ခြေ ကပ်ပြန်သည်', () => {
+    expect(declOf(zoom[0], 'bottom')).toBe('24px');
+    expect(declOf(zoom[0], 'position')).toBe('absolute');
+    expect(declOf(zoom[0], 'right')).toBeTruthy();
+  });
+});

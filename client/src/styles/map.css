@@ -697,7 +697,9 @@
 .map-nav-btn {
   position: absolute;
   left: 10px;
-  bottom: 12px;
+  /* 🧱 ၂၀၂၆-၁၀-၀၈ — အသုံးပြုသူ တိုင်ချက်: “လမ်းကြောင်းပြ Button က အောက်ခြေ အရမ်းကပ်နေတယ်”။
+     ညာဘက် `.map-corner-stack` (bottom 26px) နှင့် တန်းပြီး အောက်ခြေမှ ခွာထားရန် */
+  bottom: 26px;
   z-index: 1000;
   display: inline-flex;
   align-items: center;
@@ -1046,6 +1048,12 @@
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.22);
   transition: filter 0.16s ease, transform 0.16s ease;
 }
+/* 🧭 လမ်းကြောင်းပြ ခလုတ်သည် popup ၏ **နောက်ဆုံး အစိတ်အပိုင်း** ဖြစ်လျှင် (property popup ကဲ့သို့
+   အောက်တွင် `.mm-link` မရှိသည့် အခါ) — popup အောက်ခြေ အနားသတ်နှင့် **မကပ်**စေရ။
+   (၂၀၂၆-၁၀-၀၈ တိုင်ချက်: “Button က အောက်ခြေ အရမ်းကပ်နေတယ်”) · `.mm-body` ၏ အောက်ခြေ
+   padding (12px) နှင့် တူညီအောင် ထားသည် — `.mm-nav` မူလ margin 10px 13px 0 ဖြစ်၍
+   အောက်ခြေ margin 0 ဖြစ်နေခဲ့သည်။ */
+.map-marker-popup .mm-nav:last-child { margin-bottom: 12px; }
 .map-marker-popup .mm-nav:hover {
   filter: brightness(1.1);
   transform: translateY(-1px);

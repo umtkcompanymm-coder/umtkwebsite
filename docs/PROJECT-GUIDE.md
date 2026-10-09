@@ -578,10 +578,10 @@ git push origin master
 
 | Layer | Command | အတိုးအရှယ် | အကာအကွယ် |
 |---|---|---|---|
-| Server (အားလုံး) | `cd server && npm test` | **442 tests / 86 suite** (postgres လိုသည်) | DB · API · guard အားလုံး |
-| Client unit/UI | `cd client && npm test` | **349 tests / 51 ဖိုင်** | component + CSS placement + parity + guard (`constantsSync` — client↔server ကိန်း · `deployFreshness` — build output ထဲ fix ရောက်မှု · `swAssets` — SW bucket) |
+| Server (အားလုံး) | `cd server && npm test` | **846 tests / 161 suite** (postgres လိုသည် — ၂၀၂၆-၁၀-၀၈ တိုင်း) | DB · API · guard အားလုံး |
+| Client unit/UI | `cd client && npm test` | **903 tests / 94 ဖိုင်** (၂၀၂၆-၁၀-၀၈ တိုင်း) | component + CSS placement + parity + guard (`constantsSync` — client↔server ကိန်း · `deployFreshness` — build output ထဲ fix ရောက်မှု · `swAssets` — SW bucket) |
 | Server API/security | `cd server && npm test` | **384 tests / ၇၀ suite** | Auth · Permission · CRUD · Upload magic-byte · CSRF · Excel · Backup · Views · Knowledge · env-override · broadcast |
-| Server guards (အမြန်) | `cd server && npm run test:guards` | 137 tests | `wiring-sync` (dead module/mount) · `api-sync` (404 drift) · `logo-resolve` · `import-money` · `property-price-repair` · `static-cache-policy` (immutable/no-cache/SW) · `area` (ဧရိယာ formula) · `qgis-plots` (QGIS → polygon) · `qgis-export` (qgis2web parser — OL + Leaflet) · `csp-geocoder` (CSP ↔ ရှာဖွေရေး host) |
+| Server guards (အမြန်) | `cd server && npm run test:guards` | 367 tests · ~၂.၆ မိနစ် (⚠️ run နှစ်ခု **တစ်ပြိုင်နက်** မ run ပါနှင့် — DB ဖိုင်များ `realestate_test` ကို drop/create လုပ်သဖြင့် တိုက်မိ၍ hang ဖြစ်တတ်သည်) | `wiring-sync` (dead module/mount) · `api-sync` (404 drift) · `logo-resolve` · `import-money` · `property-price-repair` · `static-cache-policy` (immutable/no-cache/SW) · `area` (ဧရိယာ formula) · `qgis-plots` (QGIS → polygon) · `qgis-export` (qgis2web parser — OL + Leaflet) · `csp-geocoder` (CSP ↔ ရှာဖွေရေး **fetch** host — `<a href>` navigation မပါ; `connect-src` က navigation ကို မထိန်းချုပ်) |
 | Help coverage | `cd client && npx vitest run src/lib/helpCoverage.test.js` | 7 tests | admin လမ်းကြောင်း တိုင်း Help အပိုင်း ရှိရမည် · client `HELP_SECTIONS` ↔ server `CHAPTERS` key တူရမည် |
 | Browser a11y | `cd server && npm run test:a11y` | Playwright | public page accessibility |
 | Lighthouse | `npm run lh:mobile` / `lh:desktop` / `lh:ci` | — | perf/SEO — `lh:ci` သည် **public + admin (`/app/**`) · desktop + mobile** ကို စစ်သည် |
