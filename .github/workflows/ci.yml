@@ -70,6 +70,40 @@ jobs:
         working-directory: client
         run: npm run build
 
+  # Change-record + duplicate drift — dependencies မလိုသော အလျင်မြန်ဆုံး job (node builtin သာ သုံးသည်)။
+  #   • dup-status.mjs        → `client/src/lib/dupRegistry.js` ထဲက မိတ္တူ (mirror) များ ကွဲနေလျှင် ကျသည်
+  #     (တစ်ဖက်တည်း ပြင်မိခြင်းကို ဖမ်းသည် — စာတမ်း: AGENTS.md §1②)
+  #   • check-code-changelog  → `client/src` · `server/src` · `shared/` ပြင်ပြီး `docs/CODE-CHANGELOG.md`
+  #     မပြင်လျှင် ကျသည်; migration အသစ် ပါလျှင် အမည်ကို §4 တွင် ရေးရမည် (ဒေတာ မှတ်တမ်း မကျန်ရ)
+  #     bypass: commit message ထဲ `[skip-changelog]` (စာတမ်း/typo အလုပ်အတွက်သာ)
+  #   Local: node scripts/check-code-changelog.mjs --worktree · cd client && npm run dup:audit
+  change-record-guard:
+    # Scheduled runs only refresh the dependency audit — ဒီ job က commit range တစ်ခုကို စစ်သည်၊
+    # အခြား job များကဲ့သို့ ကုဒ် မပြောင်းသော အပတ်စဉ် run တွင် ကျမည့်အကြောင်း မရှိပါ
+    if: github.event_name != 'schedule'
+    name: Change record + duplicate drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout (full history — base commit ရှာနိုင်ရန်)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          # repo ရှိ အခြား job များနှင့် တူညီအောင် (dependencies မလိုပါ)
+          node-version: 24
+
+      - name: Duplicate (mirror) drift guard
+        run: node client/scripts/dup-status.mjs
+
+      - name: Change record covers this push
+        run: >-
+          node scripts/check-code-changelog.mjs
+          --base=${{ github.event.pull_request.base.sha || github.event.before || 'HEAD~1' }}
+
   # Server ရဲ့ static guard tests — DB မလိုဘဲ run နိုင်သည် (Node built-in test runner)၊
   # ဒါပေမယ့် `logoForPdf()` က sharp/pdf-lib ကို ဆွဲသဖြင့် server deps ကို install လုပ်ရသည်။
   # ဖမ်းသည့် အမှားများ — folder/branch နှစ်ခု ကွဲပြီး နောက်မှ merge လုပ်မိချိန် ဖြစ်တတ်သည့်

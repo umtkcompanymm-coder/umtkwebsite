@@ -3,6 +3,9 @@
 // (Website ရော Admin ရော သုံးနိုင်ရန် သီးသန့် component)
 import { useLang } from '../context/LangContext.jsx';
 import { T } from '../lib/i18nRuntime.js';
+// ⬛ icon-size system — ဆိုရှယ် PNG များကို token အရွယ်အထိသာ ကန့်သတ်သည်
+// (`.chat-btn-img` CSS rule နှင့် တွဲဖက် — `--ic-chat` / `--ic-chat-compact`)
+import IconImg from './IconImg.jsx';
 
 // ဖုန်းနံပါတ် → နိုင်ငံတကာ ပုံစံ (မြန်မာ: 09xxxxxxxxx → 959xxxxxxxxx)
 export function intlPhone(raw) {
@@ -49,7 +52,9 @@ export default function ChatButtons({ s = {}, p = {}, compact = false }) {
           rel="noreferrer"
           title={b.label}
         >
-          {b.key === 'call' ? <span className="chat-btn-emoji">📞</span> : <img className="chat-btn-img" src={`/icons/${b.key}.png`} alt={b.label} />}
+          {b.key === 'call'
+            ? <span className="chat-btn-emoji">📞</span>
+            : <IconImg className="chat-btn-img" size={compact ? 'chat-compact' : 'chat'} src={`/icons/${b.key}.png`} alt={b.label} />}
           <span>{b.label}</span>
         </a>
       ))}

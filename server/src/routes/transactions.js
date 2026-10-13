@@ -3,7 +3,7 @@ import { query, q1 } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity, diffFields } from '../lib/audit.js';
-import { recordPropertyChanges } from '../lib/history.js';
+import { syncPropertyStatus } from '../lib/propertyStatus.js';
 import { withUrlAll, PHOTOS_COL } from '../lib/media.js';
 
 const router = Router();
@@ -81,15 +81,11 @@ router.post('/', requirePerm('transactions.create'), async (req, res) => {
      b.agent_name || '', b.agent_phone || '', req.user.id]
   );
 
-  // Update property status when deal completes
-  if (row.status === 'completed') {
-    const newStatus = row.kind === 'rent' ? 'rented' : 'sold';
-    const old = await q1('SELECT status FROM properties WHERE id = $1', [prop.id]);
-    if (old.status !== newStatus) {
-      await q1('UPDATE properties SET status=$1, updated_at=now() WHERE id=$2', [newStatus, prop.id]);
-      await recordPropertyChanges(prop.id, { ...prop, status: old.status }, { ...prop, status: newStatus }, req.user);
-    }
-  }
+  // စာရင်း အခြေအနေ ပြန်ညှိ (sold/rented) — transaction မှ ပြန်တွက်သည်
+  // allowRevert:false — ဆိုင်းငံ့ (pending) စာချုပ် အသစ် ထည့်လျှင် ရောင်းထားပြီး status မပျက်စေရ
+  await syncPropertyStatus(prop.id, req.user, {
+    allowRevert: false, action: 'property_status_sync:create', transactionId: row.id,
+  });
   await logActivity(req.user, 'create_transaction', 'transaction', row.id, { kind: row.kind, price });
   res.status(201).json({ transaction: row });
 });
@@ -113,6 +109,16 @@ router.put('/:id', requirePerm('transactions.edit'), async (req, res) => {
   const row = await q1(`UPDATE transactions SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING *`, params);
   const changed = diffFields(existing || {}, b, ['property_id', 'client_id', 'kind', 'price', 'currency', 'commission', 'commission_pct', 'deal_date', 'status', 'notes', 'agent_name', 'agent_phone']);
   await logActivity(req.user, 'update_transaction', 'transaction', id, { changed });
+
+  // 🔁 property status ပြန်ညှိ — ပယ်ဖျက်/ဆိုင်းငံ့/ပြင်လျှင် sold/rented ကျန်မနေစေရ။
+  //    property_id ပြောင်းလျှင် အဟောင်း + အသစ် နှစ်ခုလုံး ပြန်စစ်ရသည် (အဟောင်းက ရောင်းပြီး
+  //    ကျန်ခဲ့မည် · အသစ်က sold မဖြစ်ရသေး)။
+  const touched = new Set([existing.property_id, row.property_id].filter(Boolean));
+  for (const pid of touched) {
+    await syncPropertyStatus(pid, req.user, {
+      allowRevert: true, action: 'property_status_sync:update', transactionId: id,
+    });
+  }
   res.json({ transaction: row });
 });
 
@@ -123,6 +129,10 @@ router.delete('/:id', requirePerm('transactions.delete'), async (req, res) => {
   if (!row) return res.status(404).json({ error: 'Transaction not found' });
   await q1('DELETE FROM transactions WHERE id = $1', [id]);
   await logActivity(req.user, 'delete_transaction', 'transaction', id);
+  // 🔁 property status ပြန်ညှိ — ကုန်ဆုံးသည့် စာချုပ် ဖျက်ပြီးပါက sold/rented ကျန်မနေစေရ
+  await syncPropertyStatus(row.property_id, req.user, {
+    allowRevert: true, action: 'property_status_sync:delete', transactionId: id,
+  });
   res.json({ ok: true });
 });
 

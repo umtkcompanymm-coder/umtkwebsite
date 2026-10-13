@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { IconUser } from './Icons.jsx';
+import IconImg from './IconImg.jsx';
 
 // Client ပရိုဖိုင်ပုံ — photo ရှိလျှင် ပုံ၊ မရှိလျှင် လှပသော gradient + လူပုံအိုင်ကွန် ပြသည်
 // (Client CRM စာရင်း · Pipeline · အသေးစိတ် · Dashboard အကုန် ဤ component ကို သုံးသည်)
@@ -27,12 +28,8 @@ export default function ClientAvatar({ src, name, size = 40, iconSize = 22, bg, 
   if (src && !broken) {
     return (
       <div style={box}>
-        <img
-          src={src}
-          alt={name || 'client'}
-          onError={() => setBroken(true)}
-          style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }}
-        />
+        {/* ⬛ icon-size system — `min(box, natural)` ဖြင့်သာ ပြသည် (မူရင်းထက် ဆွဲချဲ့ မခံရ) */}
+        <IconImg kind="avatar" size={size} src={src} alt={name || 'client'} onError={() => setBroken(true)} />
       </div>
     );
   }

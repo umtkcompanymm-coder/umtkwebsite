@@ -10,6 +10,8 @@ import { withUrlAll, PHOTOS_COL, COVER_POS_COL, COVER_ZOOM_COL } from '../lib/me
 import { parseAiQuery, bestNameMatch } from '../lib/aiParse.js';
 // 🤖 Website chatbot အတွက် RAG (context ရှာပြီး Gemini နဲ့ အဖြေ) — အောက်ဆုံး AI step တွင်သာ ခေါ်သည်
 import { askBot } from '../lib/chatRag.js';
+// 🏷 “Tags ဆိုတာဘာလဲ” အဖြေ — tag ဥပမာများကို ကုဒ်ထဲ မရေးဘဲ **DB ထဲ တကယ်ရှိသော tag** မှ ဆွဲရန်
+import { tagsAnswerText } from '../lib/tagsAnswer.js';
 import { shortCache } from '../lib/publicCache.js';
 import { countPropertyView, countKnowledgeView } from '../lib/views.js';
 import { getContactInfo, buildPhotoDownloadComposites } from '../lib/images.js';
@@ -285,6 +287,19 @@ async function loadPublicInfo() {
   return s;
 }
 
+// 🏷 အိမ်ခြံမြေများတွင် တကယ် အသုံးပြုနေသော tag များ (အက္ခရာ အစီအစဉ်) — AI Chat အဖြေထဲ
+//    ဖော်ပြသည့် tag တိုင်း နှိပ်လို့ရရန် (client က /api/public/tags မှ ထို စာရင်းကို ယူသည်)
+//    ⚠️ DB မရ/မဖြစ်လျှင် [] — အဖြေက fallback စာသားသို့ ပြန်ကျသည် (bot အလုပ်ရပ် မဖြစ်ရ)
+async function loadTagNames(limit = 12) {
+  try {
+    const { rows } = await query(
+      `SELECT DISTINCT unnest(tags) AS tag FROM properties
+       WHERE is_active = true AND tags IS NOT NULL AND array_length(tags, 1) > 0
+       ORDER BY tag LIMIT $1`, [limit]);
+    return rows.map((r) => r.tag);
+  } catch { return []; }
+}
+
 async function searchSiteContent(q, propertyIntent = false, opts = {}) {
   const out = { answer: null, articles: [], announcements: [] };
 
@@ -362,8 +377,10 @@ async function searchSiteContent(q, propertyIntent = false, opts = {}) {
       answer: '🧮 ချေးငွေ/အရစ်ကျ တွက်စက် ဆိုတာ — အိမ်ခြံမြေဈေးကို ဘဏ်ချေးငွေနဲ့ ဝယ်ရင် လစဉ် ဘယ်လောက်ဆပ်ရမလဲ ခန့်မှန်းပေးတာပါ။\n\n• ငွေသွင်း (%) — ပထမဆုံး ဘယ်လောက်ထည့်မလဲ\n• သက်တမ်း (နှစ်) — ဘယ်နှစ်နှစ် ဆပ်မလဲ\n• အတိုးနှုန်း (%/နှစ်) — ဘဏ်အတိုးနှုန်း\n\nခန့်မှန်းချက်သာဖြစ်ပြီး တကယ့်ဘဏ်ချေးငွေနဲ့ ကွာခြားနိုင်ပါတယ်။' },
     { keywords: ['ad.performance', 'ad performance', 'ad perf', 'ကြော်ငြာ.*စွမ်းဆောင်ရည်', 'ကြော်ငြာ.*performance', 'ဘယ်ကြော်ငြာ', 'ad.*track'],
       answer: '📊 Ad Performance ဆိုတာ — ဘယ်ကြော်ငြာက ဖောက်သည်မေးလာစေလဲ ခြေရာခံပေးတာပါ။\n\n• ဖုန်းနံပါတ် တိုက်ဆိုင်မှု — inquiry ထဲက ဖုန်းနံပါတ်ကို client/transaction နဲ့ တိုက်စစ်\n• ကြော်ငြာ website — Facebook, Google, WhatsApp...\n• Agent name — ဘယ် agent က ကြော်ငြာထားလဲ\n\nFacebook Ad က ပိုထိရောက်ရင် budget ကို အဲ့ဘက် ပိုချထားနိုင်ပါတယ်။' },
-    { keywords: ['tag', 'tags', 'tag.*search', 'tag.*chip', '🏷', 'label.*search'],
-      answer: '🏷 Tags ဆိုတာ — အိမ်ခြံမြေရဲ့ အထူးလက္ခဏာတွေကို မှတ်သားထားတာပါ။\n\nဥပမာ — ထောင့်ကွက်၊ လမ်းမကြီးကပ်၊ ရေမီးစုံ၊ လှပ...\n\nAI Chat Bot မှာ tag chip တွေကို နှိပ်ပြီး ရှာလို့ရပါတယ်။ ထည့်ထားတဲ့ tag နဲ့ ကိုက်ညီတဲ့ အိမ်ခြံမြေတွေကိုပဲ ပြပေးပါတယ်။' },
+    // 🏷 Tags — `answer` က fallback သာ · တကယ့် အဖြေကို အောက်တွင် DB tag စာရင်းဖြင့် တည်ဆောက်သည်
+    //    (tagsAnswer.js) — “နှိပ်လို့ရတယ်” ဆိုသည့် tag တိုင်း တကယ် ရှိရမည်
+    { key: 'tags', keywords: ['tag', 'tags', 'tag.*search', 'tag.*chip', '🏷', 'label.*search'],
+      answer: '🏷 Tags ဆိုတာ — အိမ်ခြံမြေရဲ့ အထူးလက္ခဏာတွေကို မှတ်သားထားတာပါ။\n\nAI Chat Bot မှာ tag chip တွေကို နှိပ်ပြီး ရှာလို့ရပါတယ်။' },
     { keywords: ['polygon', 'မြေပုံ', 'map', 'မြေပုံပေါ်', 'ဧရိယာ.*တွက်', 'area.*compute', 'polygon.*area'],
       answer: '🗺 မြေပုံ ဆိုတာ — အိမ်ခြံမြေ မြေပုံပေါ်မှာ ခြံကွက်ကို ဆွဲပြီး ဧရိယာကို အလိုအလျောက် တွက်ပေးတာပါ။\n\n• Admin Panel → မြေပုံ tab မှာ ခြံကွက်ဆွဲလို့ရပါတယ်\n• ဧရိယာကို acres/ sqft/ sqm နဲ့ ပြပေးပါတယ်\n• Website မှာ visitor တွေကို မြေပုံပေါ်မှာ ကြည့်ခိုင်းလို့ရပါတယ်' },
     { keywords: ['view', 'views', 'ကြည့်ရှု', 'visitor', 'visitor.*track', 'unique.*visitor', 'IP.*hash'],
@@ -382,7 +399,12 @@ async function searchSiteContent(q, propertyIntent = false, opts = {}) {
       const matched = feat.keywords.some((kw) => {
         try { return new RegExp(kw, 'i').test(qLower) || qLower.includes(kw.toLowerCase()); } catch { return qLower.includes(kw.toLowerCase()); }
       });
-      if (matched) { out.answer = feat.answer; out.featureAnswer = true; break; }
+      if (matched) {
+        // 🏷 Tags အဖြေတွင် တကယ် ရှိသော tag များကို ဖော်ပြသည် (နှိပ်လို့ရသော chip များနှင့် ကိုက်ညီစေရ)
+        out.answer = feat.key === 'tags' ? tagsAnswerText(await loadTagNames()) : feat.answer;
+        out.featureAnswer = true;
+        break;
+      }
     }
   }
 
@@ -430,7 +452,9 @@ async function searchSiteContent(q, propertyIntent = false, opts = {}) {
 
   // 4) ကြော်ငြာ/ကြေညာချက်များ
   try {
-    const anns = await query(`SELECT id, title, message FROM announcements WHERE active = true ORDER BY id DESC`);
+    // link/placement ပါ ပို့သည် — AI Chat တွင် ကြော်ငြာ ကတ်ကို နှိပ်လို့ရအောင်
+    // (ဖောက်သည် တိုင်ချက် ၂၀၂၆-၁၀-၁၂ — "ကြေညာချက် ကတ်ကို Click လုပ်လို့မရ")
+    const anns = await query(`SELECT id, title, message, link, placement FROM announcements WHERE active = true ORDER BY id DESC`);
     const tokens = queryTokens(q);
     const matched = [];
     for (const a of anns.rows) {
@@ -440,7 +464,10 @@ async function searchSiteContent(q, propertyIntent = false, opts = {}) {
       if (score > 0) matched.push({ a, score });
     }
     matched.sort((x, y) => y.score - x.score || y.a.id - x.a.id);
-    out.announcements = matched.slice(0, 2).map((m) => ({ id: m.a.id, title: m.a.title, message: excerptText(m.a.message, 120) }));
+    out.announcements = matched.slice(0, 2).map((m) => ({
+      id: m.a.id, title: m.a.title, message: excerptText(m.a.message, 120),
+      link: m.a.link || '', placement: m.a.placement || '',
+    }));
   } catch { /* optional */ }
 
   // 5) မသိတဲ့မေးခွန်း — modern fallback with suggestions

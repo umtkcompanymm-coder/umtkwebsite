@@ -2,6 +2,7 @@
 // (Company-level SocialLinks နဲ့ မရော — ဤအရာက property ရဲ့ fb_url/tiktok_url/youtube_url/
 //  instagram_url/linkedin_url/x_url ကို ပြသည်)
 import { InstagramIcon, LinkedInIcon, XIcon } from './SocialIcons.jsx';
+import IconImg from './IconImg.jsx';
 
 const SOCIAL_IMG = {
   facebook: '/icons/facebook.png',
@@ -45,7 +46,9 @@ export default function PropertySocialLinks({ p = {}, size = 38 }) {
           aria-label={it.label}
           style={{ width: size, height: size }}
         >
-          {it.svg ? it.svg : <img src={it.img} alt={it.label} />}
+          {/* ⬛ icon-size system — PNG ကို `--ic-social-btn` (22px) token အထိသာ ကန့်သတ်သည်
+              (ယခင် CSS rule မရှိသဖြင့် 96×96 PNG သည် 96px အဖြစ် ကြီးနေခဲ့သည်) */}
+          {it.svg ? it.svg : <IconImg size="social-btn" src={it.img} alt={it.label} />}
         </a>
       ))}
     </div>

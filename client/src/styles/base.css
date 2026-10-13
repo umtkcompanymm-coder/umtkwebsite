@@ -598,13 +598,22 @@ pre { max-width: 100%; overflow-x: auto; }
   display: flex;
   align-items: center;
   justify-content: center;
+  /* ⬛ icon-size system — အရွယ် မသတ်မှတ်ထားလျှင် box အရွယ်ကို avatar token မှ ရယူသည်။
+     မပါလျှင် box သည် **ပုံ၏ မူရင်းအရွယ်** အတိုင်း ကြီးသွားသည် (public agent စာမျက်နှာ —
+     AgentAvatar component က inline size ပေးသဖြင့် ထို‌နေရာများ မထိခိုက်) */
+  width: var(--ic-av-lg);
+  height: var(--ic-av-lg);
   border-radius: 12px;
+  overflow: hidden;
   background: linear-gradient(135deg, var(--brand), var(--brand-600));
   color: #fff;
   font-weight: 700;
   flex: none;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2);
 }
+/* ပုံက box ပြည့် `cover` — ဒါပေမယ့် `width/height: 100%` (ဆွဲချဲ့) မဟုတ်ဘဲ `max-*` cap ဖြစ်သဖြင့်
+   မူရင်း သေးသော PNG က ဆွဲချဲ့ခံရမည် မဟုတ်ပါ (natural အရွယ်ထက် မကြီး) */
+.agent-avatar img { width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: cover; border-radius: inherit; }
 .agent-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
@@ -957,6 +966,73 @@ pre { max-width: 100%; overflow-x: auto; }
 .text-right { text-align: right; }
 .flex-1 { flex: 1; }
 
+/* ============================================================
+   ⬛ Icon size system — ဆိုရှယ်/avatar/icon ခလုတ်များ၏ အရွယ် တစ်နေရာတည်း
+   ------------------------------------------------------------
+   စည်းမျဉ်း — icon/logo/avatar ပုံ တိုင်းသည် box အရွယ်ကို **token** ဖြင့် ရယူပြီး
+   `max-width`/`max-height` ဖြင့်သာ ကန့်သတ်သည် (fixed `width:`/`height:` မရေးရ)။
+   ထိုအခါ PNG မူရင်း အရွယ်ထက် **ကြီးအောင် ဆွဲချဲ့ခြင်း လုံးဝ မဖြစ်နိုင်တော့ပါ**
+   (16×16 PNG က 16×16 အတိုင်း ပြပြီး · 192×192 PNG က token အရွယ်အထိ ကျုံ့သည်)။
+
+   · JS side — `client/src/lib/iconSizes.js` (တူညီသော တန်ဖိုးများ · parity guard:
+     `client/src/lib/iconSizeCss.test.js`)
+   · JSX — `<IconImg size="lg" />` (သို့) `className={iconClass('lg')}`
+   ============================================================ */
+:root {
+  /* semantic icon tokens — iconSizes.js ICON_SIZES နှင့် တူညီရမည် */
+  --ic-xs: 12px;
+  --ic-sm: 16px;
+  --ic-md: 20px;
+  --ic-lg: 24px;
+  --ic-xl: 28px;
+  --ic-xxl: 32px;
+  /* avatar tokens — iconSizes.js AVATAR_SIZES နှင့် တူညီရမည် */
+  --ic-av-xs: 22px;
+  --ic-av-sm: 28px;
+  --ic-av-md: 36px;
+  --ic-av-lg: 52px;
+  --ic-av-xl: 72px;
+  /* role tokens — ရှိရင်းစွဲ UI အရွယ်များ (မျက်မြင်အား မပြောင်းလဲစေရ — ယခင် px အတိုင်း) */
+  --ic-chat: 17px;
+  --ic-chat-compact: 15px;
+  --ic-wa: 19px;
+  --ic-link: 18px;
+  --ic-social: 24px;
+  --ic-share: 27px;
+  --ic-empty: 25px;
+  --ic-admin-social: 16px;
+  --ic-social-btn: 22px;   /* property social button (prop-social-btn) */
+  --ic-logo: 48px;         /* logo fallback — Site Settings ၏ --logo-size မရှိလျှင် */
+}
+
+/* `.ic` — မည်သည့် ပုံမဆို မိမိ box (``--ic``) ကို မကျော်စေရ · မူရင်းထက် မကြီးစေရ */
+.ic {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: var(--ic, var(--ic-md));
+  max-height: var(--ic, var(--ic-md));
+  object-fit: contain;
+}
+.ic-xs { --ic: var(--ic-xs); }
+.ic-sm { --ic: var(--ic-sm); }
+.ic-md { --ic: var(--ic-md); }
+.ic-lg { --ic: var(--ic-lg); }
+.ic-xl { --ic: var(--ic-xl); }
+.ic-xxl { --ic: var(--ic-xxl); }
+.ic-av-xs { --ic: var(--ic-av-xs); }
+.ic-av-sm { --ic: var(--ic-av-sm); }
+.ic-av-md { --ic: var(--ic-av-md); }
+.ic-av-lg { --ic: var(--ic-av-lg); }
+.ic-av-xl { --ic: var(--ic-av-xl); }
+/* photo/avatar — box ပြည့် `cover` (natural အရွယ် ကန့်သတ်မှုကို IconImg က JS ဖြင့် လုပ်သည်) */
+.ic-cover { object-fit: cover; }
+
+/* `.ic-fill` — အရွယ်သတ်မှတ်ပြီးသား tile/box (width+height ရှိသည်) အတွင်း ပုံထည့်ရန်။
+   `width:100%; height:100%` က **ဆွဲချဲ့** သဖြင့် 16×16 PNG သည် 96px box ထဲ မှုန်ဝါးစွာ ကြီးသည် —
+   `max-*` ဖြင့်သာ ကန့်သတ်လျှင် box အထိ ကျုံ့ပြီး မူရင်းထက် မကြီးတော့ပါ (tile အရွယ် မပြောင်း) */
+.ic-fill { width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+
 /* ---- Chat buttons (WhatsApp / Viber / Telegram / Call) ---- */
 .chat-btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .chat-btn {
@@ -967,14 +1043,16 @@ pre { max-width: 100%; overflow-x: auto; }
   box-shadow: 0 2px 6px rgba(0,0,0,.12);
 }
 .chat-btn:hover { transform: translateY(-2px); box-shadow: 0 5px 14px rgba(0,0,0,.2); filter: brightness(1.06); text-decoration: none; }
-.chat-btn-img { width: 17px; height: 17px; border-radius: 4px; object-fit: contain; background: #fff; padding: 1px; }
+/* အရွယ် = `--ic-chat` token · `auto` + `max-*` ဖြစ်သဖြင့် 96×96 PNG က 17px အထိသာ ကျုံ့ပြီး
+   ပိုသေးသော PNG ကား မူရင်းအတိုင်း (ဆွဲချဲ့ မဖြစ်နိုင်) */
+.chat-btn-img { width: auto; height: auto; max-width: var(--ic-chat); max-height: var(--ic-chat); border-radius: 4px; object-fit: contain; background: #fff; padding: 1px; }
 .chat-btn-emoji { font-size: 15px; line-height: 1; }
 .chat-whatsapp { background: #25D366; }
 .chat-viber { background: #7360F2; }
 .chat-telegram { background: #229ED9; }
 .chat-call { background: #334155; }
 .chat-btns-compact .chat-btn { padding: 6px 12px; font-size: .8em; }
-.chat-btns-compact .chat-btn-img { width: 15px; height: 15px; }
+.chat-btns-compact .chat-btn-img { max-width: var(--ic-chat-compact); max-height: var(--ic-chat-compact); }
 @media (max-width: 480px) { .chat-btn { flex: 1 1 auto; justify-content: center; } }
 
 /* ============================================================
@@ -1377,7 +1455,7 @@ pre { max-width: 100%; overflow-x: auto; }
   overflow: hidden;
   transition: width 0.2s ease, height 0.2s ease;
 }
-.login-logo img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit; }
+.login-logo img { width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: inherit; }
 /* Login logo — soft brand glow ring (ပေါ့ပါးသော) */
 .login-logo {
   box-shadow: 0 12px 32px -12px color-mix(in srgb, var(--brand) 55%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--brand) 16%, transparent);
@@ -1461,7 +1539,7 @@ pre { max-width: 100%; overflow-x: auto; }
   border: 2px solid rgba(255,255,255,0.4);
   box-shadow: 0 14px 34px -10px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.35);
 }
-.pl-logo img { width: 100%; height: 100%; object-fit: contain; }
+.pl-logo img { width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
 .pl-brand-name {
   font-weight: 800; font-size: 23px; opacity: 1;
   letter-spacing: 0.4px; line-height: 1.25;
@@ -1832,7 +1910,7 @@ pre { max-width: 100%; overflow-x: auto; }
     0 12px 26px -16px rgba(2, 6, 23, 0.4);
 }
 .empty-state .empty-state-ico svg { width: 25px; height: 25px; }
-.empty-state .empty-state-ico img { width: 25px; height: 25px; object-fit: contain; }
+.empty-state .empty-state-ico img { width: auto; height: auto; max-width: var(--ic-empty); max-height: var(--ic-empty); object-fit: contain; }
 .dark-mode .empty-state .empty-state-ico {
   background:
     radial-gradient(120% 130% at 100% -10%, color-mix(in srgb, var(--brand) 18%, transparent), transparent 60%),

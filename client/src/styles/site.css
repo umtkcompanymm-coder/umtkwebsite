@@ -28,8 +28,13 @@
 .site-logo img {
   /* header logo အရွယ် — Admin ဆက်တင် (--logo-size · SettingsContext/Settings) ကို **အကျယ်အားလုံးတွင်**
      လိုက်နာသည်။ သေးသော မျက်နှာပြင်တွင်တော့ setting ကြီးလျှင် header မကြီးသွားစေရန် cap (အမြင့်ဆုံး) သာ
-     ချသည် — `min()` ဖြစ်၍ setting သေးလျှင် သေးသည့်အတိုင်း လိုက်နာသည် (42px ပုံသေ မဟုတ်တော့ပါ။) */
-  width: var(--logo-size, 48px); height: var(--logo-size, 48px);
+     ချသည် — `min()` ဖြစ်၍ setting သေးလျှင် သေးသည့်အတိုင်း လိုက်နာသည် (42px ပုံသေ မဟုတ်တော့ပါ။)
+     ⬛ icon-size system — `width/height` ပုံသေ မဟုတ်ဘဲ **`max-*` cap** ဖြစ်သဖြင့် မူရင်း သေးသော logo PNG
+     (ဥပမာ 32×32) သည် 48px အထိ ဆွဲချဲ့ခံရတော့မည် မဟုတ်ပါ (မှုန်ဝါးမှု ပျောက်) · ကြီးသော PNG (192×192)
+     ကား ယခင်အတိုင်း setting အရွယ်အထိ ကျုံ့သည်။ token: `--ic-logo` (base.css) · guard: src/lib/iconSizeCss.test.js */
+  width: auto; height: auto;
+  max-width: var(--logo-size, var(--ic-logo, 48px));
+  max-height: var(--logo-size, var(--ic-logo, 48px));
   border-radius: var(--logo-radius, 22%);
   padding: var(--logo-padding, 0px); box-sizing: border-box;
   object-fit: contain;
@@ -118,7 +123,7 @@
   .site-nav-inner { gap: 12px; padding: 10px 16px; }
   .site-logo { font-size: calc(16px * var(--font-scale)); }
   /* ≤1080px — setting က 42px ထက် ကြီးလျှင် 42px (compact) · သေးလျှင် သေးသည့်အတိုင်း */
-  .site-logo img { width: min(var(--logo-size, 48px), 42px); height: min(var(--logo-size, 48px), 42px); }
+  .site-logo img { max-width: min(var(--logo-size, var(--ic-logo, 48px)), 42px); max-height: min(var(--logo-size, var(--ic-logo, 48px)), 42px); }
   .site-links { gap: 2px; }
   .site-links a { padding: 6px 10px; font-size: calc(13px * var(--font-scale)); }
   .site-links .admin-link { padding: 6px 11px; }
@@ -159,7 +164,7 @@
   .site-logo { flex: 1; min-width: 0; font-size: calc(15px * var(--font-scale)); }
   .site-logo span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   /* ≤1000px — အလားတူ cap (compact ပုံစံ မပြောင်း) · logo သေးလျှင် သေးသည့်အတိုင်း လိုက်နာသည် */
-  .site-logo img { width: min(var(--logo-size, 48px), 42px); height: min(var(--logo-size, 48px), 42px); flex-shrink: 0; }
+  .site-logo img { max-width: min(var(--logo-size, var(--ic-logo, 48px)), 42px); max-height: min(var(--logo-size, var(--ic-logo, 48px)), 42px); flex-shrink: 0; }
   /* desktop nav ကို ဝှက် — hamburger ဖြင့် ဖွင့်သည် */
   .site-links { display: none; }
   .site-menu-btn { display: inline-flex; width: 46px; height: 46px; }
@@ -319,6 +324,17 @@
   background: linear-gradient(90deg, color-mix(in srgb, var(--brand) 38%, #ffffff 42%), color-mix(in srgb, var(--accent) 45%, #ffffff 32%));
 }
 .site-section .sec-sub { color: var(--text-3); margin-bottom: 22px; }
+
+/* ဇယား toolbar — “အရေအတွက်” / “ရောင်း” / “ငှား” ခလုတ်များ **အကျယ် + အမြင့် တူညီ** ဖြစ်စေရန်။
+   စာသား အရှည် မတူသဖြင့် (ရောင်း က ပိုတို · အရေအတွက် က ပိုရှည်) ကိုယ်တိုင် နေရာယူလျှင်
+   ခလုတ် အကျယ် မတူဘဲ မညီဘဲ မြင်ရသည် — `grid-auto-columns: 1fr` က အကျယ်ဆုံး စာသား
+   (အရေအတွက်) ၏ အကျယ်အတိုင်း column အားလုံးကို ညီစေသည် (px magic number မလို၊
+   `--font-scale`/ဘာသာစကား ပြောင်းလျှင်လည်း အလိုအလျောက် လိုက်)။
+   ⚠️ ဤ wrapper (`div.site-seg`) ကို `pages/public/Home.jsx` နှင့် `server/src/home-shell-parts.js`
+   နှစ်ခုလုံးတွင် တူညီစွာ ရေးရမည် (မဟုတ်လျှင် hydration mismatch — homeShellParity.test.js)။
+   Guard: src/lib/siteSegCss.test.js */
+.site-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; flex: 0 0 auto; }
+.site-seg > .btn { white-space: nowrap; }
 
 .prop-card {
   background: var(--surface);
@@ -610,10 +626,13 @@
   margin-bottom: 8px;
 }
 .foot-brand img {
-  width: 44px;
-  height: 44px;
+  /* ⬛ icon-size system — မူရင်းထက် မကြီးစေရ (96px PNG က 44px အထိ ကျုံ့ · 32px PNG က 32px) */
+  width: auto;
+  height: auto;
+  max-width: 44px;
+  max-height: 44px;
   border-radius: 22%;
-  object-fit: cover;
+  object-fit: contain;
   border: 1px solid rgba(255,255,255,0.25);
   background: rgba(255,255,255,0.08);
   flex: none;
@@ -643,10 +662,13 @@
   margin-bottom: 12px;
 }
 .about-hero-logo img {
-  width: 96px;
-  height: 96px;
+  /* ⬛ icon-size system — 192px logo PNG က 96px အထိ ကျုံ့ · သေးသော PNG က မူရင်းအတိုင်း (ဆွဲချဲ့ မခံရ) */
+  width: auto;
+  height: auto;
+  max-width: 96px;
+  max-height: 96px;
   border-radius: 24%;
-  object-fit: cover;
+  object-fit: contain;
   border: 2px solid var(--border);
   background: var(--bg-2);
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
@@ -1406,6 +1428,16 @@
 
 /* အိမ်ခြံမြေ သီးသန့် Social ကြော်ငြာလင့်များ — sidebar မှာ chat buttons အောက် နေရာလွတ်ရှိစေရန် */
 .site-side .prop-social-row { margin-top: 12px; }
+/* 🖼 အိမ်ခြံမြေ တစ်ခုချင်း၏ social icon ခလုတ်များ (PropertySocialLinks) —
+   ဤ rule များသည် admin.css (AdminLayout/PortalLayout မှသာ load) တွင်သာ ရှိခဲ့သဖြင့်
+   **public page တွင် PNG (96×96 မူရင်း) သည် အရွယ်အတိုင်း ကြီးနေ၍ SVG (24px) နှင့် မတူခဲ့ပါ**
+   (၂၀၂၆-၁၀-၁၂ အသုံးပြုသူ တွေ့ချက် — “Link Icon တွေက တမင်အကြီးပြတာလား?”)။
+   PNG/SVG နှစ်မျိုးလုံးကို ခလုတ် (38px) အတွင်း 22px အဖြစ် တူညီစွာ ကန့်သတ်သည် — admin နှင့် တူ။ */
+.prop-social-btn { display: flex; align-items: center; justify-content: center; }
+/* အရွယ် = `--ic-social-btn` token · PNG က `max-*` ဖြင့်သာ ကန့်သတ်သဖြင့် 96×96 PNG က 22px အထိ ကျုံ့ပြီး
+   သေးသော PNG က မူရင်းအတိုင်း (ဆွဲချဲ့ မခံရ) — SVG က vector ဖြစ်၍ အရွယ်ပုံသေ ထားလျှင် ရှင်းနေသည် */
+.prop-social-btn img { width: auto; height: auto; max-width: var(--ic-social-btn); max-height: var(--ic-social-btn); object-fit: contain; border-radius: 5px; display: block; }
+.prop-social-btn svg { width: var(--ic-social-btn); height: var(--ic-social-btn); object-fit: contain; border-radius: 5px; display: block; }
 .site-map-card { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; position: relative; z-index: 0; }
 /* Fullscreen map — .site-map-card ၏ z-index:0 stacking-context သည် .map-box.full (fixed, 9999) ကို
    အတွင်းပိတ်ထားလို့ site header (500) / sticky form card တို့ အပေါ်ကျော်၍ ပေါ်နေသည် —
@@ -1430,12 +1462,12 @@
   transform: translateY(-3px);
   box-shadow: 0 6px 14px rgba(0,0,0,0.3);
 }
-.social-icon-btn img { width: 24px; height: 24px; object-fit: contain; border-radius: 5px; display: block; }
-.social-icon-btn svg { width: 24px; height: 24px; display: block; border-radius: 6px; }
+.social-icon-btn img { width: auto; height: auto; max-width: var(--ic-social); max-height: var(--ic-social); object-fit: contain; border-radius: 5px; display: block; }
+.social-icon-btn svg { width: var(--ic-social); height: var(--ic-social); display: block; border-radius: 6px; }
 .social-icon-btn span { font-size: 18px; line-height: 1; }
 /* social-link (list view) — SVG icon (contact + Instagram/LinkedIn/X) ကို PNG ကဲ့သို့ အရွယ်တူ ပြရန် */
 .social-link-ico.svg { display: inline-flex; align-items: center; justify-content: center; }
-.social-link-ico.svg svg { width: 18px; height: 18px; border-radius: 4px; display: block; }
+.social-link-ico.svg svg { width: var(--ic-link); height: var(--ic-link); border-radius: 4px; display: block; }
 
 /* ဆိုရှယ် လင့် (contactOnly / withPhoneEmail မုဒ်) */
 .social-link {
@@ -1446,8 +1478,10 @@
   transition: color 0.14s ease;
 }
 .social-link:hover { color: var(--brand-600); text-decoration: none; }
+/* ⬛ icon-size system — 18px ပုံသေက သေးသော PNG ကို ဆွဲချဲ့သည် (`--ic-link` cap ဖြင့် ဖြေရှင်း) */
 .social-link-ico {
-  width: 18px; height: 18px;
+  width: auto; height: auto;
+  max-width: var(--ic-link); max-height: var(--ic-link);
   object-fit: contain;
   border-radius: 4px;
   flex-shrink: 0;
@@ -1654,7 +1688,7 @@
   box-shadow: 0 2px 8px rgba(0,0,0,.35); transition: transform .15s ease, box-shadow .15s ease;
 }
 .prop-card .pc-wa:hover { transform: scale(1.12); box-shadow: 0 4px 12px rgba(37,211,102,.5); }
-.prop-card .pc-wa img { width: 19px; height: 19px; object-fit: contain; }
+.prop-card .pc-wa img { width: auto; height: auto; max-width: var(--ic-wa); max-height: var(--ic-wa); object-fit: contain; }
 /* ❤️ စိတ်ကြိုက်စာရင်း + ဖုန်းခေါ် ခလုတ် — pc-wa ဘေးတွင် */
 .prop-card .pc-fav, .prop-card .pc-call {
   position: absolute; bottom: 10px; z-index: 2;
@@ -1715,7 +1749,8 @@
   transition: background .12s ease;
 }
 .share-pop-item:hover { background: color-mix(in srgb, var(--brand) 9%, transparent); }
-.share-pop-item img, .share-pop-item svg { width: 27px; height: 27px; }
+.share-pop-item img { width: auto; height: auto; max-width: var(--ic-share); max-height: var(--ic-share); object-fit: contain; }
+.share-pop-item svg { width: var(--ic-share); height: var(--ic-share); }
 .share-pop-copy {
   width: 100%; margin-top: 8px; padding: 8px; border: 1px dashed color-mix(in srgb, var(--border, #e2e8f0) 85%, var(--text-3));
   border-radius: 10px; background: none; cursor: pointer; font-size: 12.5px; font-family: inherit;
@@ -2051,6 +2086,27 @@
 }
 .ai-msg.user .ai-msg-text { background: var(--brand, #16a34a); color: #fff; border: none; border-bottom-right-radius: 3px; }
 .ai-msg.bot .ai-msg-text { border-bottom-left-radius: 3px; }
+/* 🏷 bot အဖြေ စာသားထဲ ပါလာတဲ့ tag (ဥပမာ “ထောင့်ကွက်”) — chip အဖြတ် တိုက်ရိုက် နှိပ်လို့ရအောင်
+   ဖောက်သည် တိုင်ချက် (၂၀၂၆-၁၀-၁၂) — bot က “tag chip ကို နှိပ်ပြီး ရှာလို့ရတယ်” ဆိုသော်လည်း
+   စာသားထဲက tag ကို နှိပ်လို့ မရဘဲ အောက်က chip စာရင်းမှာသာ ရခဲ့သည်။
+   inline-block + font: inherit ဖြစ်သဖြင့် စာကြောင်းအတွင်း စာသား စီးဆင်းမှု မပျက် (pre-wrap နှင့် တွဲဖက်)။ */
+.ai-msg-text .ai-tag-link {
+  display: inline-block; margin: 0 1px; padding: 1px 8px; border-radius: 999px;
+  font: inherit; font-size: 12px; line-height: 1.6; cursor: pointer;
+  background: color-mix(in srgb, var(--brand, #16a34a) 10%, var(--surface, #fff));
+  border: 1px solid color-mix(in srgb, var(--brand, #16a34a) 38%, var(--border, #e2e8f0));
+  color: var(--brand-readable, var(--brand, #16a34a));
+  transition: background .16s ease, border-color .16s ease, transform .16s ease;
+}
+.ai-msg-text .ai-tag-link:hover {
+  background: color-mix(in srgb, var(--brand, #16a34a) 22%, var(--surface, #fff));
+  border-color: var(--brand, #16a34a); transform: translateY(-1px);
+}
+.ai-msg-text .ai-tag-link:active { transform: scale(.96); }
+.ai-msg-text .ai-tag-link:disabled { opacity: .55; cursor: default; transform: none; }
+/* dark mode — bubble (#1a2740) ပေါ်မှာ ဖတ်လို့ရသော အစိမ်းရောင် */
+.dark-mode .ai-msg-text .ai-tag-link { background: rgba(22, 163, 74, .18); border-color: rgba(74, 222, 128, .42); color: #bbf7d0; }
+.dark-mode .ai-msg-text .ai-tag-link:hover { background: rgba(22, 163, 74, .3); border-color: #4ade80; }
 .ai-typing { display: flex; gap: 4px; padding: 12px; }
 .ai-typing span { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; animation: ai-typing-b 1s infinite; }
 .ai-typing span:nth-child(2) { animation-delay: .15s; }
@@ -2173,6 +2229,14 @@
   background: rgba(22,163,74,.1); border: 1px solid rgba(22,163,74,.25);
 }
 .ai-card-desc { font-size: 11.5px; color: var(--text-2, #64748b); margin-top: 3px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* 📢 ကြော်ငြာ/ကြေညာချက် ကတ် — နှိပ်လို့ရကြောင်း ထင်ရှားစေရန် (ဖောက်သည် တိုင်ချက် ၂၀၂၆-၁၀-၁၂ —
+   ကြေညာချက် ကတ်ကို Click လုပ်လို့ မရဘဲ ကတ် ပုံစံသာ ဖြစ်နေခဲ့သည်) —
+   CustomerBell (.cust-bell-item) · AdCard (.news-link) နည်းတူ “ကြည့်ရန် →” လမ်းညွှန် + hover အရိပ် */
+.ai-card-more { font-size: 11.5px; font-weight: 700; color: var(--brand-readable, var(--brand, #16a34a)); margin-top: 4px; }
+.ai-ann-card:hover .ai-card-more { text-decoration: underline; }
+.ai-ann-card:hover { box-shadow: 0 3px 10px color-mix(in srgb, var(--brand, #16a34a) 16%, rgba(0, 0, 0, .1)); }
+.ai-ann-card:active { transform: translateY(1px); }
+.dark-mode .ai-card-more { color: var(--brand-readable, #bbf7d0); }
 
 /* ---- Spec Card Grid (Property Detail) ---- */
 .spec-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
@@ -2189,16 +2253,38 @@
   border-radius: 8px;
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
+/* ⚠️ flex ကလေး (စာသား ထည့်သည့် div) သည် ၎င်း၏ **min-content အကျယ်** အောက် မဆင်း နိုင်သဖြင့်
+   ရှည်သည့် စာအစု (ဥပမာ “စာရွက်စာတမ်း အမျိုးအစား (ဝမ်းသပ်)”) သည် အကွက်ကို **ကျော်** ထွက်ခဲ့သည်
+   (၂၀၂၆-၁၀-၁၂ အသုံးပြုသူ တွေ့ချက် — “အချို့သော စာလေးတွေက အကွက်လေးကို ကျော်နေတယ်”)။
+   min-width:0 + overflow-wrap:anywhere — စာသား အကွက်အတွင်း အပြည့် ကွေ့ဆင်း (အကွက် မထွက်တော့) */
+.spec-card > div { min-width: 0; }
 .spec-card-label {
   font-size: 11px; color: var(--text-2, #94a3b8);
   line-height: 1.3; font-weight: 500;
   margin-bottom: 2px;
+  overflow-wrap: anywhere;
 }
 .spec-card-value {
   font-size: 14px; font-weight: 700;
   color: var(--text, #e2e8f0);
   line-height: 1.4;
+  overflow-wrap: anywhere;
 }
+
+/* 🔔 ရောင်းပြီး/ငှားပြီး/ရုပ်သိမ်း စာရင်း — မျှဝေထားသည့် link ဖြင့် ဝင်လာသူအတွက်
+   (၂၀၂၆-၁၀-၁၂) — badge တစ်ခုတည်းသာ ဖြစ်ပါက လွတ်သွားတတ်သဖြင့် သီးသန့် သတိပေးစာ */
+.site-sold-notice {
+  margin: 2px 0 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: calc(13px * var(--font-scale, 1));
+  font-weight: 600;
+  line-height: 1.5;
+  background: var(--warning-50, #fef3c7);
+  color: var(--warning-readable, #92400e);
+  border: 1px solid color-mix(in srgb, var(--warning, #f59e0b) 35%, transparent);
+}
+.dark-mode .site-sold-notice { color: #fde68a; }
 
 /* AI Chat — View button for hidden property results */
 .ai-chip-view { display:inline-flex; align-items:center; gap:6px; padding:8px 16px; border-radius:20px; background:var(--accent,#22c55e); color:#fff; font-size:13px; font-weight:600; border:none; cursor:pointer; transition:all .15s; box-shadow:0 2px 8px rgba(34,197,94,.3); }

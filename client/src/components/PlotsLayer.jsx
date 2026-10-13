@@ -11,8 +11,6 @@ import {
   visibleSets,
   autoShowAtView,
   zoomHintFor,
-  unionBbox,
-  boundsIntersect,
   fitLabelPx,
   labelFitsOnBox,
   pickLabels,
@@ -30,7 +28,10 @@ import {
 //    ဖိုင်ကြီး (အကွက် ၃၈၆) ကို အလကား မဆွဲရန် — zoom အတွင်း ရောက်ရုံမက ဒေတာ နေရာသည်
 //    လက်ရှိ မြင်ကွင်းနှင့် ထိကြမှသာ ဖွင့်သည် (autoShowAtView)။ ခလုတ်ကို လူကိုယ်တိုင် နှိပ်ပြီးပါက
 //    ထို ဆုံးဖြတ်ချက်သာ အတည် (အလိုအလျောက် ပြန်မဖွင့်/မဖျောက်) · `auto={false}` prop ဖြင့် ပိတ်နိုင်သည်။
-//  · ခလုတ် — QGIS zoom အတွင်း မရောက်လျှင် ချိန်ရမည့် zoom သို့ တစ်ချက်တည်း ချိန်ပေးသည်။
+//  · ခလုတ် — နှိပ်ရုံဖြင့် layer များ ဖွင့်/ပိတ်သည် · **မြေပုံကို လုံးဝ မထိ** (zoom/အလယ်အမှတ် မပြောင်း —
+//    အသုံးပြုသူ ထားသည့် အနေအထားအတိုင်း) · လက်ရှိ zoom တွင် အကွက် မမြင်ရသေးလျှင် ခလုတ်ထဲတွင်
+//    “🔍 ချဲ့ကြည့်ရန်” သာ ပြသည် (ကိုယ်တိုင် ချဲ့လျှင် အကွက်များ ချက်ချင်း ပေါ်လာသည်) — ၂၀၂၆-၁၀-၁၂ တောင်းဆိုချက်:
+//    “အကွက်နှိပ်ရင် ဘာလို့ အကွက်နေရာတွေကို zoom ဖြစ်သွားတာလဲ? ပုံမှန် user ထားတဲ့ zoom မှာပဲ ရှိနေစေချင်တယ်”။
 //  · အရောင် (fill/stroke) · label (Plot_No · Ward) · label font/halo/offset
 //    အားလုံး QGIS export ၏ style ဖိုင်မှ ယူထားသည် (index.json ထဲ ပါလာသည်)။
 //  · Label သည် feature (polygon) အတွင်း အံဝင်မှသာ ပေါ်သည် — zoom အဝေးတွင် အကွက် သည်
@@ -50,7 +51,7 @@ import {
 //    ချဲ့ရသဖြင့် ချဲ့လျှင် မဖျောက်ရ — ချုံ့လျှင် (minZoom) မူ မူလအတိုင်း လိုက်နာသည်။
 //  · ⚡ စွမ်းဆောင်ရည် (ပြဿနာ 2026-09-24: ‟အကွက် ခလုတ် နှိပ်လျှင် အရမ်းနှေး”) —
 //    (၁) layer များကို **မြင်ရသည့် zoom တွင်မှ ဆွဲ** (lazy) — zoom ချုံ့ထားချိန် နှိပ်လျှင်
-//    အကွက် မြင်ရမည့် zoom သို့ ချိန်၍ လိုအပ်သည့် layer သာ ဆွဲသည် (အရင်က မမြင်ရသည့်
+//    လက်ရှိ zoom (အသုံးပြုသူ ထားသည့် အနေအထား) တွင် မြင်ရသည့် layer သာ ဆွဲသည် (အရင်က မမြင်ရသည့်
 //    layer အားလုံး ကြိုဆွဲသည်)။ (၂) Vector များကို canvas renderer တစ်ခုတည်းဖြင့် ဆွဲ
 //    (SVG path ထောင်ချီ DOM အစား)။ (၃) permanent tooltip (နံပါတ်) MAX_LABELS လုံးသာ။
 //  · အကွက် ပေါ် click → popup (အကွက်အမှတ် + ရပ်ကွက်) — canvas hit-detection ဖြင့် အလုပ်လုပ်သည်
@@ -131,29 +132,12 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
   // (လူ၏ ဆုံးဖြတ်ချက်ကို လေးစားသည် — မဟုတ်လျှင် ပိတ်ထားလည် နောက် zoom တွင် ပြန်ပေါ်လာမည်)
   const manualRef = useRef(false);
   const autoBusyRef = useRef(false); // အလိုအလျောက် ဖွင့်နေစဉ် — ထပ် ထပ် မခေါ်ရ (render တိုင်း effect လည်သည်)
-  // 🧭 **ခလုတ် နှိပ်၍ မြေပုံကို ချိန်/ရွှေ့ခဲ့သည့် အခြေအနေ** (၂၀၂၆-၁၀-၀၈ အသုံးပြုသူ တောင်းဆိုချက် —
-  // “အကွက် မဖော်ခင်အဲ့တာလေးတွေ (marker) ပေါ်တယ် · အကွက် ဖော်ရင် ကျ ဘာလို့ပျောက်သွားရတာလဲ?”)။
-  // အဖြေ — အကွက် (QGIS layer) သည် **zoom 16+ တွင်သာ** ပေါ်သဖြင့် ခလုတ်က z10 → z16/17 သို့ ချဲ့ပြီး
-  // အကွက်ရှိရာ ရွှေ့သည်။ ထို zoom တွင် မြင်ကွင်း အကျယ်သည် မီတာ ရာဂဏန်းသာ ဖြစ်သဖြင့် တစ်မြို့လုံး
-  // ဖြန့်ထားသည့် marker များသည် **မြင်ကွင်းအပြင်** ရောက်သွားသည် (ဖျက်ခြင်း မဟုတ်)။ ထို့ကြောင့်—
-  // ယခင် မြင်ကွင်းကို မှတ်ထား၍ ခလုတ်ဖြင့် ပြန်ပိတ်ချိန် (အသုံးပြုသူ ကိုယ်တိုင် မရွှေ့ထားသေးလျှင်)
-  // ထို မြင်ကွင်းသို့ **ပြန်ပို့ပေး**သည် — marker များ ချက်ချင်း ပြန်ပေါ်သည်။
-  const preJumpRef = useRef(null); // { zoom, lat, lng } — ချိန်ခြင်း မတိုင်မီ
-  const postJumpRef = useRef(null); // { lat, lng } — ချိန်ပြီးနောက် (ကိုယ်တိုင် ရွှေ့ထား/မထား စစ်ရန်)
-  // အနေအထား ဖတ် — မြေပုံ stub/မရလျှင် null (မှတ်ချက် မလုပ် · ပြန်ပို့ခြင်း မလုပ်)
-  const readView = (map) => {
-    try {
-      const c = map && typeof map.getCenter === 'function' ? map.getCenter() : null;
-      const z = map && typeof map.getZoom === 'function' ? Number(map.getZoom()) : NaN;
-      if (!c || !Number.isFinite(Number(c.lat)) || !Number.isFinite(Number(c.lng)) || !Number.isFinite(z)) return null;
-      return { zoom: z, lat: Number(c.lat), lng: Number(c.lng) };
-    } catch { return null; /* မြေပုံ မရ — မှတ်ချက် မလုပ် */ }
-  };
-  // နေရာ တူ/မတူ (≈110 m) — ရွှေ့ထားခြင်း မရှိ ဆိုသည်ကို ရည်ညွှန်း
-  const sameSpot = (a, b) => !!a && !!b && Math.abs(a.lat - b.lat) < 0.001 && Math.abs(a.lng - b.lng) < 0.001;
-  // zoom ပါ တူ/မတူ — ချိန်ခြင်းက မြေပုံကို လုံးဝ မထိခဲ့/မခဲ့ စစ်ရန် (zoom တစ်ခုတည်း ပြောင်းလည်
-  // မြင်ကွင်း ပြောင်းသည် — marker များ အတွင်းမှ ထွက်သွားနိုင်သဖြင့် "မထိ" ဟု မသတ်မှတ်ရ)
-  const sameView = (a, b) => !!a && !!b && Math.abs(a.zoom - b.zoom) < 0.01 && sameSpot(a, b);
+  // 🧭 **မြေပုံကို လုံးဝ မထိ** (၂၀၂၆-၁၀-၁၂ အသုံးပြုသူ တောင်းဆိုချက် — “အကွက်နှိပ်ရင် ဘာလို့ အကွက်နေရာတွေကို
+  // zoom ဖြစ်သွားတာလဲ? ပုံမှန် user ထားတဲ့ zoom မှာပဲ ရှိနေစေချင်တယ်”)။ ယခင် (၂၀၂၆-၁၀-၀၈) က ခလုတ်သည်
+  // အကွက် မြင်ရမည့် zoom (z16/17) သို့ ချိန် + အကွက်ရှိရာ ရွှေ့သည် (ထို zoom တွင် မြို့လုံး ဖြန့်ထားသည့်
+  // marker များ မြင်ကွင်းအပြင်သို့ ရောက်သဖြင့် ပြန်ပိတ်ချိန် မူလ မြင်ကွင်းသို့ ပြန်ပို့ခဲ့သည်)။
+  // ထို အပြုအမူ အားလုံးကို ဖျက်လိုက်ပြီ — ယခု ခလုတ်သည် လက်ရှိ zoom/အလယ်အမှတ်အတိုင်း layer ကိုသာ
+  // ဖွင့်/ပိတ်သည် (zoom မရောက်သေးလျှင် “🔍 ချဲ့ကြည့်ရန်” သာ ပြ · ကိုယ်တိုင် ချဲ့လျှင် အကွက်များ ပေါ်လာသည်)။
   useEffect(() => { setsRef.current = sets; }, [sets]);
   useEffect(() => { onRef.current = on; }, [on]);
   useEffect(() => { autoRef.current = auto; }, [auto]);
@@ -271,8 +255,8 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
     if (!autoShowAtView(setsRef.current, m.getZoom(), view)) return;
     if (autoBusyRef.current) return;
     autoBusyRef.current = true;
-    // jump=false — zoom/မြင်ကွင်း မထိ · silent=true — အလိုအလျောက် ဖြစ်သဖြင့် သတိပေးစာ မလွှင့်
-    Promise.resolve(open({ jump: false, silent: true })).finally(() => { autoBusyRef.current = false; });
+    // silent=true — အလိုအလျောက် ဖြစ်သဖြင့် သတိပေးစာ မလွှင့် (open က zoom/မြင်ကွင်း မထိ)
+    Promise.resolve(open({ silent: true })).finally(() => { autoBusyRef.current = false; });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -666,8 +650,6 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
     boundRef.current = new Set();
     labelSeqRef.current += 1; // လည်ပတ်နေသည့် updateLabels ရပ်
     zoomSeqRef.current += 1; // လည်ပတ်နေသည့် syncZoom ရပ်
-    preJumpRef.current = null; // မြင်ကွင်း မှတ်ချက် ရှင်း (toggle က ရှေးဦး ဖတ်ပြီးသား)
-    postJumpRef.current = null;
     setLegend([]);
     setInfo('');
     setZoomHint(null);
@@ -675,58 +657,21 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
   };
 
   /**
-   * layer များကို ဖွင့် (index revalidate → lazy build → syncZoom)။
-   * @param {{jump?: boolean, silent?: boolean}} p
-   *   jump — အကွက် မြင်ရမည့် zoom သို့ ချိန်/အကွက်ရှိရာ ရွှေ့ (လူ နှိပ်သည့်အခါသာ)
+   * layer များကို ဖွင့် (lazy build → syncZoom)။
+   * ⚠️ မြေပုံကို **မထိ** — zoom/မြင်ကွင်း လုံးဝ မပြောင်း (၂၀၂၆-၁၀-၁၂ တောင်းဆိုချက်)။ လက်ရှိ
+   * zoom တွင် မြင်ရသည့် layer များသာ ဆွဲသည် — မမြင်ရသေးလျှင် ခလုတ်ထဲတွင် “ချဲ့ကြည့်ရန်” သာ ပြသည်။
+   * @param {{silent?: boolean}} p
    *   silent — အမှား ဖြစ်လျှင် သတိပေးစာ မလွှင့် (အလိုအလျောက် ဖွင့်ခြင်း)
    */
-  const open = async ({ jump = false, silent = false } = {}) => {
+  const open = async ({ silent = false } = {}) => {
     const map = mapRef.current;
     if (!map || onRef.current) return;
     setOn(true);
     setErr('');
     setLoading(true);
     try {
-      // ⚡ ဖွင့်ချက်မှာ အကွက် မြင်ရမည့် zoom သို့ **အရင်** ချိန် — lazy ဆွဲခြင်းက
-      // မြင်ရမည့် layer များကိုသာ ဆွဲသည် (မမြင်ရသည့် layer အားလုံး ကြိုဆွဲရခြင်း မရှိ — မြန်သည်)
-      // animate:false — zoom animation စောင့်ချိန် မယူရ (ချက်ချက် ရောက်၍ layer ဆွဲနိုင်)
-      if (jump) {
-        // ချိန်/ရွှေ့ခြင်း မတိုင်မီ အနေအထား — ပြန်ပိတ်ချိန် ပြန်ရောက်ရန်
-        preJumpRef.current = readView(map);
-        postJumpRef.current = null;
-        const need = zoomHintFor(setsRef.current, map.getZoom());
-        if (need != null) map.setZoom(need, { animate: false });
-      }
       await buildGroup(map);
       if (!aliveRef.current) return;
-      // jump ဖြစ်လျှင် — လက်ရှိ မြင်ကွင်းထဲ အကွက်များ မပါလျှင် အကွက်ရှိရာသို့ ရွှေ့ပြ
-      // (မဟုတ်လျှင် "ဖွင့်ပေမယ့် မပေါ်") · အလိုအလျောက် ဖွင့်ခြင်းမှာ မြင်ကွင်း ရောက်နေပြီးသား — မရွှေ့
-      // animate:false — ရွှေ့ချိန် စောင့်ချိန် မယူရ (အကွက်များ ချက်ချက် မြင်ရ)
-      const box = unionBbox(setsRef.current);
-      if (jump && box) {
-        const b = map.getBounds();
-        const view = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()];
-        if (!boundsIntersect(view, box)) {
-          map.fitBounds([[box[0], box[1]], [box[2], box[3]]], { padding: [24, 24], animate: false });
-        }
-      }
-      if (jump) {
-        const after = readView(map);
-        // ချိန်ခြင်းက မြေပုံကို လုံးဝ မထိခဲ့လျှင် (zoom ရောက်ပြီးသား · ဒေတာ နေရာလည်း မြင်ကွင်းထဲ)
-        // မှတ်ချက် မလိုတော့ — ပြန်ပို့စရာ မရှိ
-        if (!after || sameView(preJumpRef.current, after)) {
-          preJumpRef.current = null;
-          postJumpRef.current = null;
-        } else {
-          postJumpRef.current = after;
-        }
-        // 🎯 fitBounds ကို အကွက် မမြင်ရသည့် zoom အထိ ပြန်ချခဲ့လျှင် (ဥပမာ ဒေတာ bbox ကြီး) —
-        // ခလုတ် နှိပ်ပြီး အကွက် မပေါ်ဘဲ အရပ်တစ်ခုကို ရောက်နေခြင်း မဖြစ်စေရ (ပြဿနာ ၂၀၂၆-၁၀-၀၈)
-        const again = zoomHintFor(setsRef.current, map.getZoom());
-        if (again != null) map.setZoom(again, { animate: false });
-        const fixed = readView(map);
-        if (postJumpRef.current && fixed) postJumpRef.current = fixed;
-      }
       syncZoom(map);
     } catch {
       if (aliveRef.current) {
@@ -746,19 +691,10 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
     manualRef.current = true;
 
     if (on) {
-      // 🧭 ခလုတ်ကြောင့် ချဲ့/ရွှေ့ခဲ့သည့် မြင်ကွင်းသို့ ပြန်ပို့ရန် အရင် ဖတ်ထား (removeLayers က ရှင်းမည်)
-      const back = preJumpRef.current;
-      const post = postJumpRef.current;
+      // layer များသာ ဖျက်သည် — မြေပုံ (zoom/မြင်ကွင်း) ကို မထိ
       removeLayers();
       setOn(false);
       setErr('');
-      // အသုံးပြုသူ ကိုယ်တိုင် ရွှေ့/ချဲ့ မထားသေးလျှင် (ချိန်ပြီးနောက် အနေအထားအတိုင်း ရှိလျှင်) —
-      // ယခင် မြင်ကွင်းသို့ ပြန်ပို့သည် ⇒ marker များ ချက်ချင်း ပြန်ပေါ်သည်
-      try {
-        if (map && back && post && sameSpot(readView(map), post) && typeof map.setView === 'function') {
-          map.setView([back.lat, back.lng], back.zoom, { animate: false });
-        }
-      } catch { /* မြေပုံ stub/မရ — မြင်ကွင်း ပြန်ပို့ခြင်း မလုပ် */ }
       return;
     }
 
@@ -766,15 +702,16 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
     // (admin က ခုနှစ် တင်ထားလျှင် fingerprint effect က ဖွင့်ထားသူများအား အလိုအလျောက် ပြန်ဆွဲပေးသည်)
     loadIndex();
 
-    await open({ jump: true });
+    // 🧭 zoom/မြင်ကွင်း **မထိ** — လက်ရှိ အနေအထားအတိုင်း အကွက်များ ဆွဲသည် (၂၀၂၆-၁၀-၁၂)
+    await open();
   };
 
   if (!sets.length) return null;
 
   // 🔢 ခလုတ်၏ status စာသား — ၂၀၂၆-၁၀-၀၈ အသုံးပြုသူ တောင်းဆိုချက်:
   // ‟အကွက် Button ထဲမှာ ဘာဂဏန်းမှ မပြစေချင်ပါ” → ဤ ခလုတ်ထဲတွင် **ဂဏန်း လုံးဝ မပြ**တော့ပါ။
-  //  · ဖွင့်ရန် နှိပ်ချိန်တွင် ချဲ့ရမည့် zoom ရှိလျှင် auto-jump လုပ်ပြီးသား ဖြစ်သဖြင့် အစဉ်အမြဲ
-  //    ဂဏန်း ဖတ်ရန် မလိုပါ။
+  //  · ဖွင့်ရန် နှိပ်ချိန် zoom ကို မထိတော့သဖြင့် (၂၀၂၆-၁၀-၁၂) ချဲ့ရမည့် zoom ကို ဂဏန်းဖြင့်
+  //    မပြရ — “🔍 ချဲ့ကြည့်ရန်” ဟူသည့် စကားလုံးသာ။
   //  · ဖွင့်ထားပြီး လက်ရှိ zoom တွင် အကွက် မမြင်ရသေးလျှင် (info ဗလာ + zoomHint ရှိ) — ဂဏန်း
   //    မပါသော အကြံပြ "ချဲ့ကြည့်ရန်" သာ ပြသည် (အသုံးပြုသူ ဘာမှ မမြင်ရခြင်းကို ရှင်းသည်)။
   //  · အရေအတွက် အကြိုပြ (စုစုပေါင်း/မြင်ရသည့် အရေအတွက်) များကို ချန်လှပ် — legend popup

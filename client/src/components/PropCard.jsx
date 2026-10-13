@@ -10,6 +10,7 @@ import ImgFallback from './ImgFallback.jsx';
 import { useFavorites } from '../hooks/useFavorites.js';
 import { coverStyle } from '../lib/cover.js';
 import ShareMenu from './ShareMenu.jsx';
+import IconImg from './IconImg.jsx';
 import { IconPin, IconRuler, IconNav, IconBed, IconBath, IconDoc, IconClock } from './Icons.jsx';
 
 // Meta icon + စာသား — emoji အစား crisp SVG (OS ပေါ်မူတည်၍ ပုံစံမပြောင်း)
@@ -82,7 +83,8 @@ function PropCard({ p }) {
           <a className="pc-wa" href={`https://wa.me/${wa}?text=${encodeURIComponent(chatMessage(s, p))}`}
             target="_blank" rel="noreferrer" title={t('WhatsApp ဖြင့် ချက်ချင်း မေးမြန်းရန်')}
             onClick={(e) => e.stopPropagation()}>
-            <img src="/icons/whatsapp.png" alt="WhatsApp" />
+            {/* ⬛ icon-size system — `--ic-wa` token cap (96×96 PNG → 19px) */}
+            <IconImg size="wa" src="/icons/whatsapp.png" alt="WhatsApp" />
           </a>
         )}
         {call && (

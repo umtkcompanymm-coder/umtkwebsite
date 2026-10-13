@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -21,7 +21,7 @@ import TransactionDetailModal from '../../components/TransactionDetailModal.jsx'
 // 🧾 မှတ်တမ်း အသေးစိတ် modal — ရောင်း/ငှား မှတ်တမ်း page နှင့် တူတူ (record row ကို double-click)
 // 💰 ကော်မရှင် — ပမာဏ (ကျပ်/သိန်း ရွေး) + % (နှစ်လမ်းသွား တွက်ချက်) — ရောင်း/ငှားမှု modal များ
 import CommissionFields from '../../components/CommissionFields.jsx';
-import { TYPE_LABELS, STATUS_LABELS, PURPOSE_LABELS, UNIT_LABELS, areaText, AreaMismatchBadge, priceText, fmtNum, perSqftText, CLIENT_TYPE_LABELS, docMeta } from '../../components/Labels.jsx';
+import { TYPE_LABELS, STATUS_LABELS, PURPOSE_LABELS, UNIT_LABELS, areaText, AreaMismatchBadge, priceText, fmtNum, perSqftText, CLIENT_TYPE_LABELS, docMeta, KYAT_UNITS, kyatToUnit, unitToKyat } from '../../components/Labels.jsx';
 import { fmtDate, fmtDateTime, timeAgo, toYmd, downloadDoc } from '../../api.js';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import MoneyInput from '../../components/MoneyInput.jsx';
@@ -143,6 +143,13 @@ export default function PropertyDetail() {
   const [lbIndex, setLbIndex] = useState(null);
   const [viewHistory, setViewHistory] = useState([]);
   const [showSocial, setShowSocial] = useState(false); // 📱 Script Studio — FB/TikTok/Video Script ထုတ်ပေးရန်
+  // 🔄 ပြန်ရောင်းရန် — ရောင်းပြီး စာရင်းကို ဈေးအသစ်ဖြင့် status=available ပြန်လုပ်ရန် (modal)
+  const [showRelist, setShowRelist] = useState(false);
+  const [showFeatMenu, setShowFeatMenu] = useState(false); // ⭐ ထိပ်တန်း ရက်ရွေး menu
+  const featMenuRef = useRef(null);
+  const [relistPrice, setRelistPrice] = useState(''); // ကျပ် (base) — DB ထဲလည်း ကျပ်ဖြင့်သာ သိမ်းသည်
+  const [relistUnit, setRelistUnit] = useState('lakh');
+  const [relistBusy, setRelistBusy] = useState(false);
   // မူလပုံ ပြသပုံ (focal point) ချိန်ညှိရန် — ရွေးထားသော ပုံ
   const [coverPosFor, setCoverPosFor] = useState(null);
   // Online ကြော်ငြာမှတ်တမ်း (Ads) — ထည့်/ပြင်/ဖျက်
@@ -164,6 +171,17 @@ export default function PropertyDetail() {
     }
   };
   useEffect(() => { load(); }, [id]);
+
+  useEffect(() => {
+    if (!showFeatMenu) return;
+    const onClick = (e) => {
+      if (featMenuRef.current && !featMenuRef.current.contains(e.target)) {
+        setShowFeatMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', onClick);
+    return () => document.removeEventListener('mousedown', onClick);
+  }, [showFeatMenu]);
 
   const del = async () => {
     if (!(await confirm({ title: t('အိမ်ခြံမြေ ဖျက်မည်'), message: t('ဤ အိမ်ခြံမြေကို ဖျက်မှာ သေချာပါသလား?\nမှတ်တမ်းအားလုံး ပါဖျက်မည်။'), danger: true, okText: t('ဖျက်မည်') }))) return;
@@ -200,6 +218,33 @@ export default function PropertyDetail() {
       }
       load();
     } catch (e) { toast(e.message, 'error'); }
+  };
+
+  // 🔄 ပြန်ရောင်းရန် — ဈေးနှုန်းအသစ် (သိန်း/ကျပ် ရွေး) ထည့်ပြီး status ကို available ပြန်လုပ်သည်
+  // reset_last_update=true — "Last Update" ကို ပြန်လည် ရောင်းချချိန်အဖြစ် အခုအချိန် သတ်မှတ် (website တွင် အသစ်ဖြစ်စေရန်)
+  const openRelist = () => {
+    const isMmk = (p?.currency || 'MMK') === 'MMK';
+    const unit = isMmk ? (s.money_unit === 'kyat' ? 'kyat' : 'lakh') : 'kyat';
+    setRelistUnit(unit);
+    setRelistPrice(p?.price == null || p?.price === '' ? '' : (isMmk ? kyatToUnit(p.price, unit) : String(p.price)));
+    setShowRelist(true);
+  };
+  const submitRelist = async () => {
+    const isMmk = (p.currency || 'MMK') === 'MMK';
+    const kyat = isMmk ? unitToKyat(relistPrice, relistUnit) : relistPrice;
+    if (relistPrice === '' || !(parseFloat(kyat) > 0)) { toast(t('ဈေးနှုန်း ထည့်ပါ'), 'warning'); return; }
+    setRelistBusy(true);
+    try {
+      await api.put(`/api/properties/${id}`, {
+        status: 'available', purpose: 'sale',
+        price: isMmk ? Number(kyat) : kyat,
+        reset_last_update: true,
+      });
+      toast(t('ပြန်တင်ပြီးပါပြီ — Website တွင် ရောင်းရန် ပြန်ပေါ်မည်'));
+      setShowRelist(false);
+      load();
+    } catch (e) { toast(e.message, 'error'); }
+    finally { setRelistBusy(false); }
   };
 
   const delMedia = async (m) => {
@@ -314,15 +359,68 @@ export default function PropertyDetail() {
             {p.is_active ? t('🔓 အရောင်းဖွင့်ထား') : t('🔒 အရောင်းပိတ်ထား')}
           </button>
           {/* ⭐ ထိပ်တန်း — Admin ထိန်းချုပ်မှု (agent portal နည်းတူ) */}
-          {isFeatured ? (
-            <button className="btn btn-outline" style={{ borderColor: '#f59e0b', color: '#b45309' }} onClick={() => toggleFeatured(null)} title={`${t('ထိပ်တန်း သက်တမ်း')}: ${new Date(p.featured_until).toLocaleDateString()}`}>
-              ⭐ {t('ထိပ်တန်း ဖြုတ်ရန်')}
+          <div style={{ position: 'relative' }}>
+            <button
+              className="btn btn-outline"
+              style={isFeatured ? { borderColor: '#f59e0b', color: '#b45309' } : {}}
+              onClick={() => setShowFeatMenu((v) => !v)}
+              title={isFeatured ? `${t('ထိပ်တန်း သက်တမ်း')}: ${new Date(p.featured_until).toLocaleDateString()}` : t('ထိပ်တန်း သတ်မှတ်ရန်')}
+            >
+              ⭐ {isFeatured ? t('ထိပ်တန်း') : t('ထိပ်တန်း')}
             </button>
-          ) : (
-            <span className="row" style={{ gap: 4 }}>
-              <button className="btn btn-outline" onClick={() => toggleFeatured(30)} title={t('30 ရက် ထိပ်တန်း ထားမည်')}>⭐ 30d</button>
-              <button className="btn btn-outline" onClick={() => toggleFeatured(90)} title={t('90 ရက် ထိပ်တန်း ထားမည်')}>⭐ 90d</button>
-            </span>
+            {showFeatMenu && (
+              <div
+                ref={featMenuRef}
+                className="card"
+                style={{
+                  position: 'absolute',
+                  right: 0,
+                  top: 'calc(100% + 6px)',
+                  zIndex: 20,
+                  minWidth: 160,
+                  padding: 6,
+                  boxShadow: '0 8px 24px rgba(0,0,0,0.12)',
+                  borderRadius: 8,
+                }}
+              >
+                {!isFeatured && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ width: '100%', justifyContent: 'flex-start' }}
+                      onClick={() => { setShowFeatMenu(false); toggleFeatured(30); }}
+                    >
+                      ⭐ 30 {t('ရက်')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ width: '100%', justifyContent: 'flex-start' }}
+                      onClick={() => { setShowFeatMenu(false); toggleFeatured(90); }}
+                    >
+                      ⭐ 90 {t('ရက်')}
+                    </button>
+                  </>
+                )}
+                {isFeatured && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ width: '100%', justifyContent: 'flex-start', color: 'var(--danger)' }}
+                    onClick={() => { setShowFeatMenu(false); toggleFeatured(null); }}
+                  >
+                    ✖ {t('ထိပ်တန်း ဖြုတ်ရန်')}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          {/* 🔄 ပြန်ရောင်းရန် — ရောင်းပြီး စာရင်းအတွက်သာ (ဈေးအသစ်ဖြင့် ပြန်တင်) · properties.edit ရှိသူသာ */}
+          {p.status === 'sold' && can(user?.permissions, 'properties.edit') && (
+            <button className="btn btn-accent btn-sm" onClick={openRelist} title={t('ရောင်းပြီး စာရင်း ပြန်တင်ရန်')}>
+              🔄 {t('ပြန်ရောင်းရန်')}
+            </button>
           )}
           <Link to={`/app/properties/${id}/edit`} className="btn btn-outline"><IconEdit /> {t('ပြင်ရန်')}</Link>
           <button className="btn btn-danger-outline" onClick={del}><IconTrash /> {t('ဖျက်ရန်')}</button>
@@ -330,6 +428,28 @@ export default function PropertyDetail() {
       </div>
 
       <SocialContentModal open={showSocial} onClose={() => setShowSocial(false)} form={p} />
+
+      {/* 🔄 ပြန်ရောင်းရန် modal — ဈေးအသစ် မေးပြီး status=available ပြန်လုပ် (website တွင် ရောင်းရန် ပြန်ပေါ်မည်) */}
+      <Modal open={showRelist} onClose={() => setShowRelist(false)} title={t('ရောင်းပြီး စာရင်း ပြန်တင်ရန်')}
+        footer={(
+          <>
+            <button className="btn btn-outline" onClick={() => setShowRelist(false)}>{t('မလုပ်တော့ပါ')}</button>
+            <button className="btn btn-primary" disabled={relistBusy} onClick={submitRelist}>{t('ပြန်တင်မည်')}</button>
+          </>
+        )}>
+        <div className="hint mb-3">{t('ဈေးနှုန်းအသစ် ထည့်ပြီး ပြန်တင်ပါ — အခြေအနေ "ရောင်းရန်" ပြောင်း · Website ပြန်ပေါ်မည် · Last Update အသစ်ဖြစ်မည်')}</div>
+        <div className="field">
+          <label>{t('ဈေးနှုန်း (အသစ်)')} ({p.currency || 'MMK'})</label>
+          <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+            <MoneyInput style={{ flex: 1, minWidth: 0 }} value={relistPrice} onChange={setRelistPrice} placeholder={t('ဥပမာ 1500')} />
+            {(p.currency || 'MMK') === 'MMK' && (
+              <SearchableSelect style={{ width: 104, flex: '0 0 auto' }}
+                options={KYAT_UNITS.map((u) => ({ value: u.value, label: t(u.label) }))}
+                value={relistUnit} onChange={setRelistUnit} placeholder={t('ယူနစ်')} />
+            )}
+          </div>
+        </div>
+      </Modal>
 
       <div className="detail-hero mb-4">
         <div className="row-between" style={{ position: 'relative', zIndex: 1 }}>

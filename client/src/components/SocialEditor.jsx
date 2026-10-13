@@ -3,6 +3,7 @@
 import { InstagramIcon, LinkedInIcon, XIcon } from './SocialIcons.jsx';
 import { useLang } from '../context/LangContext.jsx';
 import { IconPhone, IconMail, IconPin, IconGlobe, IconClock } from './Icons.jsx';
+import IconImg from './IconImg.jsx';
 
 const PNG = {
   whatsapp: '/icons/whatsapp.png',
@@ -54,7 +55,8 @@ export default function SocialEditor({ rows, form = {}, set }) {
       {rows.map((r) => (
         <div className="field" key={r.key}>
           <label className="social-field-label">
-            <span className="social-ico">{r.img ? <img src={r.img} alt="" /> : r.icon}</span>
+            {/* ⬛ icon-size system — `--ic-admin-social` (16px) token cap */}
+            <span className="social-ico">{r.img ? <IconImg size="admin-social" src={r.img} alt="" /> : r.icon}</span>
             {t(r.label)}
           </label>
           <input

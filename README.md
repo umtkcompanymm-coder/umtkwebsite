@@ -4,6 +4,11 @@
 
 > 📘 **စတင် run ရန် · feature ထည့်ရန် · test/deploy လုပ်ရန် — အဆင့်လိုက် လမ်းညွှန်: [`docs/PROJECT-GUIDE.md`](docs/PROJECT-GUIDE.md)**
 
+> 🤖 **AI/Agent (သို့) ကုဒ် ပြင်မည့်သူ အားလုံး — အရင် ဖတ်ရန်: [`AGENTS.md`](AGENTS.md)** ။
+> ပြင်တိုင်း [`docs/CODE-CHANGELOG.md`](docs/CODE-CHANGELOG.md) တွင် မှတ်တမ်း ထည့်ရမည် ·
+> duplicate မရှင်းမီ `npm run dup:audit` (registry: `client/src/lib/dupRegistry.js`) ဖတ်ရမည် —
+> နှစ်ခုလုံးကို CI က စစ်သည် (`change-record-guard` · `client/src/lib/dupRegistry.test.js`)။
+
 ---
 
 ## ✨ အဓိက လုပ်ဆောင်ချက်များ

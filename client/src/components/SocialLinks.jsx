@@ -8,6 +8,7 @@ import { IconPhone, IconMail, IconClock, IconPin } from './Icons.jsx';
 // ဒါပေမယ့် **dictionary** ထဲပါသည့် စာသားလည်း ဖြစ်နိုင်သဖြင့် T() bridge ဖြင့် ထပ်စစ်သည်
 // (ဥပမာ tagline ကို admin က မြန်မာ ရိုက်ထားပြီး dictionary ထဲ ဘာသာပြန် ရှိနိုင်သည်)
 import { T } from '../lib/i18nRuntime.js';
+import IconImg from './IconImg.jsx';
 
 // တကယ့် ဆိုရှယ်မီဒီယာ logo ပုံများ (client/public/icons/)
 const SOCIAL_IMG = {
@@ -61,7 +62,8 @@ export default function SocialLinks({ s = {}, withPhoneEmail = true, withAddress
       <div className="social-icon-row">
         {social.map((it, i) => (
           <a key={i} className={`social-icon-btn social-ico-${it.cls || ''}`} href={it.href} target="_blank" rel="noreferrer" title={it.label} aria-label={it.label}>
-            {it.svg ? it.svg : it.img ? <img src={it.img} alt={it.label} /> : <span>{it.icon}</span>}
+            {/* ⬛ icon-size system — `--ic-social` token (footer အဝိုင်းခလုတ်အတွင်း) */}
+            {it.svg ? it.svg : it.img ? <IconImg size="social" src={it.img} alt={it.label} /> : <span>{it.icon}</span>}
           </a>
         ))}
       </div>
@@ -88,7 +90,7 @@ function LinkRow({ it }) {
   const props = { target: '_blank', rel: 'noreferrer' };
   return (
     <a className="social-link" href={it.href} {...(it.external ? props : {})}>
-      {it.svg ? <span className="social-link-ico svg">{it.svg}</span> : it.img ? <img className="social-link-ico" src={it.img} alt="" /> : <span>{it.icon}</span>}
+      {it.svg ? <span className="social-link-ico svg">{it.svg}</span> : it.img ? <IconImg className="social-link-ico" size="link" src={it.img} alt="" /> : <span>{it.icon}</span>}
       {it.label}
     </a>
   );

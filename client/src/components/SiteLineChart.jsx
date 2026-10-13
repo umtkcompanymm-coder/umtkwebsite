@@ -109,7 +109,9 @@ function RankTip({ period, rows, money, sale, rent }) {
   );
 }
 
-export default function SiteLineChart({ data, mode = 'count', labelKey = 'township', emptyText = 'ရွေးထားသော ကာလအတွင်း အရောင်းအဝယ် မှတ်တမ်း မရှိသေးပါ။' }) {
+// purposes — purpose mode တွင် ဆွဲမည့် လိုင်းများ (['sale'] = ရောင်းသာ · ['rent'] = ငှားသာ · နှစ်ခုလုံး = နှစ်လိုင်း)
+// ⚠️ အနည်းဆုံး တစ်ခု ရွေးထားရမည် — မဟုတ်လျှင် နှစ်ခုလုံး ပြန်ပြသည် (ဇယား အလွတ် ဖြစ်မနေစေရ)
+export default function SiteLineChart({ data, mode = 'count', labelKey = 'township', purposes = ['sale', 'rent'], emptyText = 'ရွေးထားသော ကာလအတွင်း အရောင်းအဝယ် မှတ်တမ်း မရှိသေးပါ။' }) {
   const rows = data || [];
   const [hover, setHover] = useState(null); // { idx, x, y }
   const wrapRef = useRef(null);
@@ -130,12 +132,16 @@ export default function SiteLineChart({ data, mode = 'count', labelKey = 'townsh
   const model = useMemo(() => {
     if (!rows.length) return null;
     const isPurpose = mode === 'purpose';
+    // ရွေးထားသည့် ရောင်း/ငှား လိုင်းများသာ — အစီအစဉ် အမြဲ ရောင်း → ငှား (အရောင်/အမည် တူညီစေရ)
+    const want = Array.isArray(purposes) ? purposes : [];
+    let picked = ['sale', 'rent'].filter((p) => want.includes(p));
+    if (!picked.length) picked = ['sale', 'rent'];
     // value per label (township or region — for ranking + capping)
     const totals = {};
     rows.forEach((d) => {
       if (!d[labelKey]) return;
       const v = isPurpose
-        ? Number(d.sale_count || 0) + Number(d.rent_count || 0)
+        ? picked.reduce((s, p) => s + Number((p === 'sale' ? d.sale_count : d.rent_count) || 0), 0)
         : (mode === 'amount' ? Number(d.amount || 0) : (mode === 'price' ? Number(d.price || 0) : Number(d.cnt || 0)));
       totals[d[labelKey]] = (totals[d[labelKey]] || 0) + v;
     });
@@ -198,14 +204,16 @@ export default function SiteLineChart({ data, mode = 'count', labelKey = 'townsh
     });
 
     const lineDefs = isPurpose
-      ? labels.flatMap((t, i) => [
-        { key: keyOf(t, 'sale'), name: `${T('ရောင်း')} — ${t}`, color: purposeColor(LINE_COLORS[i % LINE_COLORS.length], 'sale'), dash: false },
-        { key: keyOf(t, 'rent'), name: `${T('ငှား')} — ${t}`, color: purposeColor(LINE_COLORS[i % LINE_COLORS.length], 'rent'), dash: true },
-      ])
+      ? labels.flatMap((t, i) => picked.map((p) => ({
+        key: keyOf(t, p),
+        name: `${T(p === 'sale' ? 'ရောင်း' : 'ငှား')} — ${t}`,
+        color: purposeColor(LINE_COLORS[i % LINE_COLORS.length], p),
+        dash: p === 'rent',
+      })))
       : labels.map((t, i) => ({ key: t, name: displayOf(t), color: readableLine(LINE_COLORS[i % LINE_COLORS.length]), dash: false }));
 
     return { labels, periods, series, lineDefs, money: mode === 'amount' || mode === 'price' };
-  }, [rows, mode, labelKey]);
+  }, [rows, mode, labelKey, purposes]);
 
   if (!model) {
     return (

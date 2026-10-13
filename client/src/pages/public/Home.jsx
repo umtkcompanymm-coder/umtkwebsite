@@ -46,6 +46,20 @@ export default function Home() {
   const [regionTrend, setRegionTrend] = useState([]);
   const [regionLoading, setRegionLoading] = useState(true);
   const [siteMetric, setSiteMetric] = useState('purpose');
+  // ဇယားတွင် ဆွဲမည့် ရောင်း/ငှား — တစ်ခုချင်း (လိုင်း ရှင်းသည်) သို့မဟုတ် နှစ်ခုလုံး ရွေးနိုင်သည်
+  const [sitePurposes, setSitePurposes] = useState(['sale', 'rent']);
+  // ရောင်း/ငှား chip — နှိပ်လျှင် ထို လိုင်းကို ဖွင့်/ပိတ် · chart ကို purpose mode သို့ လှဲသည်
+  // ⚠️ နှစ်ခုလုံး ပိတ်လို့ မရ — ဇယား အလွတ် ဖြစ်မည် (အနည်းဆုံး တစ်ခု ကျန်သည်)
+  // ⚠️ "အရေအတွက်" mode မှ နှိပ်လျှင် ထို ရောင်း/ငှား ကို **ရွေး** သလိုသာ ယူသည် (chip သည် အပိတ်
+  //    အဖြစ် မြင်ရသဖြင့် နှိပ်လိုက်တာနှင့် တစ်ခု ပျောက်သွားလျှင် ရှုပ်သည်) — ပိတ်ခြင်းကို purpose mode တွင်သာ လုပ်သည်
+  const toggleSitePurpose = (p) => {
+    const wasPurpose = siteMetric === 'purpose';
+    setSiteMetric('purpose');
+    setSitePurposes((list) => {
+      if (!list.includes(p) || !wasPurpose) return ['sale', 'rent'].filter((x) => x === p || list.includes(x));
+      return list.length > 1 ? list.filter((x) => x !== p) : list;
+    });
+  };
   const currentYear = new Date().getFullYear();
   // အောက်ဘက် (below-fold) အပိုင်းများ — မြင်ရမည့်အချိန် (သို့) 8s နောက်ဆုံး (crawler/no-scroll) မှသာ render
   // load window (FCP→TTI) အတွင်း long task မဖြစ်စေရန် — skeleton များက နေရာယူထားပြီးဖြစ်၍ CLS မဖြစ်
@@ -260,8 +274,19 @@ export default function Home() {
         </div>
         <div className="row mb-3" style={{ gap: 8, flexWrap: 'wrap' }}>
           <SearchableSelect style={{ width: 200 }} options={[{ value: 'ALL', label: `🌏 ${t('ဒေသ အားလုံး')}` }, ...regions.map((r) => ({ value: r, label: r }))]} value={regionSel} onChange={setRegionSel} placeholder={t('ဒေသ')} />
-          <button className={`btn btn-sm${siteMetric === 'count' ? ' btn-brand' : ' btn-outline'}`} onClick={() => setSiteMetric('count')}>{t('အရေအတွက်')}</button>
-          <button className={`btn btn-sm${siteMetric === 'purpose' ? ' btn-brand' : ' btn-outline'}`} onClick={() => setSiteMetric('purpose')}>{t('ရောင်း/ငှား')}</button>
+          {/* အရေအတွက် / ရောင်း / ငှား — ခလုတ် ၃ ခု **အကျယ်/အမြင့် တူညီ** စေရန် `.site-seg`
+              (grid 1fr — အရှည်ဆုံး စာသား အတိုင်း အားလုံး ညီသည် · CSS မှတ်ချက် ကြည့်) ထဲ စုထားသည် */}
+          <div className="site-seg">
+            <button className={`btn btn-sm${siteMetric === 'count' ? ' btn-brand' : ' btn-outline'}`} onClick={() => setSiteMetric('count')}>{t('အရေအတွက်')}</button>
+            {/* ရောင်း / ငှား — တစ်ခုချင်း ရွေးလို့ရ · နှစ်ခုလုံးလည်း ရွေးထားနိုင် (ပေါင်းထားသည့် ခလုတ် အစား) */}
+            {['sale', 'rent'].map((p) => (
+              <button key={p} type="button" aria-pressed={siteMetric === 'purpose' && sitePurposes.includes(p)}
+                className={`btn btn-sm${siteMetric === 'purpose' && sitePurposes.includes(p) ? ' btn-brand' : ' btn-outline'}`}
+                onClick={() => toggleSitePurpose(p)}>
+                {t(p === 'sale' ? 'ရောင်း' : 'ငှား')}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="card card-pad">
           <div style={{ height: 320 }}>
@@ -271,6 +296,7 @@ export default function Home() {
                 <SiteLineChart
                   data={regionTrend.map((r) => ({ ...r, region: nameLabel(locNames, r.region), township: nameLabel(locNames, r.township) }))}
                   mode={siteMetric}
+                  purposes={sitePurposes}
                   labelKey={regionSel === 'ALL' ? 'region' : 'township'}
                 />
               </Suspense>

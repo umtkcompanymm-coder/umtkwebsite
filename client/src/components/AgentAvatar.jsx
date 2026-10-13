@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import IconImg from './IconImg.jsx';
 
 // အကျိုးဆောင် avatar — ပရိုဖိုင်ပုံ (src) ရှိလျှင် ပုံ၊ မရှိလျှင် နာမည်ရဲ့ ရှေ့စာလုံးများဖြင့် ဆောက်သည်
 // ပုံ URL ရှိသော်လည်း ဖိုင် ပျက်နေလျှင် (404) — initials ပြန်ပြသည်
@@ -15,12 +16,8 @@ export default function AgentAvatar({ name, size = 52, src }) {
         className="agent-avatar"
         style={{ width: size, height: size, overflow: 'hidden', fontSize: size * 0.38, flex: 'none' }}
       >
-        <img
-          src={src}
-          alt={name || 'agent'}
-          onError={() => setBroken(true)}
-          style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'inherit' }}
-        />
+        {/* ⬛ icon-size system — box အရွယ်နှင့် ပုံ၏ natural အရွယ် အနည်းဆုံးသာ ပြသည် */}
+        <IconImg kind="avatar" size={size} src={src} alt={name || 'agent'} onError={() => setBroken(true)} />
       </div>
     );
   }

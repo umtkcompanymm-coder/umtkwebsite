@@ -125,7 +125,9 @@ export default function PortalSettings() {
                 display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
               }}>
                 {me?.user?.agency_logo
-                  ? <img src={me.user.agency_logo} alt="logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                  /* ⬛ icon-size system — `width/height: 100%` က သေးသော logo PNG ကို 64px အထိ ဆွဲချဲ့သည်
+                     (မှုန်ဝါး)။ `max-*` cap ဖြင့်သာ ကန့်သတ်လျှင် မူရင်း အရွယ်ထက် မကြီးတော့ပါ */
+                  ? <img src={me.user.agency_logo} alt="logo" style={{ width: 'auto', height: 'auto', maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
                   : <span style={{ fontSize: 26 }}>🏪</span>}
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>

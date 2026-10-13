@@ -306,58 +306,60 @@ describe('PlotsLayer', () => {
     expect(child.__latLng[0]).toBeLessThan(16.801);
   });
 
-  it('🔍 QGIS minZoom အောက် (z14) တွင် ဖွင့်လျှင် အကွက် မြင်ရမည့် zoom (17) သို့ ချိန်၍ အကွက် ပြသည်', async () => {
-    // ⚡ lazy — အကွက် မြင်ရမည့် zoom သို့ **အရင်** ချိန်သည် — မြင်ရမည့် layer များသာ ဆွဲသည် (မြန်သည်)
-    let zoom = 14;
-    const map = { ...fakeMap, getZoom: () => zoom, setZoom: (z) => { zoom = z; } };
+  // 🧭 ၂၀၂၆-၁၀-၁၂ အသုံးပြုသူ တောင်းဆိုချက် — “အကွက်နှိပ်ရင် ဘာလို့ အကွက်နေရာတွေကို zoom ဖြစ်သွားတာလဲ?
+  // ပုံမှန် user ထားတဲ့ zoom မှာပဲ ရှိနေစေချင်တယ်”။ ယခင် (၂၀၂၆-၁၀-၀၈) က ခလုတ်သည် အကွက် မြင်ရမည့်
+  // zoom (16/17) သို့ ချိန် + အကွက်ရှိရာ ရွှေ့ခဲ့သည် (ပြန်ပိတ်ချိန် ယခင် မြင်ကွင်းသို့ ပြန်ပို့ခဲ့သည်)။
+  // ယခု — ထို အပြုအမူ အားလုံး ဖျက်ပြီး **မြေပုံကို လုံးဝ မထိ** (zoom/အလယ်အမှတ် မကောင်း)။
+  // အကွက် မမြင်ရသေးသည့် zoom တွင် နှိပ်လျှင် — ဂဏန်း မပါသော “🔍 ချဲ့ကြည့်ရန်” သာ ပြသည်။
+  it('🧭 zoom ၁၄ (QGIS minZoom ၁၇ အောက်) တွင် နှိပ်လျှင် မြေပုံကို လုံးဝ မထိ — လက်ရှိ zoom အတိုင်း', async () => {
+    const zoom = 14;
+    const map = { ...fakeMap, getZoom: () => zoom, setZoom: vi.fn(), fitBounds: vi.fn(), setView: vi.fn() };
     vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? qgisIndex : oneFeature({ Plot_No: 773 }))));
     const user = userEvent.setup();
     const { container } = renderLayer(map);
     const btn = await screen.findByRole('button', { name: 'အကွက်' });
     await user.click(btn);
-    await waitFor(() => expect(zoom).toBe(17));
-    // အကွက် ပေါ်ပြီး — သတိပေးချက် မလို (ချိန်ထားသော zoom တွင် အကွက် မြင်ရသည်)
-    await waitFor(() => expect(container.querySelector('.map-boundary-info')).toBe(null));
-    expect(container.querySelector('.map-plots-legend')).toBeTruthy();
+    // အကွက် မြင်ရမည့် zoom မရောက် — သတိပေးစာ (ဂဏန်း မပါ) သာ ပြ · ကိုယ်တိုင် ချဲ့ရမည်
+    await waitFor(() => expect(container.querySelector('.map-boundary-info')?.textContent).toContain('ချဲ့ကြည့်ရန်'));
+    expect(container.querySelector('.map-boundary-info').textContent).not.toMatch(/[0-9]/);
+    // 🧭 မြေပုံ အနေအထား — zoom · အလယ်အမှတ် · fitBounds လုံးဝ မပြောင်း
+    expect(map.setZoom).not.toHaveBeenCalled();
+    expect(map.fitBounds).not.toHaveBeenCalled();
+    expect(map.setView).not.toHaveBeenCalled();
+    // ဤ zoom တွင် မြင်ရသည့် layer (Ward · z3–16) သာ ဆွဲ — အကွက် (z17+) မဆွဲ (lazy)
+    const classes = geoCalls.map((c) => c.opts.className);
+    expect(classes).toContain('plot-area');
+    expect(classes).not.toContain('plot-parcel');
   });
 
-  // 🧭 ခလုတ်ကြောင့် ချဲ့/ရွှေ့ခဲ့သည့် မြင်ကွင်းသို့ ပြန်ပို့ခြင်း — ၂၀၂၆-၁၀-၀၈ အသုံးပြုသူ တောင်းဆိုချက်:
-  // “အကွက် မဖော်ခင်အဲ့တာလေးတွေ (marker) ပေါ်တယ် · အကွက် ဖော်ရင် ကျ ဘာလို့ပျောက်သွားရတာလဲ?”
-  // အကွက် layer သည် zoom 16+ ဝန်းကျင်တွင်သာ ပေါ်သဖြင့် ခလုတ်က ချဲ့/ရွှေ့သည် — ထို zoom တွင်
-  // မြင်ကွင်း အကျယ်သည် မီတာ ရာဂဏန်းသာ ဖြစ်သဖြင့် မြို့လုံး ဖြန့်ထားသည့် marker များ မြင်ကွင်းအပြင်သို့
-  // ရောက်သည် (ဖျက်ခြင်း မဟုတ်)။ ပြန်ပိတ်ချိန် ယခင် မြင်ကွင်းသို့ ပြန်ပို့သည် ⇒ marker များ ချက်ချင်း ပြန်ပေါ်သည်။
-  it('🧭 ခလုတ်ကြောင့် ချဲ့ခဲ့ (z10 → z17) လျှင် ပြန်ပိတ်ချိန် ယခင် မြင်ကွင်းသို့ ပြန်ပို့သည် (marker ပြန်ပေါ်ရန်)', async () => {
-    let zoom = 10;
-    let center = { lat: 16.84, lng: 96.17 };
-    const setView = vi.fn((ll, z) => { center = { lat: ll[0], lng: ll[1] }; zoom = z; });
-    const map = { ...fakeMap, getZoom: () => zoom, setZoom: (z) => { zoom = z; }, getCenter: () => ({ ...center }), setView };
+  it('✅ အကွက် မြင်ရသည့် zoom (၁၇) တွင် နှိပ်/ပြန်ပိတ် — အကွက် ပေါ်သည် · zoom/ရွှေ့ လုံးဝ မလုပ်', async () => {
+    const zoom = 17;
+    const map = {
+      ...fakeMap,
+      getZoom: () => zoom,
+      setZoom: vi.fn(),
+      setView: vi.fn(),
+      // မြင်ကွင်းသည် ဒေတာ နေရာနှင့် အဝေး — ယခင်က fitBounds ဖြင့် အကွက်ရှိရာသို့ ရွှေ့ခဲ့သည်
+      // (အသုံးပြုသူ၏ မြင်ကွင်း ပျောက်) · ယခု လုံးဝ မရွှေ့ရ
+      getBounds: () => ({ getSouth: () => 16.0, getWest: () => 96.0, getNorth: () => 16.1, getEast: () => 96.1 }),
+      fitBounds: vi.fn(),
+    };
     vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? qgisIndex : oneFeature({ Plot_No: 773 }))));
     const user = userEvent.setup();
     renderLayer(map);
     const btn = await screen.findByRole('button', { name: 'အကွက်' });
     await user.click(btn);
-    await waitFor(() => expect(zoom).toBe(17)); // အကွက် မြင်ရမည့် zoom သို့ ချိန်
-    expect(setView).not.toHaveBeenCalled(); // ဖွင့်ချိန် — ပြန်ပို့ခြင်း မရှိ
-    await user.click(btn); // ပြန်ပိတ်
-    await waitFor(() => expect(setView).toHaveBeenCalledWith([16.84, 96.17], 10, { animate: false }));
-    expect(zoom).toBe(10);
-  });
-
-  it('🧭 အသုံးပြုသူ ကိုယ်တိုင် ရွှေ့ထားလျှင် ပြန်ပိတ်ချိန် မြင်ကွင်းကို ပြန်မပို့ (ရွှေ့ထားသည့်အတိုင်း ဆက်)', async () => {
-    let zoom = 10;
-    let center = { lat: 16.84, lng: 96.17 };
-    const setView = vi.fn((ll, z) => { center = { lat: ll[0], lng: ll[1] }; zoom = z; });
-    const map = { ...fakeMap, getZoom: () => zoom, setZoom: (z) => { zoom = z; }, getCenter: () => ({ ...center }), setView };
-    vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? qgisIndex : oneFeature({ Plot_No: 773 }))));
-    const user = userEvent.setup();
-    renderLayer(map);
-    const btn = await screen.findByRole('button', { name: 'အကွက်' });
-    await user.click(btn);
-    await waitFor(() => expect(zoom).toBe(17));
-    center = { lat: 16.90, lng: 96.30 }; // အသုံးပြုသူ မြေပုံကို ဆွဲရွှေ့လိုက်
+    // အကွက် ပေါ်လာ (လက်ရှိ မြင်ကွင်း အတွင်း — zoom မချိန်ဘဲ)
+    await waitFor(() => expect(geoCalls.some((c) => c.opts.className === 'plot-parcel')).toBe(true));
+    expect(map.setZoom).not.toHaveBeenCalled();
+    expect(map.fitBounds).not.toHaveBeenCalled();
+    expect(map.setView).not.toHaveBeenCalled();
+    // ပြန်ပိတ်ချိန်လည်း မြေပုံ မထိ (zoom မပြောင်းခဲ့သဖြင့် “ပြန်ပို့ရန်” မလိုတော့)
     await user.click(btn);
     await waitFor(() => expect(btn.getAttribute('aria-pressed')).toBe('false'));
-    expect(setView).not.toHaveBeenCalled();
+    expect(map.setZoom).not.toHaveBeenCalled();
+    expect(map.fitBounds).not.toHaveBeenCalled();
+    expect(map.setView).not.toHaveBeenCalled();
   });
 
   it('🔁 zoom မြန်မြန် ဆက်တိုက် ပြောင်းလျှင် ဟောင်း zoom ၏ syncZoom က legend ကို မလွှမ်းရ (race guard)', async () => {
@@ -389,33 +391,9 @@ describe('PlotsLayer', () => {
     expect(container.querySelector('.map-plots-legend')?.textContent || '').not.toContain('59 Ward');
   });
 
-  it('🎯 ဒေတာ bbox ကြီးသဖြင့် fitBounds က zoom ကို ပြန်ချခဲ့လျှင် အကွက် မြင်ရမည့် zoom သို့ ပြန်ချိန်', async () => {
-    // fitBounds သည် အကွက် မမြင်ရသည့် zoom (ဥပမာ 14) သို့ ရောက်ခဲ့လျှင် — "ဖွင့်ပေမယ့် အကွက် မပေါ်"
-    // ဖြစ်ခဲ့သည် (ဒေတာ bbox နှင့် ရပ်ကွက် bbox ပေါင်းစပ်မှု ကြီးလွန်းခြင်း) — ဤနေရာတွင် ပြန်ချိန်သည်
-    let zoom = 10;
-    const center = { lat: 16.84, lng: 96.17 };
-    const map = {
-      ...fakeMap,
-      getZoom: () => zoom,
-      setZoom: (z) => { zoom = z; },
-      getCenter: () => ({ ...center }),
-      setView: vi.fn(),
-      // မြင်ကွင်းသည် ဒေတာ နေရာနှင့် မထိ (အဝေး) → fitBounds လုပ်ပြီး zoom 14 သို့ ရောက်ဟန်
-      getBounds: () => ({ getSouth: () => 16.0, getWest: () => 96.0, getNorth: () => 16.1, getEast: () => 96.1 }),
-      fitBounds: vi.fn(() => { zoom = 14; }),
-    };
-    vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? qgisIndex : oneFeature({ Plot_No: 773 }))));
-    const user = userEvent.setup();
-    renderLayer(map);
-    await user.click(await screen.findByRole('button', { name: 'အကွက်' }));
-    expect(map.fitBounds).toHaveBeenCalled();
-    // z14 တွင် အကွက် မမြင်ရ — ချိန်ရမည့် zoom (17) သို့ ပြန်ချိန်
-    await waitFor(() => expect(zoom).toBe(17));
-  });
-
   it('🔍 zoom အနိမ့်တွင် အကွက် မမြင်ရလျှင် ဂဏန်း မပါသော "ချဲ့ကြည့်ရန်" သတိပေးသည်', async () => {
-    // setZoom က zoom ကို မပြောင်းဟန် (ဥပမာ — အသုံးပြုသူက ဖွင့်ပြီးနောက် ချုံ့ထားသည်)
-    const map = { ...fakeMap, setZoom: vi.fn() };
+    // zoom ကို လုံးဝ မထိ (၂၀၂၆-၁၀-၁၂ — အသုံးပြုသူ ထားသည့် zoom အတိုင်း)
+    const map = { ...fakeMap, setZoom: vi.fn(), fitBounds: vi.fn() };
     vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? qgisIndex : oneFeature({ Plot_No: 773 }))));
     const user = userEvent.setup();
     const { container } = renderLayer(map);
@@ -423,6 +401,9 @@ describe('PlotsLayer', () => {
     await waitFor(() => expect(container.querySelector('.map-boundary-info')?.textContent).toContain('ချဲ့ကြည့်ရန်'));
     // 🚫 ဂဏန်း လုံးဝ မပါရ (2026-10-08 မူဝါဒ)
     expect(container.querySelector('.map-boundary-info').textContent).not.toMatch(/[0-9]/);
+    // 🧭 zoom/မြင်ကွင်း မထိ (၂၀၂၆-၁၀-၁၂)
+    expect(map.setZoom).not.toHaveBeenCalled();
+    expect(map.fitBounds).not.toHaveBeenCalled();
   });
 
   // 👁 interactive={false} — စာရင်းသွင်းသည့် မြေပုံများ (MapDrawer) တွင် အကွက်များကို
@@ -525,16 +506,16 @@ describe('PlotsLayer', () => {
       if (String(url).includes('index.json')) return qgisIndex;
       return String(url).includes('-area') ? oneFeature({ Ward: '59 Ward' }) : oneFeature({ Plot_No: 773 });
     }));
-    // z14 — အကွက် minZoom (17) အောက် — ဖွင့်ချက်မှာ z17 သို့ jump လုပ်သည် (getZoom mock က 14 မှာသာ ရှိနေ)
-    // ထို့ကြောင့် syncZoom က z14 (Ward မြင်ရသည့် zoom) အတိုင်း ဆုံးဖြတ်သည် — Ward သာ ဆွဲ · အကွက် မဆွဲ
+    // z14 — အကွက် minZoom (17) အောက် · ခလုတ်က zoom ကို မထိတော့သဖြင့် (၂၀၂၆-၁၀-၁၂)
+    // syncZoom က z14 (Ward မြင်ရသည့် zoom) အတိုင်း ဆုံးဖြတ်သည် — Ward သာ ဆွဲ · အကွက် မဆွဲ
     const map = { ...fakeMap, getZoom: () => 14 };
     const user = userEvent.setup();
     const { container } = renderLayer(map);
     const btn = await screen.findByRole('button', { name: 'အကွက်' });
     await user.click(btn);
     await waitFor(() => expect(added.some((x) => x === map)).toBe(true));
-    // jump — အကွက် မြင်ရမည့် zoom သို့ ချိန် (လူ နှိပ်သည့် အမှု)
-    expect(map.setZoom).toHaveBeenCalledWith(17, { animate: false });
+    // 🧭 zoom ကို မထိ — Ward သာ မြင်ရသည့် z14 အတိုင်း (၂၀၂၆-၁၀-၁၂ တောင်းဆိုချက်)
+    expect(map.setZoom).not.toHaveBeenCalled();
     // နယ်နိမိတ် (area) layer သာ ဆွဲ — အကွက် (plot) မဆွဲ
     const classes = geoCalls.map((c) => c.opts.className);
     expect(classes).toContain('plot-area');

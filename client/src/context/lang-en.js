@@ -565,6 +565,16 @@ const EN = {
   'ရောင်းပြီး / ငှားပြီး': 'Sold / Rented',
   'ရောင်းပြီး': 'Sold',
   'ငှားပြီး': 'Rented',
+  // 🔄 ပြန်ရောင်းရန် — ရောင်းပြီး စာရင်းကို ဈေးအသစ်ဖြင့် status=available ပြန်လုပ်ရန် — PropertyDetail
+  'ပြန်ရောင်းရန်': 'Re-list',
+  'ရောင်းပြီး စာရင်း ပြန်တင်ရန်': 'Re-list a sold property',
+  'ပြန်တင်မည်': 'Re-list now',
+  'ဈေးနှုန်း ထည့်ပါ': 'Enter a price',
+  'ပြန်တင်ပြီးပါပြီ — Website တွင် ရောင်းရန် ပြန်ပေါ်မည်': 'Re-listed — the listing is back on the website',
+  'ဈေးနှုန်းအသစ် ထည့်ပြီး ပြန်တင်ပါ — အခြေအနေ "ရောင်းရန်" ပြောင်း · Website ပြန်ပေါ်မည် · Last Update အသစ်ဖြစ်မည်': 'Enter a new price to re-list — status changes to "For Sale", it reappears on the website, and Last Update resets',
+  'ဈေးနှုန်း (အသစ်)': 'New price',
+  // 🔔 ရောင်းပြီး/ငှားပြီး/ရုပ်သိမ်း စာရင်း (မျှဝေထားသည့် link ဖြင့် ဝင်လာသူအတွက်) — SitePropertyDetail
+  'ဤစာရင်းကို ယခု ဆက်လက် ရရှိနိုင်တော့မည် မဟုတ်ပါ': 'This listing is no longer available',
   'စုစုပေါင်း ရောင်းဝယ်မှု': 'Total Deals',
   'စုစုပေါင်း': 'Total',
   'ကော်မရှင် ရရှိငွေ': 'Commission Earned',

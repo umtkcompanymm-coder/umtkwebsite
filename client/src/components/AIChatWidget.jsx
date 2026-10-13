@@ -5,6 +5,7 @@ import { useLang } from '../context/LangContext.jsx';
 import { priceText } from './Labels.jsx';
 import { useLocationLabels, nameLabel } from '../lib/locationNames.js';
 import { T } from '../lib/i18nRuntime.js';
+import { linkifyTags } from '../lib/chatTags.js';
 import ImgFallback from './ImgFallback.jsx';
 
 const TYPE_L = { house: 'အိမ်', condo: 'တိုက်ခန်း/ကွန်ဒို', land: 'မြေကွက်', farm: 'ခြံ/လယ်မြေ', shop: 'ဆိုင်', office: 'ရုံး' };
@@ -46,6 +47,8 @@ export default function AIChatWidget() {
   const [faqChips, setFaqChips] = useState([]);
   const [adminChips, setAdminChips] = useState([]);
   const [tagChips, setTagChips] = useState([]);
+  // 🏷 bot အဖြေ **စာသားထဲ** ပါလာတဲ့ tag များကို ခလုတ်အဖြစ် ဆွဲရန် — tag အားလုံး (chip စာရင်းက ၈ ခုသာ)
+  const [allTags, setAllTags] = useState([]);
   const listRef = useRef(null);
 
   // Admin က ထည့်ထားသော FAQ မေးခွန်းများ + suggestion chips များကို မေးခွန်း ခလုတ် (chip) အဖြစ် ပြရန်
@@ -60,7 +63,12 @@ export default function AIChatWidget() {
       .catch(() => {});
     // Property tags — AI Chat Bot မှ နှိပ်၍ tag-based search ပြုလုပ်နိုင်ရန်
     api.get('/api/public/tags')
-      .then((r) => { if (alive) setTagChips((r.items || []).slice(0, 8)); })
+      .then((r) => {
+        if (!alive) return;
+        const all = (r.items || []).map((x) => String(x ?? '').trim()).filter(Boolean);
+        setAllTags(all);        // စာသားထဲ linkify အတွက် — တကယ် ရှိသော tag အားလုံး
+        setTagChips(all.slice(0, 8)); // အောက်က chip စာရင်း — အနည်းဆုံး ၈ ခု
+      })
       .catch(() => {});
     return () => { alive = false; };
   }, []);
@@ -187,6 +195,41 @@ export default function AIChatWidget() {
     navigate(`/knowledge#a${id}`);
   };
 
+  // 📢 ကြော်ငြာ/ကြေညာချက် ကတ်ကို နှိပ်လို့ရအောင် (ဖောက်သည် တိုင်ချက် ၂၀၂၆-၁၀-၁၂ —
+  //    ကြေညာချက် ကတ်သည် <div cursor:default> ဖြစ်သဖြင့် နှိပ်လို့ မရခဲ့ပါ · AdCard/CustomerBell နည်းတူ)
+  //  ① link ရှိသည် — အတွင်း လမ်းကြောင်း → SPA · အပြင် http(s) → tab အသစ်
+  //  ② link မရှိသည် — ထို ကြော်ငြာ နေရာ (/ad/:placement) စာမျက်နှာသို့ (မရှိလျှင် /ad/news)
+  const openAnnouncement = (a) => {
+    const target = String(a?.link || '').trim();
+    if (target.startsWith('/')) { setOpen(false); navigate(target); return; }
+    if (/^https?:\/\//i.test(target)) { window.open(target, '_blank', 'noopener,noreferrer'); return; }
+    setOpen(false);
+    navigate(`/ad/${encodeURIComponent(String(a?.placement || '').trim() || 'news')}`);
+  };
+
+  // 🏷 bot အဖြေ စာသားထဲက tag များ → နှိပ်လို့ရသော chip
+  //    (ဖောက်သည် တိုင်ချက် ၂၀၂၆-၁၀-၁၂ — bot က “tag chip ကို နှိပ်ပြီး ရှာလို့ရတယ်” ဆိုသော်လည်း
+  //     စာသားထဲက tag ကို နှိပ်လို့ မရဘဲ အောက်က chip စာရင်းမှာသာ ရခဲ့သည်။) — tag ရှိမှသာ
+  //    ခွဲပြီး မရှိလျှင် မူရင်း စာသားအတိုင်း ပြသည်။
+  const renderMsgText = (m) => {
+    const segs = m.role === 'bot' && allTags.length ? linkifyTags(m.text, allTags) : [{ text: m.text }];
+    if (segs.every((sg) => !sg.tag)) return <div className="ai-msg-text">{m.text}</div>;
+    return (
+      <div className="ai-msg-text">
+        {segs.map((sg, k) => (sg.tag ? (
+          <button
+            key={k}
+            type="button"
+            className="ai-tag-link"
+            title={sg.tag}
+            onClick={() => send(sg.tag)}
+            disabled={busy}
+          >{sg.text}</button>
+        ) : <span key={k}>{sg.text}</span>))}
+      </div>
+    );
+  };
+
   return (
     <>
       {/* Floating chat button + panel — boxRef အတွင်းနှိပ်လျှင် မပိတ် · ပြင်ပကို နှိပ်လျှင် ပိတ် */}
@@ -212,7 +255,7 @@ export default function AIChatWidget() {
           <div className="ai-chat-list" ref={listRef}>
             {msgs.map((m, i) => (
               <div key={i} className={`ai-msg ${m.role}`}>
-                <div className="ai-msg-text">{m.text}</div>
+                {renderMsgText(m)}
                 {m.contactOffer && (
                   <button
                     type="button"
@@ -243,13 +286,21 @@ export default function AIChatWidget() {
                 {m.announcements && m.announcements.length > 0 && (
                   <div className="ai-msg-cards">
                     {m.announcements.map((a) => (
-                      <div key={a.id} className="ai-card" style={{ cursor: 'default' }}>
+                      <button
+                        key={a.id}
+                        type="button"
+                        className="ai-card ai-ann-card"
+                        title={a.title}
+                        onClick={() => openAnnouncement(a)}
+                      >
                         <span className="ai-card-ico">📢</span>
                         <div className="ai-card-body">
                           <div className="ai-card-title">{a.title}</div>
                           <div className="ai-card-desc">{a.message}</div>
+                          {/* နှိပ်လို့ရကြောင်း ဖောက်သည် သိစေရန် — CustomerBell/AdCard နည်းတူ */}
+                          <div className="ai-card-more">{t('ကြည့်ရန်')} →</div>
                         </div>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 )}

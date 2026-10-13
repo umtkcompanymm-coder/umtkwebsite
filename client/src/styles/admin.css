@@ -46,7 +46,7 @@
   overflow: hidden;
   transition: width 0.2s ease, height 0.2s ease;
 }
-.sidebar-logo img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit; }
+.sidebar-logo img { width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: inherit; }
 /* ကုမ္ပဏီအမည် + tagline — ပိုကြီး/ပိုထူ + ဖျော့ shadow (မြန်မာစာ အပေါ်/အောက် သင်္ကေတ မဖြတ်ရန် line-height မြင့်ထား) */
 .sidebar-brand .name {
   font-weight: 700;
@@ -278,6 +278,10 @@
 }
 
 /* User ပရိုဖိုင်ပုံ — ပုံမရှိလျှင် ဖျော့ gradient + လူပုံအိုင်ကွန် (dark/glass mode နှင့်ပါ လိုက်ဖက်) */
+/* ⬛ icon-size system — `.user-avatar` အတွင်း ပုံက box ထက် ကြီးအောင် ဆွဲချဲ့ မခံရ (width/height:100% က
+   မူရင်း 32×32 PNG ကို 96px အထိ မှုန်ဝါးစွာ ကြီးစေသည်) — max-* cap + CircleImg/IconImg (JS) က
+   natural အရွယ်အထိသာ ပြသည် */
+.user-avatar img { width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: cover; border-radius: 50%; }
 .user-avatar {
   border-radius: 50%;
   flex-shrink: 0;
@@ -543,11 +547,11 @@
   transition: border-color 0.15s ease, transform 0.15s ease;
 }
 .social-field-label:hover .social-ico { border-color: var(--brand-300, #86efac); transform: scale(1.06); }
-.social-field-label .social-ico img { width: 16px; height: 16px; object-fit: contain; }
-.social-field-label .social-ico svg { width: 18px; height: 18px; border-radius: 4px; display: block; }
+.social-field-label .social-ico img { width: auto; height: auto; max-width: var(--ic-admin-social); max-height: var(--ic-admin-social); object-fit: contain; }
+.social-field-label .social-ico svg { width: var(--ic-link); height: var(--ic-link); border-radius: 4px; display: block; }
 
 /* Property social buttons — SVG icon (Instagram/LinkedIn/X) ကို PNG ကဲ့သို့ အရွယ်တူ ပြရန် */
-.prop-social-btn svg { width: 22px; height: 22px; display: block; border-radius: 5px; }
+.prop-social-btn svg { width: var(--ic-social-btn); height: var(--ic-social-btn); display: block; border-radius: 5px; }
 
 /* ============================================================
    Data table
@@ -1876,7 +1880,7 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
   display: flex; align-items: center; justify-content: center;
   transition: transform 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
 }
-.prop-social-btn img { width: 22px; height: 22px; object-fit: contain; border-radius: 5px; display: block; }
+.prop-social-btn img { width: auto; height: auto; max-width: var(--ic-social-btn); max-height: var(--ic-social-btn); object-fit: contain; border-radius: 5px; display: block; }
 .prop-social-btn:hover {
   transform: translateY(-3px);
   background: #fff;

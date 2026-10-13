@@ -578,9 +578,9 @@ git push origin master
 
 | Layer | Command | အတိုးအရှယ် | အကာအကွယ် |
 |---|---|---|---|
-| Server (အားလုံး) | `cd server && npm test` | **846 tests / 161 suite** (postgres လိုသည် — ၂၀၂၆-၁၀-၀၈ တိုင်း) | DB · API · guard အားလုံး |
+| Server (အားလုံး) | `cd server && npm test` | **846 tests / 161 suite** (postgres လိုသည် — ၂၀၂၆-၁၀-၀၈ တိုင်း) | DB · API · guard အားလုံး — Auth · Permission · CRUD · Upload magic-byte · CSRF · Excel · Backup · Views · Knowledge · env-override · broadcast |
 | Client unit/UI | `cd client && npm test` | **903 tests / 94 ဖိုင်** (၂၀၂၆-၁၀-၀၈ တိုင်း) | component + CSS placement + parity + guard (`constantsSync` — client↔server ကိန်း · `deployFreshness` — build output ထဲ fix ရောက်မှု · `swAssets` — SW bucket) |
-| Server API/security | `cd server && npm test` | **384 tests / ၇၀ suite** | Auth · Permission · CRUD · Upload magic-byte · CSRF · Excel · Backup · Views · Knowledge · env-override · broadcast |
+| CSS/UI regression (၃ မျိုး တစ်နေရာတည်း) | `cd client && npm run test:ui` | **121 tests / 11 ဖိုင် · ~၁၁ စက္ကန့်** | ① မြေပုံ zoom (အကွက် ချဲ့လာစဉ် မပျောက်ရ · ထောင့် ခလုတ် မထပ်ရ · zoom ဂဏန်း မပြန်) ② icon အရွယ် (`--ic-*` token ↔ JS parity · PNG မူရင်းထက် မကြီးရ) ③ စာသား အကွက်ကျော် (flex ထဲ `min-width: 0` + `overflow-wrap`) — စုစည်းထားသည့် `src/lib/uiRegression.test.js` + အသေးစိတ် guard ၁၀ ဖိုင် (`lib/cssAudit.js` shared parser · `lib/iconCssAudit.js` shared စည်းမျဉ်း) |
 | Server guards (အမြန်) | `cd server && npm run test:guards` | 367 tests · ~၂.၆ မိနစ် (⚠️ run နှစ်ခု **တစ်ပြိုင်နက်** မ run ပါနှင့် — DB ဖိုင်များ `realestate_test` ကို drop/create လုပ်သဖြင့် တိုက်မိ၍ hang ဖြစ်တတ်သည်) | `wiring-sync` (dead module/mount) · `api-sync` (404 drift) · `logo-resolve` · `import-money` · `property-price-repair` · `static-cache-policy` (immutable/no-cache/SW) · `area` (ဧရိယာ formula) · `qgis-plots` (QGIS → polygon) · `qgis-export` (qgis2web parser — OL + Leaflet) · `csp-geocoder` (CSP ↔ ရှာဖွေရေး **fetch** host — `<a href>` navigation မပါ; `connect-src` က navigation ကို မထိန်းချုပ်) |
 | Help coverage | `cd client && npx vitest run src/lib/helpCoverage.test.js` | 7 tests | admin လမ်းကြောင်း တိုင်း Help အပိုင်း ရှိရမည် · client `HELP_SECTIONS` ↔ server `CHAPTERS` key တူရမည် |
 | Browser a11y | `cd server && npm run test:a11y` | Playwright | public page accessibility |
@@ -680,6 +680,7 @@ cd server && node -e "import('./src/middleware/upload.js').then(m=>console.log(O
 | i18n စစ်ဆေး (UI) | `cd client && npm run i18n:audit` (ဖတ်ရုံ) · `npm run i18n:baseline` (ratchet ချုံ့) |
 | i18n စစ်ဆေး (ဒေတာ) | `cd server && npm run i18n:data` (read-only · DB လိုသည်) |
 | i18n ဖြည့် (ဒေတာ) | `cd server && npm run i18n:fill` (dry-run) → `-- --apply` (တကယ် ရေး · backup ဖိုင် ရေးသည်) |
+| မိတ္တူ (duplicate) ကုဒ် စစ် | `cd client && npm run dup:audit` (drift ရှိလျှင် exit 1 · registry: `client/src/lib/dupRegistry.js`) |
 | ဈေးနှုန်း ပြန် တွက် (ဒေတာ) | `cd server && npm run props:repair` (dry-run) → `-- --apply` (backup ဖိုင် သိမ်း) · `-- --restore=data/<file>.json` |
 | မြေပုံဧရိယာ ပြန် တွက် | `cd server && npm run polygon:areas` (dry-run) → `-- --apply` |
 | QGIS အကွက် → မြေပုံပေါ် | `cd client && npm run plots:import` → `npm run build` (QGIS export အသစ်ဆုံးကို အလိုအလျောက် ရှာ) |
@@ -709,6 +710,9 @@ cd server && node -e "import('./src/middleware/upload.js').then(m=>console.log(O
 | `docs/PHONE-OTP-PLAN.md` | SMS OTP စီမံကိန်း |
 | `docs/ADMIN-COMPARE-SWAP-UX.md` | Admin compare slot swap ဒီဇိုင်း |
 | `docs/AUDIT-ALLOWLIST.md` | npm audit waiver စည်းမျဉ်း |
+| `docs/CODE-CHANGELOG.md` | **ကုဒ်/ဒေတာ ပြင်ဆင်မှုမှတ်တမ်း** — ပြင်တိုင်း entry ထည့်ရန် + မိတ္တူ (duplicate) မြေပုံ · de-dup checklist |
+| `AGENTS.md` (root) | **AI/Agent စည်းမျဉ်း** — ပြင်တိုင်း မှတ်တမ်းထည့်ရန် · duplicate/de-dup လုံခြုံရေး · စစ်ဆေးရမည့် command (CI က စစ်သည်) · `CLAUDE.md` က ဤဖိုင်သို့ ညွှန်းသည် |
+| `client/src/lib/dupRegistry.js` | မိတ္တူ ကုဒ် registry (mirror/divergence/external) — `dupRegistry.test.js` က drift ဖမ်းသည် |
 
 **လက်ရှိ သိရှိထားပြီး မဖြေရှင်းရသေးသည့် အချက် (2026-09-21)**
 
@@ -716,5 +720,5 @@ cd server && node -e "import('./src/middleware/upload.js').then(m=>console.log(O
 2. ESLint/Prettier မရှိ (129 + 84 ဖိုင်) — style/ dead code ကို စက်မစစ်ပါ
 3. CI တွင် `api.test.js` (အကြီးဆုံး suite) မပါ — Postgres service မရှိလို့
 4. `AdminPanel.jsx` (2,458 line · component ၁၃ ခု) နှင့် `routes/properties.js` (1,434) — ဖိုင်ခွဲရန် လိုသည်
-5. HTML escape / `fmtYmd` / ငွေပြ format များ server-client နှစ်ဘက် ထပ်နေသည် — `shared/format.js` သို့ စုရန် လိုသည်
+5. HTML escape / `fmtYmd` / ငွေပြ format များ server-client နှစ်ဘက် ထပ်နေသည် — `shared/format.js` သို့ စုရန် လိုသည် (စုမလုပ်မီ `client/src/lib/dupRegistry.js` ထဲက `money-format` · `lakh-constant` entry များ ဖတ်ပါ — `docs/CODE-CHANGELOG.md` §5 de-dup checklist)
 6. Test coverage — client ဖိုင် ၁၂၉ ခုအနက် ၃၈ ဖိုင်သာ test ရှိ

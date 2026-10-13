@@ -6,6 +6,7 @@ import { cloneElement, useEffect, useLayoutEffect, useRef, useState } from 'reac
 import { createPortal } from 'react-dom';
 import { useLang } from '../context/LangContext.jsx';
 import { InstagramIcon, LinkedInIcon, XIcon } from './SocialIcons.jsx';
+import IconImg from './IconImg.jsx';
 
 const enc = encodeURIComponent;
 
@@ -135,13 +136,13 @@ export default function ShareMenu({ url, title, image, trigger }) {
               x.onClick ? (
                 <button key={x.key} type="button" className="share-pop-item" role="menuitem"
                   onClick={x.onClick} title={x.label}>
-                  {x.img ? <img src={x.img} alt="" /> : x.svg}
+                  {x.img ? <IconImg size="share" src={x.img} alt="" /> : x.svg}
                   <span>{x.label}</span>
                 </button>
               ) : (
                 <a key={x.key} className="share-pop-item" role="menuitem" href={x.href}
                   target="_blank" rel="noreferrer" title={x.label} onClick={(e) => e.stopPropagation()}>
-                  {x.img ? <img src={x.img} alt="" /> : x.svg}
+                  {x.img ? <IconImg size="share" src={x.img} alt="" /> : x.svg}
                   <span>{x.label}</span>
                 </a>
               )

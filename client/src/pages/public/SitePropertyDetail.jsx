@@ -6,10 +6,12 @@ import PropCard from '../../components/PropCard.jsx';
 import SocialLinks from '../../components/SocialLinks.jsx';
 import ChatButtons, { intlPhone, chatMessage } from '../../components/ChatButtons.jsx';
 import PropertySocialLinks from '../../components/PropertySocialLinks.jsx';
+import IconImg from '../../components/IconImg.jsx';
 import { PageSkeleton, SkMap } from '../../components/Skeleton.jsx';
 import { TYPE_LABELS, priceText, areaText, perSqftText, docMeta } from '../../components/Labels.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
+import { statusLabelKey, statusBadgeClass, isUnavailable } from '../../lib/propertyStatus.js';
 import { useLocationLabels, nameLabel } from '../../lib/locationNames.js';
 import ImgFallback from '../../components/ImgFallback.jsx';
 import Lightbox from '../../components/Lightbox.jsx';
@@ -140,7 +142,9 @@ export default function SitePropertyDetail() {
     const p = data.property;
     const photo = data.media.find((m) => m.kind === 'photo');
     const company = s.company_name || 'အိမ်ခြံမြေစနစ်';
-    const kind = p.purpose === 'rent' ? t('ငှားရန်') : p.purpose === 'both' ? t('ရောင်း/ငှား') : t('ရောင်းရန်');
+    // 🏷 မျှဝေ (share/OG) ခေါင်းစဉ်တွင်လည်း အခြေအနေကို လိုက်နာရမည် — ရောင်းပြီး ဖြစ်နေလျှင်
+    // “ရောင်းရန်” ဟု မဟုတ်ဘဲ “ရောင်းပြီး” ဟု ပေါ်ရသည် (၂០၂၆-၁၀-၁၂)
+    const kind = t(statusLabelKey(p));
     const title = p.title + ' — ' + kind + ' | ' + company;
     const desc = (p.title + ' (' + (p.code || '') + ') ' + kind + ' ' + t('အိမ်ခြံမြေ') + ' — ' + (p.township ? p.township + ', ' : '') + (p.ward_village ? p.ward_village + ', ' : '') + (p.region || '') + (p.area_value ? ' · ' + areaText(p) : '') + (p.price ? ' · ' + priceText(p) : '')).slice(0, 200);
     document.title = title;
@@ -292,7 +296,10 @@ export default function SitePropertyDetail() {
         <div className="site-detail-body">
         <div>
           <div className="row" style={{ gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-            <span className="badge badge-available">{p.purpose === 'rent' ? t('ငှားရန်') : p.purpose === 'both' ? t('ရောင်း/ငှား') : t('ရောင်းရန်')}</span>
+            {/* 🔴 စာရင်း အခြေအနေ — ရောင်းပြီး/ငှားပြီး/ရုပ်သိမ်း ဖြစ်နေလျှင် ထိုဟာသာ ပြသည်
+                (ယခင် — purpose ကိုသာ ပြသဖြင့် မျှဝေထားသည့် link ဖြင့် ဝင်လာသူသည် ရောင်းပြီးကို
+                “ရောင်းရန်” ဟု မြင်ခဲ့ရသည် · ၂၀၂၆-၁၀-၁၂ အသုံးပြုသူ တင်ပြချက်) */}
+            <span className={`badge ${statusBadgeClass(p)}`}>{t(statusLabelKey(p))}</span>
             <span className={`badge badge-${p.type}`}>{TYPE_LABELS[p.type]}</span>
             <span className="badge badge-pending">{p.code}</span>
             {/* 🆕 New Projects — pre-sale/တည်ဆောက်နေမှု badge */}
@@ -322,6 +329,12 @@ export default function SitePropertyDetail() {
                 </button>
               } />
           </div>
+          {/* 🔔 ရောင်းပြီး/ငှားပြီး/ရုပ်သိမ်း — မျှဝေထားသည့် link ဖြင့် ဝင်လာသူအတွက် ရှင်းလင်းစွာ သတိပေး */}
+          {isUnavailable(p) && (
+            <div className="site-sold-notice">
+              🔔 {t('ဤစာရင်းကို ယခု ဆက်လက် ရရှိနိုင်တော့မည် မဟုတ်ပါ')}
+            </div>
+          )}
           <h1>{p.title}</h1>
           <div className="mb-3">
             {/* 🌐 နေရာနာမည် — ဒေတာတန်ဖိုး မထိ၊ ပြသချိန်တွင် ဘာသာပြန် */}
@@ -473,7 +486,8 @@ export default function SitePropertyDetail() {
                     href={`https://wa.me/${intlPhone(p.owner.phone)}?text=${encodeURIComponent(chatMessage(s, p))}`}
                     target="_blank" rel="noreferrer"
                   >
-                    <img className="chat-btn-img" src="/icons/whatsapp.png" alt="WhatsApp" /><span>WhatsApp</span>
+                    {/* ⬛ icon-size system — `--ic-chat` token cap (96×96 PNG → 17px) */}
+                    <IconImg className="chat-btn-img" size="chat" src="/icons/whatsapp.png" alt="WhatsApp" /><span>WhatsApp</span>
                   </a>
                 </div>
               )}
