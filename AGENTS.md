@@ -46,11 +46,35 @@
 | UI ပြင်လျှင် | `cd client && npm run build` + live/browser စမ်း (shell ဖြစ်လျှင် `homeShellParity`) |
 | db/schema | `cd server && npm run migrate:status` · `test/schema-sync.test.js` |
 | မိတ္တူ | `cd client && npm run dup:audit` |
+| အလွှာ (import) | `node scripts/check-import-boundaries.mjs` (`--list` ဖြင့် စည်းမျဉ်း စာရင်း · script ထိပ် တွင် အကြောင်းရင်း ရေးပြီး ချွင်းချက် ထည့်ရမည်) |
 | မှတ်တမ်း | `node scripts/check-code-changelog.mjs --worktree` |
 | i18n | `cd client && npm run i18n:audit` · strict pages တွင် EN+ZH နှစ်ခုလုံး ဖြည့်ပါ (`npm run i18n:baseline` ဖြင့် ratchet ချုံ့) |
 
 Test ကို အားနည်းအောင် ပြင်ခြင်း · skip လုပ်ခြင်း · error ကို ဖုံးခြင်း ဖြင့် pass မလုပ်ရ။
 မစစ်နိုင်သည့် အချက် (env/credential/DB မရှိ) ကို **“မစစ်နိုင်ခဲ့”** ဟု တိုက်ရိုက် ရေးပါ။
+
+### ④ အလွှာ (layer) ဖြတ် import — “တစ်ခု ပြင်လျှင် တစ်ခု မထိအောင်”
+
+ကုဒ် တစ်ခု ပြင်တိုင်း အခြား ကုဒ် မထိအောင် **လုံးဝ** ရပ်တန့်လို့ မရပါ (contract များဖြင့် ချိတ်ထားသည်)။
+ရပ်တန့်နိုင်သည်က **မမြင်ဘဲ** ကျိုးကျခြင်း ဖြစ်သည် — ဥပမာ `client/src/lib/plots.js` (pure · test လွယ်) က
+UI component တစ်ခုကို import လိုက်လျှင် မြေပုံ logic တစ်ခုလုံး node/jsdom မလိုဘဲ စမ်းလို့ မရတော့ဘဲ အမှား
+တစ်နေရာမှ အားလုံးသို့ ပျံ့သည်။ ထို အမျိုးအစားကို `scripts/check-import-boundaries.mjs` က စက်ဖြင့် ဖမ်းသည်။
+
+- **စည်းမျဉ်း ၆ ခု** — `client/src/lib` → components/pages/context/api မရ · component → page မရ ·
+  client → server မရ · server → client မရ · `server/src/lib` → routes/middleware/index မရ ·
+  `shared/` → ဘက်တစ်ဘက် code မရ။
+- **ဖိုင် တစ်ခု တွင် စည်းမျဉ်း အားလုံး စစ်သည်** — ပထမ တစ်ခုဖြင့် ရပ်လျှင် ကျန် စည်းမျဉ်း ဖုံးသွားသည်
+  (ဤ bug ကို ဖမ်းမိသည့် အတွက် `server/src/lib` ရှိ ချိုးဖောက်မှု ၃ ခု ထွက်လာပြီး ချွင်းချက်ဖြင့် ရှင်းထားသည်)။
+- **ချွင်းချက် သည် ဖိုင် တစ်ခုလုံး မဟုတဘဲ specifier တစ်ခုချင်း** — `LIB_UI_EXCEPTIONS` /
+  `SERVER_LIB_IMPORTS` (script ထိပ်) တွင် **အကြောင်းရင်း ရေးပြီး** ထည့်ရမည်။ မဟုတ်လျှင် guard ကျသည် —
+  ဆိုလိုသည်မှာ ချိတ်ဆက်မှု အသစ် တစ်ခု ရည်ရွယ်ချက်ရှိရှိ ဖြစ်ရမည်။
+- **စည်းမျဉ်း အသစ် မထည့်မီ** — လက်ရှိ ကုဒ် ကျော်လွန်မလား အရင် စစ်ပါ (`--json`)။ မဟုတ်လျှင် guard ကိုယ်တိုင်
+  အလွတ် pass ဖြစ်သည့် အခြေအနေ ဖြစ်လာသည် — ထို အလွတ် pass ကို `--self-test` က ဖမ်းသည်။
+- **အသုံးပုံ** — `node scripts/check-import-boundaries.mjs` (စစ်) · `--list` (စည်းမျဉ်း စာရင်း) ·
+  `--json` · `--self-test` (guard ကိုယ်တိုင် တကယ် ဖမ်းကြောင်း သက်သေ)။
+  guard test — `client/src/lib/importBoundaries.test.js` (client suite ၏ `npm test` ထဲ အလိုအလျောက် ပါ ·CI job `import-boundary-guard`)
+- **ပြင်ရန်** — မှီချင်သည့် အရာကို လွှာ မှန်ရာသို့ ရွှေ့ပါ (pure helper → `lib/` · တန်ဖိုး ကို middleware မှ lib သို့)၊
+  မဖြစ်မနေ လိုလျှင် ချွင်းချက် စာရင်း (အကြောင်းရင်း အပါ) ထည့်ပါ။
 
 ---
 

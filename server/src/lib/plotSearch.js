@@ -186,7 +186,7 @@ export function searchableProps(props) {
  * @param {{ setId:string, label?:string, kind?:string, minZoom?:number|null, maxZoom?:number|null,
  *           style?:object, geojson?:object }} layer
  * @returns {{ setId:string, label:string, kind:string, minZoom:number|null, maxZoom:number|null,
- *            fill:string|null, selectColor:string|null,
+ *            fill:string|null, selectColor:string|null, selectStyle:string|null,
  *            items:Array<{search:Array, ring:Array, bbox:number[]}> }|null}
  */
 export function packLayer({ setId, label, kind, minZoom, maxZoom, style, geojson } = {}) {
@@ -211,6 +211,8 @@ export function packLayer({ setId, label, kind, minZoom, maxZoom, style, geojson
     // 🎨 ရွေးချယ်မှု အရောင် — Admin (QGIS import panel) က ချိန်ထားလျှင် client က
     // ထို အရောင်ဖြင့် အကွက်ကို ဘောင်ခတ်သည် (မရှိလျှင် client ၏ ပုံသေ)
     selectColor: (style && typeof style.selectColor === 'string' && style.selectColor.trim()) || null,
+    // ✏️ ရွေးချယ်မှု **မျဉ်းပုံစံ** (Selection Type — Line Style) — မရှိလျှင် client က 'dash'
+    selectStyle: (style && typeof style.selectStyle === 'string' && style.selectStyle.trim()) || null,
     items,
   };
 }
@@ -336,6 +338,7 @@ export function searchPlotLayers(layers, q, { limit = 8 } = {}) {
               maxZoom: layer.maxZoom,
               fill: layer.fill,
               selectColor: layer.selectColor,
+              selectStyle: layer.selectStyle,
             };
             g.best = tokScore;
             groups.set(key, g);
@@ -391,6 +394,7 @@ export function searchPlotLayers(layers, q, { limit = 8 } = {}) {
     maxZoom: g.maxZoom,
     fill: g.fill,
     selectColor: g.selectColor,
+    selectStyle: g.selectStyle,
     bbox: g.bbox,
     center: { lat: (g.bbox[0] + g.bbox[2]) / 2, lng: (g.bbox[1] + g.bbox[3]) / 2 },
     rings: g.rings,

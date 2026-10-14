@@ -681,6 +681,7 @@ cd server && node -e "import('./src/middleware/upload.js').then(m=>console.log(O
 | i18n စစ်ဆေး (ဒေတာ) | `cd server && npm run i18n:data` (read-only · DB လိုသည်) |
 | i18n ဖြည့် (ဒေတာ) | `cd server && npm run i18n:fill` (dry-run) → `-- --apply` (တကယ် ရေး · backup ဖိုင် ရေးသည်) |
 | မိတ္တူ (duplicate) ကုဒ် စစ် | `cd client && npm run dup:audit` (drift ရှိလျှင် exit 1 · registry: `client/src/lib/dupRegistry.js`) |
+| အလွှာ (layer) ဖြတ် import စစ် | `node scripts/check-import-boundaries.mjs` (lib→UI · component→page · client↔server · shared · စည်းမျဉ်း ၆ ခု · `--list` / `--json` / `--self-test` · CI job `import-boundary-guard` · စာတမ်း: `AGENTS.md` §1④) |
 | ဈေးနှုန်း ပြန် တွက် (ဒေတာ) | `cd server && npm run props:repair` (dry-run) → `-- --apply` (backup ဖိုင် သိမ်း) · `-- --restore=data/<file>.json` |
 | မြေပုံဧရိယာ ပြန် တွက် | `cd server && npm run polygon:areas` (dry-run) → `-- --apply` |
 | QGIS အကွက် → မြေပုံပေါ် | `cd client && npm run plots:import` → `npm run build` (QGIS export အသစ်ဆုံးကို အလိုအလျောက် ရှာ) |

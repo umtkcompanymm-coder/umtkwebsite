@@ -59,6 +59,21 @@ describe('🔍 ရှာဖွေရေး ဝင်း — focus လုပ်�
     expect(hasDecl(input, /^outline\s*:\s*none/)).toBe(true);
   });
 
+  it('⌨️ input ၏ focus ring — `:focus`/`:focus-visible` (specificity မြင့်) ဖြင့် အစဉ်မလိုက်ဘဲ ပိတ်ထားရ', () => {
+    // ⚠️ ၂၀၂၆-၁၀-၁၃ — ဤ တိုင်ချက် ပြန်ပေါ်လာသည်: base.css ၏ universal
+    // `:focus-visible { outline: 2px solid …var(--brand)… }` သည် specificity (0,1,0) ဖြစ်သဖြင့်
+    // `.map-search-input { outline: none }` (0,1,0) နှင့် **တူညီ**သည် — ထိုအခါ CSS အစဉ်ကသာ
+    // ဆုံးဖြတ်သည်။ build တွင် entry CSS က <style> အဖြစ် inline ဖြစ်သဖြင့် ကျော်လွှားနိုင်ခဲ့သည်၊
+    // သို့သော် dev server / chunk အစဉ် ပြောင်းလျှင် base.css နောက်ကျဖြစ်ပြီး အစိမ်း ကွက် ပြန်ပေါ်သည်။
+    // ထို့ကြောင့် (0,2,0) rule နှစ်ခု ရှိရမည် — မရှိလျှင် အစဉ်အပေါ် မူတည်နေဆဲ ဖြစ်သည်။
+    for (const sel of ['.map-search-input:focus', '.map-search-input:focus-visible']) {
+      const block = blockOf(sel);
+      expect(block, `${sel} ရှိရမည် (cascade အစဉ်ကို မမှီရ)`).toBeTruthy();
+      expect(hasDecl(block, /^outline\s*:\s*none/), `${sel} — outline: none ဖြစ်ရမည်`).toBe(true);
+      expect(hasDecl(block, /^box-shadow\s*:\s*none/), `${sel} — box-shadow: none ဖြစ်ရမည်`).toBe(true);
+    }
+  });
+
   it('အခြား focus-visible ring များ (မြေပုံ ခလုတ်များ) — မထိခိုက်ရ', () => {
     for (const sel of ['.map-nav-btn:focus-visible', '.map-marker-popup .mm-nav:focus-visible']) {
       expect(blockOf(sel), `${sel} ရှိရမည်`).toBeTruthy();

@@ -40,6 +40,11 @@ import {
   PLOT_FIT_MAX_ZOOM,
   AREA_FIT_MAX_ZOOM,
   SELECT_COLOR_DEFAULT,
+  SELECT_STYLES,
+  SELECT_STYLE_KEYS,
+  SELECT_STYLE_DEFAULT,
+  selectStyleOf,
+  selectDashArray,
 } from './plots.js';
 
 // ---- label တွင် ပြမည့် ကော်လံများ (Admin ရွေး) ----
@@ -835,6 +840,53 @@ describe('parsePlotsIndex — style.selectColor (Admin ချိန်ထား�
     });
     expect(noSel.sets[0].style.selectColor).toBe(null);
     expect(selectColorOf(noSel.sets[0])).toBe(SELECT_COLOR_DEFAULT);
+  });
+});
+
+// ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ (Selection Type — Line Style) — 2026-10-13 တောင်းဆိုချက်:
+//   ‟Selection Type ကို Line Style ရွေးလို့လဲ ရချင်တယ်” — ယခင် `6 4` dashed ပုံသေ ခိုင်မာ
+describe('selectStyleOf / selectDashArray — ရွေးချယ်မှု မျဉ်းပုံစံ', () => {
+  it('မသတ်မှတ်လျှင် ပုံသေ = dash (ယခင် 6 4 dashed မပျက်စေရ)', () => {
+    expect(SELECT_STYLE_DEFAULT).toBe('dash');
+    expect(selectStyleOf(null)).toBe('dash');
+    expect(selectStyleOf({})).toBe('dash');
+    expect(selectStyleOf({ style: {} })).toBe('dash');
+    expect(selectDashArray({})).toBe('6 4');
+  });
+
+  it('/plots/search (top-level) နှင့် index set (style.selectStyle) နှစ်မျိုးလုံး ယူသည်', () => {
+    expect(selectStyleOf({ selectStyle: 'dot' })).toBe('dot');
+    expect(selectStyleOf({ style: { selectStyle: 'solid' } })).toBe('solid');
+    expect(selectDashArray({ selectStyle: 'dot' })).toBe('1 3');
+    // အစိုင်အခဲ — Leaflet တွင် null (dashed မဟုတ်)
+    expect(selectDashArray({ selectStyle: 'solid' })).toBe(null);
+    expect(selectDashArray({ selectStyle: 'dashdot' })).toBe('6 4 1 4');
+  });
+
+  it('မမှန်/ကျပန်း တန်ဖိုး လျှင် မူလ dash (session မကျစေရ)', () => {
+    for (const bad of ['wavy', 'SOLID ', 5, {}, [], 'javascript:alert(1)']) {
+      expect(selectStyleOf({ selectStyle: bad })).toBe('dash');
+      expect(selectDashArray({ selectStyle: bad })).toBe('6 4');
+    }
+  });
+
+  it('SELECT_STYLES — key များ ထပ်မနေရ · client/server constantsSync နှင့် ညီရန်', () => {
+    expect(SELECT_STYLE_KEYS).toEqual(['solid', 'dash', 'dot', 'dashdot']);
+    expect(new Set(SELECT_STYLE_KEYS).size).toBe(SELECT_STYLE_KEYS.length);
+  });
+});
+
+describe('parsePlotsIndex — style.selectStyle (Admin ချိန်ထားသည့် ရွေးချယ်မှု မျဉ်းပုံစံ)', () => {
+  it('selectStyle ကို ယူသည် · မပါလျှင် null → client က dash ပြန်သုံး', () => {
+    const withSel = parsePlotsIndex({
+      sets: [{ id: 'a', file: 'a.geojson', kind: 'plot', style: { fill: '#ff0000', selectStyle: 'dot' } }],
+    });
+    expect(withSel.sets[0].style.selectStyle).toBe('dot');
+    const noSel = parsePlotsIndex({
+      sets: [{ id: 'a', file: 'a.geojson', kind: 'plot', style: { fill: '#ff0000' } }],
+    });
+    expect(noSel.sets[0].style.selectStyle).toBe(null);
+    expect(selectStyleOf(noSel.sets[0])).toBe('dash');
   });
 });
 

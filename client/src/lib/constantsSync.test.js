@@ -23,6 +23,7 @@ import { KYAT_PER_LAKH as LABELS_LAKH } from '../components/Labels.jsx';
 import { KYAT_PER_LAKH as HINTS_LAKH } from './importHints.js';
 import { DOC_APPROVER_ROLES, DOC_SOFT_LIMIT_BYTES } from './largeFileConfirm.js';
 import { FILL_PATTERN_KEYS } from './plotPatterns.js';
+import { SELECT_STYLE_KEYS } from './plots.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel) => readFileSync(resolve(here, rel), 'utf8');
@@ -76,5 +77,17 @@ describe('🖌 Fill pattern keys — client ↔ server (Admin ရွေးသည
     // မတူလျှင် — Admin ရွေးလို့ ရသည့် ပုံစံ တစ်ခုကို server က 400 ဖြင့် ငြင်းမည် (သို့)
     // မြေပုံပေါ်တွင် မဆွဲတတ်သည့် အမည် ဖြစ်နေမည်
     expect(serverKeys).toEqual(FILL_PATTERN_KEYS);
+  });
+});
+
+// ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ (Selection Type — Line Style) — client dropdown ရွေးသည့် key များကို
+// server က မသိလျှင် 400 ဖြင့် ငြင်းမည် (Admin ချိန်လို့ မရ) · အစဉ်လိုက် တူရမည် (dropdown အစဉ်)
+describe('✏️ Selection line style — client ↔ server', () => {
+  it('server `plotStylePatch.js` ၏ SELECT_STYLE_KEYS သည် client နှင့် တိတိကျကျ တူရမည်', () => {
+    const src = read('../../../server/src/lib/plotStylePatch.js');
+    const m = src.match(/export const SELECT_STYLE_KEYS = \[([^\]]*)\]/);
+    expect(m, 'server တွင် SELECT_STYLE_KEYS export ရှိရမည်').not.toBeNull();
+    const serverKeys = m[1].split(',').map((s) => s.trim().replace(/['"]/g, '')).filter(Boolean);
+    expect(serverKeys).toEqual(SELECT_STYLE_KEYS);
   });
 });

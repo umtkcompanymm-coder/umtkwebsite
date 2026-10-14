@@ -494,6 +494,20 @@
 }
 .map-search-input::placeholder { color: #94a3b8; }
 .map-search-input::-webkit-search-cancel-button { display: none; }
+/* ⌨️⚠️ cascade bug (၂၀၂၆-၁၀-၁၃ ပြန်တိုင်လာသည်) — base.css ၏ universal
+   `:focus-visible { outline: 2px solid …var(--brand)… }` သည် specificity (0,1,0) ဖြစ်သဖြင့်
+   အပေါ်က `.map-search-input { outline: none }` နှင့် **တူညီ**သည် — ထိုအခါ မည်သည့် stylesheet သည်
+   နောက်ကျ ဖတ်ခံရမည် ဆိုသည့် အစဉ်ကသာ ဆုံးဖြတ်သည်။
+   · build — entry CSS (base.css) ကို `server/src/index.js` က `<style>` အဖြစ် inline ဖြစ်ပြီး
+     map chunk က link အဖြစ် နောက်မှ ဆွဲသဖြင့် ဤဖိုင် ကျော်လွှားနိုင်ခဲ့သည် (ထို့ကြောင့် ပုံမှန် မမြင်ရ)
+   · သို့သော် dev server (Vite က ဖိုင်အလိုက် <style> ထည့်သည်) / lazy chunk အစဉ် ပြောင်းလျှင်
+     (ဥပမာ ဤ session တွင် map.css သည် mapMarkers chunk သို့ ရွှေ့ခံရသည်) base.css နောက်ကျဖြစ်ပြီး
+     cursor ချတိုင်း အဖြူ box အပေါ် အစိမ်း ကွက် ("Selection Box") ပြန်ပေါ်သည်။
+   ဖြေရှင်းချက် — `:focus` + `:focus-visible` (specificity 0,2,0 > 0,1,0) ဖြင့် **အစဉ်မလိုက်ဘဲ** ပိတ်သည်
+   (base.css ရှိ `.input:focus` နည်းတူ)။ ဤနေရာတွင် focus ရှိကြောင်းကို wrap ၏ `:focus-within`
+   (neutral slate ဘောင် + shadow) က ပြသည် — အစိမ်း မပေါ်ရ။ */
+.map-search-input:focus { outline: none; box-shadow: none; }
+.map-search-input:focus-visible { outline: none; box-shadow: none; }
 .map-search-clear {
   border: none;
   background: transparent;

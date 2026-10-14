@@ -39,6 +39,8 @@ const STATUS_LABELS = { available: 'ရောင်းရန်', sold: 'ရေ�
 const PURPOSE_LABELS = { sale: 'ရောင်း', rent: 'ငှား', both: 'နှစ်မျိုး' };
 const CLIENT_TYPE_LABELS = { buyer: 'ဝယ်သူ', seller: 'ရောင်းသူ', tenant: 'ငှားသူ', landlord: 'အိမ်ရှင်', both: 'နှစ်မျိုး' };
 const CLIENT_STATUS_LABELS = { new: 'အသစ်', contacted: 'ဆက်သွယ်ပြီး', active: 'တက်ကြွ', closed: 'ပိတ်ပြီး' };
+// 🕘 Timeline tab — ဖြစ်ရပ် အမျိုးအစားများ (server ၏ event.kind နှင့် တူရမည်)
+const TL_KIND_LABELS = { entry: 'Data သွင်း', change: 'ပြင်ဆင်', deal: 'ရောင်း/ငှား', ad: 'ကြော်ငြာ' };
 
 function startOfMonth() {
   const d = new Date();
@@ -121,12 +123,14 @@ export default function Reports() {
     const next = typeof updater === 'function' ? updater(txnFilter) : updater;
     commitParams((p) => { if (next.kind) p.set('t_kind', next.kind); else p.delete('t_kind'); });
   };
-  const tlFilter = { q: params.get('tl_q') || '', property_id: params.get('tl_id') || '' };
+  // `kind` — ဖြစ်ရပ် အမျိုးအစား စစ်ထုတ်မှု (entry|change|deal|ad) — ဇယား badge/ကတ် နှိပ်လျှင် သတ်မှတ်သည်
+  const tlFilter = { q: params.get('tl_q') || '', property_id: params.get('tl_id') || '', kind: params.get('tl_kind') || '' };
   const setTlFilter = (updater) => {
     const next = typeof updater === 'function' ? updater(tlFilter) : updater;
     commitParams((p) => {
       if (next.q) p.set('tl_q', next.q); else p.delete('tl_q');
       if (next.property_id) p.set('tl_id', next.property_id); else p.delete('tl_id');
+      if (next.kind) p.set('tl_kind', next.kind); else p.delete('tl_kind');
     });
   };
   // Ads tab — from/to (ရက်အပိုင်းအခြား) + q (မြို့နယ်/ခေါင်းစဉ်/Website/Agent ရှာဖွေ) — chart ရော table ရော filter လိုက်သည်
@@ -295,12 +299,13 @@ export default function Reports() {
         const p = new URLSearchParams();
         if (tlFilter.q) p.set('q', tlFilter.q);
         if (tlFilter.property_id) p.set('property_id', tlFilter.property_id);
+        if (tlFilter.kind) p.set('kind', tlFilter.kind);
         const r = await api.get(`/api/reports/property-timeline?${p.toString()}`);
         if (!cancelled) setTlData(r);
       } catch (e) { console.error(e); } finally { if (!cancelled) setTlLoading(false); }
     })();
     return () => { cancelled = true; };
-  }, [tab, tlFilter.q, tlFilter.property_id]);
+  }, [tab, tlFilter.q, tlFilter.property_id, tlFilter.kind]);
 
   const exportPdf = async (t = tab) => {
     toast(tr('PDF ထုတ်နေသည် — ပထမအကြိမ် တစ်မိနစ်ခန့် ကြာနိုင်သည်…'));
@@ -889,10 +894,28 @@ export default function Reports() {
       {tab === 'timeline' && (tlLoading ? <PageSkeleton variant="table" /> : (() => {
         const props = tlData?.properties || [];
         const events = tlData?.events || [];
-        const counts = events.reduce((a, e) => {
+        // 🧮 အရေအတွက် — server က **စစ်ထုတ်မီ အားလုံးအပေါ်** တွက်ပေးသည် (`counts`)
+        // (စစ်ထုတ်ထားချိန် ကျန်ကတ်များ သုည ဖြစ်မသွားစေရ) · server မပေးလျှင် ပြသနေသည့် ဖြစ်ရပ်များမှ တွက်သည်
+        const counts = tlData?.counts || events.reduce((a, e) => {
           a[e.kind] = (a[e.kind] || 0) + 1;
           return a;
         }, {});
+        const filtered = Boolean(tlFilter.kind || tlFilter.property_id);
+        // 🔎 Drill-down — badge/ကတ် နှိပ်လျှင် ထို အမျိုးအစား (+အိမ်ခြံမြေ) သာ ပြပြီး ဖြစ်ရပ် ဇယားသို့ ဆင်း
+        // ⚠️ toggle သည် **patch တစ်ခုလုံး တူမှသာ** ဖျက်သည် — မတူသော အိမ်ခြံမြေ၏ တူညီသည့် badge ကို
+        //    နှိပ်လျှင် အမျိုးအစားကို မဖျက်ဘဲ ထို အိမ်ခြံမြေသို့ ပြောင်းသည် (မဟုတ်လျှင် မလိုလားသည့် ရလဒ် ထွက်သည်)
+        const dive = (patch) => {
+          setTlFilter((f) => {
+            const same = Object.entries(patch).every(([k, v]) => String(f[k] || '') === String(v || ''));
+            if (same) {
+              const next = { ...f };
+              for (const k of Object.keys(patch)) next[k] = '';
+              return next;
+            }
+            return { ...f, ...patch };
+          });
+          setTimeout(() => document.getElementById('tl-events')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+        };
         const kindBadge = (e) => {
           if (e.kind === 'entry') return <span className="badge badge-completed">📥 {tr('Data သွင်း')}</span>;
           if (e.kind === 'change') return <span className="badge badge-pending">✏️ {tr('ပြင်ဆင်')}</span>;
@@ -902,11 +925,27 @@ export default function Reports() {
         };
         return (
           <>
+            {/* 🖱️ ကတ် ၃ ခုသည် filter ခလုတ်လည်း ဖြစ်သည် — နှိပ်လျှင် ထို ဖြစ်ရပ် အမျိုးအစားသာ ပြီး ဖြစ်ရပ်ဇယားသို့ ဆင်း */}
             <div className="grid grid-4 mb-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
               <div className="stat-card"><div className="label">{tr('အိမ်ခြံမြေ')}</div><div className="value">{props.length} {tr('ခု')}</div><div className="sub">{tr('Timeline ရှိသော စာရင်းများ')}</div></div>
-              <div className="stat-card"><div className="label">{tr('စုစုပေါင်း ဖြစ်ရပ်')}</div><div className="value">{events.length} {tr('ခု')}</div><div className="sub">{tr('Data သွင်း + ပြင်ဆင် + ရောင်း/ငှား + ကြော်ငြာ')}</div></div>
-              <div className="stat-card"><div className="label">{tr('ပြင်ဆင်မှုများ')}</div><div className="value" style={{ color: 'var(--accent-600)' }}>{counts.change || 0} {tr('ခု')}</div><div className="sub">{tr('ဈေး/အခြေအနေ စသည့် ပြောင်းလဲမှု')}</div></div>
-              <div className="stat-card"><div className="label">{tr('ရောင်း/ငှား ဖြစ်ရပ်')}</div><div className="value" style={{ color: 'var(--brand-600)' }}>{(counts.deal || 0) + (counts.entry || 0)} {tr('ခု')}</div><div className="sub">{counts.deal || 0} {tr('ကြိမ် ရောင်း/ငှား ပြီး')}</div></div>
+              <button type="button" className={`stat-card stat-card-btn${!tlFilter.kind && !tlFilter.property_id ? ' is-on' : ''}`}
+                title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => dive({ property_id: '', kind: '' })}>
+                <div className="label">{tr('စုစုပေါင်း ဖြစ်ရပ်')}</div>
+                <div className="value">{counts.total ?? events.length} {tr('ခု')}</div>
+                <div className="sub">{tr('Data သွင်း + ပြင်ဆင် + ရောင်း/ငှား + ကြော်ငြာ')}</div>
+              </button>
+              <button type="button" className={`stat-card stat-card-btn${tlFilter.kind === 'change' ? ' is-on' : ''}`}
+                title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => dive({ property_id: '', kind: 'change' })}>
+                <div className="label">{tr('ပြင်ဆင်မှုများ')}</div>
+                <div className="value" style={{ color: 'var(--accent-600)' }}>{counts.change || 0} {tr('ခု')}</div>
+                <div className="sub">{tr('ဈေး/အခြေအနေ စသည့် ပြောင်းလဲမှု')}</div>
+              </button>
+              <button type="button" className={`stat-card stat-card-btn${tlFilter.kind === 'deal' ? ' is-on' : ''}`}
+                title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => dive({ property_id: '', kind: 'deal' })}>
+                <div className="label">{tr('ရောင်း/ငှား ဖြစ်ရပ်')}</div>
+                <div className="value" style={{ color: 'var(--brand-600)' }}>{counts.deal || 0} {tr('ခု')}</div>
+                <div className="sub">{counts.entry || 0} {tr('Data သွင်း')} · {counts.ad || 0} {tr('ကြော်ငြာ')}</div>
+              </button>
             </div>
 
             <div className="card mb-4">
@@ -938,11 +977,24 @@ export default function Reports() {
                       <tr key={p.id}>
                         <td className="mono">{p.code}</td>
                         <td style={{ minWidth: 140 }}>{p.title} <span className="muted text-sm">· {[p.township, p.region].filter(Boolean).join(' ') || '—'}</span></td>
-                        <td>{p.entry_date || '—'}</td>
+                        {/* 🖱️ ဤ badge/ရက်စွဲများသည် နှိပ်လို့ရသည် — ထို အိမ်ခြံမြေ၏ ထို အမျိုးအစား ဖြစ်ရပ်များ သာ ပြသည် */}
+                        <td>{p.entry_date ? (
+                          <button type="button" className={`tl-link${tlFilter.kind === 'entry' && String(tlFilter.property_id) === String(p.id) ? ' is-on' : ''}`}
+                            title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => dive({ property_id: String(p.id), kind: 'entry' })}>{p.entry_date}</button>
+                        ) : '—'}</td>
                         <td>{p.updated_at || '—'}</td>
-                        <td>{p.changes > 0 ? <span className="badge badge-pending">{p.changes} {tr('ခု')}</span> : '—'}</td>
-                        <td>{p.deals > 0 ? <span className="badge badge-completed">{p.deals} {tr('ကြိမ်')}</span> : '—'}</td>
-                        <td>{p.ad_count > 0 ? <span className="badge badge-neutral">{p.ad_count} {tr('ခု')}</span> : '—'}</td>
+                        <td>{p.changes > 0 ? (
+                          <button type="button" className={`badge badge-pending badge-btn${tlFilter.kind === 'change' && String(tlFilter.property_id) === String(p.id) ? ' is-on' : ''}`}
+                            title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => dive({ property_id: String(p.id), kind: 'change' })}>{p.changes} {tr('ခု')}</button>
+                        ) : '—'}</td>
+                        <td>{p.deals > 0 ? (
+                          <button type="button" className={`badge badge-completed badge-btn${tlFilter.kind === 'deal' && String(tlFilter.property_id) === String(p.id) ? ' is-on' : ''}`}
+                            title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => dive({ property_id: String(p.id), kind: 'deal' })}>{p.deals} {tr('ကြိမ်')}</button>
+                        ) : '—'}</td>
+                        <td>{p.ad_count > 0 ? (
+                          <button type="button" className={`badge badge-neutral badge-btn${tlFilter.kind === 'ad' && String(tlFilter.property_id) === String(p.id) ? ' is-on' : ''}`}
+                            title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => dive({ property_id: String(p.id), kind: 'ad' })}>{p.ad_count} {tr('ခု')}</button>
+                        ) : '—'}</td>
                         <td>{p.views}</td>
                       </tr>
                     ))}
@@ -952,9 +1004,22 @@ export default function Reports() {
               </div>
             </div>
 
-            <div className="card">
+            <div className="card" id="tl-events">
               <div className="filter-bar" style={{ borderBottom: '1px solid var(--border)', borderRadius: 'var(--radius) var(--radius) 0 0' }}>
-                <span className="muted text-sm">{tr('Timeline ဖြစ်ရပ်များ')} — {events.length} {tr('ခု')} ({counts.entry || 0} {tr('Data သွင်း')} · {counts.change || 0} {tr('ပြင်ဆင်')} · {counts.deal || 0} {tr('ရောင်း/ငှား')} · {counts.ad || 0} {tr('ကြော်ငြာ')})</span>
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <span className="muted text-sm">{tr('Timeline ဖြစ်ရပ်များ')} — {events.length} {tr('ခု')}{tlFilter.kind && counts.total ? ` / ${counts.total}` : ''}</span>
+                  {/* စစ်ထုတ်မှု မရှိလျှင်သာ အရေအတွက် အကျဉ်း — စစ်ထုတ်ထားချိန် စိပ် (chip) ပြသည် */}
+                  {!filtered && <span className="muted text-sm">({counts.entry || 0} {tr('Data သွင်း')} · {counts.change || 0} {tr('ပြင်ဆင်')} · {counts.deal || 0} {tr('ရောင်း/ငှား')} · {counts.ad || 0} {tr('ကြော်ငြာ')})</span>}
+                  {filtered && (
+                    <>
+                      <span className="badge badge-both">
+                        {tlFilter.kind ? tr(TL_KIND_LABELS[tlFilter.kind]) : tr('Timeline ဖြစ်ရပ်များ')}
+                        {tlFilter.property_id ? ` · ${props.find((p) => String(p.id) === String(tlFilter.property_id))?.code || ''}` : ''}
+                      </span>
+                      <button className="btn btn-sm btn-outline" onClick={() => dive({ kind: '', property_id: '' })}>{tr('ရှင်းမည်')}</button>
+                    </>
+                  )}
+                </div>
               </div>
               <div className="table-scroll">
                 <table className="data-table">

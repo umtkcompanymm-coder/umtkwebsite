@@ -22,7 +22,17 @@ export const APPEARANCE_FIELDS = [
   'haloColor', 'haloWidth',
   // 🎨 ရှာဖွေရေး ရလဒ်တွင် အကွက်ကို ဘောင်ခတ်ပြသည့် **ရွေးချယ်မှု အရောင်** (MapSearchBox)
   'selectColor',
+  // ✏️ **ရွေးချယ်မှု မျဉ်းပုံစံ** (Selection Type — Line Style) — ရှာရင် အကွက် ဘောင်ခတ်သည့်
+  // မျဉ်း (solid · dash · dot · dashdot)။ QGIS export ထဲ မပါသည့် app ချိန်ညှိချက် (2026-10-13)
+  'selectStyle',
 ];
+
+/**
+ * ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ (Selection Type — Line Style) — ⚠️ `client/src/lib/plots.js` ၏
+ * SELECT_STYLES key များနှင့် **တိတိကျကျ ညီရမည်** (constantsSync.test.js က ကာထားသည်)။
+ * အစဉ်လိုက် တူရမည် — client က ဤအစဉ်အတိုင်း dropdown တွင် ပြသည်။
+ */
+export const SELECT_STYLE_KEYS = ['solid', 'dash', 'dot', 'dashdot'];
 
 /** 🖋 နံပါတ် အထူ — လက်ခံသည့် အဆင့်များ (400 = ပုံမှန် · client ၏ LABEL_WEIGHTS နှင့် တူရမည်) */
 export const LABEL_WEIGHTS = [300, 400, 500, 600, 700, 800, 900];
@@ -140,6 +150,15 @@ export function applyAppearancePatch(style, body) {
     if (b.selectColor === null || b.selectColor === '') delete next.selectColor;
     else if (isColor(b.selectColor)) next.selectColor = b.selectColor.trim();
     else return { ok: false, error: 'selectColor — အရောင် ပုံစံ မမှန်ပါ' };
+    touched = true;
+  }
+  // ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ (Selection Type — Line Style) — ဗလာ/`null` → ဖျက်
+  // (client က မရှိလျှင် 'dash' — ယခင် `6 4` dashed အတိုင်း ပြန်ရောက်)
+  if (b.selectStyle !== undefined) {
+    const v = String(b.selectStyle ?? '').trim();
+    if (!v) delete next.selectStyle;
+    else if (SELECT_STYLE_KEYS.includes(v)) next.selectStyle = v;
+    else return { ok: false, error: 'selectStyle — မျဉ်းပုံစံ အမည် မမှန်ပါ (solid/dash/dot/dashdot)' };
     touched = true;
   }
   return { ok: true, style: next, touched };

@@ -441,7 +441,7 @@ describe('🗺 /api/plots — QGIS export import', () => {
 
     const r = await request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
       method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
-      body: { fill: '#22c55e', fillOpacity: 0.45, stroke: '#15803d', weight: 2, labelColor: '#111827', labelPx: 15, labelWeight: 700, minZoom: 16, maxZoom: 20, fillStyle: 'cross', selectColor: '#00ffff' },
+      body: { fill: '#22c55e', fillOpacity: 0.45, stroke: '#15803d', weight: 2, labelColor: '#111827', labelPx: 15, labelWeight: 700, minZoom: 16, maxZoom: 20, fillStyle: 'cross', selectColor: '#00ffff', selectStyle: 'dot' },
     });
     assert.equal(r.status, 200);
     assert.equal(r.body.set.style.fill, '#22c55e');
@@ -449,6 +449,8 @@ describe('🗺 /api/plots — QGIS export import', () => {
     assert.equal(r.body.set.style.labelWeight, 700);
     // 🎨 ရွေးချယ်မှု အရောင် — ရှာဖွေရေး (MapSearchBox) တွင် အကွက် ဘောင်ခတ်ရန် (2026-10-06)
     assert.equal(r.body.set.style.selectColor, '#00ffff');
+    // ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ (Selection Type — Line Style) — app ချိန်ညှိချက် (2026-10-13)
+    assert.equal(r.body.set.style.selectStyle, 'dot');
     assert.equal(r.body.set.style.fillOpacity, 0.45);
     assert.equal(r.body.set.style.labelPx, 15);
     assert.match(r.body.set.style.labelFont, /^15px /); // labelFont ပါ ဆွဲပြင် (parser sync)
@@ -464,6 +466,7 @@ describe('🗺 /api/plots — QGIS export import', () => {
     assert.equal(served.style.fillOpacity, 0.45);
     assert.equal(served.style.fillStyle, 'cross');
     assert.equal(served.style.selectColor, '#00ffff');
+    assert.equal(served.style.selectStyle, 'dot');
     assert.equal(served.minZoom, 16);
 
     // 🔎 ရှာဖွေရေး ရလဒ်တွင်လည်း ပါရမည် — client က ထို အရောင်ဖြင့် အကွက် ဘောင်ခတ်သည်
@@ -471,6 +474,8 @@ describe('🗺 /api/plots — QGIS export import', () => {
     const hit = found.body.results.find((x) => x.setId === plot.id);
     assert.ok(hit, 'Plot_No ရလဒ် ရှိရမည်');
     assert.equal(hit.selectColor, '#00ffff');
+    // ✏️ မျဉ်းပုံစံကိုလည်း ရလဒ်ထဲ ပို့ရမည် (client က dashArray တွက်သည်)
+    assert.equal(hit.selectStyle, 'dot');
     // ⚠️ fit zoom အတွက် maxZoom 20 ကို client က မယုံ — lib/plots.js fitMaxZoom က ကန့်သတ်သည်
     assert.equal(hit.maxZoom, 20);
 
@@ -616,6 +621,34 @@ describe('🗺 /api/plots — QGIS export import', () => {
     });
     assert.equal(selBad.status, 400);
     assert.equal((await request(port, '/plots/index.json')).body.sets.find((s) => s.id === plot.id).style.selectColor, '#00e5ff');
+
+    // ⑥ ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ (Selection Type — Line Style) — **တစ်ခုတည်း** ပို့လည်း
+    //    လက်ခံရမည် (APPEARANCE_FIELDS ထဲ ပါရမည်) · scope=plot ဖြစ်သဖြင့် ရပ်ကွက် မထိ
+    const sty = await request(port, '/api/plots/style', {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { scope: 'plot', selectStyle: 'dashdot' },
+    });
+    assert.equal(sty.status, 200);
+    const idxSty = await request(port, '/plots/index.json');
+    assert.equal(idxSty.body.sets.find((s) => s.id === plot.id).style.selectStyle, 'dashdot');
+    assert.notEqual(idxSty.body.sets.find((s) => s.id === area.id).style.selectStyle, 'dashdot');
+    // ရှာဖွေရေး ရလဒ်တွင်လည်း ပါရမည် (client က ထို မျဉ်းပုံစံဖြင့် အကွက် ဘောင်ခတ်သည်)
+    const hitsSty = await request(port, '/plots/search?q=773');
+    assert.equal(hitsSty.body.results.find((x) => x.setId === plot.id).selectStyle, 'dashdot');
+    // မမှန် အမည် → 400 (Leaflet ထဲ ကျပန်း dash pattern မရောက်စေရ) · တန်ဖိုး မပြောင်း
+    const styBad = await request(port, '/api/plots/style', {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { scope: 'plot', selectStyle: 'wavy' },
+    });
+    assert.equal(styBad.status, 400);
+    assert.equal((await request(port, '/plots/index.json')).body.sets.find((s) => s.id === plot.id).style.selectStyle, 'dashdot');
+    // ဗလာ ပို့လျှင် ဖျက် (client က မူလ 'dash' ပြန်ရောက်)
+    const styClear = await request(port, '/api/plots/style', {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { scope: 'plot', selectStyle: '' },
+    });
+    assert.equal(styClear.status, 200);
+    assert.equal((await request(port, '/plots/index.json')).body.sets.find((s) => s.id === plot.id).style.selectStyle, undefined);
   });
 
   it('style patch — အမှား တန်ဖိုးများ → 400 (min>max · အရောင် ပုံစံမမှန် · range ကျော်)', async () => {
@@ -710,9 +743,11 @@ describe('🗺 /api/plots — QGIS export import', () => {
     });
     const served = async () => (await request(port, '/plots/index.json')).body.sets.find((s) => s.id === plot.id);
 
-    assert.equal((await patch({ selectColor: '#ff00ff', labelWeight: 700 })).status, 200);
+    assert.equal((await patch({ selectColor: '#ff00ff', labelWeight: 700, selectStyle: 'solid' })).status, 200);
     assert.equal((await served()).style.selectColor, '#ff00ff');
     assert.equal((await served()).style.labelWeight, 700);
+    // ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ (Selection Type) လည်း QGIS export ထဲ မပါ — ဆက်ထိန်းရမည် (2026-10-13)
+    assert.equal((await served()).style.selectStyle, 'solid');
 
     // တူညီသည့် export ကို ပြန်တင်သည် (layer id မပြောင်း) — QGIS style အတိုင်း ပြန်ချိန်သော်လည်း
     // selectColor · labelWeight (QGIS export ထဲ မပါသည့် app ချိန်ညှိချက်များ) ကို ဆက်ထိန်းရမည်
@@ -723,6 +758,7 @@ describe('🗺 /api/plots — QGIS export import', () => {
     const after = await served();
     assert.equal(after.style.selectColor, '#ff00ff');
     assert.equal(after.style.labelWeight, 700); // 🖋 နံပါတ် အထူ လည်း ဆက်ထိန်း
+    assert.equal(after.style.selectStyle, 'solid'); // ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ လည်း ဆက်ထိန်း
     assert.equal(after.style.fill, 'rgba(15,225,0,0.807843137254902)'); // style က QGIS အတိုင်း ပြန်ချိန်
   });
 
@@ -741,7 +777,7 @@ describe('🗺 /api/plots — QGIS export import', () => {
     const served = async () => (await request(port, '/plots/index.json')).body.sets.find((s) => s.id === plot.id);
 
     // Admin က APP panel တွင် အပြာ + cross pattern + ရွေးချယ်မှု အရောင် + zoom ချိန်ထားသည်
-    assert.equal((await patch({ fill: '#2563eb', fillStyle: 'cross', selectColor: '#00ffff', minZoom: 12 })).status, 200);
+    assert.equal((await patch({ fill: '#2563eb', fillStyle: 'cross', selectColor: '#00ffff', selectStyle: 'dashdot', minZoom: 12 })).status, 200);
     assert.equal((await served()).minZoom, 12, 'patched zoom must be visible before reimport');
 
     // ① preview (dry=1, styleFrom=app) — အကြိုပြက **တကယ် သိမ်းမည့် style** (APP) ပြရမည်
@@ -760,6 +796,7 @@ describe('🗺 /api/plots — QGIS export import', () => {
     assert.equal(after.style.fill, '#2563eb');
     assert.equal(after.style.fillStyle, 'cross');
     assert.equal(after.style.selectColor, '#00ffff');
+    assert.equal(after.style.selectStyle, 'dashdot');
     assert.equal(after.minZoom, 12, 'APP ချိန်ထားသည် zoom must survive reimport with styleFrom=app');
 
     // ③ styleFrom='qgis' — QGIS အရောင် ပြန်ချိန် (selectColor သာ ဆက်ထိန်း — export ထဲ မပါသဖြင့်)
@@ -769,6 +806,7 @@ describe('🗺 /api/plots — QGIS export import', () => {
     assert.equal(after2.style.fill, 'rgba(15,225,0,0.807843137254902)');
     assert.equal(after2.style.fillStyle, undefined);
     assert.equal(after2.style.selectColor, '#00ffff');
+    assert.equal(after2.style.selectStyle, 'dashdot'); // ✏️ selectColor ကဲ့သို့ ဆက်ထိန်း
     assert.equal(after2.minZoom, 17, 'zoomFrom=app → QGIS zoom ပြန်ချိန် ရမည်');
 
     // ④ styleFrom မပို့ (ပုံသေ) — ယခင် အပြုအမူ (QGIS အတိုင်း) ထိန်းသိမ်းရမည် (zoom လည်း)

@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { api, fmtDateTime } from '../api.js';
 import { useLang } from '../context/LangContext.jsx';
 import { useConfirm } from './ConfirmDialog.jsx';
-import { isPlotKey, labelWeightOf, normalizeLot, SELECT_COLOR_DEFAULT, selectColorOf, SIZE_KEYS, splitColor } from '../lib/plots.js';
+import { isPlotKey, labelWeightOf, normalizeLot, SELECT_COLOR_DEFAULT, selectColorOf, SELECT_STYLES, selectStyleOf, SIZE_KEYS, splitColor } from '../lib/plots.js';
 import { FILL_PATTERNS, isFillPattern, patternLabel, patternSwatchCss } from '../lib/plotPatterns.js';
 import {
   buildManifest, cancelImportSession, commitImportSession, fetchSession, forgetSession,
@@ -177,11 +177,13 @@ export function styleOfSet(s) {
     // 🎨 ရွေးချယ်မှု အရောင် — ရှာဖွေရေးတွင် အကွက်ကို ဘောင်ခတ်သည့် အရောင် (`<input type="color">`
     // အတွက် #rrggbb လိုသဖြင့် selectColorOf က rgba → hex ပြောင်းပြီး၊ မရှိလျှင် ပုံသေ)
     selectColor: selectColorOf(s),
+    // ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ (Selection Type — Line Style) — မရှိလျှင် 'dash' (ယခင် အတိုင်း)
+    selectStyle: selectStyleOf(s),
   };
 }
 
 /** styleOfSet ၏ ထည့်စဉ်းစားရမည့် field များ (အုပ်စု ဖောင် အတွက်) */
-const BULK_VALUE_FIELDS = ['fill', 'fillOpacity', 'stroke', 'weight', 'labelColor', 'labelPx', 'labelWeight', 'haloWidth', 'selectColor'];
+const BULK_VALUE_FIELDS = ['fill', 'fillOpacity', 'stroke', 'weight', 'labelColor', 'labelPx', 'labelWeight', 'haloWidth', 'selectColor', 'selectStyle'];
 
 /**
  * 🖋 နံပါတ် အထူ — font-weight အဆင့်များ (UI တွင် အမည်ဖြင့် ပြရန် · တန်ဖိုးသည်
@@ -227,6 +229,8 @@ export function bulkFromScopeStyle(scope, list) {
     haloColor: first.haloColor || '#ffffff',
     haloWidth: first.haloWidth,
     selectColor: first.selectColor,
+    // ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ — “ထိ” checkbox ထားမှ ပို့ (မထားလျှင် လက်ရှိ ကျန်)
+    selectStyle: first.selectStyle,
     // ရွေးထားသည့် layer များ၏ တန်ဖိုး မတူသည့် field များ (scope = အားလုံး တွင် Ward/အကွက် မတူသည်မှာ ပုံမှန်)
     mixed: BULK_VALUE_FIELDS.filter((k) => styles.some((x) => String(x[k]) !== String(first[k]))),
   };
@@ -254,9 +258,10 @@ export function buildBulkBody(b) {
   if (b.haloOn) {
     body.haloColor = Number(b.haloWidth) > 0 ? (b.haloColor || '#ffffff') : '';
     body.haloWidth = Number(b.haloWidth) || 0;
-  }
-  // 🎨 ရွေးချယ်မှု အရောင် — ရှာဖွေရေးတွင် အကွက် ဘောင်ခတ်သည့် အရောင်
+  }  // 🎨 ရွေးချယ်မှု အရောင် — ရှာဖွေရေး တွင် အကွက် ဘောင်ခတ်သည့် အရောင်
   if (b.selectColorOn) body.selectColor = b.selectColor;
+  // ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ (Selection Type) — '' = ဖျက် (မူလ dash ပြန်ရောက်)
+  if (b.selectStyleOn) body.selectStyle = b.selectStyle || '';
   return body;
 }
 
@@ -287,6 +292,8 @@ export default function QgisImportPanel({ onImported }) {
     haloColor: '#ffffff', haloWidth: 2, haloOn: false,
     // 🎨 ရွေးချယ်မှု အရောင် — ရှာဖွေရေး ရလဒ်ကို ဘောင်ခတ်သည့် အရောင် (ပုံသေ အနီ)
     selectColor: SELECT_COLOR_DEFAULT, selectColorOn: false,
+    // ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ (Selection Type — Line Style)
+    selectStyle: 'dash', selectStyleOn: false,
   });
   const [bulkMsg, setBulkMsg] = useState(null);
   const bulkMsgRef = useRef(null);
@@ -780,6 +787,8 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
         haloWidth: Number(edit.haloWidth) || 0,
         // 🎨 ရွေးချယ်မှု အရောင် — ရှာရင် အကွက် ဘောင်ခတ်သည့် အရောင် (MapSearchBox က သုံး)
         selectColor: edit.selectColor,
+        // ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ — solid/dash/dot/dashdot (မရှိလျှင် 'dash')
+        selectStyle: edit.selectStyle || 'dash',
         // ကော်လံ အလုံး ဖြုတ်ထားလျှင် null (= import ချိန် ကော်လံ တစ်ခုတည်း ပြန်ပြ)
         labelFields: edit.labelFields.length ? edit.labelFields : null,
         minZoom: edit.minZoom === '' ? null : Number(edit.minZoom),
@@ -980,6 +989,14 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
             <label className="text-sm">
               {t('ရွေးချယ်မှု အရောင် (ရှာရင် ဘောင်ခတ်သည့်အရောင်)')}
               <input type="color" className="input" value={/^#[0-9a-f]{6}$/i.test(edit.selectColor) ? edit.selectColor : SELECT_COLOR_DEFAULT} onChange={(e) => setEdit({ ...edit, selectColor: e.target.value })} style={{ width: '100%', height: 36, padding: 2 }} />
+            </label>
+            {/* ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ (Selection Type — Line Style) — ရှာတွေ့သည့် အကွက်၏ ဘောင်
+                (solid · မျဉ်းပြတ် · အစက် · မျဉ်းပြတ်+အစက်) — 2026-10-13 တောင်းဆိုချက် */}
+            <label className="text-sm">
+              {t('ရွေးချယ်မှု အမျိုးအစား (Selection Type — Line Style)')}
+              <select className="input" value={edit.selectStyle || 'dash'} onChange={(e) => setEdit({ ...edit, selectStyle: e.target.value })}>
+                {SELECT_STYLES.map((o) => <option key={o.key} value={o.key}>{t(o.label)}</option>)}
+              </select>
             </label>
             <label className="text-sm">
               {t('Zoom အနိမ့်ဆုံး (ဗလာ = အကန့်အသတ်မရှိ)')}
@@ -1318,11 +1335,6 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
               <input type="color" className="input" value={/^#[0-9a-f]{6}$/i.test(bulk.fill) ? bulk.fill : '#22c55e'} onChange={(e) => setBulk({ ...bulk, fill: e.target.value })} style={{ width: '100%', height: 34, padding: 2 }} />
             ))}
 
-            {/* 🎨 ရွေးချယ်မှု အရောင် — ရှာဖွေရေး ရလဒ်ကို ဤအရောင်ဖြင့် ဘောင်ခတ်သည် (MapSearchBox) */}
-            {bulkField('selectColor', t('ရွေးချယ်မှု အရောင် (ရှာရင် ဘောင်ခတ်သည့်အရောင်)'), (
-              <input type="color" className="input" value={/^#[0-9a-f]{6}$/i.test(bulk.selectColor) ? bulk.selectColor : SELECT_COLOR_DEFAULT} onChange={(e) => setBulk({ ...bulk, selectColor: e.target.value })} style={{ width: '100%', height: 34, padding: 2 }} />
-            ))}
-
             <label className="text-sm">
               {t('အဖြည့် ပုံစံ (QGIS Fill style)')}
               <span className="row" style={{ gap: 8, alignItems: 'center' }}>
@@ -1375,6 +1387,26 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
                 <input type="color" className="input" value={/^#[0-9a-f]{6}$/i.test(bulk.haloColor) ? bulk.haloColor : '#ffffff'} onChange={(e) => setBulk({ ...bulk, haloColor: e.target.value })} style={{ width: '60%', height: 34, padding: 2 }} />
                 <input type="number" className="input" min="0" max="8" step="0.5" title={t('နံပါတ် အနားလိုက် အထူ (0 = ပိတ်)')} value={bulk.haloWidth} onChange={(e) => setBulk({ ...bulk, haloWidth: e.target.value })} style={{ width: '38%' }} />
               </span>
+            ))}
+          </div>
+
+          {/* ✏️ ရွေးချယ်မှု (Selection) — ရှာဖွေရေး ရလဒ်ကို ဘောင်ခတ်သည့် **အရောင် + မျဉ်းပုံစံ**။
+              ⚠️ ဤ field နှစ်ခုသည် အရင် style grid ၏ **အလယ်** (fill ↔ fillStyle အကြား) တွင်
+              ရှိနေသဖြင့် သတ်မှတ်ချက်များ ကွဲသွားကာ ဖတ်ရ ခက်ခဲခဲ့သည် (2026-10-13 တိုင်ချက် —
+              “ရွေးချယ်မှု အရောင် က ကြားထဲ ရောက်နေတယ်”) → ဤသို့ သီးခြား group ဖြင့် အောက်တွင် ထားသည် */}
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10, marginTop: 14 }}>
+            <div className="text-sm bold" style={{ gridColumn: '1 / -1' }}>
+              ✏️ {t('ရွေးချယ်မှု (Selection) — ရှာရင် ဘောင်ခတ်သည့် အရောင်/မျဉ်း')}
+            </div>
+            {/* 🎨 ရွေးချယ်မှု အရောင် — ရှာဖွေရေး ရလဒ်ကို ဤအရောင်ဖြင့် ဘောင်ခတ်သည် (MapSearchBox) */}
+            {bulkField('selectColor', t('ရွေးချယ်မှု အရောင် (ရှာရင် ဘောင်ခတ်သည့်အရောင်)'), (
+              <input type="color" className="input" value={/^#[0-9a-f]{6}$/i.test(bulk.selectColor) ? bulk.selectColor : SELECT_COLOR_DEFAULT} onChange={(e) => setBulk({ ...bulk, selectColor: e.target.value })} style={{ width: '100%', height: 34, padding: 2 }} />
+            ))}
+            {/* ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ (Selection Type — Line Style) — ရှာတွေ့သည့် အကွက်၏ ဘောင် */}
+            {bulkField('selectStyle', t('ရွေးချယ်မှု အမျိုးအစား (Selection Type — Line Style)'), (
+              <select className="input" value={bulk.selectStyle} onChange={(e) => setBulk({ ...bulk, selectStyle: e.target.value })}>
+                {SELECT_STYLES.map((o) => <option key={o.key} value={o.key}>{t(o.label)}</option>)}
+              </select>
             ))}
           </div>
           {wardWarn && (

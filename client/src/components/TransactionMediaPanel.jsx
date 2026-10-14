@@ -33,7 +33,11 @@ const openOnKey = (fn) => (e) => {
 //  မှတ်တမ်း သိမ်းပြီးသည့်နှင့် id ရောက်လာလျှင် panel က အလိုအလျောက် ပေါ်လာသည်
 //  (uploader + ရှိပြီးသား ဖိုင်များ စာရင်း)။
 // ============================================================
-export default function TransactionMediaPanel({ transactionId, media = [], onChanged, title }) {
+// 📜 `readOnly` — History view (ကြည့်ရုံသာ) အတွက်။ ဖောက်သည် တောင်းဆိုချက် (2026-10-13) —
+//  “မှတ်တမ်း ကို ကြည့်ရင် Document တွေကို ကြည့်လို့ရတာမျိုးပဲ လိုချင်တယ် Update လုပ်လို့
+//  ရတာမျိုး မလိုချင်ဘူး”။ ထို အခါ uploader နှင့် ဖျက် (🗑) ခလုတ်များကို လုံးဝ မပြဘဲ
+//  ကြည့်/ဒေါင်းလုဒ်/ချဲ့ကြည့် (Lightbox) ကိုသာ ချန်ထားသည် — မတော်တဆ ဖျက်/ထည့်မှု မဖြစ်စေရ။
+export default function TransactionMediaPanel({ transactionId, media = [], onChanged, title, readOnly = false }) {
   const { t } = useLang();
   const { toast } = useToast();
   const confirm = useConfirm();
@@ -57,7 +61,7 @@ export default function TransactionMediaPanel({ transactionId, media = [], onCha
   return (
     <div className="card card-pad mb-4">
       <div className="card-title">{title || t('ရောင်း/ငှားမှု မီဒီယာ (ဓာတ်ပုံ၊ ဗီဒီယို၊ စာချုပ်/စာရွက်စာတမ်း)')}</div>
-      {transactionId ? (
+      {readOnly ? null : transactionId ? (
         <MediaUploader url={`/api/media/transaction/${transactionId}`} onUploaded={() => onChanged?.()} />
       ) : (
         // မှတ်တမ်း မသိမ်းရသေး — id မရှိသေး၍ တင်၍ မရပါ (သိမ်းပြီးသည့်နှင့် ဤနေရာတွင် ပေါ်လာမည်)
@@ -70,14 +74,14 @@ export default function TransactionMediaPanel({ transactionId, media = [], onCha
         <div key={m.id} role="button" tabIndex={0} className="gallery-item" onClick={() => setLbIndex(k)} onKeyDown={openOnKey(() => setLbIndex(k))} aria-label={m.original_name || `${t('ဓာတ်ပုံ')} ${k + 1}`}>
           <ImgFallback src={fileUrl(m)} alt="" fallbackClass="gallery-item-fb" />
           <span className="g-zoom" title={t('ချဲ့ကြည့်ရန်')}>🔍</span>
-          <div className="g-overlay"><button className="del" onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button></div>
+          {!readOnly && <div className="g-overlay"><button className="del" onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button></div>}
         </div>
       ))}</div>}
       {videos.length > 0 && <div className="gallery mt-4">{videos.map((m, k) => (
         <div key={m.id} role="button" tabIndex={0} className="gallery-item gallery-item-video" onClick={() => setLbIndex(photos.length + k)} onKeyDown={openOnKey(() => setLbIndex(photos.length + k))} aria-label={m.original_name || t('ဗီဒီယို')}>
           <video src={fileUrl(m)} muted preload="metadata" className="gallery-video-thumb" />
           <span className="g-video"><i>▶</i></span>
-          <div className="g-overlay"><button className="del" onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button></div>
+          {!readOnly && <div className="g-overlay"><button className="del" onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button></div>}
         </div>
       ))}</div>}
       {docs.length > 0 && <div className="doc-list mt-4">{docs.map((m, k) => {
@@ -91,10 +95,13 @@ export default function TransactionMediaPanel({ transactionId, media = [], onCha
             </div>
             <span className="g-zoom small" title={t('ကြည့်ရန်')}>👁</span>
             <button className="doc-dl" title={t('ဒေါင်းလုဒ်')} onClick={(e) => { e.stopPropagation(); docDl(m); }}>⬇</button>
-            <button className="icon-btn danger" title={t('ဖျက်ရန်')} onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button>
+            {!readOnly && <button className="icon-btn danger" title={t('ဖျက်ရန်')} onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button>}
           </div>
         );
       })}</div>}
+      {readOnly && !items.length && (
+        <div className="hint">{t('မီဒီယာ/စာရွက်စာတမ်း မတွဲထားပါ')}</div>
+      )}
       {lbIndex !== null && mediaItems.length > 0 && (
         <Lightbox items={mediaItems} index={lbIndex} onClose={() => setLbIndex(null)} />
       )}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, fmtDate } from '../../api.js';
+import { api, fmtDate, fmtDateTime } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 // 💰 ကော်မရှင် — ပမာဏ (ယူနစ် ရွေး) + % (နှစ်လမ်းသွား တွက်ချက်) — PropertyDetail modal နှင့် တူတူ
@@ -15,9 +15,12 @@ import useDraftCommit from '../../lib/useDraftCommit.js';
 // 🧾 မှတ်တမ်း၏ မီဒီယာ (ဓာတ်ပုံ · ဗီဒီယို · စာချုပ်/စာရွက်စာတမ်း) — အသေးစိတ် နှင့် ထည့်/ပြင် modal နှစ်ခုလုံးတွင်
 // တူတူ သုံးသည် (ဖိုင် တွဲသည့် နေရာ တစ်မျိုးတည်း — ပြဿနာ 2026-10-01)
 import TransactionMediaPanel from '../../components/TransactionMediaPanel.jsx';
-// 🧾 မှတ်တမ်း အသေးစိတ် modal — အိမ်ခြံမြေ အသေးစိတ်မှပါ တူတူ သုံးရန် မျှသုံး component
-// (ယခင် — ဤဖိုင် အတွင်းတွင်သာ ရှိခဲ့သည် · နှစ်နေရာလုံး တူတူ shared)
-import TransactionDetailModal from '../../components/TransactionDetailModal.jsx';
+// 🧾 မှတ်တမ်း အသေးစိတ် modal — အိမ်ခြံမြေ အသေးစိတ် (PropertyDetail) မှ သုံးသည်။
+// ⚠️ ဤဇယား (Transactions) တွင်မူ လိုင်း တစ်ခု = အိမ်ခြံမြေ တစ်ခု ဖြစ်သဖြင့် **မှတ်တမ်း
+// အသေးစိတ်အစား 📜 History (မှတ်တမ်း အားလုံး · ကြည့်ရုံသာ) ကို ဖွင့်သည်** (2026-10-13)။
+// 📜 History — အိမ်ခြံမြေ တစ်ခု၏ မှတ်တမ်း အားလုံး (ကြည့်ရုံသာ · စာရွက်စာတမ်း ကြည့်နိုင်) —
+// ဖောက်သည် တောင်းဆိုချက် 2026-10-13 (2026-10-13 အသုံးပြုသူ တိုင်ချက်)
+import PropertyTransactionHistory from '../../components/PropertyTransactionHistory.jsx';
 import { fmtNum, CLIENT_TYPE_LABELS, STATUS_LABELS, KYAT_UNITS, kyatToUnit, unitToKyat } from '../../components/Labels.jsx';
 import { IconSearch, IconPlus, IconTrash, IconEdit } from '../../components/Icons.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
@@ -44,12 +47,16 @@ export default function Transactions() {
   const [properties, setProperties] = useState([]);
   const [clients, setClients] = useState([]);
   const [agents, setAgents] = useState([]);
-  const [detail, setDetail] = useState(null); // {transaction, media}
+  // 📜 History modal — `{ propertyId, summary }` (summary = ဇယားလိုင်းမှာ သိပြီးသား အချက်အလက်)
+  const [history, setHistory] = useState(null);
   // ကော်လံအကျယ် ချိန်ညှိခြင်း — localStorage မှတ်မိသည်
   const { colWidths, startResize } = useColumnResize('umtk:txn-table-col-widths');
 
   const load = useCallback(async () => {
-    const params = new URLSearchParams({ page, per_page: 15 });
+    // 🏠 `group=property` — အိမ်ခြံမြေ တစ်ခုကို လိုင်း တစ်ခု (မှတ်တမ်း အကြိမ်အရေအတွက် +
+    // နောက်ဆုံး လုပ်ဆောင်ချက် + စာရင်းသွင်းသူ) — တူညီသည့် အိမ်ခြံမြေ၏ မှတ်တမ်းများ
+    // လိုင်း များစွာ ဖြစ်နေခြင်းကို ဖယ်ရှားသည် (2026-10-13 တောင်းဆိုချက်)
+    const params = new URLSearchParams({ page, per_page: 15, group: 'property' });
     for (const [k, v] of Object.entries(filters)) if (v) params.set(k, v);
     const res = await api.get(`/api/transactions?${params}`);
     setData(res);
@@ -87,10 +94,8 @@ export default function Transactions() {
     setShowForm(true);
   };
 
-  const openDetail = async (tx) => {
-    const res = await api.get(`/api/transactions/${tx.id}`);
-    setDetail(res);
-  };
+  /** 📜 History — ထို အိမ်ခြံမြေ၏ ရောင်း/ငှား မှတ်တမ်း အားလုံး (ကြည့်ရုံသာ) */
+  const openHistory = (tx) => setHistory({ propertyId: tx.property_id, summary: tx });
 
   const del = async (tx) => {
     if (!(await confirm({ title: t('မှတ်တမ်း ဖျက်မည်'), message: t('ရောင်း/ငှားမှု မှတ်တမ်း ဖျက်မည်လား?'), danger: true, okText: t('ဖျက်မည်') }))) return;
@@ -106,7 +111,12 @@ export default function Transactions() {
       <div className="row-between mb-4">
         <div>
           <h1 style={{ marginBottom: 2 }}>{t('ရောင်း/ငှား မှတ်တမ်း')}</h1>
-          <div className="muted text-sm">{t('စုစုပေါင်း')} {data.total} — {t('တစ်အိမ်တည်းကို အကြိမ်များစွာ ရောင်းဝယ်မှုလည်း မှတ်တမ်းတင်နိုင်သည်')}</div>
+          {/* 🏠 ဤဇယားသည် အိမ်ခြံမြေ တစ်ခုကို လိုင်း တစ်ခု ပြသည် — တူညီသည့် အိမ်ခြံမြေ၏
+              မှတ်တမ်း အကြိမ်အရေအတွက်နှင့် နောက်ဆုံး လုပ်ဆောင်ချက်ကို တစ်လိုင်းတည်းတွင် ပြ */}
+          <div className="muted text-sm">
+            {t('အိမ်ခြံမြေ')} {data.total} {t('ခု')} — {t('တစ်အိမ်တည်းကို အကြိမ်များစွာ ရောင်းဝယ်မှုလည်း မှတ်တမ်းတင်နိုင်သည်')} ·
+            {' '}{t('မှတ်တမ်း အကြိမ်အရေအတွက်နှင့် နောက်ဆုံး လုပ်ဆောင်ချက် အတူ ပြထားသည်')}
+          </div>
         </div>
         {canCreate && <button className="btn btn-primary" onClick={openCreate}><IconPlus /> {t('မှတ်တမ်းသစ်')}</button>}
       </div>
@@ -136,16 +146,16 @@ export default function Transactions() {
                 <th style={{ minWidth: colWidths[2] }}>{t('အကျိုးဆောင်')}<ResizeHandle idx={2} onResize={startResize} /></th>
                 <th style={{ minWidth: colWidths[3] }}>{t('အမျိုးအစား')}<ResizeHandle idx={3} onResize={startResize} /></th>
                 <th style={{ minWidth: colWidths[4] }}>{t('ပမာဏ')}<ResizeHandle idx={4} onResize={startResize} /></th>
-                <th style={{ minWidth: colWidths[5] }}>{t('ကော်မရှင်')}<ResizeHandle idx={5} onResize={startResize} /></th>
-                <th style={{ minWidth: colWidths[6] }}>{t('ရက်')}<ResizeHandle idx={6} onResize={startResize} /></th>
-                <th style={{ minWidth: colWidths[7] }}>{t('အခြေအနေ')}<ResizeHandle idx={7} onResize={startResize} /></th>
-                <th style={{ minWidth: colWidths[8] }}>{t('မီဒီယာ')}<ResizeHandle idx={8} onResize={startResize} /></th>
+                <th style={{ minWidth: colWidths[5] }}>{t('ရက်')}<ResizeHandle idx={5} onResize={startResize} /></th>
+                <th style={{ minWidth: colWidths[6] }}>{t('အခြေအနေ')}<ResizeHandle idx={6} onResize={startResize} /></th>
+                <th style={{ minWidth: colWidths[7] }}>{t('မှတ်တမ်း')}<ResizeHandle idx={7} onResize={startResize} /></th>
+                <th style={{ minWidth: colWidths[8] }}>{t('နောက်ဆုံး လုပ်ဆောင်သူ')}<ResizeHandle idx={8} onResize={startResize} /></th>
                 <th style={{ minWidth: colWidths[9] }}><ResizeHandle idx={9} onResize={startResize} /></th>
               </tr>
             </thead>
             <tbody>
               {data.items.map((tx) => (
-                <tr key={tx.id} className="clickable" onClick={() => openDetail(tx)}>
+                <tr key={tx.id} className="clickable" onClick={() => openHistory(tx)}>
                   <td>
                     <div className="col" style={{ gap: 1 }}>
                       <span className="bold">{tx.property_title || '—'}</span>
@@ -161,16 +171,32 @@ export default function Transactions() {
                   <td>{tx.agent_name || '—'}</td>
                   <td><span className={`badge badge-${tx.kind}`}>{tx.kind === 'sale' ? t('ရောင်း') : t('ငှား')}</span></td>
                   <td className="bold" style={{ whiteSpace: 'nowrap' }}>{fmtNum(tx.price, tx.currency)}</td>
-                  {/* ⚠️ ငွေကြေးကို ပါ ပေးရ — MMK မဟုတ်လျှင် symbol ($/฿/…) နှင့် ပြရန်
-                      (ယခင်— fmtNum(tx.commission) သီးသန့် ဖြစ်သဖြင့် USD deal များပါ "သိန်း" ဖြင့် ပြခဲ့သည်) */}
-                  <td>{fmtNum(tx.commission, tx.currency)}</td>
-                  <td>{fmtDate(tx.deal_date)}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{fmtDate(tx.deal_date)}</td>
                   <td><span className={`badge badge-${tx.status}`}>{STATUS_LABELS[tx.status] || tx.status}</span></td>
-                  <td>{tx.media_count ? `${tx.media_count} ${t('ခု')}` : '—'}</td>
+                  {/* 🏠 မှတ်တမ်း — အကြိမ်အရေအတွက် + မီဒီယာ (ဓာတ်ပုံ/စာချုပ်) အရေအတွက် */}
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <b>{tx.txn_count ?? 1}</b> {t('ကြိမ်')}
+                    {tx.media_count ? <span className="text-xs muted"> · 🗂 {tx.media_count}</span> : null}
+                  </td>
+                  {/* 🙋 နောက်ဆုံး လုပ်ဆောင်သူ — မည်သူ စာရင်းသွင်း/ပြင်ခဲ့သည် + အချိန် */}
+                  <td>
+                    <div className="col" style={{ gap: 1 }}>
+                      <span>{tx.creator_name || '—'}</span>
+                      {tx.created_at && <span className="text-xs muted">{fmtDateTime(tx.created_at)}</span>}
+                    </div>
+                  </td>
                   <td onClick={(e) => e.stopPropagation()}>
-                    <div className="row" style={{ gap: 5 }}>
-                      {canEdit && <button className="icon-btn" title={t('ပြင်ရန်')} onClick={() => openEdit(tx)}><IconEdit /></button>}
-                      {canDelete && <button className="icon-btn danger" title={t('ဖျက်ရန်')} onClick={() => del(tx)}><IconTrash /></button>}
+                    <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
+                      {/* 📜 History — မှတ်တမ်း အားလုံး + စာရွက်စာတမ်းများ (ကြည့်ရုံသာ) */}
+                      <button
+                        className="btn btn-outline btn-sm"
+                        title={t('မှတ်တမ်း အားလုံး ကြည့်ရန် (ကြည့်ရုံသာ · စာရွက်စာတမ်းများ ပါ)')}
+                        onClick={() => openHistory(tx)}
+                      >📜 {t('မှတ်တမ်း')}</button>
+                      {/* ✏️/🗑 — ဤလိုင်းသည် အိမ်ခြံမြေ တစ်ခုလုံးကို ကိုယ်စားပြုသဖြင့်
+                          **နောက်ဆုံး မှတ်တမ်း** ကိုသာ ရည်ညွှန်းသည် (title တွင် ရှင်းရှင်းလင်းလင်း ဆို) */}
+                      {canEdit && <button className="icon-btn" title={t('နောက်ဆုံး မှတ်တမ်းကို ပြင်ရန်')} onClick={() => openEdit(tx)}><IconEdit /></button>}
+                      {canDelete && <button className="icon-btn danger" title={t('နောက်ဆုံး မှတ်တမ်းကို ဖျက်ရန်')} onClick={() => del(tx)}><IconTrash /></button>}
                     </div>
                   </td>
                 </tr>
@@ -185,7 +211,13 @@ export default function Transactions() {
       <TxFormModal open={showForm} onClose={() => setShowForm(false)} editing={editing}
         properties={properties} clients={clients} setClients={setClients} agents={agents} onSaved={() => { setShowForm(false); load(); }} onChanged={load} />
 
-      <TransactionDetailModal detail={detail} onClose={() => setDetail(null)} onChanged={() => openDetail(detail.transaction)} />
+      {/* 📜 History — ကြည့်ရုံသာ (ပြင်/ဖျက် မပါ) */}
+      <PropertyTransactionHistory
+        open={!!history}
+        propertyId={history?.propertyId}
+        summary={history?.summary}
+        onClose={() => setHistory(null)}
+      />
     </div>
   );
 }

@@ -386,6 +386,61 @@ export function selectColorOf(set) {
   return (own && splitColor(own).hex) || SELECT_COLOR_DEFAULT;
 }
 
+// ============================================================
+//  ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ (selection line style — “Selection Type”)
+// ------------------------------------------------------------
+//  ယခင် — ရှာဖွေရေး ရလဒ် အကွက်ကို ဘောင်ခတ်သည့် မျဉ်းက `6 4` (dashed) ပုံသေ **ခိုင်မာ**
+//  ဖြစ်ခဲ့သည် (MapSearchBox တွင် hard-code)။ Admin QGIS import panel တွင်
+//  အရောင် (`selectColor`) သာ ချိန်နိုင်သည်။
+//
+//  ယခု — 2026-10-13 အသုံးပြုသူ တောင်းဆိုချက် (“Selection Type ကို Line Style ရွေးလို့ရချင်တယ်”) အရ
+//  မျဉ်းပုံစံကိုပါ layer အလိုက် ချိန်နိုင်သည် (`style.selectStyle`) — အစိုင်အခဲ · မျဉ်းပြတ် ·
+//  အစက် · မျဉ်းပြတ်+အစက်။ မသတ်မှတ်လျှင် `dash` (ယခင် behavior အတိုင်း)။
+// ============================================================
+
+/** ရွေးချယ်မှု မျဉ်းပုံစံ ပုံသေ — ယခင် `dashArray: '6 4'` နှင့် တူညီစေရ */
+export const SELECT_STYLE_DEFAULT = 'dash';
+
+/** ခွင့်ပြုသည့် ရွေးချယ်မှု မျဉ်းပုံစံများ — `dash` = Leaflet ၏ `dashArray` (null = အစိုင်အခဲ)
+ *  ⚠️ key များသည် server (`server/src/lib/plotStylePatch.js` — SELECT_STYLES) နှင့် ညီရမည် */
+export const SELECT_STYLES = [
+  { key: 'solid', dash: null, label: 'Solid — မျဉ်း အစိုင်အခဲ' },
+  { key: 'dash', dash: '6 4', label: 'Dashed — မျဉ်းပြတ် (မူလ)' },
+  { key: 'dot', dash: '1 3', label: 'Dotted — အစက်' },
+  { key: 'dashdot', dash: '6 4 1 4', label: 'Dash-dot — မျဉ်းပြတ် + အစက်' },
+];
+
+/** ခွင့်ပြုသည့် key များ */
+export const SELECT_STYLE_KEYS = SELECT_STYLES.map((x) => x.key);
+
+/** ရွေးချယ်မှု မျဉ်းပုံစံ ဟုတ်/မဟုတ် (`''` · null → false) */
+export function isSelectStyle(v) {
+  return SELECT_STYLE_KEYS.indexOf(String(v ?? '')) !== -1;
+}
+
+/**
+ * ရွေးချယ်မှု မျဉ်းပုံစံ — `/plots/search` ရလဒ် (top-level `selectStyle`) (သို့) index set
+ * (`style.selectStyle`) နှစ်မျိုးလုံး လက်ခံသည် (selectColorOf နှင့် တူသည်)။
+ * မမှန်/မရှိလျှင် `SELECT_STYLE_DEFAULT` (= dash — ယခင် အသွင်အပြင် မပျက်စေရ)။
+ * @param {object|null} set
+ * @returns {string} key — SELECT_STYLE_KEYS ထဲက တစ်ခု
+ */
+export function selectStyleOf(set) {
+  const s = set && typeof set === 'object' ? set : {};
+  const own = str(s.selectStyle) || (s.style && typeof s.style === 'object' ? str(s.style.selectStyle) : null);
+  return own && isSelectStyle(own) ? own : SELECT_STYLE_DEFAULT;
+}
+
+/**
+ * Leaflet polygon ၏ `dashArray` တန်ဖိုး — အစိုင်အခဲ လျှင် `null` (Leaflet ၏ မူလ = dashed မဟုတ်)
+ * @param {object|null} set ရလဒ် (သို့) layer set
+ * @returns {string|null}
+ */
+export function selectDashArray(set) {
+  const hit = SELECT_STYLES.find((x) => x.key === selectStyleOf(set));
+  return hit ? hit.dash : '6 4'; // selectStyleOf က မှန်သည့် key သာ ပြန်သဖြင့် ဤအခြေအနေ မရောက်
+}
+
 /** ဧရိယာ → ပြစာသား (`__area_sqft` / `__area_sqm` / `__area_acre`) */
 export function formatSize(key, sqm) {
   const v = Number(sqm);
@@ -492,6 +547,8 @@ export function parsePlotsIndex(raw) {
         haloWidth: num(style.haloWidth),
         // 🎨 ရွေးချယ်မှု အရောင် — QGIS တင်သွင်းသည့် panel မှ ချိန်နိုင် (MapSearchBox က အကွက် ဘောင်ခတ်ရာတွင် သုံး)
         selectColor: str(style.selectColor),
+        // ✏️ ရွေးချယ်မှု **မျဉ်းပုံစံ** (Selection Type — Line Style) — app ချိန်ညှိချက် (2026-10-13)
+        selectStyle: str(style.selectStyle),
         offsetX: num(style.offsetX) ?? 0,
         offsetY: num(style.offsetY) ?? 0,
         textAlign: str(style.textAlign),

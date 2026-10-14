@@ -17,7 +17,7 @@ vi.mock('../api.js', () => ({
 
 const { api } = await import('../api.js');
 const { default: QgisImportPanel, buildBulkBody, bulkFromScopeStyle, partsFromDrop, filterParts, styleOfSet, filesFromDirectoryHandle, STYLE_PRESETS, LABEL_WEIGHT_OPTIONS } = await import('./QgisImportPanel.jsx');
-const { LABEL_WEIGHTS, labelWeightOf } = await import('../lib/plots.js');
+const { LABEL_WEIGHTS, labelWeightOf, selectStyleOf, SELECT_STYLE_KEYS, SELECT_STYLE_DEFAULT } = await import('../lib/plots.js');
 const { setRetryDelaysForTest } = await import('../lib/resumableImport.js');
 setRetryDelaysForTest([0, 0]); // 🧪 retry ကို စက္ကန့်များစွာ မစောင့်ရ
 
@@ -1054,5 +1054,72 @@ describe('QgisImportPanel — 🎨 ရွေးချယ်မှု အရေ�
     await user.click(screen.getByRole('button', { name: 'သိမ်းမည်' }));
     const alert = await editForm().findByRole('alert');
     expect(alert.textContent).toContain('fill — အရောင် ပုံစံ မမှန်ပါ');
+  });
+});
+
+// ============================================================
+//  ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ (Selection Type — Line Style) + အရောင် field သည်
+//  style grid ၏ **အလယ်** တွင် မရှိရ — 2026-10-13 တိုင်ချက်
+//   · ‟Selection Type ကို Line Style ရွေးလို့လဲ ရချင်တယ်”
+//   · ‟ရွေးချယ်မှု အရောင် က ကြားထဲ ရောက်နေတယ်” (fill ↔ fillStyle အကြား ညပ်‌နေခဲ့)
+// ============================================================
+describe('QgisImportPanel — ✏️ Selection Type (Line Style) + field အစီအစဉ်', () => {
+  it('buildBulkBody — selectStyle ကို "ထိ" ထားမှ ပို့ · မထားလျှင် လက်ရှိ မျဉ်းပုံစံ မပျက်', () => {
+    expect(buildBulkBody({ scope: 'all', selectStyle: 'dot', selectStyleOn: false }).selectStyle).toBeUndefined();
+    expect(buildBulkBody({ scope: 'area', selectStyle: 'dot', selectStyleOn: true }))
+      .toEqual({ scope: 'area', selectStyle: 'dot' });
+    // '' = ဖျက် (server က default dash ပြန်ရောက်) — အစိုင်အခဲ (solid) ကိုမူ ပို့ရမည်
+    expect(buildBulkBody({ scope: 'all', selectStyle: '', selectStyleOn: true }).selectStyle).toBe('');
+    expect(buildBulkBody({ scope: 'all', selectStyle: 'solid', selectStyleOn: true }).selectStyle).toBe('solid');
+  });
+
+  it('styleOfSet / bulk — layer ၏ လက်ရှိ မျဉ်းပုံစံ ယူသည် (မရှိလျှင် dash)', () => {
+    expect(styleOfSet({ style: { selectStyle: 'dot' } }).selectStyle).toBe('dot');
+    expect(styleOfSet({ style: {} }).selectStyle).toBe(SELECT_STYLE_DEFAULT);
+    expect(styleOfSet({}).selectStyle).toBe('dash');
+    expect(selectStyleOf({ style: { selectStyle: 'dashdot' } })).toBe('dashdot');
+    expect(bulkFromScopeStyle('all', [{ kind: 'plot', style: { selectStyle: 'dot' } }]).selectStyle).toBe('dot');
+    // မတူသည့် layer များ ရောလျှင် "mixed" အဖြစ် ဖမ်းမိရမည် (သတိပေးချက် ပြရန်)
+    const mixed = bulkFromScopeStyle('all', [
+      { kind: 'plot', style: { selectStyle: 'dot' } },
+      { kind: 'area', style: { selectStyle: 'solid' } },
+    ]);
+    expect(mixed.mixed).toContain('selectStyle');
+  });
+
+  it('SELECT_STYLE_KEYS — dropdown ရွေးစရာ ၄ မျိုး (client/server ညီရမည်)', () => {
+    expect(SELECT_STYLE_KEYS).toEqual(['solid', 'dash', 'dot', 'dashdot']);
+  });
+
+  it('🎯 ရွေးချယ်မှု အရောင် field သည် fill ↔ fillStyle ၏ **အလယ်** တွင် မရှိတော့ (အောက် သီးသန့် group)', async () => {
+    renderPanel();
+    await screen.findByText('Dagon Seikkan Grid 1');
+    const card = screen.getByText('အားလုံးကို တစ်နေရာတည်းမှ ချိန်ညှိရန်').closest('.card');
+    const labelOf = (re) => [...card.querySelectorAll('label')].find((l) => re.test(l.textContent));
+    const fill = labelOf(/အကွက် အရောင် \(fill\)/);
+    const style = labelOf(/အဖြည့် ပုံစံ/);
+    const selColor = labelOf(/ရွေးချယ်မှု အရောင် \(ရှာရင်/);
+    expect(fill && style && selColor).toBeTruthy();
+    // fill → fillStyle သည် အတူတူ ရှိရမည် · ရွေးချယ်မှု field က နှစ်ခုလုံး **နောက်** တွင်သာ
+    expect(fill.compareDocumentPosition(style) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(style.compareDocumentPosition(selColor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('✏️ layer တစ်ခုချင်း ဖောင် — မျဉ်းပုံစံ select ရွေး၍ သိမ်းလျှင် selectStyle ပို့သည်', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click((await screen.findAllByRole('button', { name: 'ချိန်ညှိရန်' }))[0]);
+    const select = editForm().getByLabelText(/Selection Type/);
+    // ရွေးစရာ အားလုံး (solid/dash/dot/dashdot) ရှိရမည်
+    expect([...select.options].map((o) => o.value)).toEqual(SELECT_STYLE_KEYS);
+    expect(select.value).toBe('dash'); // layer တွင် မသတ်မှတ်ရသေး — မူလ
+    fireEvent.change(select, { target: { value: 'dot' } });
+    await user.click(screen.getByRole('button', { name: 'သိမ်းမည်' }));
+
+    await waitFor(() => expect(api.patch).toHaveBeenCalled());
+    const [path, body] = api.patch.mock.calls[0];
+    expect(path).toBe('/api/plots/dagonseikkangrid-1/style');
+    expect(body.selectStyle).toBe('dot');
+    expect(body.selectColor).toBe('#ea4335'); // အခြား ရွေးချယ်မှု field များ မပျက်ရ
   });
 });

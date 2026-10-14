@@ -2442,3 +2442,42 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 .data-table tbody tr.qgis-row-editing > td { background: var(--brand-50); }
 .data-table tbody tr.qgis-edit-row > td { padding: 0 12px 12px; }
 
+
+/* ============================================================
+   🕘 Reports → Timeline — ဖြစ်ရပ် drill-down (badge · ရက်စွဲ · KPI ကတ် နှိပ်၍
+   ဖြစ်ရပ် ဇယားသို့ ဆင်းခြင်း · 2026-10-13)
+   ── badge/stat-card ကို <button> အဖြစ် သုံးသဖြင့် browser ၏ default
+   button style (font/align/border) ကို ဖျက်ပြီး .badge/.stat-card ပုံစံအတိုင်း
+   ပြန်ပေးသည် · ရွေးထားချိန် `is-on` — မည်သည့် စစ်ထုတ်မှု လုပ်နေကြောင်း မြင်ရသည်
+   ============================================================ */
+.badge-btn {
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  font-size: calc(12px * var(--font-scale));
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+.badge-btn:hover { filter: brightness(0.96); transform: translateY(-1px); }
+.badge-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.badge-btn.is-on,
+.stat-card-btn.is-on,
+.tl-link.is-on { box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 45%, transparent); }
+
+/* ရက်စွဲ (Data သွင်းနေ့) — ဖြစ်ရပ် ဇယားသို့ ဆင်းရန် link ပုံစံ */
+.tl-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  color: var(--brand-600);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.tl-link:hover { color: var(--brand); }
+.tl-link.is-on { font-weight: 700; }
+.dark-mode .tl-link { color: var(--brand-300, #86efac); }
+
+/* KPI ကတ်ကို filter ခလုတ်အဖြစ် သုံးသည် */
+.stat-card-btn { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }

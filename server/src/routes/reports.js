@@ -482,8 +482,15 @@ router.get('/ads', async (req, res) => {
 // ---------------- PROPERTY TIMELINE REPORT ----------------
 // အိမ်ခြံမြေတစ်ခုချင်းစီ၏ သမိုင်းကြောင်း — Data သွင်းနေ့ · Last Update · ဈေးနှုန်းပြောင်းလဲမှုများ (property_history) ·
 // အရောင်း/ငှား မှတ်တမ်းများ (transactions) · ကြော်ငြာဈေးသမိုင်း (ads) — အကုန် ရက်စွဲအလိုက် စီထားသည်
+// `kind` — ဖြစ်ရပ် အမျိုးအစား စစ်ထုတ်မှု (entry | change | deal | ad)
+// Timeline tab မှ ဇယား badge (ပြင်ဆင်မှု ၄ ခု · ရောင်း/ငှား ၂ ကြိမ် …) ကို နှိပ်လျှင်
+// ထို အမျိုးအစား၏ ဖြစ်ရပ်များသာ ပြရန် ခေါ်သည်။ `counts` ကို **စစ်ထုတ်မီ** အားလုံးအပေါ် တွက်ပေးသည် —
+// စစ်ထုတ်ထားချိန် တွင် ကျန်ကတ် များ သုည ဖြစ်မသွားစေရ။
+const TIMELINE_KINDS = ['entry', 'change', 'deal', 'ad'];
+
 router.get('/property-timeline', async (req, res) => {
-  const { property_id, q, limit = 500 } = req.query;
+  const { property_id, q, kind, limit = 500 } = req.query;
+  const kindWanted = TIMELINE_KINDS.includes(kind) ? kind : '';
 
   // ၁) အိမ်ခြံမြေစာရင်း (timeline ရှိသော အိမ်ခြံမြေများ ရွေးရန် + အကျဉ်း)
   const pWhere = ['1=1'];
@@ -590,6 +597,11 @@ router.get('/property-timeline', async (req, res) => {
   };
   events.sort((a, b) => ts(b) - ts(a));
 
+  // အမျိုးအစား အလိုက် အရေအတွက် — စစ်ထုတ်မီ အားလုံးအပေါ် (ကတ်များ သုည မဖြစ်စေရ)
+  const counts = { entry: 0, change: 0, deal: 0, ad: 0, total: events.length };
+  for (const e of events) if (e.kind in counts) counts[e.kind] += 1;
+  const shown = kindWanted ? events.filter((e) => e.kind === kindWanted) : events;
+
   res.json({
     properties: propRows.rows.map((p) => ({
       id: p.id, code: p.code, title: p.title, type: p.type, status: p.status,
@@ -597,7 +609,8 @@ router.get('/property-timeline', async (req, res) => {
       entry_date: p.entry_date ? fmtYmd(p.entry_date) : '', updated_at: p.updated_at ? fmtYmd(p.updated_at) : '',
       deals: p.deals, changes: p.changes, ad_count: p.ad_count, views: p.views,
     })),
-    events: events.slice(0, parseInt(limit, 10) || 500),
+    events: shown.slice(0, parseInt(limit, 10) || 500),
+    counts,
   });
 });
 

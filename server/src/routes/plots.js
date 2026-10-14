@@ -340,6 +340,9 @@ async function saveRows(sets, req, opts = {}) {
     // QGIS export zoom နှင့် **လုံးဝ မတူ** နိုင်သဖြင့်) — ပြန်တင်တိုင်း မပျက်စေရ (2026-10-07)
     const keptZooms = zoomFrom === 'app' ? prevZooms.get(s.id) || null : null;
     const prevSelect = prevStyles.get(s.id)?.selectColor;
+    // ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ (Selection Type) — selectColor ကဲ့သို့ QGIS export ထဲ မပါသဖြင့်
+    // re-import တိုင်း ဆက်ထိန်း (မဟုတ်လျှင် export အသစ် တင်တိုင်း Admin ချိန်ထားသည့် မျဉ်းပုံစံ ပျောက်မည်)
+    const prevSelectStyle = prevStyles.get(s.id)?.selectStyle;
     // 🖋 နံပါတ် အထူ — QGIS export ထဲ မပါသည့် app ချိန်ညှိချက် ဖြစ်သဖြင့် selectColor ကဲ့သို့ပင်
     // re-import တိုင်း ဆက်ထိန်း (မဟုတ်လျှင် export အသစ် တင်တိုင်း Admin ချိန်ထားသည့် အထူ ပျောက်မည်)
     const prevWeight = prevStyles.get(s.id)?.labelWeight;
@@ -363,6 +366,9 @@ async function saveRows(sets, req, opts = {}) {
           ...(s.style || {}),
           ...(prevSelect && !(s.style && s.style.selectColor)
             ? { selectColor: prevSelect }
+            : {}),
+          ...(prevSelectStyle && !(s.style && s.style.selectStyle)
+            ? { selectStyle: prevSelectStyle }
             : {}),
           ...(prevWeight && !(s.style && s.style.labelWeight)
             ? { labelWeight: prevWeight }

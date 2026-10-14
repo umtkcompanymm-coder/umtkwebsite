@@ -10,8 +10,22 @@ const router = Router();
 router.use(requireAuth);
 
 // ---------------- LIST ----------------
+// ============================================================
+//  🏠 အိမ်ခြံမြေ အလိုက် စုစည်းပြခြင်း (`group=property`)
+// ------------------------------------------------------------
+//  ဖောက်သည် တောင်းဆိုချက် (2026-10-13) — “UMTK-0204 ကို ရှာလိုက်ရင် နှစ်လိုင်း မပြပဲ
+//  တစ်လိုင်းပဲ ပြပြီး မှတ်တမ်း အကြိမ်အရေအတွက်နှင့် နောက်ဆုံး လုပ်ဆောင်ချက် (ဘယ်သူ
+//  စာရင်းသွင်းတယ် အပါ) ကို ပြစေချင်တယ်”။
+//
+//  အိမ်ခြံမြေ တစ်ခုကို အကြိမ်များစွာ ရောင်းဝယ်နိုင်သဖြင့် ဇယားသည် မှတ်တမ်း တစ်ခုစီ
+//  ကို လိုင်း တစ်ခုစီ ပြခဲ့သည် — ဤ mode တွင် **property_id တစ်ခုကို လိုင်း တစ်ခု** ဖြစ်ကာ
+//  ထို property ၏ **နောက်ဆုံး မှတ်တမ်း** (deal_date/id အကြီးဆုံး) အချက်အလက် +
+//  စုစုပေါင်း အကြိမ်အရေအတွက် (`txn_count`) + စုစုပေါင်း မီဒီယာ အရေအတွက် ပါလာသည်။
+//  filter/ရှာဖွေမှု (q · kind · status · from · to) သည် မှတ်တမ်း တစ်ခုချင်းစီအပေါ် တူတူ
+//  သက်ရောက်သည် (ရလဒ်တွင် ကိုက်သည့် မှတ်တမ်းများကိုသာ ရေတွက်သည်)။
+// ============================================================
 router.get('/', requirePerm('transactions.view'), async (req, res) => {
-  const { q, kind, status, property_id, client_id, from, to, page = 1, per_page = 20, sort = 'deal_date', dir = 'desc' } = req.query;
+  const { q, kind, status, property_id, client_id, from, to, page = 1, per_page = 20, sort = 'deal_date', dir = 'desc', group } = req.query;
   const where = ['1=1'];
   const params = [];
   const add = (cond, val) => { where.push(cond); params.push(val); };
@@ -27,8 +41,52 @@ router.get('/', requirePerm('transactions.view'), async (req, res) => {
   const limit = Math.min(parseInt(per_page, 10) || 20, 100);
   const offset = (Math.max(parseInt(page, 10) || 1, 1) - 1) * limit;
   const dirSql = dir === 'asc' ? 'ASC' : 'DESC';
+  const joins = 'FROM transactions t LEFT JOIN properties p ON p.id=t.property_id LEFT JOIN clients c ON c.id=t.client_id';
 
-  const count = await q1(`SELECT COUNT(*)::int AS n FROM transactions t LEFT JOIN properties p ON p.id=t.property_id LEFT JOIN clients c ON c.id=t.client_id WHERE ${where.join(' AND ')}`, params);
+  // 🏠 အိမ်ခြံမြေ အလိုက် စုစည်းမှု — property တစ်ခုကို လိုင်း တစ်ခု (အသေးစိတ် ဖတ်ချက် အပေါ်)
+  if (String(group || '') === 'property') {
+    const total = await q1(
+      `SELECT COUNT(DISTINCT t.property_id)::int AS n ${joins} WHERE ${where.join(' AND ')}`, params);
+    const groups = await query(
+      `SELECT t.property_id AS property_id,
+              COUNT(*)::int AS txn_count,
+              (array_agg(t.id ORDER BY t.deal_date DESC NULLS LAST, t.id DESC))[1] AS last_id,
+              MAX(t.deal_date) AS last_deal_date,
+              (SELECT COUNT(*)::int FROM transaction_media tm
+                 JOIN transactions t2 ON t2.id = tm.transaction_id
+                WHERE t2.property_id = t.property_id) AS media_count
+         ${joins}
+        WHERE ${where.join(' AND ')}
+        GROUP BY t.property_id
+        ORDER BY last_deal_date ${dirSql} NULLS LAST, last_id DESC
+        LIMIT $${params.length+1} OFFSET $${params.length+2}`,
+      [...params, limit, offset]
+    );
+    // နောက်ဆုံး မှတ်တမ်းများကို တစ်ခါတည်း ဖတ် (creator_name · client · property အချက်အလက် အပါ)
+    const lastIds = groups.rows.map((g) => g.last_id).filter((x) => x != null);
+    const lasts = lastIds.length
+      ? (await query(
+        `SELECT t.*, p.title AS property_title, p.code AS property_code, p.type AS property_type,
+                c.name AS client_name, c.phone AS client_phone, u.full_name AS creator_name,
+                (SELECT COUNT(*)::int FROM transaction_media tm WHERE tm.transaction_id = t.id) AS last_media_count
+           FROM transactions t
+           LEFT JOIN properties p ON p.id = t.property_id
+           LEFT JOIN clients c ON c.id = t.client_id
+           LEFT JOIN users u ON u.id = t.created_by
+          WHERE t.id = ANY($1::int[])`, [lastIds])).rows
+      : [];
+    const byId = new Map(lasts.map((r) => [r.id, r]));
+    const items = groups.rows
+      .map((g) => {
+        const last = byId.get(g.last_id);
+        if (!last) return null; // ⚠️ မှတ်တမ်း ဖျက်လိုက်ခြင်း — လိုင်း ကျော် (UI မကျစေရ)
+        return { ...last, property_id: g.property_id, txn_count: g.txn_count, media_count: g.media_count };
+      })
+      .filter(Boolean);
+    return res.json({ total: total.n, page: parseInt(page, 10) || 1, per_page: limit, items, grouped: true });
+  }
+
+  const count = await q1(`SELECT COUNT(*)::int AS n ${joins} WHERE ${where.join(' AND ')}`, params);
   const rows = await query(
     `SELECT t.*, p.title AS property_title, p.code AS property_code, p.type AS property_type,
             c.name AS client_name, c.phone AS client_phone, u.full_name AS creator_name,
@@ -44,6 +102,37 @@ router.get('/', requirePerm('transactions.view'), async (req, res) => {
     [...params, limit, offset]
   );
   res.json({ total: count.n, page: parseInt(page, 10) || 1, per_page: limit, items: rows.rows });
+});
+
+// ---------------- 🏠 PROPERTY ၏ မှတ်တမ်းများ အားလုံး (ကွင်း/ဖတ်ရုံသာ — History view) ----------------
+//  History modal အတွက် — အိမ်ခြံမြေ တစ်ခု၏ ရောင်း/ငှား မှတ်တမ်း အားလုံးကို မီဒီယာ
+//  (ဓာတ်ပုံ/စာချုပ်/စာရွက်စာတမ်း) နှင့်အတူ တစ်ခါတည်း ပေးသည် (N+1 ခေါ်မှု မဖြစ်စေရ)။
+router.get('/property/:propertyId', requirePerm('transactions.view'), async (req, res) => {
+  const id = parseInt(req.params.propertyId, 10);
+  if (!id) return res.status(400).json({ error: 'Invalid property id' });
+  const property = await q1(
+    `SELECT id, code, title, type, purpose, status, price, rent_price, currency FROM properties WHERE id = $1`, [id]);
+  if (!property) return res.status(404).json({ error: 'Property not found' });
+
+  const rows = (await query(
+    `SELECT t.*, c.name AS client_name, c.phone AS client_phone, u.full_name AS creator_name
+       FROM transactions t
+       LEFT JOIN clients c ON c.id = t.client_id
+       LEFT JOIN users u ON u.id = t.created_by
+      WHERE t.property_id = $1
+      ORDER BY t.deal_date DESC NULLS LAST, t.id DESC`, [id])).rows;
+  const ids = rows.map((r) => r.id);
+  const media = ids.length
+    ? withUrlAll((await query(
+      'SELECT * FROM transaction_media WHERE transaction_id = ANY($1::int[]) ORDER BY id', [ids])).rows)
+    : [];
+  const byTx = new Map();
+  for (const m of media) {
+    const list = byTx.get(m.transaction_id) || [];
+    list.push(m);
+    byTx.set(m.transaction_id, list);
+  }
+  res.json({ property, items: rows.map((t) => ({ transaction: t, media: byTx.get(t.id) || [] })) });
 });
 
 // ---------------- GET ONE (with media) ----------------

@@ -24,6 +24,9 @@ const PROPERTY_DETAIL = stripComments(read('pages/admin/PropertyDetail.jsx'));
 const AGENT_DETAIL = stripComments(read('pages/admin/AgentDetail.jsx'));
 // 🧾 မှတ်တမ်း အသေးစိတ် modal — Transactions.jsx မှ ခွဲထုတ်ပြီး (Detail နှစ်နေရာလုံး မျှသုံး)
 const TX_DETAIL_MODAL = stripComments(read('components/TransactionDetailModal.jsx'));
+// 📜 2026-10-13 — Transactions ဇယားသည် အိမ်ခြံမြေ အလိုက် စုကာ မှတ်တမ်း တစ်ခုချင်း၏
+// ကော်မရှင် ကော်လံကို ဖယ်လိုက်သဖြင့် (History modal တွင် ပြ) — ထို component ကိုပါ စစ်သည်
+const TX_HISTORY = stripComments(read('components/PropertyTransactionHistory.jsx'));
 const FIELDS = read('components/CommissionFields.jsx');
 
 describe('ကော်မရှင် — ယူနစ်နှင့် % တွက်ချက်မှု (wiring)', () => {
@@ -60,7 +63,8 @@ describe('ကော်မရှင် — ယူနစ်နှင့် % တ�
 
   test('📋 မှတ်တမ်း ပြသရာတွင်ပါ ပမာဏ မှန် — ငွေကြေးဖြင့် (fmtNum(..., currency))', () => {
     // ယခင် — fmtNum(tx.commission) သီးသန့် ဖြစ်သဖြင့် MMK မဟုတ်သည့် deal များပါ "သိန်း" ဖြင့် ပြခဲ့သည်
-    expect(TRANSACTIONS).toMatch(/fmtNum\(tx\.commission, tx\.currency\)/);
+    // 📜 Transactions ဇယားတွင် မှတ်တမ်း တစ်ခုချင်း ကော်လံ မရှိတော့ — History modal တွင် ပြသည်
+    expect(TX_HISTORY).toMatch(/fmtNum\(tx\.commission, tx\.currency\)/);
     expect(TX_DETAIL_MODAL).toMatch(/fmtNum\(t\.commission, t\.currency\)/);
     expect(PROPERTY_DETAIL).toMatch(/fmtNum\(tx\.commission, tx\.currency\)/);
     expect(AGENT_DETAIL).toMatch(/fmtNum\(tr\.commission, tr\.currency\)/);

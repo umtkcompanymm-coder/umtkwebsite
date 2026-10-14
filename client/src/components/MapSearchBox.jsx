@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import L from 'leaflet';
 import { useLang } from '../context/LangContext.jsx';
-import { fitMaxZoom, selectColorOf } from '../lib/plots.js';
+import { fitMaxZoom, selectColorOf, selectDashArray } from '../lib/plots.js';
 import { ringCenter } from '../lib/parcelDraw.js';
 
 /** server (src/lib/plotSearch.js) က ရပ်ကွက် (area) polygon အတွင်း ကျ၍ ထည့်သည့် ကော်လံ အမည် —
@@ -348,6 +348,9 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
       // 🎨 ရွေးချယ်မှု အရောင် — QGIS တင်သွင်းသည့် panel မှ ချိန်ထားသည့် `selectColor` ·
       // မရှိလျှင် ပုံသေ အနီ (SELECT_COLOR_DEFAULT)
       const sel = selectColorOf(r);
+      // ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ (Selection Type) — Admin ချိန်ထားသည့် `selectStyle`
+      // (မရှိလျှင် `6 4` dashed — ယခင် အသွင်အပြင် အတိုင်း) · solid လျှင် null
+      const selDash = selectDashArray(r);
       // 🧭 Get Direction — ရှာတွေ့သည့် အကွက်၏ အလယ် (pin + popup ချမည့် နေရာ · ၂၀၂၆-၁၀-၀၈)
       let focusCenter = null;
       if (map) {
@@ -379,7 +382,7 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
             L.polygon(ring.map(([lng, lat]) => [lat, lng]), {
               color: sel,
               weight: 3,
-              dashArray: '6 4',
+              dashArray: selDash,
               fillColor: sel,
               fillOpacity: 0.22,
               interactive: false,

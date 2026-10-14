@@ -104,6 +104,33 @@ jobs:
           node scripts/check-code-changelog.mjs
           --base=${{ github.event.pull_request.base.sha || github.event.before || 'HEAD~1' }}
 
+  # 🧱 Import boundary guard — အလွှာ (layer) ဖြတ် import ကို စက်က ဖမ်းသည် (deps မလို · ~၂ စက္ကန့်)။
+  #   ဥပမာ client/src/lib (pure · test လွယ်) က UI component တစ်ခုကို import လိုက်လျှင် မြေပုံ logic တစ်ခုလုံး
+  #   node/jsdom မလိုဘဲ စမ်းလို့ မရတော့ဘဲ အမှား တစ်နေရာမှ အားလုံးသို့ ပျံ့သည် — guard က ထို "မမြင်ဘဲ ကျိုးကျခြင်း" ကို ဖမ်းသည်။
+  #   စည်းမျဉ်း ၆ ခု: lib→UI · component→page · client→server · server→client · server/lib→routes|middleware · shared↔ဘက်တစ်ဘက်။
+  #   ချွင်းချက် (allowlist) သည် ဖိုင် တစ်ခုလုံး မဟုတ်ဘဲ specifier တစ်ခုချင်း — script ထိပ် တွင် အကြောင်းရင်း ရေးထားသည်။
+  #   ဤ guard သည် client suite (client-tests job) ထဲလည်း ပါသည် — ဤ job က အမည်ဖြင့် ရှင်းရှင်းလင်းလင်း ကျစေရန်သာ။
+  #   Local: node scripts/check-import-boundaries.mjs [--list|--json|--self-test]
+  import-boundary-guard:
+    if: github.event_name != 'schedule'
+    name: Import boundary guard (layer crossings)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Guard self-test (ချိုးဖောက်မှုကို တကယ် ဖမ်းကြောင်း)
+        run: node scripts/check-import-boundaries.mjs --self-test
+
+      - name: Scan repo (lib→UI · client↔server · shared)
+        run: node scripts/check-import-boundaries.mjs
+
   # Server ရဲ့ static guard tests — DB မလိုဘဲ run နိုင်သည် (Node built-in test runner)၊
   # ဒါပေမယ့် `logoForPdf()` က sharp/pdf-lib ကို ဆွဲသဖြင့် server deps ကို install လုပ်ရသည်။
   # ဖမ်းသည့် အမှားများ — folder/branch နှစ်ခု ကွဲပြီး နောက်မှ merge လုပ်မိချိန် ဖြစ်တတ်သည့်
