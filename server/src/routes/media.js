@@ -4,6 +4,7 @@ import path from 'path';
 import { query, q1, pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm, getEffectivePermissions } from '../lib/permissions.js';
+import { isAdminRole } from '../../../shared/roles.js';
 import { upload, UPLOAD_DIR, KINDS, fixMojibake, imageToDbPayload, MAX_DB_PROPERTY_PHOTO, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { logActivity } from '../lib/audit.js';
 import { makePhotoThumb, getLogoBuffer, applyPdfWatermark } from '../lib/images.js';
@@ -217,7 +218,7 @@ router.get('/transaction/:transactionId', requirePerm('transactions.view'), asyn
 // (login ပြီး user က /document/:table/:id/sign မှ ၅ မိနစ် သက်တမ်း URL ရယူ၍ iframe/window.open သုံးရန်)
 // ============================================================
 async function docAllowed(table, row, u, effectivePerms) {
-  if (u.role === 'admin') return true;
+  if (isAdminRole(u.role)) return true;
   if (table === 'property_media') {
     const p = await q1('SELECT owner_user_id FROM properties WHERE id = $1', [row.property_id]);
     const hasPerm = ['properties.view', 'properties.edit', 'properties.create'].some((perm) => (effectivePerms || []).includes(perm));

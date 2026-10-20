@@ -1,4 +1,9 @@
 import ExcelJS from 'exceljs';
+import fs from 'fs';
+import { newTempPath, safeUnlink } from './tempArtifacts.js';
+
+/** xlsx ဖိုင်၏ MIME type — route တိုင်းတွင် ထပ်မရေးရ */
+export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 // ⚠️ xlsx (SheetJS npm/CDN) အစား exceljs (npm registry, maintained) သို့ ပြောင်းသည် — security scan များက
 // xlsx package အဟောင်းများကို CVE (prototype pollution / ReDoS) အဖြစ် flag လုပ်သောကြောင့်။
@@ -112,12 +117,11 @@ export async function readSheet(buffer) {
 }
 
 /**
- * Excel (xlsx) buffer ထုတ်လုပ်သည် — ဇယားများစွာ (sheets) ထည့်နိုင်သည်။
+ * Workbook ကို တည်ဆောက်သည် (buffer ရေ stream ရေ တူညီသော စာ — ဤတစ်နေရာတည်း)။
  * header row (row 1) ကို bold + အစိမ်းနောက်ခံ + အလယ်တည့် အကုန်လုပ်ပေးသည် (xlsx-style.js နေရာတွင်)။
  * @param {Array<{name: string, rows: Array<Object|Array>, colWidths?: number[], rowHeights?: number[], wrapText?: boolean}>} sheets
- * @returns {Promise<Buffer>}
  */
-export async function xlsxBuffer({ sheets }) {
+function buildWorkbook({ sheets }) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'RE App';
   for (const s of sheets) {
@@ -155,6 +159,45 @@ export async function xlsxBuffer({ sheets }) {
       h.height = s.rowHeights ? (s.rowHeights[0] || 22) : 22;
     }
   }
-  const buf = await wb.xlsx.writeBuffer();
+  return wb;
+}
+
+/**
+ * Excel (xlsx) buffer ထုတ်လုပ်သည် — ဇယားများစွာ (sheets) ထည့်နိုင်သည်။
+ * ⚠️ ဖိုင်တစ်ခုလုံးကို RAM ထဲ ထားသဖြင့် **template/အသေးစားဖိုင်များတွင်သာ** သုံးပါ။
+ * export (ဒေတာ အမြောက်အမြား) များအတွက် `xlsxFile()` ကို သုံးပါ။
+ * @returns {Promise<Buffer>}
+ */
+export async function xlsxBuffer({ sheets }) {
+  const buf = await buildWorkbook({ sheets }).xlsx.writeBuffer();
   return Buffer.from(buf);
+}
+
+/**
+ * Excel ကို **disk** ပေါ်သို့ တိုက်ရိုက် ရေးပြီး temp လမ်းကြောင်း ပြန်သည် —
+ * serialized xlsx buffer ကို RAM ထဲ မစုပါ။
+ * caller က `streamFileAndDelete(res, path, ...)` ဖြင့် ပို့ပြီး ဖျက်ရမည်။
+ * @returns {Promise<string>} temp xlsx လမ်းကြောင်း
+ */
+export async function xlsxFile({ sheets }) {
+  const outPath = newTempPath('.xlsx', 'report');
+  // mode 0600 — company/client အချက်အလက် ပါနိုင်သဖြင့် အခြားသူ မဖတ်နိုင်ရ
+  const ws = fs.createWriteStream(outPath, { mode: 0o600 });
+  try {
+    await buildWorkbook({ sheets }).xlsx.write(ws);
+    // ⚠️ exceljs ၏ write(stream) သည် stream ကို **ကိုယ်တိုင် end() မလုပ်ပါ** — flush ပြီးသည့်
+    // အထိလည်း မစောင့်ပါ။ ထို့ကြောင့် ကိုယ်တိုင် end() လုပ်ပြီး 'finish' ကို စောင့်ရသည်။
+    // မစောင့်လျှင် caller က ဖိုင်ကို ချက်ချင်း stat() လုပ်ချိန် size = 0 ဖြစ်နေနိုင်ပြီး
+    // Content-Length မှား၍ download တစ်ပိုင်းတစ်ပြက် ဖြစ်သည် (test/export-temp-files.test.js က ဖမ်းခဲ့သည်)။
+    await new Promise((resolve, reject) => {
+      ws.once('finish', resolve);
+      ws.once('error', reject);
+      ws.end();
+    });
+    return outPath;
+  } catch (e) {
+    ws.destroy();
+    safeUnlink(outPath); // ကျန်ခဲ့သော တစ်စိတ်တစ်ပိုင်း ဖိုင် — မကျန်စေရ
+    throw e;
+  }
 }

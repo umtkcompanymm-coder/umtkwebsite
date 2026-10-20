@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS users (
   full_name TEXT NOT NULL DEFAULT '',
   email TEXT DEFAULT '',
   phone TEXT DEFAULT '',
-  role TEXT NOT NULL DEFAULT 'staff' CHECK (role IN ('admin','manager','staff','viewer','agent','customer')), -- admin | manager | staff | viewer | agent | customer (L-1)
+  role TEXT NOT NULL DEFAULT 'staff' CHECK (role IN ('superadmin','admin','manager','staff','viewer','agent','customer')), -- superadmin | admin | manager | staff | viewer | agent | customer (L-1 + 035)
   group_id INTEGER REFERENCES user_groups(id) ON DELETE SET NULL,
   permissions TEXT[] DEFAULT '{}',          -- per-user ခွင့်ပြုချက် (group နှင့် ပေါင်းစပ်အသုံးပြုသည်)
   active BOOLEAN NOT NULL DEFAULT true,
@@ -154,6 +154,19 @@ CREATE TABLE IF NOT EXISTS security_alerts_sent (
 );
 CREATE INDEX IF NOT EXISTS idx_security_alerts_sent_ip ON security_alerts_sent (ip);
 CREATE INDEX IF NOT EXISTS idx_security_alerts_sent_action ON security_alerts_sent (action);
+
+-- 🚫 IP Ban — ဆူပါ အက်ဒမင် (role='superadmin') က Admin Panel မှ ပိတ်သည့် IP/CIDR (migration 035)
+-- expires_at NULL = အမြဲ · သက်တမ်းကုန်လျှင် middleware က အလိုအလျောက် လျစ်လျူရှုသည်
+CREATE TABLE IF NOT EXISTS ip_bans (
+  id SERIAL PRIMARY KEY,
+  ip TEXT NOT NULL UNIQUE,
+  note TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_by_name TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_ip_bans_expires ON ip_bans (expires_at);
 
 -- Properties (real estate listings)
 CREATE TABLE IF NOT EXISTS properties (

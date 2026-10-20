@@ -38,6 +38,9 @@ const SalesStats = lazy(() => import('./pages/admin/SalesStats.jsx'));
 const MarketWatch = lazy(() => import('./pages/admin/MarketWatch.jsx'));
 const HistoryPage = lazy(() => import('./pages/admin/HistoryPage.jsx'));
 const AdminPanel = lazy(() => import('./pages/admin/AdminPanel.jsx'));
+// 🛡️ ဆူပါ အက်ဒမင် သီးသန့် — IP Ban + security alert (API/Email) ဆက်တင်
+// (စာမျက်နှာ ကိုယ်တိုင်က role='superadmin' စစ်သည် · server ကလည်း 403 ပြန်သည်)
+const SuperAdminSecurity = lazy(() => import('./pages/admin/SuperAdminSecurity.jsx'));
 const SettingsPage = lazy(() => import('./pages/admin/SettingsPage.jsx'));
 const AboutPageAdmin = lazy(() => import('./pages/admin/AboutPageAdmin.jsx'));
 const BackupPage = lazy(() => import('./pages/admin/BackupPage.jsx'));
@@ -244,6 +247,8 @@ export default function App() {
         <Route path="ads" element={<RequirePerm perm="properties.view"><Page variant="table"><MarketWatch /></Page></RequirePerm>} />
         <Route path="history" element={<RequirePerm perm={['history.view', 'activity.view']}><Page variant="table"><HistoryPage /></Page></RequirePerm>} />
         <Route path="admin" element={<RequirePerm perm={['users.manage', 'groups.manage', 'locations.manage', 'settings.manage', 'announcements.manage', 'inquiries.manage']}><Page variant="form"><AdminPanel /></Page></RequirePerm>} />
+        {/* 🛡️ ဆူပါ အက်ဒမင် — Security (IP Ban · alert email/threshold) */}
+        <Route path="security" element={<RequirePerm perm="settings.manage"><Page variant="form"><SuperAdminSecurity /></Page></RequirePerm>} />
         <Route path="inquiries" element={<RequirePerm perm="inquiries.manage"><Page variant="table"><InquiriesPage /></Page></RequirePerm>} />
         <Route path="inquiries/:id" element={<RequirePerm perm="inquiries.manage"><Page variant="detail"><InquiryDetail /></Page></RequirePerm>} />
         <Route path="settings" element={<RequirePerm perm="settings.manage"><Page variant="form"><SettingsPage /></Page></RequirePerm>} />

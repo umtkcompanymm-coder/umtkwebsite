@@ -12,10 +12,15 @@ const added = [];
 const groups = []; // layerGroup instances — zoom အလိုက် ပြ/ဖျောက်မှု (group membership) စစ်ရန်
 const geoCalls = [];
 const tilesAdded = []; // 🚫 tile layer များ .addTo() ပြုလုပ်ခဲ့လျှင် ဤနေရာတွင် ကျန် — base ကို မထိ/အစားမထိုး ကာသည်
+// 🏷 label နေရာချခြင်း — Leaflet က label နေရာချတိုင်း `offsetWidth/Height` ဖတ်ခြင်း (forced reflow)
+// ကို ဖယ်ရှားခြင်း (@see lib/plotLabelDom.js) တွင် ခေါ်သည့် DomUtil.setPosition — ခေါ်ချက် မှတ်ရန်
+const domPositions = [];
 vi.mock('leaflet', () => ({
   default: {
     // ⚡ canvas renderer (perf) — jsdom/mock တွင် အမှန် canvas မလို — အမှတ်အသား သင့်တင့်သော object
     canvas: () => ({ _isCanvasRenderer: true }),
+    // 🏷 transform သာ ရေးသည့် နေရာချခြင်း (offsetWidth/Height မဖတ် — @see lib/plotLabelDom.js)
+    DomUtil: { setPosition: (el, pos) => { domPositions.push([el, pos]); } },
     // 🚫 PlotsLayer သည် tile layer တစ်ခုမှ ဖန်တီး/တပ်သင့်သည် မဟုတ် (base-swap ဖျက်ထား) —
     // ဖန်တီးမိလျှင် tilesAdded ထဲ ကျန်ခဲ့မည် (test က ဖမ်းမည်)
     tileLayer: (url) => {
@@ -97,7 +102,7 @@ const qgisIndex = {
 const oneFeature = (props) => ({ ok: true, json: async () => ({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [[[96.2, 16.8], [96.3, 16.8], [96.3, 16.9], [96.2, 16.8]]] } }] }) });
 
 beforeEach(() => {
-  added.length = 0; groups.length = 0; geoCalls.length = 0; tilesAdded.length = 0;
+  added.length = 0; groups.length = 0; geoCalls.length = 0; tilesAdded.length = 0; domPositions.length = 0;
   for (const k of Object.keys(handlers)) delete handlers[k];
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
@@ -187,9 +192,26 @@ describe('PlotsLayer', () => {
     const plot = geoCalls.find((c) => c.opts.className === 'plot-parcel');
     expect(plot.opts.style.fillColor).toBe('rgba(15,225,0,0.807)');
     expect(plot.opts.style.color).toBe('rgba(27,197,27,1.0)');
-    // QGIS zoom အပိုင်းအခြား — အကွက် label (13px) အတိုင်း
+    // 🏷 label — QGIS style (font/အရောင်/halo) ကို **မြင်ကွင်းအတွင်း ချိတ်ချိန်** (updateLabels) တွင် ချိန်သည်
     // (QGIS ကိန်း 13px + 490×490px feature → 13px — QGIS အတိုင်း)
-    expect(plot.__tooltipEl.style.fontSize).toBe('13px');
+    const tipEl = { style: {} };
+    const child = {
+      __text: null,
+      bindTooltip: (tx) => { child.__text = tx; },
+      bindPopup: () => {},
+      on: () => {},
+      getTooltip: () => ({ getElement: () => tipEl, setLatLng: () => {} }),
+      // 490×490px (fakeMap mapping ×4900) — QGIS ကိန်း 13px ထက် ကြီးသဖြင့် 13px အဖြစ် ဆက်ရသည်
+      getBounds: () => ({ getSouthWest: () => ({ lat: 16.8, lng: 96.2 }), getNorthEast: () => ({ lat: 16.9, lng: 96.3 }) }),
+    };
+    plot.opts.onEachFeature({
+      type: 'Feature',
+      properties: { Plot_No: 773 },
+      geometry: { type: 'Polygon', coordinates: [[[96.2, 16.8], [96.2003, 16.8], [96.2003, 16.801], [96.2, 16.8]]] },
+    }, child);
+    await act(async () => { handlers.moveend && handlers.moveend(); });
+    expect(child.__text).toBe('773');
+    expect(tipEl.style.fontSize).toBe('13px');
     // မဆွဲထားသော နယ်နိမိတ် layer — legend တွင် မပါ (ပြနေသည့် layer များသာ)
     expect(container.textContent).not.toContain('59 Ward');
 
@@ -304,6 +326,106 @@ describe('PlotsLayer', () => {
     expect(child.__latLng).toBeTruthy();
     expect(child.__latLng[0]).toBeGreaterThan(16.8);
     expect(child.__latLng[0]).toBeLessThan(16.801);
+  });
+
+  // 🏷 ၂၀၂၆-၁၀-၁၆ — “Map က Zoom in, Zoom Out မှာ QGIS Data တွေ Load လုပ်တာ အရမ်းကြာနေတာပါ”။
+  // အကွက် label များ (Leaflet permanent tooltip) သည် label တစ်ခုစီ နေရာချတိုင်း `offsetWidth`/
+  // `offsetHeight` ကို ဖတ်သည် — ဖတ်ချက်တိုင်း **forced synchronous reflow** ဖြစ်သဖြင့် label ၈၀၀ အထိ
+  // ရှိသည့် မြေပုံတွင် zoom တစ်ချက် = reflow ရာနှင့်ချီ (စက္ကန့် တစ်ဝက်ခန့် ရပ်)။
+  // ဤ test က — (က) label ကို `plot-label` class (CSS `translate: -50% -50%` က ဗဟိုချက်ချိန်သည်) +
+  // direction center ဖြင့် ချိတ်ကြောင်း · (ခ) `_setPosition` ကို layout မဖတ်သည့် function ဖြင့်
+  // အစားထိုးကြောင်း စစ်သည် (container ၏ offsetWidth/Height ဖတ်လျှင် throw ဖြစ်စေသည်)။
+  it('🏷 label နေရာချချိန် layout (offsetWidth/Height) ကို လုံးဝ မဖတ် — zoom တွင် forced reflow မဖြစ်ရ', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? qgisIndex : oneFeature({ Plot_No: 773 }))));
+    const user = userEvent.setup();
+    const map = { ...fakeMap, getZoom: () => 17 }; // z17 — အကွက် မြင်ရသည့် zoom
+    renderLayer(map);
+    await user.click(await screen.findByRole('button', { name: 'အကွက်' }));
+    await waitFor(() => expect(geoCalls.length).toBe(1));
+
+    // offsetWidth/offsetHeight ဖတ်လျှင် ကျသည့် container — Leaflet ၏ မူလ _setPosition ဖြစ်နေလျှင်
+    // အောက်က `_setPosition(...)` ခေါ်ချက်တွင် ကျမည် (ထို့ကြောင့် ဤ test သည် တကယ် စစ်သည်)
+    const container = {};
+    Object.defineProperty(container, 'offsetWidth', { get() { throw new Error('forced reflow — offsetWidth'); } });
+    Object.defineProperty(container, 'offsetHeight', { get() { throw new Error('forced reflow — offsetHeight'); } });
+    const tooltipEl = { style: {} };
+    const tooltip = { _container: container, options: { direction: 'center' }, getElement: () => tooltipEl, setLatLng: () => {} };
+    let bindOpts = null;
+    const child = {
+      bindTooltip: (tx, opts) => { bindOpts = opts; },
+      unbindTooltip: () => {},
+      bindPopup: () => {},
+      on: () => {},
+      getTooltip: () => tooltip,
+      getBounds: () => ({ getSouthWest: () => ({ lat: 16.8, lng: 96.2 }), getNorthEast: () => ({ lat: 16.81, lng: 96.21 }) }),
+    };
+    geoCalls[0].opts.onEachFeature({
+      type: 'Feature',
+      properties: { Plot_No: 773 },
+      geometry: { type: 'Polygon', coordinates: [[[96.2, 16.8], [96.2003, 16.8], [96.2003, 16.801], [96.2, 16.8]]] },
+    }, child);
+    await act(async () => { handlers.moveend && handlers.moveend(); });
+
+    // (က) ဗဟိုချက်ကို CSS က ချိန်မည့် class (`.plot-label { translate: -50% -50% }` — plotLabelCss.test.js)
+    expect(bindOpts).toBeTruthy();
+    expect(bindOpts.className).toContain('plot-label');
+    expect(bindOpts.direction).toBe('center');
+    expect(bindOpts.permanent).toBe(true);
+    // (ခ) `_setPosition` အစားထိုးပြီး — transform သာ ရေး (layout ဖတ်ချက် ၀ ကြိမ်)
+    expect(tooltip.__plotFastPos).toBe(true);
+    domPositions.length = 0;
+    expect(() => tooltip._setPosition({ x: 30, y: 40 })).not.toThrow();
+    expect(domPositions).toEqual([[container, { x: 30, y: 40 }]]);
+  });
+
+  // 🏷 ၂၀၂၆-၁၀-၁၆ တိုင်းတာချက် (Chromium · အကွက် ၁၂၀၀ · label ၈၀၀) — tooltip တစ်ခု ဖန်တီး/ဖျက်
+  // (bind/unbind) = ~၁ms → ၈၀၀ ကွက် တစ်ကြိမ် = ~၈၀၀ms · `display` style တစ်ခု = ~၀.၀၁ms။
+  // ယခင် updateLabels သည် zoom အဆင့် တစ်ဆင့် ကူးတိုင်း မကိုက်တော့သည့် label များကို `unbindTooltip()`
+  // လုပ်၍ ပြန်ပေါ်လျှင် အသစ် bind ခဲ့သည် → **ချဲ့/ချုံ့ တိုင်း ~၀.၈ စက္ကန့် ရပ်** (အသုံးပြုသူ တိုင်ချက် —
+  // “Zoom in, Zoom Out မှာ QGIS Data လွတ်တာ အရမ်းကြာ”)။ ယခု — `display: none` ဖြင့်သာ ဖျောက်သည်။
+  it('🏷 မမြင်ရတော့သည့် label ကို unbind မလုပ် (display ဖျောက်သာ) — ချဲ့/ချုံ့ တိုင်း ပြန်ချိတ်ရခြင်း မရှိရ', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url) => (String(url).includes('index.json') ? qgisIndex : oneFeature({ Plot_No: 773 }))));
+    const user = userEvent.setup();
+    // မြင်ကွင်းကို test က ထိန်းနိုင်ရန် — getBounds ကို လဲလို့ ရသည့် function
+    let view = { getSouth: () => 16.7, getWest: () => 96.0, getNorth: () => 17.0, getEast: () => 96.3 };
+    const map = { ...fakeMap, getZoom: () => 17, getBounds: () => view };
+    renderLayer(map);
+    await user.click(await screen.findByRole('button', { name: 'အကွက်' }));
+    await waitFor(() => expect(geoCalls.length).toBe(1));
+
+    const tipEl = { style: {} };
+    let binds = 0;
+    let unbinds = 0;
+    const child = {
+      bindTooltip: () => { binds += 1; },
+      unbindTooltip: () => { unbinds += 1; },
+      bindPopup: () => {},
+      on: () => {},
+      getTooltip: () => ({ getElement: () => tipEl, setLatLng: () => {} }),
+      getBounds: () => ({ getSouthWest: () => ({ lat: 16.8, lng: 96.2 }), getNorthEast: () => ({ lat: 16.81, lng: 96.21 }) }),
+    };
+    geoCalls[0].opts.onEachFeature({
+      type: 'Feature',
+      properties: { Plot_No: 773 },
+      geometry: { type: 'Polygon', coordinates: [[[96.2, 16.8], [96.2003, 16.8], [96.2003, 16.801], [96.2, 16.8]]] },
+    }, child);
+
+    // ① မြင်ကွင်းအတွင်း — ချိတ်၍ ပြသည်
+    await act(async () => { handlers.moveend && handlers.moveend(); });
+    expect(binds).toBe(1);
+    expect(tipEl.style.display).toBe('');
+
+    // ② မြင်ကွင်းပြင် (padded view) သို့ ရွေ့ — ဖျောက်သည် **သိုမဟုတ်** unbind မလုပ် (DOM ချန်ထား)
+    view = { getSouth: () => 20.0, getWest: () => 100.0, getNorth: () => 20.3, getEast: () => 100.3 };
+    await act(async () => { handlers.moveend && handlers.moveend(); });
+    expect(tipEl.style.display).toBe('none');
+    expect(unbinds).toBe(0); // ⛔ unbindTooltip လုံးဝ မ​ခေါ်ရ
+
+    // ③ ပြန်ရောက် — ထို tooltip ကိုပင် ပြန်ပြ (bindTooltip ထပ် မခေါ်ရ — အသစ် bind လျှင် ~1ms/ကွက်)
+    view = { getSouth: () => 16.7, getWest: () => 96.0, getNorth: () => 17.0, getEast: () => 96.3 };
+    await act(async () => { handlers.moveend && handlers.moveend(); });
+    expect(tipEl.style.display).toBe('');
+    expect(binds).toBe(1); // ⛔ ပြန်ချိတ်ခြင်း မရှိရ — တစ်ကြိမ်တည်း
   });
 
   // 🧭 ၂၀၂၆-၁၀-၁၂ အသုံးပြုသူ တောင်းဆိုချက် — “အကွက်နှိပ်ရင် ဘာလို့ အကွက်နေရာတွေကို zoom ဖြစ်သွားတာလဲ?

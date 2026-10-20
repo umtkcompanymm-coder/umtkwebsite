@@ -6,11 +6,17 @@
 //   mega_enabled '0'|'1'  ·  mega_email  ·  mega_password  ·  mega_folder
 //   cloud_status — JSON { telegram: {ok,at,error}, mega: {...} } — နောက်ဆုံး ရလဒ်
 import fs from 'fs';
-import { Readable } from 'stream';
 import { query, q1 } from '../db.js';
 import { Storage } from 'megajs';
 // 🔐 M-5 — settings ထဲ စာဝှက်ထားသော tg_token / mega_password ဖြည်ရန်
 import { decryptSecretsInPlace } from './secretCrypto.js';
+
+// ⚠️ public Telegram Bot API ၏ sendDocument ကန့်သတ်ချက် (50 MB)။
+// ဤထက် ကြီးသော ဖိုင်ကို ပို့လျှင် အမြဲ "Request Entity Too Large" ဖြင့် ကျသည် —
+// ထို့ကြောင့် မပို့မီ စစ်သည် (အလကား RAM/bandwidth မကုန်စေရ — OOM ကာကွယ်ချက်)။
+// local Bot API server (telegram-bot-api --local) သုံးလျှင် 2 GB အထိ ရသည် — ထိုအခါ ဤတန်ဖိုး တင်ပါ။
+const TELEGRAM_MAX_DOCUMENT_BYTES = 50 * 1024 * 1024;
+const mb = (n) => (n / (1024 * 1024)).toFixed(1);
 
 const CFG_KEYS = [
   'tg_enabled', 'tg_token', 'tg_chat_id',
@@ -55,16 +61,20 @@ export async function sendTelegramMessage(token, chatId, text) {
   return data;
 }
 
-export async function uploadTelegram(token, chatId, buf, filename) {
+// ⚠️ ယခင် ဗားရှင်းသည် ဖိုင် buffer တစ်ခုလုံးကို `new Blob([buf])` ဖြင့် RAM ထဲ ထပ်ကူးခဲ့သည်
+// (761 MB ဖိုင် → 761 MB ထပ်ပို)။ ယခု — `fs.openAsBlob()` ၏ file-backed Blob သုံး၍
+// undici က ဖိုင်မှ တိုက်ရိုက် stream ဖြင့် ပို့သဖြင့် RAM အသုံး နည်းသည်။
+export async function uploadTelegramFile(token, chatId, filePath, filename) {
   const form = new FormData();
   // full backup (ZIP) အတွက် application/zip · သာမန် JSON backup အတွက် application/json
   const mime = String(filename || '').endsWith('.zip') ? 'application/zip' : 'application/json';
   form.append('chat_id', String(chatId));
-  form.append('document', new Blob([buf], { type: mime }), filename);
+  form.append('document', await fs.openAsBlob(filePath, { type: mime }), filename);
   const res = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
     method: 'POST',
     body: form,
-    signal: AbortSignal.timeout(60000),
+    // 50 MB အထိ တင်ရန် 60 စက္ကန့် မလုံငံနိုင် — ၅ မိနစ် (upload ရပ်နေလျှင် timeout ဖြင့် ပြတ်ရန်)
+    signal: AbortSignal.timeout(300000),
   });
   const data = await res.json();
   if (!data.ok) throw new Error(data.description || `Telegram HTTP ${res.status}`);
@@ -147,19 +157,21 @@ export async function testMega(cfg) {
   return true;
 }
 
-export async function uploadMega(cfg, buf, filename) {
+export async function uploadMegaFile(cfg, filePath, filename, size) {
   const storage = await megaStorage(cfg);
   // ✅ session reuse — upload ပြီးရင် storage ကို မပိတ်တော့ (နောက်တစ်ခါ ပြန်သုံးမယ်)
   const folder = await ensureMegaFolder(storage, cfg.mega_folder || 'umtk-backups');
   // ⚠️ megajs ရဲ့ upload(opt, source) — folder ကို options.target အဖြစ် ပေးရမည်
-  const up = storage.upload({ name: filename, size: buf.length, target: folder });
+  const up = storage.upload({ name: filename, size, target: folder });
   await new Promise((resolve, reject) => {
-    // ⚠️ fix (2026-10-04) — megajs သည် stream chunk များကို **နေရာတွင်တင် (in-place)** စာဝှက်သည်။
-    // caller ၏ buffer ကို တိုက်ရိုက် pipe လုပ်လျှင် ထို buffer ပျက်သွားသည် → backup ZIP ကို
-    // browser သို့ ပြန်ပို့သော `/api/backup/create-download` ၏ ဖိုင် ပျက်သည်
-    // (စစ်ဆေးချက် — pushCloudContent အပြီး first4: 504b0304 → ciphertext · MEGA ပိတ်လျှင် မပျက်)။
-    // ထို့ကြောင့် မိတ္တူ (copy) ဖြင့်သာ pipe လုပ်သည် — caller ၏ buffer လုံခြုံသည်။
-    Readable.from([Buffer.from(buf)]).pipe(up);
+    // ⚠️ megajs သည် stream chunk များကို **နေရာတွင်တင် (in-place)** စာဝှက်သည်။
+    // ယခင် ကုဒ်သည် ခေါ်သူ၏ buffer ကို တိုက်ရိုက် pipe လုပ်လျှင် ထို buffer ပျက်သွားသဖြင့်
+    // `Buffer.from(buf)` ဖြင့် မိတ္တူ ကူးခဲ့ရသည် (761 MB ဖိုင် → 761 MB ထပ်ပို RAM → OOM အကြောင်းရင်း တစ်ခု)။
+    // ယခု — ဖိုင်မှ stream ဖြင့် ဖတ်သဖြင့် chunk တစ်ခုချင်းကို အသစ် buffer အဖြစ် ရသည် —
+    // ခေါ်သူ၏ မူရင်းဖိုင် မထိခိုက်တော့သဖြင့် မိတ္တူ ကူးရန် မလိုတော့ပါ။
+    const rs = fs.createReadStream(filePath);
+    rs.once('error', reject);
+    rs.pipe(up);
     up.once('error', reject);
     up.once('complete', resolve);
   });
@@ -168,27 +180,43 @@ export async function uploadMega(cfg, buf, filename) {
 // ---------------- Cloud သို့ ပို့ခြင်း (core) ----------------
 // ဖွင့်ထားသော service (Telegram/MEGA) များသို့ buffer upload — မအောင်လျှင်လည်း
 // caller (backup ဖန်တီးခြင်း) မပျက်စေရ (errors ကို cloud_status ထဲ မှတ်သည်)
-export async function pushCloudContent(buf, filename) {
+export async function pushCloudFile(filePath, filename, size = null) {
   let cfg;
   try { cfg = await cloudConfig(); } catch (e) { console.error('[cloud-backup] config read failed:', e.message); return; }
+
+  // size ပေးမထားလျှင် ဖိုင်မှ တိုက်ရိုက် တိုင်းသည် (RAM ထဲ ဖတ်ရန် မလိုပါ)
+  let bytes = size;
+  if (bytes === null || bytes === undefined) {
+    try { bytes = fs.statSync(filePath).size; } catch { bytes = 0; }
+  }
 
   let prev = {};
   try { prev = JSON.parse(cfg.cloud_status || '{}'); } catch { prev = {}; }
   const status = { ...prev };
 
   if (cfg.tg_enabled === '1' && cfg.tg_token && cfg.tg_chat_id) {
-    try {
-      await uploadTelegram(cfg.tg_token, cfg.tg_chat_id, buf, filename);
-      status.telegram = { ok: true, at: new Date().toISOString(), error: '' };
-    } catch (e) {
-      status.telegram = { ok: false, at: new Date().toISOString(), error: String(e.message || e).slice(0, 300) };
-      console.error('[cloud-backup] telegram upload failed:', e.message);
+    if (bytes > TELEGRAM_MAX_DOCUMENT_BYTES) {
+      // ⚠️ ဤဖိုင်ကို ပို့လျှင် Telegram က အမြဲ ကျမည် — ထို့ကြောင့် မပို့ဘဲ ကျိုးကြောင်း ပြတ်သား မှတ်သည်
+      // (ယခင် ကုဒ်သည် ထိုအရွယ်အစားအတိုင်း `Blob` ဆောက်၍ RAM ပြည့်ခဲ့သည် — 2026-10-14 OOM)
+      status.telegram = {
+        ok: false, at: new Date().toISOString(),
+        error: `ဖိုင် ${mb(bytes)} MB — Telegram Bot API ကန့်သတ်ချက် ${mb(TELEGRAM_MAX_DOCUMENT_BYTES)} MB ကျော်သည် (MEGA ဖွင့်ပါ သို့မဟုတ် local Bot API server သုံးပါ)`,
+      };
+      console.error(`[cloud-backup] telegram skip — ${mb(bytes)} MB > ${mb(TELEGRAM_MAX_DOCUMENT_BYTES)} MB limit`);
+    } else {
+      try {
+        await uploadTelegramFile(cfg.tg_token, cfg.tg_chat_id, filePath, filename);
+        status.telegram = { ok: true, at: new Date().toISOString(), error: '' };
+      } catch (e) {
+        status.telegram = { ok: false, at: new Date().toISOString(), error: String(e.message || e).slice(0, 300) };
+        console.error('[cloud-backup] telegram upload failed:', e.message);
+      }
     }
   }
 
   if (cfg.mega_enabled === '1' && cfg.mega_email && cfg.mega_password) {
     try {
-      await uploadMega(cfg, buf, filename);
+      await uploadMegaFile(cfg, filePath, filename, bytes);
       status.mega = { ok: true, at: new Date().toISOString(), error: '' };
     } catch (e) {
       status.mega = { ok: false, at: new Date().toISOString(), error: String(e.message || e).slice(0, 300) };
@@ -202,7 +230,7 @@ export async function pushCloudContent(buf, filename) {
 }
 
 // ---------------- Local backup ဖိုင်မှ ပို့ရန် (manual backup — createBackup မှ ခေါ်) ----------------
+// (ယခင် ကုဒ်သည် `fs.readFileSync` ဖြင့် ဖိုင်တစ်ခုလုံးကို RAM ထဲ ဖတ်ခဲ့သည် — ယခု ဖိုင်မှ တိုက်ရိုက်)
 export async function pushBackup(filePath, filename) {
-  const buf = fs.readFileSync(filePath);
-  return pushCloudContent(buf, filename);
+  return pushCloudFile(filePath, filename);
 }

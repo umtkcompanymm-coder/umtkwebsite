@@ -239,6 +239,14 @@ export const GROUPS = [
     dedup: 'တန်ဖိုး/ token အသစ် ထည့်လျှင် နှစ်နေရာလုံး ထည့်ပါ — စစ်ချက် အရင်းအမြစ်: `lib/iconCssAudit.js` (token parity + `var(--ic-typo)` + icon rule တွင် fixed-px ပိတ်) ကို `iconSizeCss.test.js` နှင့် `uiRegression.test.js` နှစ်ခုလုံး ခေါ်သည် (`npm run test:ui`)',
     guardTest: 'client/src/lib/iconSizeCss.test.js',
   },
+  {
+    id: 'plot-label-centering',
+    kind: 'external',
+    area: '🏷 အကွက် label ဗဟိုချက်ချိန် (JS ↔ CSS `translate`)',
+    why: 'label (Leaflet permanent tooltip) နေရာချသည့် JS — `client/src/lib/plotLabelDom.js` (`LABEL_CENTER_CSS`) နှင့် ဗဟိုချက်ချိန်သည့် CSS — `client/src/styles/map.css` (`.plot-label { translate }`) သည် တစ်နေရာတည်းမှ ဆင်းသက်သည် မဟုတ်ပါ။ တစ်ဖက်တည်း ပြင်လျှင် label များ ဗဟိုချက် လွဲသွားသည် — Leaflet က `transform` ဖြင့် နေရာချပြီး ဗဟိုချက်ကို CSS က ချိန်သဖြင့် နှစ်ခု ပေါင်းမှ အလယ်ကျသည် (JS က `offsetWidth/Height` မဖတ်တော့ဘဲ forced reflow မဖြစ်စေရန် ၂၀၂၆-၁၀-၁၆ တွင် ခွဲထားသည်)။ CSS `translate` မထောက်ပံ့သည့် browser တွင် JS က Leaflet ၏ မူလ offset တွက်ချက်မှုသို့ ဆက်သွား (မြင်ကွင်း မမှား · နှေး ဆဲ)',
+    dedup: 'တန်ဖိုး နှစ်ခု တူရမည် — စစ်ချက်: `plotLabelCss.test.js` (`LABEL_CENTER_CSS` ↔ `.plot-label` block ထဲက `translate` · `.plot-label` တွင် `transform` ကိုယ်တိုင် မရေးရ · `.leaflet-tooltip` တွင် `translate` မပါရ)',
+    guardTest: 'client/src/lib/plotLabelCss.test.js',
+  },
 ];
 
 // ============================================================

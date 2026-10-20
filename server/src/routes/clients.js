@@ -7,8 +7,9 @@ import { requirePerm } from '../lib/permissions.js';
 import { logActivity, diffFields } from '../lib/audit.js';
 import { upload, UPLOAD_DIR, fixMojibake, imageToDbPayload, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { withUrlAll, PHOTOS_COL, COVER_POS_COL, COVER_ZOOM_COL } from '../lib/media.js';
-import { xlsxBuffer } from '../lib/excel.js';
-import { buildBrandedPdf } from '../lib/pdf.js';
+import { XLSX_MIME, xlsxFile } from '../lib/excel.js';
+import { buildBrandedPdfFile, pdfPageOptions } from '../lib/pdf.js';
+import { safeUnlink, streamFileAndDelete } from '../lib/tempArtifacts.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
 
 const router = Router();
@@ -141,10 +142,9 @@ router.get('/export', requirePerm('clients.export'), async (req, res) => {
     transaction_count: r.transaction_count, pending_followups: r.pending_followups,
     notes: r.notes, created_at: r.created_at,
   }));
-  const buf = await xlsxBuffer({ sheets: [{ name: 'Clients', rows: data }] });
-  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  res.setHeader('Content-Disposition', `attachment; filename="clients_export_${Date.now()}.xlsx"`);
-  res.send(buf);
+  // disk ပေါ် ရေးပြီး stream ပို့သည် — xlsx buffer ကို RAM ထဲ မစု (ပို့ပြီးချင်း ဖျက်သည်)
+  const xlsxPath = await xlsxFile({ sheets: [{ name: 'Clients', rows: data }] });
+  await streamFileAndDelete(res, xlsxPath, { filename: `clients_export_${Date.now()}.xlsx`, contentType: XLSX_MIME });
 });
 
 // ---------------- CLIENTS PDF / EMAIL (ဒေါင်းလုဒ် + email — export နှင့် တူညီသော filter) ----------------
@@ -165,8 +165,10 @@ async function buildClientsPdf(src, user) {
        (SELECT COUNT(*)::int FROM follow_ups f WHERE f.client_id = c.id AND f.status = 'pending') AS pending_followups
      FROM clients c LEFT JOIN users u ON u.id = c.assigned_to
      WHERE ${where.join(' AND ')} ORDER BY c.id`, params);
-  // branding (ကုမ္ပဏီ/logo/ငွေယူနစ်) ကို buildBrandedPdf က တစ်ခါတည်း ဆွဲပေးသည်
-  const buf = await buildBrandedPdf({
+  // branding (ကုမ္ပဏီ/logo/ငွေယူနစ်) ကို buildBrandedPdfFile က တစ်ခါတည်း ဆွဲပေးသည်
+  // PDF ကို disk ပေါ်သို့ တိုက်ရိုက် ရေးသည် — RAM ထဲ buffer မစု (caller က ဖျက်ရမည်)
+  const pdfPath = await buildBrandedPdfFile({
+    ...pdfPageOptions(src), // ?format=Legal&landscape=1 — မပေးလျှင် A4 · Portrait
     title: 'Client CRM စာရင်း',
     subtitle: `စုစုပေါင်း ${rows.rows.length} ဦး`,
     user: user.full_name || user.username,
@@ -201,23 +203,22 @@ async function buildClientsPdf(src, user) {
     })),
     totals: [{ col: 0, label: `စုစုပေါင်း ${rows.rows.length} ဦး` }],
   });
-  return { buf, rows };
+  return { path: pdfPath, rows };
 }
 
 router.get('/export/pdf', requirePerm('clients.export'), async (req, res) => {
-  const { buf } = await buildClientsPdf(req.query, req.user);
-  res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="clients_${Date.now()}.pdf"`);
-  res.send(buf);
+  const { path: pdfPath } = await buildClientsPdf(req.query, req.user);
+  // disk မှ stream ပို့ပြီး ပို့ပြီးချင်း ဖျက်သည် (client ကြားဖြတ်ရပ်လည်း ဖျက်သည်)
+  await streamFileAndDelete(res, pdfPath, { filename: `clients_${Date.now()}.pdf`, contentType: 'application/pdf' });
 });
 
 router.post('/email', requirePerm('clients.export'), async (req, res) => {
-  const { q, type, status, recipient } = req.body || {};
+  const { q, type, status, recipient, format, landscape } = req.body || {};
   const cfg = await getSmtpConfig();
   if (!cfg) return res.status(400).json({ error: 'SMTP မဖွင့်ရသေးပါ — Administration → ဆက်တင်မှ အီးမေးလ် ဖွင့်ပါ' });
   const to = String(recipient || '').trim() || cfg.auth.user;
   if (!to) return res.status(400).json({ error: 'လက်ခံမည့် email ထည့်ပါ' });
-  const { buf, rows } = await buildClientsPdf({ q, type, status }, req.user);
+  const { path: pdfPath, rows } = await buildClientsPdf({ q, type, status, format, landscape }, req.user);
   const company = (await q1(`SELECT value FROM settings WHERE key='company_name'`))?.value || 'အိမ်ခြံမြေစနစ်';
   try {
     await sendMail(cfg, {
@@ -230,11 +231,14 @@ router.post('/email', requirePerm('clients.export'), async (req, res) => {
         </div>
         <div style="background:#f8fafc;padding:10px 22px;color:#64748b;font-size:12px">${escapeHtml(req.user.full_name || req.user.username)} မှ ${new Date().toLocaleString()} တွင် ပို့လိုက်ပါသည်။</div>
       </div>`,
-      attachments: [{ filename: `clients_${Date.now()}.pdf`, content: buf }],
+      // content (buffer) မဟုတ်တော့ဘဲ path — nodemailer က disk မှ တိုက်ရိုက် stream ဖတ်သည်
+      attachments: [{ filename: `clients_${Date.now()}.pdf`, path: pdfPath }],
     });
     res.json({ ok: true, message: `Client စာရင်း PDF ကို ${to} သို့ ပို့ပြီးပါပြီ` });
   } catch (e) {
     res.status(400).json({ error: `Email ပို့၍မရပါ: ${e.message}` });
+  } finally {
+    safeUnlink(pdfPath); // ပို့ပြီး/ကျပြီးချင်း temp PDF ကို ဖျက်သည်
   }
 });
 

@@ -36,6 +36,7 @@ import {
   ImportSessionError, MAX_PART_BYTES, MAX_PART_FILES,
 } from '../lib/importSessions.js';
 import { APPEARANCE_FIELDS, applyAppearancePatch, clampNum, hasNoAppearanceField, isColor } from '../lib/plotStylePatch.js';
+import { plotDataCacheControl } from '../lib/publicCache.js';
 
 /** snapshot များ အများဆုံး ထားသည့် အရေအတွက် (geojson ကြီးသဖြင့် DB အရွယ်အစား ထိန်းရန်) */
 const MAX_IMPORT_SNAPSHOTS = 5;
@@ -333,19 +334,34 @@ async function saveRows(sets, req, opts = {}) {
   const zoomFrom = opts.zoomFrom === 'qgis' ? 'qgis' : (opts.styleFrom === 'app' ? 'app' : 'qgis');
   // 🎨 selectColor — QGIS export မှ မလာသည့် app-specific ချိန်ညှိချက် (import တွင် မပျောက်စေရ)
   const prevStyles = opts.prevStyles || await loadPrevStyles();
+  // styleFrom='app' ဖြစ်လျှင် layer အသစ်များအတွက်လည်း app ၏ selectColor/selectStyle/labelWeight
+  // ကို global template ရယူသည် (bulk panel က all အတွက် ချိန်ထားသည့် တန်ဖိုးများ)
+  let globalSelectColor = null;
+  let globalSelectStyle = null;
+  let globalLabelWeight = null;
+  if (styleFrom === 'app') {
+    for (const v of prevStyles.values()) {
+      if (v && typeof v === 'object') {
+        if (globalSelectColor == null && v.selectColor) globalSelectColor = v.selectColor;
+        if (globalSelectStyle == null && v.selectStyle) globalSelectStyle = v.selectStyle;
+        if (globalLabelWeight == null && v.labelWeight != null) globalLabelWeight = v.labelWeight;
+        if (globalSelectColor != null && globalSelectStyle != null && globalLabelWeight != null) break;
+      }
+    }
+  }
   for (const s of sets) {
     // 🎨 styleFrom='app' — ယခင် row ရှိလျှင် ထို style **အပြည့်အစုံ** ပြန်သုံး (အရောင် မပျက်)
     const kept = styleFrom === 'app' ? prevStyles.get(s.id) || null : null;
     // 🎨 zoom ဆက်ထိန်း — Admin ချိန်ထားသည့် min/max zoom (ဆွဲ၍ ချိန်ထားသည့် အတိုင်း —
     // QGIS export zoom နှင့် **လုံးဝ မတူ** နိုင်သဖြင့်) — ပြန်တင်တိုင်း မပျက်စေရ (2026-10-07)
     const keptZooms = zoomFrom === 'app' ? prevZooms.get(s.id) || null : null;
-    const prevSelect = prevStyles.get(s.id)?.selectColor;
+    const prevSelect = prevStyles.get(s.id)?.selectColor || globalSelectColor;
     // ✏️ ရွေးချယ်မှု မျဉ်းပုံစံ (Selection Type) — selectColor ကဲ့သို့ QGIS export ထဲ မပါသဖြင့်
     // re-import တိုင်း ဆက်ထိန်း (မဟုတ်လျှင် export အသစ် တင်တိုင်း Admin ချိန်ထားသည့် မျဉ်းပုံစံ ပျောက်မည်)
-    const prevSelectStyle = prevStyles.get(s.id)?.selectStyle;
+    const prevSelectStyle = prevStyles.get(s.id)?.selectStyle || globalSelectStyle;
     // 🖋 နံပါတ် အထူ — QGIS export ထဲ မပါသည့် app ချိန်ညှိချက် ဖြစ်သဖြင့် selectColor ကဲ့သို့ပင်
     // re-import တိုင်း ဆက်ထိန်း (မဟုတ်လျှင် export အသစ် တင်တိုင်း Admin ချိန်ထားသည့် အထူ ပျောက်မည်)
-    const prevWeight = prevStyles.get(s.id)?.labelWeight;
+    const prevWeight = prevStyles.get(s.id)?.labelWeight ?? globalLabelWeight;
     await q1(
       `INSERT INTO plot_layers (${COLUMNS})
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15, now())
@@ -504,7 +520,11 @@ serveRoutes.get('/:file', async (req, res, next) => {
     if (!row) return next();
     const gj = await q1(`SELECT geojson FROM plot_layers WHERE set_id = $1`, [row.set_id]);
     if (!gj) return next();
-    res.set('Cache-Control', 'no-cache');
+    // 🗂 cache — client က `?v=<content_hash>` တပ်သဖြင့် hash မှန်လျှင် immutable (တစ်နှစ်):
+    // zoom/pan/ပြန်လာသည့် user များ ဤဖိုင် (အကွက် ထောင်ချီ · MB အတော်ငယ်) ကို ပြန်မဆွဲရ။
+    // hash မပါ/မမှန် လျှင် no-cache — revalidate (ဒေတာ အဟောင်း မကျန်စေရ)။
+    // @see lib/publicCache.js · plotDataCacheControl (အကြောင်းရင်း အပြည့်အစုံ)
+    res.set('Cache-Control', plotDataCacheControl(req.query.v));
     res.type('application/json').send(JSON.stringify(gj.geojson));
   } catch (e) {
     console.error('[plots] file', e.message);
@@ -653,6 +673,19 @@ async function runImport(req, res, { zip, loose }) {
   const zoomFrom = String(req.body?.zoomFrom || (styleFrom === 'app' ? 'app' : '')) === 'app' ? 'app' : 'qgis';
   // preview တွင်ပါ **တကယ် သိမ်းမည့် style** ပြရန် အရင် ဖတ် (styleFrom='app' ဖြစ်လျှင် ယခင် style)
   const prevStyles = await loadPrevStyles();
+  let globalSelectColorPrev = null;
+  let globalSelectStylePrev = null;
+  let globalLabelWeightPrev = null;
+  if (styleFrom === 'app') {
+    for (const v of prevStyles.values()) {
+      if (v && typeof v === 'object') {
+        if (globalSelectColorPrev == null && v.selectColor) globalSelectColorPrev = v.selectColor;
+        if (globalSelectStylePrev == null && v.selectStyle) globalSelectStylePrev = v.selectStyle;
+        if (globalLabelWeightPrev == null && v.labelWeight != null) globalLabelWeightPrev = v.labelWeight;
+        if (globalSelectColorPrev != null && globalSelectStylePrev != null && globalLabelWeightPrev != null) break;
+      }
+    }
+  }
   if (!preview) {
     // 🗺 import မလုပ်မီ snapshot — မှားတင်မိလျှင် တစ်ချက်နှိပ် rollback လုပ်နိုင်ရန်
     await snapshotBeforeImport(req.user, sets[0]?.source?.export || '', sets.map((s) => ({ id: s.id, kind: s.kind, count: s.count })));
@@ -693,9 +726,18 @@ async function runImport(req, res, { zip, loose }) {
         maxZoom: keptZoom && prevZoom.maxZoom != null ? prevZoom.maxZoom : s.maxZoom,
         // 🎨 UI badge — ဤ layer ၏ zoom ကို APP မှ ချိန်ထားသည့်အတိုင်း ဆက်သုံးမည်
         ...(keptZoom ? { zoomKept: true } : {}),
-        style: kept ? prevStyles.get(s.id) : s.style,
+        style: kept
+          ? prevStyles.get(s.id)
+          : (styleFrom === 'app'
+            ? {
+                ...(s.style || {}),
+                ...(globalSelectColorPrev ? { selectColor: globalSelectColorPrev } : {}),
+                ...(globalSelectStylePrev ? { selectStyle: globalSelectStylePrev } : {}),
+                ...(globalLabelWeightPrev != null ? { labelWeight: globalLabelWeightPrev } : {}),
+              }
+            : s.style),
         // 🎨 UI badge — ဤ layer ၏ အရောင်ကို APP မှ ချိန်ထားသည့်အတိုင်း ဆက်သုံးမည်
-        ...(kept ? { styleKept: true } : {}),
+        ...((kept || (styleFrom === 'app' && (globalSelectColorPrev || globalSelectStylePrev || globalLabelWeightPrev != null))) ? { styleKept: true } : {}),
         hash: s.hash,
       };
     }),

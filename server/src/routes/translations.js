@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { query, q1 } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getEffectivePermissions } from '../lib/permissions.js';
+import { isAdminRole } from '../../../shared/roles.js';
 import { logActivity } from '../lib/audit.js';
 import { CONTENT_LANGS, TRANSLATABLE, normalizeI18nInput, translationState } from '../lib/i18n.js';
 import { invalidatePublic } from '../lib/publicCache.js';
@@ -172,7 +173,7 @@ function currentI18n(row, fields) {
 
 /** request user ရဲ့ ထိရောက်သော permission များ (တစ်ကြိမ် တွက်ပြီး ဇယားများစွာအတွက် ပြန်သုံး) */
 async function permsOf(req) {
-  if (req.user?.role === 'admin') return null; // null = အားလုံး
+  if (isAdminRole(req.user?.role)) return null; // null = အားလုံး
   return new Set(await getEffectivePermissions(req.user.id));
 }
 

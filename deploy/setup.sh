@@ -13,10 +13,16 @@
 # Options:
 #   --domain DOMAIN   Site domain (e.g. realestate.myanmar.com)
 #   --with-ssl        Let's Encrypt SSL တပ်ရန် (--domain လိုအပ် · DNS က VPS IP ကို ညွှန်ပြီးမှ)
-#   --db-pass PASS    PostgreSQL password (မထည့်လျှင် random ထုတ်ပေးသည်)
+#   --db-pass PASS    PostgreSQL password (မထည့်လျှင် random ထုတ်ပေး၍ တစ်ကြိမ်သာ ပြသည်)
 #   --db-user USER    PostgreSQL role name (default: reapp)
-#   --db-name NAME    Database name (default: realestate)
+#   --db-name NAME    Database name (default: realestate_db)
 #   --app-dir DIR     App directory (default: /opt/realestate)
+#   --bundle FILE     ကုဒ် bundle (server ပေါ် ရောက်ပြီးသား ဖိုင်) — GitHub မှ ဆွဲရန် မလိုဘဲ
+#                     ထို bundle မှ clone သည် (provision-zcom.bat က ဤလမ်းဖြင့် တင်သည်)
+#
+# လိုအပ်သည်မှာ — SSH root password တစ်ခုတည်း။ DB password · JWT_SECRET ·
+# SETTINGS_ENCRYPTION_KEY ကို ဤ script ကိုယ်တိုင် ဖန်တီးပေးသည် (မရှိမဖြစ် —
+# JWT_SECRET မရှိလျှင် server က "requireStrongSecret" ဖြင့် လုံးဝ မ စတင်ပါ)။
 #
 # ပြန်ပြန် run လည်း ရသည် (idempotent — .env ထဲက ရှိပြီးသား custom values မပျက်)
 # ============================================================
@@ -28,7 +34,8 @@ DB_NAME="realestate_db"
 APP_DIR="/opt/realestate"
 DOMAIN=""
 WITH_SSL=0
-DB_PASS="UMTK@121317"   # သင့်ထည့်ထားသော password — --db-pass ဖြင့် ပြောင်းနိုင်
+BUNDLE_FILE=""
+DB_PASS=""             # မထည့်လျှင် အောက်တွင် random ဖန်တီးသည် (hard-code မရှိတော့ပါ)
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -38,9 +45,23 @@ while [[ $# -gt 0 ]]; do
     --db-user)  DB_USER="$2"; shift 2 ;;
     --db-name)  DB_NAME="$2"; shift 2 ;;
     --app-dir)  APP_DIR="$2"; shift 2 ;;
+    --bundle)   BUNDLE_FILE="$2"; shift 2 ;;
     *) echo "Unknown option: $1"; exit 1 ;;
   esac
 done
+
+# 🔑 DB password — --db-pass မပေးလျှင် random (A-Z a-z 0-9 · 24 လုံး) ဖန်တီးသည်။
+# `/dev/urandom | head -c` မသုံးရ — pipefail ရှိသဖြင့် tr က SIGPIPE (141) ဖြင့် သေပြီး
+# set -e က script တစ်ခုလုံးကို ရပ်သည် (fresh install မဖြစ်တော့သည့် bug)။
+DB_PASS_GENERATED=0
+if [[ -z "$DB_PASS" ]]; then
+  DB_PASS="$(head -c 4096 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-24)"
+  DB_PASS_GENERATED=1
+fi
+if [[ ${#DB_PASS} -lt 12 ]]; then
+  echo "❌ DB password သည် အနည်းဆုံး 12 လုံး ရှိရမည်"
+  exit 1
+fi
 
 # ---------- Preflight ----------
 if [[ $EUID -ne 0 ]]; then
@@ -63,10 +84,18 @@ urlencode() {
   printf '%s' "$s"
 }
 DB_PASS_ENC="$(urlencode "$DB_PASS")"
-echo "ℹ️  PostgreSQL password for user '$DB_USER': $DB_PASS"
-echo "   → DATABASE_URL ထဲတွင် URL-encoded ($DB_PASS_ENC) ဖြင့် သုံးသည် (@ ပါလို့)"
+if [[ $DB_PASS_GENERATED -eq 1 ]]; then
+  echo "🔑 PostgreSQL password (auto-generated · ဤတစ်ကြိမ်သာ ပြသည် — မှတ်ထားပါ): $DB_PASS"
+else
+  echo "ℹ️  PostgreSQL password for user '$DB_USER': $DB_PASS"
+fi
 if [[ $WITH_SSL -eq 1 && -z "$DOMAIN" ]]; then
-  read -rp "Domain name (for SSL): " DOMAIN
+  if [[ -t 0 ]]; then
+    read -rp "Domain name (for SSL): " DOMAIN
+  else
+    echo "⚠️  --with-ssl ပေးထားသော်လည်း domain မပါ · interactive prompt မရနိုင် — SSL ကို ကျော်သည်"
+    WITH_SSL=0
+  fi
 fi
 
 log() { echo; echo "==> $*"; }
@@ -89,7 +118,8 @@ apt-get update -y
 # Headless Chromium (PDF export) system deps — libavahi-common.so.3 ကဲ့သို့ လိုအပ်သော
 # shared libraries အကုန် (Ubuntu 20.04–24.04 · t64 variant အပါအဝင် · idempotent) —
 # setup ရော update ရော တစ်နေရာတည်းမှ စီမံရန် helper script သုံးသည်
-if ! apt-get install -y --no-install-recommends postgresql postgresql-contrib nginx curl ca-certificates gnupg build-essential openssl rsync; then
+# git — ကုဒ် clone/pull (bundle မှ clone လုပ်ရန်လည်း လိုသည်) · rsync — backup/restore
+if ! apt-get install -y --no-install-recommends postgresql postgresql-contrib nginx curl ca-certificates gnupg build-essential openssl rsync git; then
   echo "⚠️  core packages install မအောင် — ဆက်လုပ်သည်"
 fi
 bash "$(dirname "$0")/install-chrome-deps.sh" || echo "⚠️  Chromium deps install မအောင် — PDF export ကျရှုံးနိုင်သည်"
@@ -109,6 +139,11 @@ log "3/11 — PostgreSQL start + role + database"
 systemctl enable --now postgresql || service postgresql start
 sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='${DB_USER}'" | grep -q 1 || \
   sudo -u postgres psql -c "CREATE ROLE ${DB_USER} LOGIN PASSWORD '${DB_PASS}'"
+# --db-pass ဖြင့် ကိုယ်တိုင် ပေးခဲ့လျှင် ရှိပြီးသား role ၏ password ကိုပါ ကိုက်ညီအောင် ပြောင်းသည်
+# (မဟုတ်လျှင် .env ထဲက password နှင့် DB ၏ password မကိုက်၍ "password authentication failed")
+if [[ $DB_PASS_GENERATED -eq 0 ]]; then
+  sudo -u postgres psql -c "ALTER ROLE ${DB_USER} WITH LOGIN PASSWORD '${DB_PASS}'" >/dev/null
+fi
 sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'" | grep -q 1 || \
   sudo -u postgres createdb -O "${DB_USER}" "${DB_NAME}"
 echo "✅ DB role '$DB_USER' + database '$DB_NAME' ready"
@@ -117,12 +152,21 @@ echo "✅ DB role '$DB_USER' + database '$DB_NAME' ready"
 log "4/11 — Get app code → ${APP_DIR}"
 if [[ ! -d "$APP_DIR/.git" ]]; then
   mkdir -p "$(dirname "$APP_DIR")"
-  if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+  if [[ -n "$BUNDLE_FILE" ]]; then
+    # provision-zcom.py က local ကုဒ်ကို bundle အနေဖြင့် တင်ပေးသည် — GitHub လက်ခံချက် မလို၊
+    # လက်ဖြင့် ရိုက်ထည့်ရမည့် အရာ လုံးဝ မရှိ (private repo အတွက် အဓိက လမ်း)
+    [[ -f "$BUNDLE_FILE" ]] || { echo "❌ bundle မတွေ့ပါ: $BUNDLE_FILE"; exit 1; }
+    git clone "$BUNDLE_FILE" "$APP_DIR"
+  elif [[ -n "${GITHUB_TOKEN:-}" ]]; then
     # private repo — GITHUB_TOKEN ထည့်ထားလျှင် ဒီအတိုင်း clone (token ကို run ချိန်တွင် export လုပ်ပါ)
     git clone "https://x-access-token:${GITHUB_TOKEN}@github.com/heinzawkounibiz-bit/realestatenewapp.git" "$APP_DIR"
-  else
+  elif [[ -t 0 ]]; then
     # private repo — username/token ကို prompt တွင် ရိုက်ထည့်ပါ (password နေရာတွင် GitHub Personal Access Token)
     git clone https://github.com/heinzawkounibiz-bit/realestatenewapp.git "$APP_DIR"
+  else
+    echo "❌ ကုဒ် bundle မပါ · GITHUB_TOKEN မရှိ · interactive prompt မရနိုင်"
+    echo "   → deploy/provision-zcom.bat (bundle ဖြင့် တင်သည်) ကို သုံးပါ"
+    exit 1
   fi
 else
   git -C "$APP_DIR" pull --ff-only || echo "ℹ️  pull failed — continuing with existing code"
@@ -141,8 +185,26 @@ upsert_env() { # key value — sed | delimiter ဖြင့် (&/| ပါသေ
     echo "${key}=${val}" >> .env
   fi
 }
-upsert_env DATABASE_URL "postgres://${DB_USER}:${DB_PASS_ENC}@localhost:5432/${DB_NAME}"
+# ⚠️ DATABASE_URL — ရှိပြီးသား .env ကို မလွှမ်းမိုးရ။ random password ဖြင့် အစားထိုးလိုက်လျှင်
+# DB ၏ role password နှင့် မကိုက်တော့ဘဲ app က "password authentication failed" ဖြင့် မတက်တော့သည့်
+# bug ဖြစ်သည် (setup.sh ကို repair/re-run လုပ်တိုင်း)။ --db-pass ကို ကိုယ်တိုင် ပေးမှသာ ပြောင်းသည်။
+if [[ $DB_PASS_GENERATED -eq 1 && -f .env ]] && grep -q '^DATABASE_URL=' .env; then
+  _existing_url="$(grep -m1 '^DATABASE_URL=' .env || true)"
+  if [[ "$_existing_url" =~ ^DATABASE_URL=postgres://[^:]+:([^@]*)@ ]]; then
+    DB_PASS_ENC="${BASH_REMATCH[1]}"
+  fi
+  log "   · DATABASE_URL ရှိပြီးသား — မထိ (ဟောင်း password ဖြင့်သာ ချိတ်သည်)"
+else
+  upsert_env DATABASE_URL "postgres://${DB_USER}:${DB_PASS_ENC}@localhost:5432/${DB_NAME}"
+fi
 upsert_env PORT "3001"
+# 🔐 JWT_SECRET — server သည် အားနည်း/မရှိလျှင် လုံးဝ မ စတင်ပါ (requireStrongSecret · fail-fast)။
+# fresh install တွင် လက်ဖြင့် ရိုက်ထည့်ရန် မလိုအပ်စေရ — မရှိ/placeholder ဖြစ်နေလျှင် အလိုအလျောက် ဖန်တီးသည်။
+_jwt_secret="$(grep -m1 '^JWT_SECRET=' .env | cut -d= -f2- || true)"
+if [[ ${#_jwt_secret} -lt 32 || "$_jwt_secret" == change-me* ]]; then
+  upsert_env JWT_SECRET "$(openssl rand -hex 48)"
+  log "   · JWT_SECRET အသစ် ဖန်တီးပြီး (.env) — မရှိမဖြစ် (မရှိလျှင် server မ တက်) · login အားလုံး ပြန် login ရမည်"
+fi
 # 🔐 H-2 — SETTINGS_ENCRYPTION_KEY (settings secrets · AES-256-GCM at rest)
 # ⚠️ `upsert_env` ကဲ့သို့ **မလွှမ်းမိုးရ** — key ကို ပြောင်းလိုက်လျှင် ဟော် ciphertext များကို
 #    ဖတ်၍ မရတော့သဖြင့် ရှိပြီးသား key ကို လုံးဝ မထိဘဲ ပထမဆုံးအကြိမ်သာ ဖန်တီးသည်
@@ -165,6 +227,10 @@ fi
 
 # ---------- 6. Server dependencies + Chromium (PDF) ----------
 log "6/11 — Server npm install + headless Chromium (PDF export အတွက်)"
+# 🧩 repo-root node_modules — shared/schemas.js က 'zod' ကို root မှ ရှာသည် (client build +
+#    server ESM resolution). ဤ npm install မပါလျှင် fresh install တွင် client build ကျသည်
+cd "$APP_DIR"
+npm install --no-audit --no-fund
 cd "$APP_DIR/server"
 npm install --no-audit --no-fund
 npx puppeteer browsers install chrome
@@ -191,10 +257,29 @@ if ! command -v pm2 >/dev/null 2>&1; then
   npm install -g pm2
 fi
 cd "$APP_DIR/server"
-pm2 start src/index.js --name re-app
+# pm2 start ကို ပြန်ပြန် run လျှင် "script already launched" ဖြင့် ကျပြီး set -e က ရပ်သည် →
+# ရှိ/မရှိ စစ်ပြီး restart/start ကို ခွဲသည် (idempotent)
+if pm2 describe re-app >/dev/null 2>&1; then
+  pm2 restart re-app --update-env
+else
+  pm2 start src/index.js --name re-app
+fi
 pm2 save
 pm2 startup systemd -u root --hp /root >/dev/null 2>&1 || true
 systemctl enable pm2-root >/dev/null 2>&1 || true
+
+# app တကယ် တက်မတက် စစ် (port 3001 · /api/health) — မတက်လျှင် log ပြပြီး နောက်ဆုံးတွင် exit 1
+APP_HEALTHY=0
+for _i in $(seq 1 30); do
+  if curl -fsS --max-time 3 http://127.0.0.1:3001/api/health >/dev/null 2>&1; then APP_HEALTHY=1; break; fi
+  sleep 2
+done
+if [[ "$APP_HEALTHY" -eq 1 ]]; then
+  echo "✅ app online — http://127.0.0.1:3001/api/health OK"
+else
+  echo "❌ app မ တက်ပါ — အမှား အသေးစိတ်:"
+  pm2 logs re-app --lines 40 --nostream 2>/dev/null || true
+fi
 
 # ---------- 11. Nginx + SSL ----------
 log "11/11 — Nginx reverse proxy (port 80/443 → 3001)"
@@ -285,3 +370,8 @@ echo "Logs:         pm2 logs re-app"
 echo "Restart:      pm2 restart re-app"
 echo "DB backup:    /opt/realestate-backups (နေ့စဉ် 02:30)"
 echo "──────────────────────────────────────────────────"
+
+# app မ တက်လျှင် (JWT_SECRET · DATABASE_URL · port ပြဿနာ) ဤ run ကို ကျမှန်း ပြရမည်
+if [[ "$APP_HEALTHY" -ne 1 ]]; then
+  exit 1
+fi

@@ -1,9 +1,11 @@
 import { Router } from 'express';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { Writable } from 'stream';
 import multer from 'multer';
 import bcrypt from 'bcryptjs';
-import { ZipWriter, ZipReader, BlobReader, Uint8ArrayWriter, Uint8ArrayReader, TextReader, configure } from '@zip.js/zip.js/index-native.js';
+import { ZipWriter, ZipReader, BlobReader, Uint8ArrayWriter, TextReader, configure } from '@zip.js/zip.js/index-native.js';
 // Node — Web Worker မသုံး (embedded JS zlib)
 configure({ useWebWorkers: false });
 import { fileURLToPath } from 'url';
@@ -11,9 +13,10 @@ import { query, q1, pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
-import { cloudConfig, sendTelegramMessage, testMega, pushBackup, pushCloudContent, hasCloudDestination } from '../lib/cloudBackup.js';
+import { cloudConfig, sendTelegramMessage, testMega, pushBackup, pushCloudFile, hasCloudDestination } from '../lib/cloudBackup.js';
 import { UPLOAD_DIR, verifyUploadContent } from '../middleware/upload.js';
 import { getZipPassword, setZipPassword } from '../lib/zipPassword.js';
+import { ensureTempRoot, newTempPath, readHeadBytes, safeUnlink } from '../lib/tempArtifacts.js';
 
 const router = Router();
 router.use(requireAuth, requirePerm('backup.manage'));
@@ -270,12 +273,23 @@ function collectUploadFiles() {
   return out;
 }
 
-// Full backup ZIP တည်ဆောက်ခြင်း (memory — server တွင် မသိမ်း) —
+// Full backup ZIP တည်ဆောက်ခြင်း — ⚠️ temp **ဖိုင်သို့ stream ရေးသည်** (RAM ထဲ လုံးဝ မဆောက်) —
 // 1) DB dump (ဇယား ၂၁ ခုလုံး — activity_logs အပါအဝင်) → backup.json
 // 2) uploads/ အောက်ရှိ ဖိုင်အစစ်အားလုံး (photo/video/document/brand) → uploads/…
 // 3) manifest.json (အသေးစိတ်) → ZIP ထဲ ထည့်
 // 4) password ပေးထားလျှင် WinZIP AES-256 ဖြင့် ကာကွယ် (zip.js) — မပေးလျှင် ကာကွယ်မှုမရှိ
-async function buildFullZipBuffer({ note = '', password = '' } = {}) {
+//
+// 🚨 OOM ကာကွယ်ချက် (2026-10-14) — ယခင် အကောင်အထည်ဖော်မှုသည် ZIP တစ်ခုလုံးကို
+// `Uint8ArrayWriter` ဖြင့် RAM ထဲ ဆောက်ပြီး `Buffer.from(uint8)` ဖြင့် ထပ်ကူး၊ Telegram ပို့ရန်
+// `new Blob([buf])` ဖြင့် နောက်တစ်ကြိမ် ထပ်ကူးခဲ့သည်။ media 752 MB ရှိသော server တွင်
+// peak ~3.5 GB ဖြစ်၍ kernel OOM killer က process ကို သတ်ခဲ့သည် (2026-10-14 — ၅ ကြိမ်)။
+// ယခု — ZIP ကို `Writable.toWeb(fs.createWriteStream(...))` သို့ တိုက်ရိုက် stream ရေးပြီး
+// ဖိုင်တစ်ခုချင်းကို `fs.openAsBlob()` ၏ file-backed Blob အဖြစ် chunk အလိုက် ဖတ်သည် —
+// ထို့ကြောင့် RAM အသုံးသည် media အရွယ်အစားနှင့် မတိုးတော့ပါ။
+// ဖိုင်သည် `lib/tempArtifacts.js` ၏ `umtk-tmp` ဖိုဒါ (mode 0700 — client စာရွက်စာတမ်းများ ပါနိုင်သဖြင့်)
+// ထဲတွင် ခေတ္တ ရှိပြီး caller က အသုံးပြုပြီးချင်း ဖျက်သည် — `server/backups/` ထဲ လုံးဝ မဝင်ပါ (cloud-first မူ မပြောင်း)။
+// crash/ကွက်ကျန်ခဲ့လျှင်လည်း temp sweeper က အလိုအလျောက် ရှင်းသည်။
+async function buildFullZipFile({ note = '', password = '' } = {}) {
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
   const filename = `full-backup_${stamp}.zip`;
   const data = {};
@@ -285,7 +299,10 @@ async function buildFullZipBuffer({ note = '', password = '' } = {}) {
   }
   const files = collectUploadFiles();
   const created_at = new Date().toISOString();
-  const zipWriter = new ZipWriter(new Uint8ArrayWriter(), password ? { password } : {});
+  // 🗂️ ဖန်တီးထားသော ZIP သည် `umtk-tmp` ထဲတွင်သာ ခဏ ရှိပြီး upload ပြီးချင်း ဖျက်သည်
+  // (ဖိုင် အမည်တွင် pid + ms + random ပါသဖြင့် backup ၂ ခု တစ်ပြိုင်နက် run လျှင်လည်း မတိုက်မိ)
+  const tmpPath = newTempPath('.zip', 'full-backup');
+  const zipWriter = new ZipWriter(Writable.toWeb(fs.createWriteStream(tmpPath, { mode: 0o600 })), password ? { password } : {});
   try {
     await zipWriter.add('backup.json', new TextReader(JSON.stringify({ app: 're-app', version: 1, created_at, note, data }, null, 1)));
     await zipWriter.add('manifest.json', new TextReader(JSON.stringify({
@@ -293,13 +310,17 @@ async function buildFullZipBuffer({ note = '', password = '' } = {}) {
       tables: TABLES.length, media_files: files.length, media_bytes: files.reduce((n, f) => n + f.size, 0),
     }, null, 1)));
     for (const f of files) {
-      try { await zipWriter.add(f.rel, new Uint8ArrayReader(new Uint8Array(fs.readFileSync(f.abs)))); } catch { /* ဖိုင် ပျောက်နေလျှင် ကျော် */ }
+      try {
+        // BlobReader + openAsBlob — ဖိုင်တစ်ခုလုံးကို RAM ထဲ မဖတ်တော့ပါ (chunk အလိုက် ဆွဲသည်)
+        await zipWriter.add(f.rel, new BlobReader(await fs.openAsBlob(f.abs)));
+      } catch { /* ဖိုင် ပျောက်နေလျှင် ကျော် */ }
     }
-  } finally {
-    // close() ကို အောက်တွင် ခေါ်သည် (error ဖြစ်လျှင် abort)
+    await zipWriter.close();
+  } catch (e) {
+    try { fs.unlinkSync(tmpPath); } catch {}
+    throw e;
   }
-  const uint8 = await zipWriter.close();
-  return { buf: Buffer.from(uint8), filename, media_files: files.length, encrypted: !!password };
+  return { path: tmpPath, filename, size: fs.statSync(tmpPath).size, media_files: files.length, encrypted: !!password };
 }
 
 // Encrypted/unencrypted ZIP ဖတ်ခြင်း — backup.json + uploads ဖိုင်များ ပြန်ထုတ်
@@ -311,21 +332,39 @@ async function buildFullZipBuffer({ note = '', password = '' } = {}) {
 // → ဤ function က null backup ပြန်ပြီး caller က 400 (စကားဝှက် မှားနေပါသည်) ပြန်သည် —
 // ဆိုလိုသည်မှာ မှားယွင်းသော စကားဝှက်ဖြင့် restore လုပ်၍ မရ (tamper လုပ်ထားသော ZIP လည်း
 // auth tag ကြောင့် မဖွင့်နိုင်)။ unencrypted (အဟောင်း) ZIP များ ဆက်လည်ပတ်ရန် '' ဖြင့် ပြန်စမ်းသည်။
-async function extractFullZip(buf, password = '') {
-  const zipReader = new ZipReader(new BlobReader(new Blob([buf])), password ? { password } : {});
+// ⚠️ (2026-10-14) ယခင် `extractFullZip(buf)` သည် archive တစ်ခုလုံးကို RAM ထဲ ဖတ်ပြီး uploads ဖိုင်အားလုံးကို
+// `out.files` တွင် Buffer အဖြစ် စုခဲ့သည် (752 MB uploads → 752 MB RAM → OOM)။ ယခု **အဆင့် ၂ ဆင့်** ဖြင့်
+// ဖိုင်လမ်းကြောင်းမှ ဖတ်ပြီး entry တစ်ခုချင်းသာ RAM ထဲ ရှိသည် — archive အရွယ်အစားနှင့် မတိုးတော့ပါ။
+// အစီအစဉ် မူ မပြောင်း — ① backup.json ဖတ်၍ password စစ် → ② DB restore → ③ uploads ဖိုင်များ disk ပေါ် ရေး။
+//
+// အဆင့် ၁ — `backup.json` ကိုသာ ဖတ်သည် (ကျန် entry များ၏ data ကို မဖတ်) · password မှားလျှင် throw
+// (zip.js AES HMAC auth tag — L-6 verification မူ အတိုင်း) · ဖိုင်မရှိ/မဖွင့်နိုင်လျှင်လည်း throw
+async function extractFullZipBackup(filePath, password = '') {
+  const zipReader = new ZipReader(new BlobReader(await fs.openAsBlob(filePath)), password ? { password } : {});
   try {
     const entries = await zipReader.getEntries();
-    const out = { backup: null, files: [] };
+    const entry = entries.find((e) => !e.directory && e.filename === 'backup.json');
+    if (!entry) return { backup: null, password };
+    const data = await entry.getData(new Uint8ArrayWriter());
+    return { backup: Buffer.from(data).toString('utf8'), password };
+  } finally {
+    try { await zipReader.close(); } catch {}
+  }
+}
+
+// အဆင့် ၃ — `uploads/` entry တစ်ခုချင်းကို disk ပေါ် တိုက်ရိုက် ရေးသည် (အားလုံးကို RAM ထဲ မစု)။
+// `onFile(name, buf)` က ရေးပြီးလျှင် true ပြန်ရမည် — ရေးခဲ့သည့် ဖိုင် အရေအတွက် ပြန်သည်။
+async function extractFullZipUploads(filePath, password = '', onFile) {
+  const zipReader = new ZipReader(new BlobReader(await fs.openAsBlob(filePath)), password ? { password } : {});
+  let written = 0;
+  try {
+    const entries = await zipReader.getEntries();
     for (const entry of entries) {
-      if (entry.directory) continue;
+      if (entry.directory || !entry.filename.startsWith('uploads/')) continue;
       const data = await entry.getData(new Uint8ArrayWriter());
-      if (entry.filename === 'backup.json') {
-        out.backup = Buffer.from(data).toString('utf8');
-      } else if (entry.filename.startsWith('uploads/')) {
-        out.files.push({ name: entry.filename, buf: Buffer.from(data) });
-      }
+      try { if (onFile(entry.filename, Buffer.from(data))) written++; } catch { /* entry တစ်ခု မအောင်လျှင် ကျော် */ }
     }
-    return out;
+    return written;
   } finally {
     try { await zipReader.close(); } catch {}
   }
@@ -334,19 +373,31 @@ async function extractFullZip(buf, password = '') {
 // Cloud-first manual backup — App တစ်ခုလုံး (ဒေတာ + ပုံ/ဗီဒီယို/ဖိုင်အစစ်အကုန်)
 // admin စကားဝှက်ဖြင့် AES-ကာကွယ်ထားသော ZIP အဖြစ် server တွင် လုံးဝ မသိမ်းဘဲ PC သို့ တိုက်ရိုက် download —
 // 1) ZIP တည်ဆောက် → 2) ဖွင့်ထားသော cloud (Telegram/MEGA) သို့ ဦးစားပေး ပို့ → 3) browser သို့ attachment ပြန်ပို့
+// ⚠️ ZIP ကို RAM ထဲ မကိုင်တော့ပါ — temp ဖိုင်မှ browser သို့ stream ဖြင့် ပို့သည် (OOM ကာကွယ်ချက်)
 router.post('/create-download', async (req, res) => {
+  let built = null;
   try {
     const note = req.body?.note || '';
     const password = await getZipPassword(); // admin ၏ စကားဝှက် (settings မှ)
-    const { buf, filename, media_files, encrypted } = await buildFullZipBuffer({ note, password });
+    built = await buildFullZipFile({ note, password });
     // Cloud (Telegram / MEGA) — ပထမဦးစားပေး (ပြီးသည်အထိ စောင့်ပြီး ရလဒ်ကို cloud_status တွင် မှတ်သည်)
-    await pushCloudContent(buf, filename);
-    await logActivity(req.user, 'create_backup', 'backup', null, { filename, cloud: true, server_storage: false, full: true, media_files, encrypted });
+    await pushCloudFile(built.path, built.filename, built.size);
+    await logActivity(req.user, 'create_backup', 'backup', null, { filename: built.filename, cloud: true, server_storage: false, full: true, media_files: built.media_files, encrypted: built.encrypted });
     res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    res.send(buf);
+    res.setHeader('Content-Disposition', `attachment; filename="${built.filename}"`);
+    res.setHeader('Content-Length', built.size);
+    // temp ဖိုင်မှ browser သို့ stream — header ပို့ပြီးနောက် error ဖြစ်လျှင် JSON ပြန်၍ မရတော့သဖြင့် ချိတ်ဆက်မှုကို ရပ်သည်
+    await new Promise((resolve, reject) => {
+      const rs = fs.createReadStream(built.path);
+      rs.on('error', reject);
+      res.on('close', () => { rs.destroy(); resolve(); });
+      rs.on('end', resolve);
+      rs.pipe(res);
+    });
   } catch (e) {
-    res.status(400).json({ error: `Backup ဖန်တီးမှု မအောင်ပါ: ${e.message}` });
+    if (!res.headersSent) res.status(400).json({ error: `Backup ဖန်တီးမှု မအောင်ပါ: ${e.message}` });
+  } finally {
+    if (built?.path) { try { fs.unlinkSync(built.path); } catch {} }
   }
 });
 
@@ -363,7 +414,7 @@ router.post('/zip-password', async (req, res) => {
     if (!password || password.length < 8) {
       return res.status(400).json({ error: 'စကားဝှက် အနည်းဆုံး 8 လုံး ရှိရမည်' });
     }
-    const admin = await q1(`SELECT * FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1`);
+    const admin = await q1(`SELECT * FROM users WHERE role IN ('admin','superadmin') ORDER BY id ASC LIMIT 1`);
     if (!admin) return res.status(400).json({ error: 'admin အကောင့် မတွေ့ပါ' });
     const ok = await bcrypt.compare(password, admin.password_hash);
     if (!ok) return res.status(400).json({ error: 'admin စကားဝှက် မမှန်ပါ — ZIP password သည် admin ၏ စကားဝှက် ဖြစ်ရမည်' });
@@ -428,9 +479,14 @@ let cloudFirstRunTimer = null;
 export async function createCloudBackup({ note = '☁️ Cloud Auto Backup' } = {}) {
   // Auto backup လည်း manual ကဲ့သို့ပင် — admin စကားဝှက်ဖြင့် ကာကွယ်ထားသော full ZIP (cloud ကိုသာ — local မသိမ်း)
   const password = await getZipPassword();
-  const { buf, filename, media_files, encrypted } = await buildFullZipBuffer({ note, password });
-  await pushCloudContent(buf, filename);
-  return { filename, size: buf.length, media_files, encrypted };
+  const built = await buildFullZipFile({ note, password });
+  try {
+    await pushCloudFile(built.path, built.filename, built.size);
+  } finally {
+    // upload ပြီး/မအောင် ဖြစ်ပါစေ temp ဖိုင် ချက်ချင်း ဖျက်သည် (disk မကုန်စေရ)
+    try { fs.unlinkSync(built.path); } catch {}
+  }
+  return { filename: built.filename, size: built.size, media_files: built.media_files, encrypted: built.encrypted };
 }
 
 // စမ်းသပ်ရန် — schedule စောင့်စရာမလိုဘဲ cloud backup ချက်ချင်း ပို့
@@ -519,7 +575,36 @@ router.delete('/:id', async (req, res) => {
 
 // ---------------- RESTORE ----------------
 // Full backup (ZIP — ဒေတာ + ပုံ/ဖိုင်) အတွက် ပိုကြီးသော ကန့်သတ်ချက် (1GB)
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 * 1024 } });
+// 🚨 (2026-10-14) memoryStorage → **diskStorage** — 1 GB အထိရှိသော ZIP ကို RAM ထဲ လုံးဝ တင်တော့သည်
+// မဟုတ်ပါ (ယခင် ကုဒ်သည် `req.file.buffer` အဖြစ် တစ်ခုလုံး RAM ထဲ ရောက်သဖြင့် backup restore တစ်ကြိမ်
+// လုပ်လျှင်ပင် OOM ဖြစ်နိုင်ခဲ့သည်)။ ဖိုင်သည် `umtk-tmp` ထဲ ရောက်ပြီး route ပြီးချင်း ဖျက်သည်။
+// `verifyUploadContent` ကို diskStorage အတွက် ပြင်ထားပြီးသား (buffer မရှိလျှင် readHead(path) သုံးသည်)။
+const RESTORE_MAX_BYTES = 1024 * 1024 * 1024; // 1 GB (full backup ZIP)
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, ensureTempRoot()),
+    filename: (req, file, cb) => cb(null, `restore-${process.pid}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.up`),
+  }),
+  limits: { fileSize: RESTORE_MAX_BYTES },
+});
+
+/**
+ * 🗂️ temp upload ကို response ပိတ်ချိန်တွင် သေချာ ရှင်းသည်။
+ *
+ * ဘာကြောင့် လိုအပ်လဲ — diskStorage သည် multer ဖတ်နေစဉ်အတွင်းမှာပင် ဖိုင်ကို disk ပေါ် တကယ် ရေးသည်။
+ * route handler ကို **မရောက်ဘဲ** (abort / `verifyUploadContent` က ငြင်း / multer limit) သို့မဟုတ်
+ * handler က try မဝင်မီ throw လုပ်လျှင် ၎င်း၏ `finally { safeUnlink() }` မ run နိုင်သဖြင့် ဖိုင် ကျန်နိုင်သည်
+ * (ယခင် `memoryStorage` ခေတ်တွင် buffer သာ ဖြစ်၍ disk ပေါ် ဘာမှ မကျန်ခဲ့ပါ)။
+ * `safeUnlink()` သည် idempotent (မရှိလျှင် မပေါက်) ဖြစ်သဖြင့် ထပ်ဖျက်လျှင်လည်း အန္တရာယ် မရှိပါ။
+ */
+function sweepUploadTempOnClose(req, res, next) {
+  res.once('close', () => {
+    if (req.__uploadCleaned) return; // route က ကိုယ်တိုင် ရှင်းပြီးသား
+    const files = [req.file, ...(Array.isArray(req.files) ? req.files : [])].filter(Boolean);
+    for (const f of files) if (f.path) safeUnlink(f.path);
+  });
+  next();
+}
 
 // 🔐 M-1 — restore သည် `DELETE FROM users` ဖြင့် FK CASCADE အားဖြင့် user_sessions/device_tokens
 // အားလုံးပါ ဖျက်ပစ်သည် (ဤဇယားများသည် backup TABLES ထဲတွင် မပါ — ရည်ရွယ်ချက်ရှိသည်:
@@ -640,45 +725,52 @@ async function performRestore(backup) {
 }
 
 // Restore #1 — ဖိုင်ရွေးတင်ခြင်း (JSON backup သို့မဟုတ် full ZIP backup — ဒေတာ + ပုံ/ဖိုင်ပြန်ထည့်)
-router.post('/restore', upload.single('file'), verifyUploadContent, async (req, res) => {
+router.post('/restore', sweepUploadTempOnClose, upload.single('file'), verifyUploadContent, async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Backup file is required' });
-  const isZip = req.file.buffer.length >= 4
-    && req.file.buffer[0] === 0x50 && req.file.buffer[1] === 0x4b
-    && req.file.buffer[2] === 0x03 && req.file.buffer[3] === 0x04;
+  // diskStorage — ဖိုင်က disk ပေါ် · magic-byte ကို ထိပ်ပိုင်း ၄ byte သာ ဖတ်သည် (RAM ထဲ မတင်)
+  const upPath = req.file.path;
+  let isZip = false;
   let backup;
   let restoredFiles = 0;
   try {
+    // ⚠️ readHeadBytes သည် try **အတွင်း** ရှိရမည် — အပြင်တွင် throw လုပ်လျှင် အောက်က
+    // finally မ run ဘဲ temp ဖိုင် ကျန်ခဲ့မည် (ထိုအခြေအနေကို `sweepUploadTempOnClose` က ဖုံးသည်)
+    const head = readHeadBytes(upPath, 4);
+    isZip = head.length >= 4
+      && head[0] === 0x50 && head[1] === 0x4b
+      && head[2] === 0x03 && head[3] === 0x04;
     if (isZip) {
       // Full backup (ZIP — admin စကားဝှက်ဖြင့် ကာကွယ်ထားနိုင်) — backup.json ဖတ်၍ DB restore ပြီး
-      // 🔐 L-6 — password verify ပုံ — extractFullZip() က zip.js AES HMAC auth tag ဖြင့် စကားဝှက်
+      // 🔐 L-6 — password verify ပုံ — extractFullZipBackup() က zip.js AES HMAC auth tag ဖြင့် စကားဝှက်
       // အတည်ပြုသည် (မှားလျှင် throw → အောက်တွင် 400 ပြန်) · အစီအစဉ် — '' (unencrypted/အဟောင်း) ဖြင့်
       // အရင်စမ်း → မရလျှင် settings မှ admin စကားဝှက် (getZipPassword) ဖြင့် ပြန်စမ်း → မရလျှင် 400
       // uploads/ ဖိုင်များ ပြန်ထည့် · password မရှိသော (အဟောင်း) ZIP များလည်း ဖွင့်နိုင်
       let ext = null;
-      try { ext = await extractFullZip(req.file.buffer, ''); } catch { ext = null; }
+      try { ext = await extractFullZipBackup(upPath, ''); } catch { ext = null; }
       if (!ext?.backup) {
         // encrypted ZIP — admin စကားဝှက်ဖြင့် ပြန်စမ်း
         const pw = await getZipPassword();
-        try { ext = await extractFullZip(req.file.buffer, pw); } catch { ext = null; }
+        try { ext = await extractFullZipBackup(upPath, pw); } catch { ext = null; }
       }
       if (!ext?.backup) {
         return res.status(400).json({ error: 'ZIP ဖွင့်၍မရပါ — backup.json မတွေ့ပါ (သို့) စကားဝှက် မှားနေပါသည် (admin စကားဝှက်ဖြင့် ကာကွယ်ထားသော ZIP ဖြစ်ရမည်)' });
       }
       backup = JSON.parse(ext.backup);
       await performRestore(backup);
-      for (const f of ext.files) {
-        const rel = f.name.slice('uploads/'.length);
-        if (!rel || rel.includes('..') || path.isAbsolute(rel)) continue; // path traversal ကာကွယ်
+      // uploads ဖိုင်များကို တစ်ခုချင်း disk ပေါ် ရေးသည် (archive တစ်ခုလုံး RAM ထဲ မစု)
+      restoredFiles = await extractFullZipUploads(upPath, ext.password, (name, buf) => {
+        const rel = name.slice('uploads/'.length);
+        if (!rel || rel.includes('..') || path.isAbsolute(rel)) return false; // path traversal ကာကွယ်
         const dest = path.join(UPLOAD_DIR, rel);
-        if (!dest.startsWith(UPLOAD_DIR + path.sep)) continue;
+        if (!dest.startsWith(UPLOAD_DIR + path.sep)) return false;
         try {
           fs.mkdirSync(path.dirname(dest), { recursive: true });
-          fs.writeFileSync(dest, f.buf);
-          restoredFiles++;
-        } catch { /* ဖိုင် တစ်ခုမအောင်လျှင် ကျော် (best-effort) */ }
-      }
+          fs.writeFileSync(dest, buf);
+          return true;
+        } catch { return false; /* ဖိုင် တစ်ခုမအောင်လျှင် ကျော် (best-effort) */ }
+      });
     } else {
-      backup = JSON.parse(req.file.buffer.toString('utf8'));
+      backup = JSON.parse(fs.readFileSync(upPath, 'utf8'));
       await performRestore(backup);
     }
   } catch (e) {
@@ -686,6 +778,10 @@ router.post('/restore', upload.single('file'), verifyUploadContent, async (req, 
       return res.status(400).json({ error: 'Invalid backup file (must be JSON/ZIP exported from this system)' });
     }
     return res.status(e.status || 400).json({ error: e.message });
+  } finally {
+    // 🗂️ temp upload — အောင်သည်/ကျသည်ပါစေ ဖျက်သည် (client စာရွက်များ ကျန်မနေရ)
+    safeUnlink(upPath);
+    req.__uploadCleaned = true; // `sweepUploadTempOnClose` က ထပ်မဖျက်ရ
   }
   await logActivity(req.user, 'restore_backup', 'backup', null, { file: req.file.originalname, full: isZip, media_files: restoredFiles });
   res.json({ ok: true, message: isZip

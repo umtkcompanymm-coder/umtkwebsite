@@ -55,7 +55,10 @@ export const LEAD_SOURCE_OPTIONS = [
   ['website', '🌐 Website'], ['facebook', '📘 Facebook'], ['referral', '🤝 မိတ်ဆက်'],
   ['walk-in', '🚶 ရုံးလာရောက်'], ['phone', '📞 ဖုန်းခေါ်'], ['other', '📌 အခြား'],
 ];
-export const ROLE_LABELS = labelMap({ admin: 'အက်ဒမင်', manager: 'မန်နေဂျာ', staff: 'ဝန်ထမ်း', viewer: 'ကြည့်ရှုသူ' });
+// 🆕 superadmin — ဆူပါ အက်ဒမင် (admin ၏ ခွင့်ပြုချက်အားလုံး + Security/IP Ban) · shared/roles.js
+// ⚠️ အစီအစဉ်သည် role select (AdminPanel → User အသစ်) ၏ အစီအစဉ်လည်း ဖြစ်သည်
+// (agent/customer မပါ — ၎င်းတို့သည် Portal အကောင့်များ · PortalAccounts.jsx)
+export const ROLE_LABELS = labelMap({ superadmin: 'ဆူပါ အက်ဒမင်', admin: 'အက်ဒမင်', manager: 'မန်နေဂျာ', staff: 'ဝန်ထမ်း', viewer: 'ကြည့်ရှုသူ' });
 export const AREA_UNITS = ['acres', 'sqft', 'sqm', 'perches'];
 export const PROPERTY_TYPES = ['house', 'land', 'condo', 'farm', 'shop', 'office', 'other'];
 export const CURRENCIES = ['MMK', 'USD', 'THB', 'SGD', 'EUR', 'JPY'];

@@ -275,7 +275,7 @@ function brandColor() {
   // --brand (ကုမ္ပဏီ မူလအစိမ်း) ကို hex အဖြစ် ဖတ်သည် —
   // fallback မှာလဲ မူလအရောင် (#007a2d — CSS base --brand နှင့် တူ)
   const v = getComputedStyle(document.documentElement).getPropertyValue('--brand').trim();
-  return v || '#007a2d';
+  return v || '#107c2a';
 }
 
 // နေရာမှတ် (Point) marker — inline SVG divIcon ဖြင့် ဆောက်သည်

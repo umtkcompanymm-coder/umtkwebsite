@@ -63,7 +63,7 @@ export function prerenderHomeShell(brand) {
   const about = e.about || brand?.tagline || 'အိမ်၊ ခြံ၊ မြေ အကျိုးဆောင်။ ယုံကြည်စိတ်ချရသော ဝန်ဆောင်မှု။';
   const logo = brand?.logo || '';
   const year = new Date().getFullYear();
-  const dark = String(e.dark_mode) === '1';
+  const dark = String(e.dark_mode) !== '0';
   const siteWidth = e.site_width === '1400' ? '1400px'
     : e.site_width === '1600' ? '1600px'
     : e.site_width === 'auto' ? 'min(94%, 1600px)'

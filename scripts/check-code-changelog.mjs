@@ -47,7 +47,14 @@ const gitOk = (ref) => {
 function collect() {
   if (WORKTREE) {
     // commit မလုပ်ရသေး — tracked modified + untracked (gitignore မပါ)
-    const out = git('status', '--porcelain');
+    // ⚠️ ဤနေရာတွင် `git()` helper ကို **မသုံးရ** — helper သည် output တစ်ခုလုံးကို `.trim()`
+    // လုပ်သည်။ `--porcelain` ၏ unstaged-modification လိုင်းသည် `" M path"` (leading space)
+    // ဖြစ်သဖြင့် ထို trim သည် ပထမဆုံးလိုင်း၏ ပထမစာလုံးကို ဖြတ်ပစ်သည် —
+    // `docs/CODE-CHANGELOG.md` → `ocs/CODE-CHANGELOG.md` ဖြစ်ကာ
+    // `files.includes(CHANGELOG)` မှား၍ **မှတ်တမ်း ရေးထားပါလျက် false FAIL** ကျခဲ့သည်
+    // (`docs/` သည် `client/` နှင့် `server/` အကြား alphabet ဖြစ်သဖြင့် client ဖိုင်ပါသော
+    //  အလုပ်များတွင် မပေါ်ဘဲ `docs/` + `server/` ဖိုင် သီးသန့်တွင်သာ ပေါ်သည်)။
+    const out = execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' });
     const files = out
       .split('\n')
       .filter(Boolean)

@@ -374,7 +374,7 @@ export function SettingsProvider({ children }) {
   }, [settings, personalDark, personalGlass, personalTheme, lang]);
 
   // ထိရောက်သော (effective) အခြေအနေ — personal pref ရှိလျှင် ၎င်း၊ မရှိလျှင် စနစ်ဆက်တင်
-  const effDark = personalDark !== null ? personalDark === '1' : String(settings?.dark_mode) === '1';
+  const effDark = personalDark !== null ? personalDark === '1' : String(settings?.dark_mode) !== '0';
   const effGlass = personalGlass !== null ? personalGlass === '1' : String(settings?.glass_effect) === '1';
 
   // refresh — Admin ပြောင်းလဲမှုပြီးနောက် အမြဲ fresh fetch (memory cache မသုံးဘဲ)

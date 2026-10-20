@@ -40,6 +40,9 @@ const ADMIN_TABS = [
   { key: 'groups', label: 'User အဖွဲ့များ', icon: <IconUsers />, perm: 'groups.manage' },
   { key: 'units', label: 'Unit စာရင်းများ', icon: '📋', perm: 'settings.manage' },
   { key: 'locations', label: 'နေရာစာရင်းများ', icon: <IconPin />, perm: 'locations.manage' },
+  // 🛡️ ဆူပါ အက်ဒမင် သီးသန့် — IP Ban + security alert ဆက်တင် (API/Email)
+  // (သာမန် admin/manager များအတွက် tab လုံးဝ မပေါ် — superadminOnly)
+  { key: 'security', label: 'Security (Super Admin)', icon: '🛡️', superadminOnly: true },
 ];
 
 // 🧭 ယခင် Administration tab များ (bookmark · အခြား စာမျက်နှာမှ လင့်များ) —
@@ -47,13 +50,16 @@ const ADMIN_TABS = [
 const LEGACY_TAB_PAGES = {
   testimonials: '/app/testimonials',
   alerts: '/app/alert-subscribers',
+  // 🛡️ ဆူပါ အက်ဒမင် သီးသန့် — tab သည် သီးသန့် စာမျက်နှာ (/app/security) သို့ လွှဲသည်
+  // (routeCoverage guard — pages/** ဖိုင် တိုင်း App.jsx မှ route ရှိရမည်)
+  security: '/app/security',
 };
 
 export default function AdminPanel() {
   const { t: tr } = useLang();
   const { user } = useAuth();
   const perms = user?.permissions || [];
-  const tabs = ADMIN_TABS.filter((t) => !t.perm || can(perms, t.perm));
+  const tabs = ADMIN_TABS.filter((t) => (!t.perm || can(perms, t.perm)) && (!t.superadminOnly || user?.role === 'superadmin'));
   // ?tab=units ကဲ့သို့ deep link — ခွင့်မရှိသော/မမှန်သော (သို့) ဖျက်လိုက်ပြီးသား tab ဖြစ်လျှင် ပထမ tab
   const [searchParams, setSearchParams] = useSearchParams();
   const [tab, setTab] = useState(() => {
@@ -819,7 +825,7 @@ function useBrandForm() {
 
   // Logo မှ ရှာတွေ့သော အရောင်တစ်ခုကို Theme အဖြစ် ချိန်ရန် (ကျန် အရောင်ကို မပြောင်း)
   const applyLogoColor = async (hex, role) => {
-    const primary = role === 'accent' ? (form.primary_color || '#007a2d') : hex;
+    const primary = role === 'accent' ? (form.primary_color || '#107c2a') : hex;
     const accent = role === 'accent' ? hex : (form.accent_color || '#ef4444');
     await saveColors(primary, accent);
   };
@@ -1241,7 +1247,7 @@ function ThemeTab() {
   if (!isFullSettings(settings)) return <PageSkeleton variant="form" />;
 
   // ကိုယ်ပိုင် Theme — localStorage မှ ရှိလျှင် ထို၊ မရှိလျှင် စနစ်ဆက်တင်ကို ပြသည်
-  const myPrimary = personalTheme?.primary || settings.primary_color || '#007a2d';
+  const myPrimary = personalTheme?.primary || settings.primary_color || '#107c2a';
   const myAccent = personalTheme?.accent || settings.accent_color || '#ef4444';
 
   // ကိုယ်ပိုင် Theme ချိန် — ချက်ချင်း သက်ရောက် + localStorage တွင် သိမ်း (password မလို)
@@ -1312,7 +1318,7 @@ function ThemeTab() {
               <div className="field">
                 <label>{t('အဓိကအရောင် (My)')}</label>
                 <div className="row" style={{ gap: 8 }}>
-                  <input type="color" value={isHex(myPrimary) ? myPrimary : '#007a2d'}
+                  <input type="color" value={isHex(myPrimary) ? myPrimary : '#107c2a'}
                     onChange={(e) => applyMyTheme(e.target.value, myAccent)} style={{ width: 48, height: 36, border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer' }} aria-label={t('အဓိကအရောင် (My)')} />
                   <input className="input" value={myPrimary} onChange={(e) => applyMyTheme(e.target.value, myAccent)} placeholder="#14532d" />
                 </div>
@@ -1368,7 +1374,7 @@ function ThemeTab() {
             <div className="field">
               <label>{t('အဓိကအရောင် (စနစ်)')}</label>
               <div className="row" style={{ gap: 8 }}>
-                <input type="color" value={isHex(form.primary_color) ? form.primary_color : '#007a2d'}
+                <input type="color" value={isHex(form.primary_color) ? form.primary_color : '#107c2a'}
                   onChange={(e) => set('primary_color', e.target.value)} style={{ width: 48, height: 36, border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer' }} aria-label={t('အဓိကအရောင် (စနစ်)')} />
                 <input className="input" value={form.primary_color || ''} onChange={(e) => set('primary_color', e.target.value)} placeholder="#007a2d" />
               </div>

@@ -6,6 +6,8 @@ import { fileURLToPath } from 'url';
 import { query, q1 } from '../db.js';
 import { requireAuth, getTokenFromReq, getSecret } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
+import { isAdminRole, isSuperAdminRole } from '../../../shared/roles.js';
+import { SECURITY_SETTING_KEYS } from '../../../shared/security-settings.js';
 import { upload, UPLOAD_DIR, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { logActivity } from '../lib/audit.js';
 import { resetTelegramTokenCache, setTelegramWebhook, testTelegramConnection } from '../lib/telegram.js';
@@ -45,7 +47,7 @@ const DEFAULTS = {
   pdf_watermark_font: '56',  // PDF watermark company-name font size (pt)
   pdf_watermark_spacing: '140',  // PDF watermark diagonal ကြား အကွာအဝေး (pt — သေးလေ သိပ်လေ)
   photo_watermark_opacity: '1',  // Photo download — ထောင့် logo watermark ထူမှု (opacity 0.1–1.0 — 1 = မူလ အပြည့်)
-  primary_color: '#007a2d',  // မူလအရောင် (ကုမ္ပဏီအစိမ်း — production တွင် သတ်မှတ်ထားသည်) — client CSS base (--brand) နှင့် DEFAULT_THEME တို့နှင့် တသမတ်တည်း
+  primary_color: '#107c2a',  // မူလအရောင် (ကုမ္ပဏီအစိမ်း — production တွင် သတ်မှတ်ထားသည်) — client CSS base (--brand) နှင့် DEFAULT_THEME တို့နှင့် တသမတ်တည်း
   accent_color: '#ef4444',   // accent (red — logo swoosh)
   marker_color_sale: '#16a34a',  // မြေပုံ marker — ရောင်းရန်
   marker_color_rent: '#2563eb',  // မြေပုံ marker — ငှားရန်
@@ -57,7 +59,7 @@ const DEFAULTS = {
   site_width: '1200',  // Website အကြောင်းအရာ အကျယ် — 1200 / 1400 / 1600 / auto (min(94%, 1600px))
   glass_effect: '0',  // Water Glass Effect (macOS/iOS ပုံစံ) — Login ကတ် / Admin topbar / Website header / Modal / Follow-up panel
   glass_blur: '12',  // Glass blur အား (px)
-  dark_mode: '0',  // Dark Mode (အမှောင်ပုံစံ) — Admin ရော Website ရော ချက်ချင်း သက်ရောက်သည်
+  dark_mode: '1',  // Dark Mode (အမှောင်ပုံစံ) — Admin ရော Website ရော ချက်ချင်း သက်ရောက်သည်
   // 💳 Portal Plan / Monetization — စနစ်အဆင့် ငွေကောက်ခံမှုပုံစံ (lib/monetization.js နှင့် တူညီ)
   monetization_mode: 'free',  // free | trial | paid
   monetization_free_until: '',  // trial ကာလ ဆုံးမည့်ရက် (YYYY-MM-DD)
@@ -192,7 +194,7 @@ router.get('/', optionalAuth, shortCache(30 * 1000, 'settings'), async (req, res
   // (smtp_pass / mail_api_key များကို SMTP_PRIVATE_KEYS တွင် ပြီးသား — ဤဟာများမှာ
   //  Telegram bot token · MEGA password · Gemini API key · Google Maps key)
   const CREDENTIAL_KEYS = ['tg_token', 'mega_password', 'gemini_api_key', 'google_maps_api_key', 'groq_api_key', 'openrouter_api_key'];
-  const isAdmin = req.user?.role === 'admin';
+  const isAdmin = isAdminRole(req.user?.role);
   if (!isAdmin) {
     // C-1 fix — non-admin (anonymous + ဝင်ထားသော staff/agent/customer) အတွက်
     // လျှို့ဝှက်ချက်အားလုံး ဖျောက်သည် (SMTP/cloud/AI credentials မပေါက်ကြားစေရန်)
@@ -204,6 +206,11 @@ router.get('/', optionalAuth, shortCache(30 * 1000, 'settings'), async (req, res
       }
     }
   }
+  // 🔐 Security alert ဆက်တင်များ (Super Admin → Security) — သာမန် admin/အခြားသူများသို့ မ​ပြ
+  // (သာမန် admin က Settings form ဖြင့် မပြင်နိုင်ရန် — GET တွင်ပါ မပြထားခြင်းက ပိုလုံခြုံ)
+  if (!isSuperAdminRole(req.user?.role)) {
+    for (const k of SECURITY_SETTING_KEYS) delete s[k];
+  }
   // Secrets ပါသော full payload ကို admin မှသာ ရသည် — browser cache (heuristic caching
   // အပါအဝင်) တွင် မသိမ်းစေရန် no-store။ (non-admin response သည် shortCache မှ
   // Vary: Cookie + public, max-age=30 ရပြီးသား — secrets မပါသောကြောင့် ဘေးကင်း)
@@ -214,6 +221,11 @@ router.get('/', optionalAuth, shortCache(30 * 1000, 'settings'), async (req, res
 // Save settings (admin) — requireAuth ဦးစွာ (req.user မရှိလျှင် requirePerm က 401 ပြန်သည်)
 router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) => {
   const body = req.body || {};
+  // 🔐 Security alert ဆက်တင်များကို ဆူပါ အက်ဒမင် သာ ပြင်နိုင်သည် — သာမန် admin ပို့မိလျှင်
+  // တိတ်ဆိတ်စွာ ဖယ်သည် (အခြား settings သိမ်းမှု မပျက်စေရ · တန်ဖိုးလည်း မ​ပြောင်း)
+  if (!isSuperAdminRole(req.user.role)) {
+    for (const k of SECURITY_SETTING_KEYS) delete body[k];
+  }
   // 🔐 zip_password (admin စကားဝှက်) ကို ဤ endpoint မှ မသိမ်းနိုင် —
   // backup/zip-password (admin စကားဝှက် မှန်ကြောင်း စစ်ပြီးမှသာ) / password ပြောင်းသည့် routes များမှသာ သိမ်းသည်
   delete body.zip_password;

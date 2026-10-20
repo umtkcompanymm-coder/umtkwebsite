@@ -115,11 +115,22 @@ export async function filesFromDirectoryHandle(handle) {
  * @returns {Array<[string, File, string]>} စစ်ထုတ်ပြီး parts (ဗလာလည်း ဖြစ်နိုင်)
  */
 export function filterParts(parts) {
-  const want = parts.filter((p) => /(^|\/)(layers|data|styles)\/[^/]+\.(js|json|geojson)$/i.test(p[2])
-    || /(^|\/)index\.html$/i.test(p[2])
-    || /(^|\/)qgis2web\.css$/i.test(p[2]));
+  // ပိုပြီး ပေါ့ပါးအောင် — မလိုအပ်သော ဖိုင်များကို ဖယ်ရှား
+  const skipExt = /\.(png|jpg|jpeg|gif|svg|webp|bmp|ico|woff|woff2|ttf|otf|eot|mp4|webm|avi|pdf|doc|docx|txt|md|map)$/i;
+  const skipDir = /(^|\/)(images?|img|icons?|assets|fonts?|webfonts|markers?|legend|plugins?|css|js\/libs?|vendor|node_modules|__pycache__)/i;
+  let filtered = parts.filter((p) => {
+    const rel = p[2] || p[1]?.name || '';
+    if (skipExt.test(rel)) return false;
+    if (skipDir.test(rel)) return false;
+    return true;
+  });
+  // ⚠️ `filtered` မှ မယူရ — skipDir တွင် `css` ပါသဖြင့် qgis2web.css သည် အရင် ဖယ်ခံရပြီးသား
+  // ဖြစ်သည်။ ထို css ကို မြေပုံ style အတွက် လိုအပ်သဖြင့် **မူလ parts** ထဲမှ တိုက်ရိုက် ရွေးသည်
+  const want = parts.filter((p) => /(^|\/)(layers|data|styles)\/[^/]+\.(js|json|geojson)$/i.test(p[2] || p[1]?.name || '')
+    || /(^|\/)index\.html$/i.test(p[2] || p[1]?.name || '')
+    || /(^|\/)qgis2web\.css$/i.test(p[2] || p[1]?.name || ''));
   if (want.length) return want;
-  return parts.filter((p) => /\.(js|geojson|json)$/i.test(p[1].name)
+  return filtered.filter((p) => /\.(js|geojson|json|css|html)$/i.test(p[1].name)
     && !/(^|\/)(js|css|images|legend|markers|webfonts|plugins|fonts)\//i.test(p[2]));
 }
 
@@ -1035,7 +1046,7 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
       <div className="card card-pad">
         <div className="card-title">{t('QGIS မြေပုံ တင်သွင်းရန်')}</div>
         <p className="text-sm muted" style={{ marginTop: 4 }}>
-          {t('QGIS တွင် Export → Export to web map (qgis2web) ဖြင့် ထုတ်ပြီး၊ zip ဖိုင် (သို့) export ဖိုဒါကို အောက်က နေရာထဲ ဆွဲထည့်ပါ — zip ဖိုင်ဖြင့် ဆွဲထည့်ခြင်းက အတိုဆုံး လမ်း ဖြစ်သည်')}
+          {t('QGIS တွင် Export → Export to web map (qgis2web) ဖြင့် ထုတ်ပြီး၊ zip ဖိုင် (သို့) export ဖိုဒါကို အောက်က နေရာထဲ ဆွဲထည့်ပါ — zip ဖိုင်ဖြင့် ဆွဲထည့်ခြင်းက အတိုဆုံး လမ်း ဖြစ်သည်။ ဖိုင် ပေါ့ပါးစေရန် qgis2web တွင် images/fonts မထည့်ဘဲ export လုပ်ပါ။')}
         </p>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
           <input ref={zipRef} type="file" accept=".zip" style={{ display: 'none' }} onChange={pickZip} />
@@ -1056,7 +1067,7 @@ ${t('⚠️ snapshot သည် တစ်ခါသုံးသာ — ပြန�
           >
             <span className="qgis-dropzone-icon" aria-hidden="true">📦</span>
             <span className="qgis-dropzone-main">{t('zip ဖိုင် (သို့) QGIS export ဖိုဒါကို ဒီမှာ ဆွဲထည့်ပါ')}</span>
-            <span className="qgis-dropzone-sub">{t('ဆွဲထည့်လျှင် ခွင့်ပြုချက် မေးမည် မဟုတ်ပါ · zip ဖိုင် ဖြစ်လျှင် အမြန်ဆုံး')}</span>
+            <span className="qgis-dropzone-sub">{t('ဆွဲထည့်လျှင် ခွင့်ပြုချက် မေးမည် မဟုတ်ပါ · zip ဖိုင်ဖြင့် အမြန်ဆုံး · လိုအပ်သော ဖိုင်များသာ တင်သွင်းမည်')}</span>
             <button
               type="button"
               className="btn btn-primary btn-lg qgis-dropzone-pick"

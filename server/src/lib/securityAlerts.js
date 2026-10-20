@@ -5,6 +5,7 @@
 import { query, q1 } from '../db.js';
 import { getSmtpConfig, sendMail, escapeHtml } from './mail.js';
 import { isTelegramEnabled, sendMessage } from './telegram.js';
+import { parseEmailList } from '../../../shared/security-settings.js';
 
 const SITE_URL = () => (process.env.SITE_URL || 'http://localhost:3001').replace(/\/$/, '');
 
@@ -16,7 +17,7 @@ async function findAdmins() {
   const rows = await query(`
     SELECT id, full_name, username, email, telegram_chat_id
     FROM users
-    WHERE role = 'admin' AND active = true
+    WHERE role IN ('admin','superadmin') AND active = true
     ORDER BY id ASC
   `);
   return rows.rows;
@@ -89,9 +90,14 @@ async function isTrustedIp(ip) {
   }
 }
 
-async function notifyAdmins({ ip, action, count, windowMinutes }) {
+async function notifyAdmins({ ip, action, count, windowMinutes, extraEmails = [] }) {
   const admins = await findAdmins();
-  if (!admins.length) return false;
+  // ဆူပါ အက်ဒမင် သတ်မှတ်ထားသော အပို လိပ်စာများ (admin email များအပြင်)
+  const emails = new Set([
+    ...admins.map((a) => String(a.email || '').trim()).filter(Boolean),
+    ...extraEmails,
+  ]);
+  if (!admins.length && !emails.size) return false;
 
   const actionLabel = {
     login_fail: 'Login မအောင်မြင်မှု (Failed logins)',
@@ -143,18 +149,16 @@ async function notifyAdmins({ ip, action, count, windowMinutes }) {
             </div>
           </div>
         `;
-        for (const ad of admins) {
-          if (ad.email) {
-            try {
-              await sendMail(cfg, {
-                to: ad.email,
-                subject: `🚨 Security Alert — ${actionLabel}`,
-                html,
-              });
-              sentAny = true;
-            } catch (e) {
-              console.error('[securityAlerts] email send failed:', e.message);
-            }
+        for (const addr of emails) {
+          try {
+            await sendMail(cfg, {
+              to: addr,
+              subject: `🚨 Security Alert — ${actionLabel}`,
+              html,
+            });
+            sentAny = true;
+          } catch (e) {
+            console.error('[securityAlerts] email send failed:', e.message);
           }
         }
       }
@@ -169,6 +173,10 @@ async function notifyAdmins({ ip, action, count, windowMinutes }) {
 export async function runSecurityAlerts() {
   try {
     await ensureTable();
+
+    // 🔕 ဆက်တင် ပိတ်ထားလျှင် လုံးဝ မ​ပို့ (Super Admin → Security)
+    if ((await getSetting('security_alert_enabled', '1')) === '0') return { ok: true, skipped: 'disabled' };
+    const extraEmails = parseEmailList(await getSetting('security_alert_emails', ''));
 
     const windowMin = parseInt(await getSetting('security_alert_window_minutes', '10'), 10) || 10;
     const cooldownMin = parseInt(await getSetting('security_alert_cooldown_minutes', '60'), 10) || 60;
@@ -225,7 +233,7 @@ export async function runSecurityAlerts() {
         }
 
         // Send alert
-        const sent = await notifyAdmins({ ip: nip, action: a.action, count: cnt, windowMinutes: windowMin });
+        const sent = await notifyAdmins({ ip: nip, action: a.action, count: cnt, windowMinutes: windowMin, extraEmails });
         if (sent) {
           await query(
             `

@@ -674,10 +674,17 @@ export async function applyPdfWatermark(filePath, logoBuf, companyName = '', opt
 
     // Write watermarked PDF back to disk
     const watermarkedBytes = await pdfDoc.save();
+    // ⚠️ temp သည် မူရင်းဖိုင်၏ ဘေးတွင်သာ ရှိရသည် — တူညီသော filesystem ဖြစ်မှ rename က atomic ဖြစ်သည်။
+    // finally ဖြင့် အောင်သည်/ကျသည်ပါစေ temp မကျန်စေရ (ယခင် — rename မတိုင်မီ error ဖြစ်လျှင်
+    // `.wm` ဖိုင် uploads/ ထဲ ကျန်ခဲ့ပြီး DB မှ မကိုးကားသဖြင့် ဘယ်သူမှ မရှင်းတော့ပါ)
     const tmp = filePath + '.wm';
-    fs.writeFileSync(tmp, watermarkedBytes);
-    fs.renameSync(tmp, filePath);
-    return true;
+    try {
+      fs.writeFileSync(tmp, watermarkedBytes);
+      fs.renameSync(tmp, filePath);
+      return true;
+    } finally {
+      if (fs.existsSync(tmp)) { try { fs.unlinkSync(tmp); } catch { /* best-effort */ } }
+    }
   } catch (e) {
     console.error('[pdf-watermark] failed:', filePath, e.message);
     return false;

@@ -172,10 +172,12 @@ jobs:
         run: npm run test:guards
 
   # Server full test suite — `npm test` (api.test.js အပါအဝင် ၁၁ ဖိုင်လုံး)။
-  # api.test.js သည် dedicated `realestate_test` DB ကို ကိုယ်တိုင် ဖန်တီး/ဖျက်သည် (production data မထိ) —
-  # ထိုအတွက် CREATE DATABASE ခွင့်ရှိသော local PostgreSQL လိုသဖြင့် postgres:16 service container
-  # တန်းဆက်ထားသည် (lighthouse.yml နှင့် တူညီသော pattern)။ test/helpers.js က DATABASE_URL ၏
-  # /postgres maintenance DB မှ ဖန်တီးသဖြင့် base URL ကို ညွှန်းရုံသာ ဖြစ်သည်။
+  # test ဖိုင် တစ်ဖိုင်လျှင် **ကိုယ်ပိုင်** `realestate_test_<pid>` DB ကို ကိုယ်တိုင် ဖန်တီး/ဖျက်သည်
+  # (production data မထိ) — ထို့ကြောင့် worker ၃ ခု တစ်ပြိုင်နက် run နိုင်သည် (npm test =
+  # --test-concurrency=3 · ~၅ မိနစ်)။ CREATE DATABASE ခွင့်ရှိသော local PostgreSQL လိုသဖြင့်
+  # postgres:16 service container တန်းဆက်ထားသည် (lighthouse.yml နှင့် တူညီသော pattern)။
+  # test/helpers.js က DATABASE_URL ၏ /postgres maintenance DB မှ ဖန်တီးသဖြင့် base URL ကို
+  # ညွှန်းရုံသာ ဖြစ်သည်။
   # ⚠️ CI-only credentials — throwaway service DB အတွက်သာ (JWT_SECRET က random CI value ≥32 chars)။
   server-tests:
     if: github.event_name != 'schedule'

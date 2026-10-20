@@ -412,4 +412,138 @@ describe('🧯 .bat — ပြင်ပ command များကို မ ခေ
       );
     }
   });
+
+  it('provision-zcom.bat — driver ဖိုင် ရှိမရှိ စစ်ပြီး `provision` driver ကို ခေါ်သည် (အသစ်)', () => {
+    const src = read('provision-zcom.bat');
+    assert.ok(
+      src.indexOf('if not exist "deploy\\provision-zcom.py"') >= 0,
+      'provision-zcom.bat — driver ဖိုင် ရှိမရှိ စစ်ခြင်း မ ရှိပါ'
+    );
+    assert.ok(
+      src.indexOf('python deploy\\provision-zcom.py') >= 0,
+      'provision-zcom.bat — provision-zcom.py ကို မ ခေါ်ပါ'
+    );
+    // `--force` / `--domain` ကဲ့သို့ flag များကို လက်ခံနိုင်ရ (re-run / repair)
+    assert.match(src, /%\*/, 'provision-zcom.bat — %* (ဖြည့်စွက် flag) ကို မ လွှဲပါ — repair run မ ရနိုင်');
+  });
+});
+
+// ============================================================
+//  🍃 ဗလာ server provision + 🔁 update တိုင်း restart (2026-10-20)
+// ------------------------------------------------------------
+//  ဖြစ်ခဲ့သည် — server အသစ် (app လုံးဝ မရှိ) တွင် deploy-zcom.bat က server ၏ git history
+//  ကို လိုသဖြင့် မ ရခဲ့။ ပြီးတော့ update.sh က `pm2 restart` ကို မျက်ကန်းခေါ်သဖြင့်
+//  process မရှိချိန် / restart ကျချိန်တွင် `set -e` က deploy တစ်ခုလုံးကို abort လုပ်ပြီး
+//  site က ဟောင်းကုဒ်ဖြင့် ကျန်ခဲ့သည် (အသုံးပြုသူက "update မဖြစ်" ဟု ခံစားရသည်)။
+//  ဒီ guard က ထို အခြေအနေ ၂ မျိုး ပြန် မဖြစ်စေရန် စစ်သည်။
+// ============================================================
+describe('🍃 provision-zcom.py — ဗလာ server ကို password တစ်ခုတည်းဖြင့် တင်နိုင်ရမည်', () => {
+  const src = fs.readFileSync(path.join(DEPLOY_DIR, 'provision-zcom.py'), 'utf8');
+
+  it('setup.sh + install-chrome-deps.sh ကို server သို့ တင်ရမည်', () => {
+    const m = /SERVER_SCRIPTS\s*=\s*\(([^)]*)\)/.exec(src);
+    assert.ok(m, 'provision-zcom.py တွင် SERVER_SCRIPTS tuple မ တွေ့ပါ');
+    const listed = m[1].split(',').map((s) => s.trim().replace(/["']/g, '')).filter(Boolean);
+    for (const name of ['setup.sh', 'install-chrome-deps.sh']) {
+      assert.ok(
+        listed.includes(name),
+        `provision-zcom.py ၏ SERVER_SCRIPTS တွင် ${name} မ ပါပါ — setup.sh ကို run လို့ မ ရနိုင်`
+      );
+    }
+  });
+
+  it('local folder မှ full bundle ဆောက်ပြီး --bundle ဖြင့် setup.sh ကို ခေါ်ရမည်', () => {
+    assert.ok(funcBody(src, 'build_full_bundle'), 'build_full_bundle() မ တွေ့ပါ — local history မရှိလျှင် bundle မ ဆောက်နိုင်');
+    const body = funcBody(src, 'build_full_bundle');
+    assert.match(body, /bundle", "create"|\["bundle", "create"/, 'build_full_bundle() က git bundle create မ ခေါ်ပါ');
+    assert.match(src, /--bundle \{?REMOTE_BUNDLE\}?|--bundle \$?\{?REMOTE_BUNDLE/, 'setup.sh ကို --bundle ဖြင့် မ ခေါ်ပါ — server က GitHub မှ ဆွဲရန် ကြိုးစားမည်');
+  });
+
+  it('ရှိပြီးသား DATABASE_URL ရှိလျှင် password အသစ် မ ဖန်တီးရ', () => {
+    assert.ok(funcBody(src, 'make_password'), 'make_password() (random DB password) မ တွေ့ပါ');
+    assert.match(
+      src,
+      /if existing_url:[\s\S]{0,200}db_pass = ""/,
+      'provision-zcom.py — .env ရှိပြီးသားဖြစ်လျှင်လည်း password အသစ် ဖန်တီးနေသည် → DB ချိတ်မ ရတော့ပါ'
+    );
+  });
+
+  it('shell script များကို LF ဖြင့် တင်ရမည် (CRLF → bash ကျ)', () => {
+    const body = funcBody(src, 'sftp_put_text');
+    assert.ok(body, 'provision-zcom.py တွင် sftp_put_text() မ တွေ့ပါ');
+    assert.match(body, /replace\(\s*b?["']\\r\\n["']/, 'sftp_put_text() က CRLF → LF normalize မ လုပ်ပါ');
+  });
+
+  it('app ရှိပြီး အတက်နေလျှင် ဘာမှ မ လုပ်ဘဲ update/rollback လမ်း ပြရမည်', () => {
+    assert.match(src, /already and app_up/, 'app ရှိပြီးသား စစ်ချက် မ ရှိပါ — ရှိပြီးသား server ကို ထပ် install လုပ်နိုင်သည်');
+    assert.match(src, /update-zcom\.bat/, 'app ရှိပြီးသားဖြစ်လျှင် update-zcom.bat ကို မ ညွှန်ပါ');
+  });
+});
+
+describe('🍃 setup.sh — လက်ဖြင့် ရိုက်ထည့်ရသည့် အရာ လုံးဝ မ ကျန်ရ', () => {
+  const read = (f) => fs.readFileSync(path.join(DEPLOY_DIR, f), 'utf8');
+  const setup = read('setup.sh');
+
+  it('DB password ကို hard-code မ ထားရ (random ဖန်တီးရမည်)', () => {
+    assert.equal(
+      /DB_PASS="UMTK@/.test(setup),
+      false,
+      'setup.sh တွင် DB password hard-code ကျန်နေသည် — repo ဖတ်နိုင်သူ တိုင်း DB ဝင်နိုင်မည်'
+    );
+    assert.match(setup, /DB_PASS_GENERATED=0[\s\S]{0,400}\/dev\/urandom/, 'setup.sh — random DB password ဖန်တီးခြင်း မ ရှိပါ');
+    // `tr | head -c` သည် pipefail အောက်တွင် SIGPIPE (141) ဖြင့် သေပြီး install ကို ရပ်စေသည်
+    assert.equal(
+      /tr -dc[\s\S]{0,60}\|\s*head -c/.test(setup),
+      false,
+      'setup.sh — `tr | head -c` သည် pipefail (set -o pipefail) အောက်တွင် 141 ဖြင့် ကျသည် — install ရပ်မည်'
+    );
+  });
+
+  it('JWT_SECRET ကို မရှိ/အားနည်းလျှင် အလိုအလျောက် ဖန်တီးရမည်', () => {
+    assert.match(setup, /upsert_env JWT_SECRET/, 'setup.sh — JWT_SECRET ကို မ ဖန်တီးပါ → fresh install တွင် server မ တက် (requireStrongSecret)');
+    assert.match(setup, /_jwt_secret/, 'setup.sh — ရှိပြီးသား JWT_SECRET ကို စစ်ခြင်း မ ရှိပါ (rotate လိုက်လျှင် session အားလုံး ပျက်မည်)');
+  });
+
+  it('repo-root npm install ပါရမည် (shared/ zod)', () => {
+    assert.match(
+      setup,
+      /cd "\$APP_DIR"\nnpm install[\s\S]{0,200}cd "\$APP_DIR\/server"/,
+      'setup.sh — repo-root npm install မ ရှိပါ → shared/schemas.js ၏ zod မ တွေ့ဘဲ client build ကျမည်'
+    );
+  });
+
+  it('pm2 ကို idempotent ဖြင့် ခေါ်ပြီး health စစ်ရမည်', () => {
+    assert.match(setup, /pm2 describe re-app/, 'setup.sh — pm2 process ရှိ/မရှိ စစ်ခြင်း မ ရှိပါ (ပြန် run လျှင် "already launched" ဖြင့် ကျမည်)');
+    assert.match(setup, /\/api\/health/, 'setup.sh — app health check မ ရှိပါ (app မ တက်လျှင် အောင်မြင်သည်ဟု ထင်ရမည်)');
+    assert.match(setup, /APP_HEALTHY/, 'setup.sh — health မရလျှင် exit 1 ပြုလုပ်သည့် လမ်း မ ရှိပါ');
+  });
+
+  it('git ကို system package ထဲ ထည့်ရမည် (bundle မှ clone ရန်)', () => {
+    assert.match(setup, /apt-get install -y --no-install-recommends[^\n]*\bgit\b/, 'setup.sh — git မ ပါပါ → fresh Ubuntu တွင် clone/bundle ကျမည်');
+  });
+
+  it('setup.sh ကို upload မလိုဘဲ --bundle ဖြင့် clone နိုင်ရမည်', () => {
+    assert.match(setup, /--bundle\)/, 'setup.sh — --bundle option မ ရှိပါ (provision က GitHub မလိုဘဲ တင်ရန် လိုသည်)');
+    assert.match(setup, /git clone "\$BUNDLE_FILE"/, 'setup.sh — bundle မှ clone ခြင်း မ ရှိပါ');
+  });
+});
+
+describe('🔁 update.sh — restart ကို အာမခံပြီး health မရလျှင် ကျရမည်', () => {
+  const src = fs.readFileSync(path.join(DEPLOY_DIR, 'update.sh'), 'utf8');
+
+  it('မျက်ကန်း `pm2 restart re-app` မ ခေါ်ရ — ရှိ/မရှိ ခွဲ၍ start/restart လုပ်ရမည်', () => {
+    assert.equal(
+      /^pm2 restart re-app$/m.test(src),
+      false,
+      'update.sh — `pm2 restart re-app` ကို တိုက်ရိုက် ခေါ်နေသည် — process မရှိလျှင် set -e ကြောင့် deploy တစ်ခုလုံး ရပ်မည်'
+    );
+    assert.match(src, /pm2 describe re-app/, 'update.sh — pm2 process ရှိ/မရှိ စစ်ခြင်း မ ရှိပါ');
+    assert.match(src, /pm2 start src\/index\.js --name re-app/, 'update.sh — app မ ရှိလျှင် ပြန်တင်သည့် (pm2 start) လမ်း မ ရှိပါ');
+  });
+
+  it('/api/health ကို စောင့်စစ်ပြီး မရလျှင် exit 1 ဖြစ်ရမည်', () => {
+    assert.match(src, /\/api\/health/, 'update.sh — restart ပြီးနောက် health check မ ရှိပါ (process က ချက်ချင်း သေနိုင်သည်)');
+    assert.match(src, /HEALTH_OK/, 'update.sh — health မရလျှင် ကျမှန်း ပြသည့် လမ်း မ ရှိပါ');
+    assert.match(src, /pm2 logs re-app --lines/, 'update.sh — ကျလျှင် pm2 log ကို မ ပြပါ (အကြောင်းရင်း မ သိနိုင်)');
+  });
 });

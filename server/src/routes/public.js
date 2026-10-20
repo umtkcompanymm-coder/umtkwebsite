@@ -12,7 +12,7 @@ import { parseAiQuery, bestNameMatch } from '../lib/aiParse.js';
 import { askBot } from '../lib/chatRag.js';
 // 🏷 “Tags ဆိုတာဘာလဲ” အဖြေ — tag ဥပမာများကို ကုဒ်ထဲ မရေးဘဲ **DB ထဲ တကယ်ရှိသော tag** မှ ဆွဲရန်
 import { tagsAnswerText } from '../lib/tagsAnswer.js';
-import { shortCache } from '../lib/publicCache.js';
+import { shortCache, memoQuery } from '../lib/publicCache.js';
 import { countPropertyView, countKnowledgeView } from '../lib/views.js';
 import { getContactInfo, buildPhotoDownloadComposites } from '../lib/images.js';
 import { sendServerError } from '../lib/httpError.js';
@@ -152,7 +152,34 @@ router.post('/knowledge/:id/view', async (req, res) => {
 });
 
 // ---------------- PUBLIC PROPERTIES LIST ----------------
-router.get('/properties', async (req, res) => {
+
+// 📊 Listing facets — `SELECT DISTINCT township/region/ward/region×township` ၄ ခုသည်
+// **request ၏ filter များနှင့် မသက်ဆိုင်ဘဲ** (`is_active=true AND status='available'` သာ)၊
+// ပြောင်းလဲမှုလည်း ရှားသည် — သို့သော် ယခင် code က ခေါ်တိုင်း ပြန်တွက်ခဲ့သည်
+// (မြေပုံအတွက် `limit=500` ခေါ်ချက်တွင်ပါ အသုံးမပြုဘဲ)။ → 60s TTL memo ဖြင့်
+// process တစ်ခုလျှင် ၆၀ စက္ကန့်တစ်ကြိမ်သာ တွက်သည် (listing တစ်ခုလျှင် query ၁၂ ခု → ၄ ခု)။
+const FACET_TTL_MS = 60 * 1000;
+
+// 🗺 မြေပုံ view (`view=map`) — SiteMap ၏ marker/popup အတွက် **လိုသော ကော်လံများသာ**
+// ယခင် — မြေပုံသည် စာရင်း query ကိုပင် `limit=500` ဖြင့် ခေါ်ခဲ့သဖြင့် မြေပုံ ကြည့်သူတိုင်း
+//   (၁) description · polygon · tags · address · area_* · payment_plan … အပါ ကော်လံ ၄၁ ခု × ၅၀၀ တန်း
+//   (၂) တန်းတိုင်း correlated subquery ၃ ခု (photos · cover_pos · cover_zoom)
+//   (၃) COUNT + facet ၄ ခု
+// ကို တစ်ခါတည်း ပေးခဲ့ရသည် — SiteMap က title · ဈေး · နေရာ · ဓာတ်ပုံ · ကိုဩဒိနိတ်သာ သုံးသည်။
+// ယခု — marker အတွက် လိုသည့် ကော်လံများသာ (ဘာသာပြန်ရန် i18n ပါ) · COUNT/facet မလုပ် ·
+// ၃၀ စက္ကန့် cache (anonymous သာ · URL key → filter တူသူများ query မထပ်)။
+const MAP_VIEW_TTL_MS = 30 * 1000;
+const mapViewCache = shortCache(MAP_VIEW_TTL_MS, 'properties-map');
+const MAP_COLS = `p.id, p.code, p.title, p.purpose, p.type, p.price, p.rent_price, p.currency,
+       p.latitude, p.longitude, p.township, p.region, p.ward_village, p.i18n,
+       (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
+       ${COVER_POS_COL()} AS cover_pos, ${COVER_ZOOM_COL()} AS cover_zoom`;
+
+// cache ကို မြေပုံ view တွင်သာ ခံသည် — စာရင်း view ၏ freshness ကို မထိ
+// (admin က အိမ်ခြံမြေ အသစ်ထည့်လျှင် စာရင်းတွင် ချက်ချင်း ပေါ်ရမည် · မြေပုံက marker အကူသာ)
+const cacheMapViewOnly = (req, res, next) => (req.query.view === 'map' ? mapViewCache(req, res, next) : next());
+
+router.get('/properties', cacheMapViewOnly, async (req, res) => {
   const { q, type, purpose, township, region, ward, land_type, doc_type, min_price, max_price, featured, exclude_featured, ids, project_status, sort = 'created_at', dir = 'desc', limit = 12, page = 1 } = req.query;
   const where = ["p.is_active = true", "p.status = 'available'"];
   const params = [];
@@ -189,6 +216,21 @@ router.get('/properties', async (req, res) => {
   const off = (Math.max(parseInt(page, 10) || 1, 1) - 1) * lim;
   // ids ဖြင့် ရှာလျှင် count/township/region ဆိုင်ရာ facets မလို — မြင်သာစေရန် flag သာ
   if (ids) { params.limitHint = lim; }
+
+  // 🗺 `view=map` — marker ဆွဲရန် လိုသော ကော်လံများသာ · **query တစ်ခုတည်း**
+  // (COUNT နှင့် facet ၄ ခု မလုပ် — SiteMap သည် `items` ကိုသာ သုံးသည်)
+  if (req.query.view === 'map') {
+    const mapRows = await query(
+      `SELECT ${MAP_COLS} FROM properties p WHERE ${where.join(' AND ')}
+       ORDER BY (p.featured_until IS NOT NULL AND p.featured_until > now()) DESC,
+                p.${sort === 'price' ? 'price' : 'created_at'} ${dir === 'asc' ? 'ASC' : 'DESC'},
+                p.id DESC
+       LIMIT $${params.length+1} OFFSET $${params.length+2}`,
+      [...params, lim, off]
+    );
+    return res.json({ total: mapRows.rows.length, items: localizeRows(mapRows.rows, langOf(req), 'properties') });
+  }
+
   // round-trip နှေးခြင်းကို လျှော့ရန် — query ၅ ခုလုံး parallel (Promise.all) ပြေးသည်
   // (အရင်က count → rows → townships → regions → wardRows ဆင့်ပြေးလို့ listing တစ်ခုတည်းက 5× ကြာခဲ့သည်)
   const [count, rows, townships, regions, wardRows, regionTownshipRows] = await Promise.all([
@@ -210,33 +252,33 @@ router.get('/properties', async (req, res) => {
       [...params, lim, off]
     ),
     // ရှိပြီးသား အိမ်ခြံမြေဒေတာ + Administration မှ စီမံထားသော စာရင်း နှစ်မျိုးလုံး (ကြိုထည့်ထားသော မြို့နယ်များ မပေါ်ဘဲ မနေစေရန်)
-    query(
+    memoQuery('facets:townships', FACET_TTL_MS, () => query(
       `SELECT DISTINCT township FROM (
          SELECT township FROM properties WHERE is_active=true AND township <> '' AND status='available'
          UNION
          SELECT township FROM locations WHERE township <> ''
-       ) t ORDER BY township`),
-    query(
+       ) t ORDER BY township`)),
+    memoQuery('facets:regions', FACET_TTL_MS, () => query(
       `SELECT DISTINCT region FROM (
          SELECT region FROM properties WHERE is_active=true AND region IS NOT NULL AND region <> '' AND status='available'
          UNION
          SELECT region FROM locations WHERE region <> ''
-       ) t ORDER BY region`),
+       ) t ORDER BY region`)),
     // ရပ်ကွက်/ကျေးရွာ — flat list + မြို့နယ် → ရပ်ကွက်စာရင်း (မြို့နယ်ရွေးထားလျှင် သက်ဆိုင်ရာ ရပ်ကွက်များသာ ပြရန်)
-    query(
+    memoQuery('facets:wards', FACET_TTL_MS, () => query(
       `SELECT township, ward_village FROM (
          SELECT township, ward_village FROM properties WHERE is_active=true AND status='available' AND ward_village IS NOT NULL AND ward_village <> ''
          UNION
          SELECT township, ward FROM locations WHERE ward IS NOT NULL AND ward <> ''
-       ) t ORDER BY township, ward_village`),
+       ) t ORDER BY township, ward_village`)),
     // ဒေသ → မြို့နယ်စာရင်း (Website မှာ တိုင်းရွေးရင် သက်ဆိုင်ရာ မြို့နယ်များသာ ပြရန် — cascade filter)
-    query(
+    memoQuery('facets:region-township', FACET_TTL_MS, () => query(
       `SELECT region, township FROM (
          SELECT region, township FROM properties WHERE is_active=true AND status='available'
            AND region IS NOT NULL AND region <> '' AND township IS NOT NULL AND township <> ''
          UNION
          SELECT region, township FROM locations WHERE region IS NOT NULL AND region <> '' AND township IS NOT NULL AND township <> ''
-       ) t ORDER BY region, township`),
+       ) t ORDER BY region, township`)),
   ]);
   const allWards = [];
   const wardByTownship = {};

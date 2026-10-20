@@ -35,7 +35,8 @@ export const MAX_PARTS = 3000;
 /** အပိုင်း တစ်ခုတွင် ပါနိုင်သည့် ဖိုင် အရေအတွက် အများဆုံး (folder upload — request အရေအတွက် ချွေတာ) */
 export const MAX_PART_FILES = 150;
 
-const ROOT = path.join(os.tmpdir(), 'umtk-qgis-import');
+export const IMPORT_TMP_ROOT = path.join(os.tmpdir(), 'umtk-qgis-import');
+const ROOT = IMPORT_TMP_ROOT; // အတွင်းပိုင်း အသုံးပြုရန်
 
 /** id → { id, kind, name, hash, parts[], receivedBytes, totalBytes, createdAt, expiresAt, dir, user } */
 const sessions = new Map();
@@ -276,6 +277,36 @@ export function cleanupExpired() {
 /** စမ်းသပ်ရေး/ပုံစံပြအတွက် — လက်ရှိ session အရေအတွက် */
 export function sessionCount() {
   return sessions.size;
+}
+
+/**
+ * Crash/restart ကြောင့် **ကွက်ကျန်ခဲ့သော** session ဖိုဒါများကို ရှင်းသည် (boot ချိန် တစ်ကြိမ်)။
+ * ⚠️ `sessions` Map သည် in-memory ဖြစ်သဖြင့် restart ပြီးနောက် disk ပေါ်ရှိ session ဖိုဒါများကို
+ * မည်သည့် session မှ မကိုးကားတော့ပါ — သို့သော် `cleanupExpired()` က Map ကိုသာ ကြည့်သဖြင့်
+ * ၎င်းတို့ disk ပေါ်တွင် ထာဝရ ကျန်နေမည် (ဖိုင်ကြီးများ · upload အပိုင်းများ)။
+ * ဤ function က **TTL ၏ ၂ ဆ** (၁ နာရီ) ထက် ဟောင်းသော ဖိုဒါများကိုသာ ဖျက်သည် —
+ * အသက်ရှင်နေသော session သည် TTL (၃၀ မိနစ်) အတွင်း အမြဲ ရှိသဖြင့် မထိပါ။
+ * (ဤဖိုဒါသည် client တင်လိုက်သည့် အပိုင်းများ၏ **staging** သာ — ဒေတာ အစစ်သည် DB (`plot_layers`) ထဲ ရောက်သည်။)
+ */
+export async function sweepOrphanedSessions() {
+  const cutoff = Date.now() - SESSION_TTL_MS * 2;
+  let removed = 0;
+  let names = [];
+  try {
+    names = await fs.readdir(ROOT);
+  } catch {
+    return { removed: 0, root: ROOT }; // ဖိုဒါ မရှိသေး — session မဖွင့်ဖူး
+  }
+  for (const name of names) {
+    const p = path.join(ROOT, name);
+    try {
+      const st = await fs.stat(p);
+      if (!st.isDirectory() || st.mtimeMs >= cutoff) continue; // အသက်ရှင်နေဆဲ ဖြစ်နိုင်
+      await fs.rm(p, { recursive: true, force: true });
+      removed++;
+    } catch { /* best-effort — ဖျက်လို့မရလျှင် ကျော် */ }
+  }
+  return { removed, root: ROOT };
 }
 
 // TTL cleanup — ၅ မိနစ်တိုင်း (`unref` ဖြင့် server ပိတ်လျှင် process ကို မချုပ်ထား)

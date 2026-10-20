@@ -618,7 +618,7 @@ describe('QgisImportPanel — 🖱 drop zone UX', () => {
     renderPanel();
     await screen.findByText('Dagon Seikkan Grid 1');
     expect(dropzone()).toBeTruthy();
-    expect(screen.getByText('ဆွဲထည့်လျှင် ခွင့်ပြုချက် မေးမည် မဟုတ်ပါ · zip ဖိုင် ဖြစ်လျှင် အမြန်ဆုံး')).toBeTruthy();
+    expect(screen.getByText('ဆွဲထည့်လျှင် ခွင့်ပြုချက် မေးမည် မဟုတ်ပါ · zip ဖိုင်ဖြင့် အမြန်ဆုံး · လိုအပ်သော ဖိုင်များသာ တင်သွင်းမည်')).toBeTruthy();
   });
 
   it('📦 zip/drag-drop သည် အဓိက — drop zone အတွင်း btn-primary btn-lg ခလုတ် · ဖိုဒါ ခလုတ်က သေးငယ် (2026-10-07)', async () => {

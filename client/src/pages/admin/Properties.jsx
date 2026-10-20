@@ -18,6 +18,7 @@ import ImgFallback from '../../components/ImgFallback.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
 import TableMoreHint from '../../components/TableMoreHint.jsx';
+import PdfPageOptions, { usePdfPrefs, pdfPrefsQuery } from '../../components/PdfPageOptions.jsx';
 // ⚖️ Compare — “ကွက် (slot) ၄ ကွက်” မော်ဒယ် (ဒီဇိုင်း — docs/ADMIN-COMPARE-SWAP-UX.md · လမ်း ခ)
 import { MAX_COMPARE } from '../../lib/compareLimit.js';
 import { addSlot, canCompare, hasSlot, orderSlots, removeSlot, swapSlot } from '../../lib/compareSlots.js';
@@ -558,12 +559,14 @@ export default function Properties() {
   const [showColPicker, setShowColPicker] = useState(false);
   const [pdfCols, setPdfCols] = useState(PDF_DEFAULT_COLS);
   const [pdfBusy, setPdfBusy] = useState(false);
+  // 📄 စာမျက်နှာ အရွယ်အစား/အပြင်အဆင် — ရွေးချယ်မှုကို localStorage တွင် မှတ်သည်
+  const [pdfPage, setPdfPage] = usePdfPrefs();
   const doPdfExport = async () => {
     if (!pdfCols.length) { toast(t('အနည်းဆုံး ကော်လံ ၁ ခု ရွေးပါ'), 'warning'); return; }
     setPdfBusy(true);
     try {
       toast(t('PDF ထုတ်နေသည် — ပထမအကြိမ် တစ်မိနစ်ခန့် ကြာနိုင်သည်…'));
-      const url = exportUrl.replace('/export', '/export/pdf') + '&cols=' + encodeURIComponent(pdfCols.join(','));
+      const url = exportUrl.replace('/export', '/export/pdf') + '&cols=' + encodeURIComponent(pdfCols.join(',')) + '&' + pdfPrefsQuery(pdfPage);
       await downloadWithAuth(url, 'properties.pdf');
       toast(t('PDF ဒေါင်းလုဒ် စတင်ပါပြီ'));
       setShowColPicker(false);
@@ -576,7 +579,7 @@ export default function Properties() {
     if (!emailTo.trim()) { toast(t('Email လိပ်စာ ထည့်ပါ'), 'warning'); return; }
     setSending(true);
     try {
-      const res = await api.post('/api/properties/email', { recipient: emailTo.trim(), cols: pdfCols.join(','), sort, dir, ...withPriceLakh(filters) });
+      const res = await api.post('/api/properties/email', { recipient: emailTo.trim(), cols: pdfCols.join(','), sort, dir, format: pdfPage.format, landscape: pdfPage.landscape ? '1' : '', ...withPriceLakh(filters) });
       toast(res.message || t('Email ပို့ပြီးပါပြီ'));
       setEmailTo('');
       setShowEmail(false);
@@ -780,6 +783,7 @@ export default function Properties() {
       {/* Compare modal */}
       <Modal open={showColPicker} onClose={() => setShowColPicker(false)} title={t('PDF ကော်လံ ရွေးရန်')}>
         <p className="muted text-sm" style={{ marginBottom: 10 }}>{t('PDF ထဲတွင် ပါစေလိုသော ကော်လံများကို ရွေးပါ — ရွေးထားသည့် အစီအစဉ်အတိုင်း PDF ထွက်ပါမည် (Excel မပြောင်းပါ)။')}</p>
+        <PdfPageOptions value={pdfPage} onChange={setPdfPage} />
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 6, maxHeight: 300, overflowY: 'auto', padding: 2 }}>
           {PDF_COLUMNS.map((c) => (
             <label key={c.key} className="row" style={{ gap: 6, fontSize: 13, cursor: 'pointer' }}>

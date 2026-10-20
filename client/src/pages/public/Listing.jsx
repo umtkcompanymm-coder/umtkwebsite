@@ -178,6 +178,22 @@ export default function Listing() {
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [allMap, setAllMap] = useState([]);
+  // 🗺 မြေပုံ data (`limit=500` = server query ၂ ခု) ကို **မြေပုံ viewport နီးမှသာ** ဆွဲသည် —
+  //    စာမျက်နှာ အောက်ဘက်ရှိ မြေပုံကို မ ကြည့်သူ အားလုံး ထို query များ မ ပေးတော့ပါ။
+  //    အချက်ပြ sentinel သည် အမြင့် 0 — layout ကို မထိ (IO rootMargin 600px ဖြင့် ကြိုတင် စသည်)။
+  const mapSentinelRef = useRef(null);
+  const [mapNear, setMapNear] = useState(false);
+  useEffect(() => {
+    if (mapNear || loading) return undefined; // result သည် ရောက်ပြီး layout တည်ငြိမ်မှ စောင့်သည်
+    const el = mapSentinelRef.current;
+    // IO မပါသော browser (crawler/စမ်းသပ်မှု) — ချက်ချင်း စသည် (fallback)
+    if (!el || typeof IntersectionObserver === 'undefined') { setMapNear(true); return undefined; }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { setMapNear(true); io.disconnect(); }
+    }, { rootMargin: '600px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [mapNear, loading]);
   // ⭐ ထိပ်တန်း စာရင်းများ — သီးခြား horizontal-scroll strip (filter နှင့် မသက်ဆိုင် — ထိပ်ဆုံးတွင် အမြဲ)
   const [featured, setFeatured] = useState([]);
 
@@ -253,10 +269,15 @@ export default function Listing() {
   }, [q, type, purpose, land_type, doc_type, project_status, township, region, ward, min_price, max_price, sort]);
 
   // မြေပုံပေါ်တွင် ပြသရန် — နေရာရှိသော အိမ်ခြံမြေအားလုံး (filter များ လိုက်နာ)
+  // ⚡ mapNear ဖြစ်မှသာ ဆွဲသည် — မြေပုံ မမြင်ရသေးလျှင် ဤ query လုံးဝ မခေါ်ပါ
+  //    (filter ပြောင်းတိုင်း မြေပုံ data ပါ ပြန်ဆွဲခြင်း = မလိုအပ်သော server load — ရပ်)
+  // 🗺 `view=map` — server က marker အတွက် လိုသော ကော်လံများသာ ပြန်သည် (description/polygon/facet
+  //    မပါ) + ၃၀ စက္ကန့် cache → မြေပုံ ကြည့်ချက်တိုင်း server ပေါ် အလုပ်အလွန် လျော့
   useEffect(() => {
+    if (!mapNear) return undefined;
     let cancelled = false;
     (async () => {
-      const p = new URLSearchParams({ page: 1, limit: 500 });
+      const p = new URLSearchParams({ page: 1, limit: 500, view: 'map' });
       if (q) p.set('q', q);
       if (type) p.set('type', type);
       if (purpose) p.set('purpose', purpose);
@@ -274,7 +295,7 @@ export default function Listing() {
       } catch { if (!cancelled) setAllMap([]); }
     })();
     return () => { cancelled = true; };
-  }, [q, type, purpose, land_type, doc_type, project_status, township, region, ward, min_price, max_price]);
+  }, [mapNear, q, type, purpose, land_type, doc_type, project_status, township, region, ward, min_price, max_price]);
 
   // filter/search ပြောင်းတိုင်း အပေါ်ဆုံးသို့ — ရလဒ်စာရင်း တိုသွားပါက browser က scroll ကို
   // အောက်ဆုံးသို့ clamp လုပ်တတ်သည် (အောက်ရောက်နေချိန် ရှာလျှင် အောက်ဆုံးကို မြင်နေရသည်)
@@ -386,6 +407,9 @@ export default function Listing() {
         ) : (
           <EmptyState icon="🔍" title={t('အိမ်ခြံမြေ မတွေ့ပါ')} hint={t('စစ်ထုတ်မှုများ ပြောင်းကြည့်ပါ')} />
         )}
+
+        {/* 🗺 မြေပုံ data ဆွဲရန် အချက်ပြ — အမြင့် 0 (မမြင်ရ) */}
+        <div ref={mapSentinelRef} aria-hidden="true" />
 
         {allMap.length > 0 && (
           <div className="mb-4">

@@ -297,7 +297,7 @@ function numberPopupHtml(lot) {
         <input type="text" value="${String(lot || '').replace(/"/g, '&quot;')}"
           style="width:100%; margin-top:2px; padding:4px 6px; border:1px solid #cbd5e1; border-radius:6px" />
       </label>
-      <button type="button" data-ok style="width:100%; padding:4px 0; border:none; border-radius:6px; background:#007a2d; color:#fff; cursor:pointer">OK</button>
+      <button type="button" data-ok style="width:100%; padding:4px 0; border:none; border-radius:6px; background:#107c2a; color:#fff; cursor:pointer">OK</button>
     </div>`;
 }
 

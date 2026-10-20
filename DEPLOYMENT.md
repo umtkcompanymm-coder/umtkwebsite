@@ -81,6 +81,71 @@ SSH မလိုဘဲ pipeline စမ်းရန် (local test mode):
 python deploy/deploy-zcom.py --local-test C:/path/to/fake-server-repo
 ```
 
+### 🍃 Server လုံးဝ မရှိသေးလျှင် — One-Click Provision (`deploy/provision-zcom.bat`)
+
+> **အခြေအနေ** — VPS အသစ် ဝယ်ထားပြီး ဘာမှ မရှိသေးသည် (PostgreSQL · Node · PM2 · nginx အကုန် မရှိ)။
+> ထို အခြေအနေတွင် `deploy-zcom.bat` က အလုပ်မလုပ်ပါ — ၎င်းသည် server ပေါ်ရှိ git history ကို လိုသည်။
+
+1. **`deploy/provision-zcom.bat`** ကို **double-click**
+2. **Server IP** နှင့် **Root password** — နှစ်ခုသာ ရိုက်ရသည် (ကျန် အကုန် အလိုအလျောက်)
+3. ၁၀–၂၅ မိနစ် အတွင်း app တက်၏ · အဆုံးတွင် **PostgreSQL password ကို တစ်ကြိမ်သာ** ပြသည် (မှတ်ထားပါ)
+
+အလိုအလျောက် ဖန်တီး/ပြင်ပေးသည့် အရာများ (လက်ဖြင့် ရိုက်ရန် လုံးဝ မလို):
+
+| အရာ | ဘယ်လို |
+|---|---|
+| ကုဒ် | local folder မှ **full bundle** ဆောက် → SFTP → server ပေါ် `git clone` (GitHub token မလို) |
+| PostgreSQL | role `reapp` + db `realestate_db` + **random password (24 လုံး)** |
+| `JWT_SECRET` | `openssl rand -hex 48` (မရှိလျှင် server မ တက် — `requireStrongSecret`) |
+| `SETTINGS_ENCRYPTION_KEY` | အလိုအလျောက် (settings secrets → AES-256-GCM) |
+| Node · Chromium deps · PM2 · nginx · daily backup cron | `setup.sh` (idempotent) |
+| domain | server ပေါ် `SITE_URL` ရှိလျှင် ပြန်သုံး · မရှိလျှင် `umtkrealestate.com` |
+| SSL | DNS က ထို server IP ကို ညွှန်နေမှသာ certbot ကြိုးစား (best-effort) — မဟုတ်လျှင် ကျော် |
+
+ပြန်ပြန် run လည်း ရသည် (repair) — **`.env` နှင့် ဒေတာကို မဖျက်**။ app ရှိပြီး အတက်နေလျှင် provision က ဘာမှ မလုပ်ဘဲ update/rollback လမ်း ပြသည်
+(အတင်းလုပ်ရန် `deploy/provision-zcom.bat --force` · domain သတ်မှတ်ရန် `--domain yourdomain.com` · SSL မလိုလျှင် `--no-ssl`)။
+
+> ⚠️ `setup.sh` က `server/.env` ရှိပြီးသားဖြစ်လျှင် **`DATABASE_URL` ကို မလွှမ်းမိုး**တော့ပါ — random password အသစ်ဖြင့်
+> အစားထိုးလိုက်လျှင် DB role password နှင့် မကိုက်တော့ဘဲ app မ တက်သည့် bug ကို ပိတ်ထားသည်။
+
+### 🔁 Update တိုင်း restart ဖြစ်ကြောင်း အာမခံချက်
+
+`update.sh` က 6/6 တွင် `pm2 restart` ကို **မျက်ကန်း** မ ခေါ်တော့ပါ:
+
+- pm2 process မရှိတော့လျှင် → `pm2 start` (အသစ် စတင် + `pm2 startup`)
+- `pm2 restart` ကျလျှင် → `pm2 delete` + `pm2 start`
+- restart ပြီးနောက် `http://127.0.0.1:3001/api/health` ကို စက္ကန့် ၆၀ အထိ စောင့်စစ် — မရလျှင် `pm2 logs` ပြပြီး deploy ကို **ကျမှန်း** ပြ (site က ဟောင်းကုဒ်ဖြင့် ဆက်မ လည်ပတ်စေရ)
+
+### 📁 `deploy/` ထဲက ဖိုင် တစ်ခုချင်း — ဘယ်ဟာ တကယ် တင်လဲ
+
+> **အဓိက** — Windows မှ local ကုဒ်ကို server သို့ **တကယ် upload လုပ်သည့် ဖိုင် ၂ ခုသာ** ရှိသည်:
+> `deploy/deploy-zcom.py` နှင့် `deploy/update-zcom.py` (SFTP + SSH)။ ကျန်အားလုံးက server ပေါ်တွင်သာ run
+> သည့် script များ (သို့) အလိုအလျောက် တင်ခံရသည့် ဖိုင်များ ဖြစ်သည်။
+
+| ဖိုင် | ဘယ်မှာ run | တကယ် upload လား | အလုပ်အတိအက် |
+|---|---|---|---|
+| `deploy/deploy-zcom.bat` · `deploy-zcom1.bat` | Windows (double-click) | ✔ (`deploy-zcom.py` ကို ခေါ်) | **အကြံပြုသည့် deploy** — git repo မလိုဘဲ server history ကို ဆွဲ၍ ဤ folder ရဲ့ ဖိုင်များ တင် |
+| `deploy/deploy-zcom.py` | Windows | ✔ **SFTP + SSH** | history bundle → overlay → commit → bundle → upload → `update.sh` → verify |
+| `deploy/update-zcom.bat` · `update-zcom1.bat` | Windows (double-click) | ✔ (`update-zcom.py` ကို ခေါ်) | local git commit မှ bundle ဆောက်ပြီး တင် (client test အောင်‌ရမည်) |
+| `deploy/update-zcom.py` | Windows | ✔ **SFTP + SSH** | `--commit` ဖြင့် local commit → test → bundle → upload → verify + ကျရှုံးလျှင် rollback မေး |
+| `deploy/rollback-zcom.bat` · `rollback-zcom.py` | Windows | ✔ SSH (ကုဒ် တင် မဟုတ်၊ **ပြန်တင်**) | restore point စာရင်း → ရွေး → `rollback.sh` run |
+| `deploy/provision-zcom.bat` · `provision-zcom.py` | Windows (double-click) | ✔ **SFTP + SSH** | **ဗလာ server အတွက်** — full bundle → `setup.sh` → DB/Node/PM2/nginx/SSL · password ကို တစ်ကြိမ်သာ ပြ |
+| `deploy/update.sh` | server (`/root`) | ✘ — bundle လိုအပ် | bundle မှ code merge → deps → schema → client build → **restart + health gate** (မတက်လျှင် ရပ်) |
+| `deploy/rollback.sh` | server (`/root`) | ✘ | restore point သို့ code/DB/uploads ပြန်တင် |
+| `deploy/deploy-snapshot.sh` | server (`/root`) | ✘ (deployer က တင်ပေးသည်) | deploy မတိုင်မီ DB dump + uploads snapshot |
+| `deploy/setup.sh` | server (provision က တင်ပေးသည်) | ✘ — **bundle မှ `git clone`** (GITHUB_TOKEN / prompt လမ်းလည်း ရှိ) | PostgreSQL/Node/Chromium/PM2/nginx + random DB pass + JWT_SECRET စုံ install |
+| `deploy/nginx-realestate.conf` · `install-chrome-deps.sh` | server | ✘ | config / Chrome libs |
+| `app-update.bundle` (root) | — | ✘ | deploy တစ်ခါ run ခဲ့သည့် ကျန်ဖိုင် (gitignored) — ဖျက်နိုင် |
+
+**`...zcom1.bat` ဆိုတာ ဘာလဲ** — `deploy-zcom1.bat` သည် `deploy-zcom.bat` ၏ **မိတ္တူ တိတိကျကျ** (MD5 တူညီ)၊
+`update-zcom1.bat` သည်လည်း `update-zcom.bat` ၏ မိတ္တူ ဖြစ်သည် — ကွာခြားချက် လုံးဝ မရှိပါ။
+မည်သည့် တစ်ခုကို နှိပ်လည်း ရသည်။
+
+**ဘာကြောင့် `update-zcom` က "မတင်" ဖြစ်တတ်သလဲ** — ၎င်းသည် ① local git repo ရှိရမည်
+② uncommitted ရှိလျှင် `--commit` မပါဘဲ ရပ် ③ `client` တွင် `npm test` ကျလျှင် မတင်။
+ထို ၃ ချက်ထဲ တစ်ခုခုတွင် ရပ်လျှင် upload အဆင့်သို့ မ ရောက်ပါ — ထို အခြေအနေများတွင်
+`deploy/deploy-zcom.bat` ကို သုံးပါ (test မ run · git repo မ လို · အမြဲ upload အထိ ရောက်သည်)။
+
 ### 🖥️ Browser-only (CloudPanel + VNC — terminal မသုံးချင်သူ)
 
 1. CloudPanel (https://118.27.151.191:8443) → **File Manager** မှ `app-update.bundle` ကို site folder (ဥပမာ `/home/<site-user>/htdocs/...`) သို့ upload (drag & drop)
@@ -90,18 +155,19 @@ python deploy/deploy-zcom.py --local-test C:/path/to/fake-server-repo
 
 ## 🆕 Initial Deploy (အသစ်တည်ဆောက်လျှင်)
 
-```bash
-# 1) server ပေါ်တွင် repo ကို ရောက်အောင် — bundle နည်း:
-git bundle create full.bundle --all
-scp full.bundle root@118.27.151.191:/root/
-# server:
-git clone /root/full.bundle /opt/realestate
+**အလွယ်ဆုံး — Windows မှ `deploy/provision-zcom.bat` ကို double-click** (IP + root password သာ ရိုက်ရသည် · အထက်က အပိုင်း ကြည့်)။
 
-# 2) setup script (setup.sh က PostgreSQL/Node/Chromium/PM2/nginx/SSL/backup အကုန်လုပ်ပေးသည်):
+လက်ဖြင့် လုပ်လိုလျှင်:
+
+```bash
+# 1) ကုဒ် — bundle နည်း (provision driver က ဤအလုပ်ကို အလိုအလျောက် လုပ်သည်):
+#    server ပေါ်: bash /root/setup.sh --domain umtkrealestate.com --bundle /root/app-full.bundle --with-ssl
+# 2) setup script (PostgreSQL/Node/Chromium/PM2/nginx/SSL/backup အကုန်လုပ်ပေးသည်):
 cd /opt/realestate && bash deploy/setup.sh --domain umtkrealestate.com --with-ssl
 ```
 
-- Default DB: `realestate_db` / user `reapp` / password `UMTK@121317` (setup.sh ထဲ) — `--db-pass` ဖြင့် ပြောင်းနိုင်။
+- DB: `realestate_db` / user `reapp` / **password = random (auto)** — install အဆုံးတွင် တစ်ကြိမ်သာ ပြသည်။ ကိုယ်တိုင် သတ်မှတ်လိုလျှင် `--db-pass`။
+- `JWT_SECRET` ကို setup.sh ကိုယ်တိုင် ဖန်တီးပေးသည် (မရှိလျှင် server က လုံးဝ မ တက်) — `.env.example` ထဲက placeholder ကို ရိုက်ထည့်ရန် မလို။
 - Setup ပြီးရင် admin login: `https://umtkrealestate.com/app` → `admin` / `admin123` → **password ချက်ချင်းပြောင်းပါ**။
 - အပြည့်အစုံ: [`docs/deploy-zcom.md`](docs/deploy-zcom.md) · nginx template: [`deploy/nginx-realestate.conf`](deploy/nginx-realestate.conf)
 

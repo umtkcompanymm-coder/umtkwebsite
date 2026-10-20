@@ -27,30 +27,40 @@ import './styles/site.css';
       } catch { return null; }
     })();
     const b = injected || JSON.parse(localStorage.getItem('re_brand_cache') || 'null');
-    if (b && b.name) {
-      document.title = b.name;
-      const og = document.querySelector('meta[property="og:title"]');
-      if (og) og.setAttribute('content', b.name);
-      const ogSite = document.querySelector('meta[property="og:site_name"]');
-      if (ogSite) ogSite.setAttribute('content', b.name);
-      if (b.tagline) {
-        const d = document.querySelector('meta[name="description"]');
-        if (d) d.setAttribute('content', b.tagline);
-        const od = document.querySelector('meta[property="og:description"]');
-        if (od) od.setAttribute('content', b.tagline);
+    if (b) {
+      if (b.name) {
+        document.title = b.name;
+        const og = document.querySelector('meta[property="og:title"]');
+        if (og) og.setAttribute('content', b.name);
+        const ogSite = document.querySelector('meta[property="og:site_name"]');
+        if (ogSite) ogSite.setAttribute('content', b.name);
+        if (b.tagline) {
+          const d = document.querySelector('meta[name="description"]');
+          if (d) d.setAttribute('content', b.tagline);
+          const od = document.querySelector('meta[property="og:description"]');
+          if (od) od.setAttribute('content', b.tagline);
+        }
+        if (b.theme) {
+          const tc = document.querySelector('meta[name="theme-color"]');
+          if (tc) tc.setAttribute('content', b.theme);
+        }
+        // တင်ထားသော logo — tab icon + social preview (og:image) တွင် ကုမ္ပဏီ logo ပေါ်ရန်
+        if (b.logo) {
+          const abs = b.logo.startsWith('http') ? b.logo : location.origin + b.logo;
+          const fav = document.querySelector('link[rel="icon"]');
+          if (fav) fav.setAttribute('href', abs);
+          const ogImg = document.querySelector('meta[property="og:image"]');
+          if (ogImg) ogImg.setAttribute('content', abs);
+        }
       }
-      if (b.theme) {
-        const tc = document.querySelector('meta[name="theme-color"]');
-        if (tc) tc.setAttribute('content', b.theme);
-      }
-      // တင်ထားသော logo — tab icon + social preview (og:image) တွင် ကုမ္ပဏီ logo ပေါ်ရန်
-      if (b.logo) {
-        const abs = b.logo.startsWith('http') ? b.logo : location.origin + b.logo;
-        const fav = document.querySelector('link[rel="icon"]');
-        if (fav) fav.setAttribute('href', abs);
-        const ogImg = document.querySelector('meta[property="og:image"]');
-        if (ogImg) ogImg.setAttribute('content', abs);
-      }
+      // Theme CSS variables ကို React မတင်မီ ချက်ချင်း apply (flash ကာကွယ်ရန်)
+      try {
+        const root = document.documentElement;
+        const p = b.theme || b.extra?.primary_color;
+        const a = b.extra?.accent_color;
+        if (p) root.style.setProperty('--brand', p);
+        if (a) root.style.setProperty('--accent', a);
+      } catch {}
     }
   } catch { /* silent */ }
 })();

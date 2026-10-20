@@ -156,6 +156,12 @@ if (trustProxy) {
   console.log(`[rate-limit] trust proxy = ${trustProxy}`);
 }
 
+// 🚫 IP Ban — ဆူပါ အက်ဒမင် (Admin Panel → Super Admin → Security) က ပိတ်ထားသော IP/CIDR
+// များကို ဤနေရာတွင် (trust proxy ပြီးနောက် — req.ip မှန်) စစ်သည်။ `/api/health` နှင့်
+// `/api/security/*` (ban ဖြုတ်ရန် recovery လမ်း — auth+superadmin ကာကွယ်ပြီး) ကို ကျော်သည်။
+// စာရင်းကို ၂၀ စက္ကန့် cache ထားသဖြင့် request တိုင်း DB မခေါ်ပါ (lib/ipBans.js)။
+app.use(ipBanGuard);
+
 // static files
 const UPLOAD_DIR = path.join(__dirname, '../uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -375,7 +381,11 @@ import clientRoutes from './routes/clients.js';
 import reportRoutes from './routes/reports.js';
 import adminRoutes from './routes/admin.js';
 import settingsRoutes from './routes/settings.js';
+import securityRoutes from './routes/security.js';
+import { ipBanGuard } from './lib/ipBans.js';
 import backupRoutes, { startCloudAutoBackup } from './routes/backup.js';
+import { startTempSweeper } from './lib/tempArtifacts.js';
+import { sweepOrphanedSessions } from './lib/importSessions.js';
 import { closeMega } from './lib/cloudBackup.js';
 import { runAlertJob } from './lib/propertyAlerts.js';
 import { startViewLogCleanup } from './lib/views.js';
@@ -399,6 +409,7 @@ import helpRoutes from './routes/help.js';
 import mapRoutes from './routes/maps.js';
 import boundariesRoutes from './routes/boundaries.js';
 import plotsAdminRoutes, { serveRoutes as plotsServeRoutes } from './routes/plots.js';
+import { plotDataCacheControl } from './lib/publicCache.js';
 import aiRoutes from './routes/ai.js';
 import translationRoutes from './routes/translations.js';
 
@@ -427,6 +438,8 @@ app.use('/api/clients', clientRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/settings', settingsRoutes);
+// 🔐 Security (IP Ban · alert email/threshold) — ဆူပါ အက်ဒမင် သီးသန့်
+app.use('/api/security', securityRoutes);
 app.use('/api/locations', locationRoutes);
 app.use('/api/agents', agentRoutes);
 app.use('/api/agent', agentPortalRoutes);
@@ -450,7 +463,14 @@ app.use('/api/plots', plotsAdminRoutes);
 // မတိုင်မီ ဤနေရာတွင် — dev server (port 3001) တွင်လည်း တူညီစွာ အလုပ်လုပ်ရန်)
 app.use('/plots', plotsServeRoutes);
 app.use('/plots', express.static(path.join(__dirname, '../../client/public/plots'), {
-  setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache'),
+  // 🗂 build-time bundle လမ်း (DB ဗလာ) — client က index.json ၏ content hash ကို `?v=` ဖြင့် တပ်သည်။
+  // hash ပါလျှင် content-addressed — immutable (zoom/pan/visit တိုင်း ဖိုင် ပြန်မဆွဲရ);
+  // hash မပါလျှင် no-cache (bundled index ကို လက်ဖြင့် လှဲလှယ်ခဲ့လျှင် အဟောင်း ရက်ပေါင်းများစွာ မကျန်စေရ)။
+  // @see lib/publicCache.js · plotDataCacheControl
+  setHeaders: (res) => {
+    const v = res.req && res.req.query ? res.req.query.v : null;
+    res.setHeader('Cache-Control', plotDataCacheControl(v));
+  },
 }));
 app.use('/api/translations', translationRoutes);
 
@@ -566,7 +586,34 @@ function renderIndexHtml(brand, isHome = false) {
   const rootWithShell = isHome
     ? `<div id="root" data-shell="1">${prerenderHomeShell(brand)}</div>`
     : '<div id="root"></div>';
+  // 🌙 Dark Mode first-paint — `<html>` ပေါ်တွင် ပထမဆုံး render တည်းက `dark-mode` class ထည့်၍
+  //   light flash (page load မှာ အဖြူ အရင်ပေါ်ပြီး React mount မှ အမှောင်ပြောင်းခြင်း) ကို ကာကွယ်သည်။
+  //   တန်ဖိုးကို home-shell-parts.js ၏ prerenderHomeShell နှင့် တူညီစွာ brand.extra.dark_mode မှ ယူသည်
+  //   ('0' မဟုတ်လျှင် dark · client SettingsContext က mount အပြီး personal pref ဖြင့် ပြန်ညှိသည်)
+  const darkFirstPaint = String(brand?.extra?.dark_mode) !== '0';
+  // 🎨 Theme first-paint — CSS variables ကို server-side မှ inject လုပ်၍ JS mount မတိုင်မီ အရောင် မှန်စေရန်
+  // (refresh/reload လုပ်ချိန်တွင် millisecond အနည်းငယ် အရောင် ပြောင်းသွားခြင်းကို ကာကွယ်)
+  const primaryColor = brand?.theme || brand?.extra?.primary_color || '#107c2a';
+  const accentColor = brand?.extra?.accent_color || '#ef4444';
+  // inline CSS တည်း အပြီးမွာ CSS variables ကို ပြန်ညှိခြင်း (flash လျုံခြင်းကို မက်န်မသာ)
+  try {
+    const rootRe = /:root\{([^}]+)\}/;
+    if (rootRe.test(htmlWithInlineCss)) {
+      htmlWithInlineCss = htmlWithInlineCss.replace(rootRe, (m, inner) => {
+        let updated = inner.replace(/--brand\s*:[^;]+;?/g, '');
+        updated = updated.replace(/--accent\s*:[^;]+;?/g, '');
+        updated = updated.trim();
+        const sep = updated && !updated.endsWith(';') ? ';' : '';
+        return `:root{--brand:${escHtml(primaryColor)};--accent:${escHtml(accentColor)};${updated ? sep + updated : ''}}`;
+      });
+    }
+  } catch { /* ignore */ }
+  const themeVarsStyle = `  <style>:root{--brand:${escHtml(primaryColor)};--accent:${escHtml(accentColor)}}</style>\n  <script>(function(){try{var r=document.documentElement;var b='${escHtml(primaryColor)}';var a='${escHtml(accentColor)}';if(b)r.style.setProperty('--brand',b);if(a)r.style.setProperty('--accent',a);}catch(e){}})();</script>\n`;
+  const brandFlashBlock = `  <style id="brand-flash-prevent">:root{--brand:${escHtml(primaryColor)};--accent:${escHtml(accentColor)}}</style>\n`;
   return htmlWithInlineCss
+    .replace(/<html([^>]*)>/, `<html$1${darkFirstPaint ? ' class="dark-mode"' : ''}>`)
+    .replace('<head>', '<head>' + brandFlashBlock)
+    .replace('</head>', themeVarsStyle + '  </head>')
     .replace(/<div id="root"><\/div>/, rootWithShell)
     .replace(/<title>[\s\S]*?<\/title>/, `<title>${escHtml(title)}</title>`)
     .replace(/<meta name="theme-color" content="[^"]*"/, `<meta name="theme-color" content="${escHtml(brand?.theme || '#14532d')}"`)
@@ -795,6 +842,14 @@ async function start() {
     console.log(`✅ Real Estate API running on http://localhost:${PORT}`);
     // Cloud Auto Backup — cloud ကိုပဲ (Telegram/MEGA) — server စတင်ပြီးနောက် ၅ မိနစ်မှ ပထမဆုံးအကြိမ်
     startCloudAutoBackup();
+    // 🗂️ Temp artifact sweeper — backup ZIP / PDF / report temp များ crash ကြောင့် ကွက်ကျန်ခဲ့ပါက
+    // boot ချိန် + ၃ နာရီတစ်ခါ အလိုအလျောက် ရှင်းသည် (uploads/ နှင့် DB ကို လုံးဝ မထိ)
+    startTempSweeper();
+    // 🗂️ QGIS import staging — crash/restart ကြောင့် ကွက်ကျန်ခဲ့သော session ဖိုဒါများကို boot ချိန် တစ်ကြိမ် ရှင်းသည်
+    // (အသက်ရှင်နေသော session များကို မထိပါ — TTL ၏ ၂ ဆ ထက် ဟောင်းသည့် ဖိုဒါများသာ)
+    sweepOrphanedSessions()
+      .then((r) => { if (r.removed) console.log(`[temp] swept ${r.removed} orphaned import session(s)`); })
+      .catch(() => {});
     // Property Alerts — စာရင်းအသစ် အကြောင်းကြားချက် — ၁၀ မိနစ်တစ်ခါ
     // (server restart ဖြစ်လျှင် ၂၄ နာရီအတွင်း စာရင်းများကို ပြန်စစ်၍ လွတ်သွားသော အကြောင်းကြားချက် ရှိလျှင် ပို့ပေးသည်)
     const ALERT_INTERVAL = 10 * 60 * 1000;
@@ -811,7 +866,16 @@ async function start() {
     startViewLogCleanup();
   });
   // Graceful shutdown — MEGA session cleanup
-  const shutdown = () => { console.log('shutting down…'); closeMega(); process.exit(0); };
+  const shutdown = () => {
+    console.log('shutting down…');
+    closeMega();
+    // PDF (Chromium) child process ကို ပိတ်သည် — မပိတ်လျှင် restart တိုင်း Chrome တစ်ခုစီ ကျန်နေပြီး
+    // memory စုပုံလာသည် (dynamic import — PDF_WARM=0 ဖြင့် puppeteer ကို လုံးဝ မဆွဲစေရ)
+    Promise.race([
+      import('./lib/pdf-html.js').then((m) => m.closeSharedBrowser()).catch(() => {}),
+      new Promise((r) => setTimeout(r, 1500)),
+    ]).finally(() => process.exit(0));
+  };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
 }

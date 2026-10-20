@@ -81,7 +81,7 @@ export async function runPlanExpiryReminders() {
     if (!due.length) return { sent: 0, notified: [] };
 
     const admins = (
-      await query(`SELECT full_name, email FROM users WHERE role = 'admin' AND active = true AND email IS NOT NULL AND email <> ''`)
+      await query(`SELECT full_name, email FROM users WHERE role IN ('admin','superadmin') AND active = true AND email IS NOT NULL AND email <> ''`)
     ).rows;
 
     const notified = [];

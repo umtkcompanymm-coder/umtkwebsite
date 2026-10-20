@@ -94,7 +94,7 @@ export async function ensureSetup() {
   const defaults = {
     company_name: 'UMTK Real Estate',
     tagline: 'စေတနာကောင်းလျှင် ကံကောင်းမည်',
-    primary_color: '#007a2d',
+    primary_color: '#107c2a',
     accent_color: '#ef4444',
     font_scale: '1',
     font_family: 'pyidaungsu',
@@ -110,7 +110,7 @@ export async function ensureSetup() {
   await pool.query(`UPDATE settings SET value = 'center' WHERE key = 'brand_align' AND value = 'left'`);
   // ယခင် default အရောင် (sky cyan #0284c7) ဖြင့် ကျန်နေသော DB များကိုပါ မူလအစိမ်းသို့ ပြောင်းသည် —
   // Admin ကိုယ်တိုင် ရွေးထားသော အခြားအရောင်များကို မထိပါ (brand_align 'left' → 'center' migration နည်းတူ)
-  await pool.query(`UPDATE settings SET value = '#007a2d' WHERE key = 'primary_color' AND LOWER(value) = '#0284c7'`);
+  await pool.query(`UPDATE settings SET value = '#107c2a' WHERE key = 'primary_color' AND LOWER(value) IN ('#0284c7', '#007a2d')`);
 
   // 4) sample content — announcements (banner + news) + company intro (about).
   //    Seeded ONCE per database, guarded by a settings marker, so that:

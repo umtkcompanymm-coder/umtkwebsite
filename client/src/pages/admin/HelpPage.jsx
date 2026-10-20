@@ -7,6 +7,7 @@ import { useToast } from '../../components/Toast.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { can } from '../../lib/permissions.js';
 import Modal from '../../components/Modal.jsx';
+import PdfPageOptions, { usePdfPrefs, pdfPrefsQuery } from '../../components/PdfPageOptions.jsx';
 import {
   IconSearch, IconDownload, IconHelp, IconAlert, IconBulb, IconEdit,
 } from '../../components/Icons.jsx';
@@ -498,7 +499,7 @@ export const HELP_SECTIONS = [
     desc: 'Theme · User/ခွင့်ပြုချက် · အမှတ်တံဆိပ် · နေရာစာရင်း · ကြော်ငြာများ — Website မေးမြန်းချက်များကို Sidebar → "Website မေးမြန်းချက်များ" တွင် ကြည့်ရသည်',
     steps: [
       'Theme — မူလအရောင် (Primary) နှင့် ဝန်းရံအရောင် (Accent) ချိန်နိုင်သည် — Logo မှ အရောင်ယူရန် လည်း ရွေးနိုင်သည် (Default အရောင် ပြန်ထားနိုင်သည်)။',
-      'User များ — User အသစ် ဖန်တီး၊ အခန်းကဏ္ဍ (admin/manager/staff/viewer) နှင့် ခွင့်ပြုချက် သတ်မှတ် (admin သာလုပ်နိုင်)။',
+      'User များ — User အသစ် ဖန်တီး၊ အခန်းကဏ္ဍ (superadmin · admin/manager/staff/viewer) နှင့် ခွင့်ပြုချက် သတ်မှတ် (admin သာလုပ်နိုင်)။',
       'User အဖွဲ့များ — အဖွဲ့ကို ခွင့်ပြုချက်အစုအဝေး သတ်မှတ်ပြီး User ချိတ်နိုင်သည်။',
       'အမှတ်တံဆိပ် — ကုမ္ပဏီအမည် · လိုဂို (နောက်ခံအရောင်/ပုံသဏ္ဍာန်/အရွယ်/padding ချိန်နိုင်သည်) · ဆက်သွယ်ရန် · ဆိုရှယ်မီဒီယာ · အဖွင့်အချိန် စသည်။',
       'နေရာစာရင်းများ — တိုင်း/ပြည်နယ် → မြို့နယ် → ရပ်ကွက်/ကျေးရွာ စာရင်းကို ကြိုထည့်ထားနိုင်သည် — "အသစ်ထည့်ရန်" ပုံစံတွင် dropdown များက cascade (တိုင်းရွေးမှ မြို့နယ်စာရင်း ပေါ်သည်) ဖြစ်ပြီး ရှိပြီးသားစာရင်းမှ ရွေးနိုင်သည် — မရှိသေးသော နာမည်ဆိုလျှင် dropdown ထဲက "➕ အသစ်ထည့်မည်…" ကို ရွေးပြီး အမည် ရိုက်ထည့်ပါ။',
@@ -1009,10 +1010,14 @@ export default function HelpPage() {
       .catch(() => {}); // မရလျှင် panel ပြမည် မဟုတ် — တိတ်တဆိတ် ကျော်
   }, [canEdit]);
 
+  // 📄 PDF လက်စွဲ မထုတ်မီ စာမျက်နှာ အရွယ်အစား/အပြင်အဆင် ရွေးသည်
+  const [pdfPage, setPdfPage] = usePdfPrefs();
+  const [showPdfOpts, setShowPdfOpts] = useState(false);
   const downloadPdf = async () => {
+    setShowPdfOpts(false);
     toast(tr('PDF ထုတ်နေသည် — ပထမအကြိမ် တစ်မိနစ်ခန့် ကြာနိုင်သည်…'));
     try {
-      await downloadWithAuth('/api/help/manual', 'User-Manual.pdf');
+      await downloadWithAuth(`/api/help/manual?${pdfPrefsQuery(pdfPage)}`, 'User-Manual.pdf');
       toast(tr('PDF လက်စွဲ ဒေါင်းလုဒ် စတင်ပါပြီ'));
     } catch (e) {
       toast(e.message || tr('ဒေါင်းလုဒ် မအောင်မြင်ပါ'), 'error');
@@ -1052,6 +1057,15 @@ export default function HelpPage() {
 
   return (
     <div className="help-page">
+      {/* 📄 PDF စာမျက်နှာ ဆက်တင် (လက်စွဲ ထုတ်ရန်) */}
+      <Modal open={showPdfOpts} onClose={() => setShowPdfOpts(false)} title={tr('PDF စာမျက်နှာ ဆက်တင်')}
+        footer={<>
+          <button className="btn btn-outline" onClick={() => setShowPdfOpts(false)}>{tr('မလုပ်တော့ပါ')}</button>
+          <button className="btn btn-primary" onClick={downloadPdf}>{tr('PDF ထုတ်မည်')}</button>
+        </>}>
+        <PdfPageOptions value={pdfPage} onChange={setPdfPage} />
+      </Modal>
+
       <div className="row-between mb-4" style={{ alignItems: 'flex-start', gap: 12 }}>
         <div>
           <h1 style={{ marginBottom: 2 }}>{tr('လမ်းညွှန် (Help)')}</h1>
@@ -1063,7 +1077,7 @@ export default function HelpPage() {
               📊 {tr('ဖွင့်မှု စာရင်း')}{stats ? ` (${stats.bySection.reduce((n, r) => n + r.views, 0)})` : ''}
             </button>
           )}
-          <button className="btn btn-primary" onClick={downloadPdf}>
+          <button className="btn btn-primary" onClick={() => setShowPdfOpts(true)}>
             <IconDownload /> {tr('PDF လက်စွဲ ဒေါင်းလုဒ်')}
           </button>
         </div>

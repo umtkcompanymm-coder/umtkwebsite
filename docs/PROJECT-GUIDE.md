@@ -34,6 +34,7 @@
 | **Customer Website** | `/` `· /properties · /knowledge · /about · /wanted · /compare · /favorites · /agents · /loan-calculator` | အများပြည်သူ | `client/src/pages/public/**` |
 | **Admin Webapp** | `/app` `· /app/properties · /app/reports · /app/admin · /app/broadcasts …` | `RequirePerm` (permission အလိုက်) | `client/src/pages/admin/**` |
 | **Agent Portal** | `/portal` `· /portal/properties · /portal/inquiries · /portal/settings` | `agent` role | `client/src/pages/portal/**` |
+| **🛡️ Super Admin Security** | `/app/security` (Admin → စနစ် စီမံခန့်ခွဲမှု → Security tab) | `superadmin` role သာ (API ကပါ 403) | `client/src/pages/admin/SuperAdminSecurity.jsx` |
 | Login | `/login` · `/reset-password` | — | `client/src/pages/Login.jsx` |
 
 ### ၀.၃ နည်းပညာ (တကယ့် version — `package.json` မှ)
@@ -559,7 +560,7 @@ provider အားလုံး ကျသွားလျှင် `null` → rule
 ```bash
 cd client && npm test            # 292
 cd ../server && npm run test:guards   # ၃ ဖိုင် — အမြန် (DB မလို)
-cd ../server && npm test         # 308 — realestate_test DB (production မထိ)
+cd ../server && npm test         # 938 — worker တိုင်း သီးသန့် realestate_test_<pid> DB (production မထိ · ~၅ မိနစ်)
 cd ../client && npm run build    # build ကျိုးမကျိုး
 ```
 
@@ -578,10 +579,10 @@ git push origin master
 
 | Layer | Command | အတိုးအရှယ် | အကာအကွယ် |
 |---|---|---|---|
-| Server (အားလုံး) | `cd server && npm test` | **846 tests / 161 suite** (postgres လိုသည် — ၂၀၂၆-၁၀-၀၈ တိုင်း) | DB · API · guard အားလုံး — Auth · Permission · CRUD · Upload magic-byte · CSRF · Excel · Backup · Views · Knowledge · env-override · broadcast |
+| Server (အားလုံး) | `cd server && npm test` | **938 tests · ~၅ မိနစ်** (worker ၃ ခု တစ်ပြိုင်နက် `--test-concurrency=3` · postgres လိုသည် — ၂၀၂၆-၁၀-၁၉ တိုင်း) | DB · API · guard အားလုံး — Auth · Permission · CRUD · Upload magic-byte · CSRF · Excel · Backup · Views · Knowledge · env-override · broadcast |
 | Client unit/UI | `cd client && npm test` | **903 tests / 94 ဖိုင်** (၂၀၂၆-၁၀-၀၈ တိုင်း) | component + CSS placement + parity + guard (`constantsSync` — client↔server ကိန်း · `deployFreshness` — build output ထဲ fix ရောက်မှု · `swAssets` — SW bucket) |
 | CSS/UI regression (၃ မျိုး တစ်နေရာတည်း) | `cd client && npm run test:ui` | **121 tests / 11 ဖိုင် · ~၁၁ စက္ကန့်** | ① မြေပုံ zoom (အကွက် ချဲ့လာစဉ် မပျောက်ရ · ထောင့် ခလုတ် မထပ်ရ · zoom ဂဏန်း မပြန်) ② icon အရွယ် (`--ic-*` token ↔ JS parity · PNG မူရင်းထက် မကြီးရ) ③ စာသား အကွက်ကျော် (flex ထဲ `min-width: 0` + `overflow-wrap`) — စုစည်းထားသည့် `src/lib/uiRegression.test.js` + အသေးစိတ် guard ၁၀ ဖိုင် (`lib/cssAudit.js` shared parser · `lib/iconCssAudit.js` shared စည်းမျဉ်း) |
-| Server guards (အမြန်) | `cd server && npm run test:guards` | 367 tests · ~၂.၆ မိနစ် (⚠️ run နှစ်ခု **တစ်ပြိုင်နက်** မ run ပါနှင့် — DB ဖိုင်များ `realestate_test` ကို drop/create လုပ်သဖြင့် တိုက်မိ၍ hang ဖြစ်တတ်သည်) | `wiring-sync` (dead module/mount) · `api-sync` (404 drift) · `logo-resolve` · `import-money` · `property-price-repair` · `static-cache-policy` (immutable/no-cache/SW) · `area` (ဧရိယာ formula) · `qgis-plots` (QGIS → polygon) · `qgis-export` (qgis2web parser — OL + Leaflet) · `csp-geocoder` (CSP ↔ ရှာဖွေရေး **fetch** host — `<a href>` navigation မပါ; `connect-src` က navigation ကို မထိန်းချုပ်) |
+| Server guards (အမြန်) | `cd server && npm run test:guards` | 411 tests · ~၂.၄ မိနစ် (worker ၃ ခု တစ်ပြိုင်နက် — DB လိုသော guard များလည်း worker တိုင်း ကိုယ်ပိုင် DB သုံး) | `wiring-sync` (dead module/mount) · `api-sync` (404 drift) · `logo-resolve` · `import-money` · `property-price-repair` · `static-cache-policy` (immutable/no-cache/SW) · `area` (ဧရိယာ formula) · `qgis-plots` (QGIS → polygon) · `qgis-export` (qgis2web parser — OL + Leaflet) · `csp-geocoder` (CSP ↔ ရှာဖွေရေး **fetch** host — `<a href>` navigation မပါ; `connect-src` က navigation ကို မထိန်းချုပ်) |
 | Help coverage | `cd client && npx vitest run src/lib/helpCoverage.test.js` | 7 tests | admin လမ်းကြောင်း တိုင်း Help အပိုင်း ရှိရမည် · client `HELP_SECTIONS` ↔ server `CHAPTERS` key တူရမည် |
 | Browser a11y | `cd server && npm run test:a11y` | Playwright | public page accessibility |
 | Lighthouse | `npm run lh:mobile` / `lh:desktop` / `lh:ci` | — | perf/SEO — `lh:ci` သည် **public + admin (`/app/**`) · desktop + mobile** ကို စစ်သည် |
@@ -589,7 +590,7 @@ git push origin master
 | CI | `.github/workflows/ci.yml` | job ၄ | client tests + build · server guards · npm audit (+allowlist) · audit PDF freshness |
 | Lighthouse CI | `.github/workflows/lighthouse.yml` | — | **အနိမ့်ဆုံး ရမှတ် အောက်ရောက်လျှင် job ကျ** — public (perf 0.90) · admin `LH_PERF_MIN_ADMIN=0.60` · mobile preset |
 
-**အရေးကြီး** — Server test များသည် **`realestate_test`** DB တွင် run သည် (`test/helpers.js`) — production `realestate` ကို **ဘယ်တော့မှ မထိ**။
+**အရေးကြီး** — Server test များသည် **worker (test ဖိုင်) တစ်ခုစီ ကိုယ်ပိုင် `realestate_test_<pid>`** DB တွင် run သည် (`test/helpers.js`) — production `realestate` ကို **ဘယ်တော့မှ မထိ**။ `node --test` သည် ဖိုင် တစ်ဖိုင်လျှင် process တစ်ခု ဖွင့်သဖြင့် pid ဖြင့် ခွဲထားခြင်း ဖြစ်သည် — ထို့ကြောင့် ဖိုင် ၃ ဖိုင် တစ်ပြိုင်နက် run နိုင်၍ `npm test` သည် ၁၄ မိနစ်မှ **~၅ မိနစ်** သို့ ကျသည် (938 test · 0 fail)။ ကွက်ကျန်ခဲ့သော DB များကို run မစမီ `test/sweep-test-dbs.mjs` က ရှင်းသည် (worker တိုင်း မရှင်းပါ — တစ်ပြိုင်နက် run နေသည့် အခြား worker ကို မထိရ)။
 
 **CI တွင် မပါသေး** — `api.test.js` အပြည့် (Postgres service မရှိလို့ `test:guards` သာ run) နှင့် a11y/lighthouse — ဒါကို ထည့်ချင်လျှင် job အသစ် + `services: postgres` လိုသည်။
 
@@ -664,6 +665,7 @@ cd server && node -e "import('./src/middleware/upload.js').then(m=>console.log(O
 - **Auth** — httpOnly cookie (localStorage မသုံး) · CSRF double-submit · rate limit · session idle timeout · 2FA
 - **Secrets** — settings ထဲ secret များ AES-256-GCM (`SETTINGS_ENCRYPTION_KEY`) · `.env` gitignore · boot တွင် weak secret ဖြင့် မတက်
 - **Audit** — `activity_logs` (ဘယ်သူ ဘာပြင်လဲ) · History page · login fail/brute-force/CSRF reject မှတ်တမ်း
+- **🛡️ ဆူပါ အက်ဒမင် (Super Admin · 2026-10-17)** — role အသစ် `superadmin` (`shared/roles.js`) သည် admin ၏ ခွင့်ပြုချက်အားလုံး ရပြီး **Security အပိုင်း သီးသန့်** — Admin → စနစ် စီမံခန့်ခွဲမှု → 🛡️ Security tab (သို့) `/app/security` တွင် **IP Ban** (`ip_bans` ဇယား · CIDR · သက်တမ်း · မိမိ IP ကို မပိတ်နိုင်) နှင့် **Security alert (API/Email)** — alert ဖွင့်/ပိတ် · အပို အီးမေးလ် လိပ်စာများ · window/cooldown/threshold · စမ်းသပ် အီးမေးလ်။ Ban ဖြစ်နေသော IP ကို `ipBanGuard` က `/api/health` နှင့် `/api/security/*` (recovery လမ်း) မှလွဲ၍ အားလုံးတွင် `403 ip_banned` ပြန်သည်။ ပထမဆုံး ဆူပါ အက်ဒမင် ခန့်ရန် — `cd server && npm run superadmin -- grant <username>` (role ပြောင်းလျှင် ၄င်း၏ session အားလုံး ဖြတ်သည်) · API — `/api/security` (`requireAuth` + `requireSuperAdmin`)
 - **Backup** — local + cloud (MEGA) · restore (admin only)
 - **Dependency** — `npm audit` CI job + `docs/AUDIT-ALLOWLIST.md` (waiver များ ၉၀ ရက်အတွင်း expire)
 
@@ -707,7 +709,7 @@ cd server && node -e "import('./src/middleware/upload.js').then(m=>console.log(O
 | `DEPLOYMENT.md` · `docs/deploy-zcom.md` · `docs/Deploy-Runbook.md` | deploy အသေးစိတ် |
 | `docs/TESTING-GUIDE.md` | test အားလုံး run ပုံ |
 | `docs/MAINTENANCE-AUDIT.md` · `docs/UPGRADE-ROADMAP.md` | ထိန်းသိမ်းရေး/တိုးချဲ့ အစီအစဉ် |
-| `docs/App-Blueprint.html` (`· .pdf`) | စနစ် အပြည့်အစုံ blueprint |
+| `docs/App-Blueprint.html` | စနစ် အပြည့်အစုံ blueprint |
 | `docs/PHONE-OTP-PLAN.md` | SMS OTP စီမံကိန်း |
 | `docs/ADMIN-COMPARE-SWAP-UX.md` | Admin compare slot swap ဒီဇိုင်း |
 | `docs/AUDIT-ALLOWLIST.md` | npm audit waiver စည်းမျဉ်း |

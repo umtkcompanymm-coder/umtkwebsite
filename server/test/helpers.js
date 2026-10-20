@@ -1,7 +1,7 @@
 // ============================================================
 //  API test helpers — node:test အတွက်
 //  ⚠️ Production DB (realestate) ကို ဘယ်တော့မှ မထိပါ —
-//     သီးခြား realestate_test DB ကို အသုံးပြုသည်
+//     test ဖိုင် (worker) တစ်ခုစီ **ကိုယ်ပိုင်** test DB (realestate_test_<pid>) ကို သုံးသည်
 // ============================================================
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -17,7 +17,15 @@ dotenv.config(); // server/.env မှ DATABASE_URL ဖတ်ရန် (cwd = se
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_DIR = path.join(__dirname, '..');
 const SCHEMA_PATH = path.join(SERVER_DIR, 'src', 'schema.sql');
-const TEST_DB = 'realestate_test';
+// ------------------------------------------------------------
+// Test DB အမည် — **worker (test ဖိုင်) တစ်ခုစီ သီးသန့်**
+// ------------------------------------------------------------
+//  `node --test` သည် test ဖိုင် တစ်ဖိုင်လျှင် process တစ်ခု ဖွင့်သဖြင့် **pid** ဖြင့် ခွဲသည် —
+//  concurrency > 1 တွင် ဖိုင် တစ်ခုက အခြားတစ်ခုရဲ့ DB ကို drop/create လုပ်မိတော့မည် မဟုတ်ပါ
+//  (ယခင် `realestate_test` တစ်ခုတည်း မျှသုံးသဖြင့် `--test-concurrency=1` သာ ဖြစ်နိုင်ခဲ့သည်)။
+//  ကွက်ကျန်ခဲ့သော DB များကို `npm test` မစမီ `test/sweep-test-dbs.mjs` က ရှင်းသည်။
+//  လိုအပ်လျှင် TEST_DB_NAME env ဖြင့် တိကျသည့် အမည် ပေးနိုင်သည်။
+const TEST_DB = (process.env.TEST_DB_NAME || `realestate_test_${process.pid}`).toLowerCase();
 
 // ------------------------------------------------------------
 // DB URLs
@@ -32,6 +40,11 @@ export function testDbUrl() {
   const u = new URL(baseDbUrl());
   u.pathname = `/${TEST_DB}`;
   return u.toString();
+}
+
+/** ဤ worker ၏ test DB အမည် (`realestate_test_<pid>`) */
+export function testDbName() {
+  return TEST_DB;
 }
 
 function adminDbUrl() {
@@ -122,7 +135,7 @@ export async function setupTestDb() {
   await db.end();
 }
 
-// Test DB ဖျက် — test ပြီးနောက် သန့်ရှင်းရေး
+// Test DB ဖျက် — test ပြီးနောက် သန့်ရှင်းရေး (ကိုယ့် DB ကိုသာ)
 export async function dropTestDb() {
   const admin = new pg.Client({ connectionString: adminDbUrl(), ssl: sslOpt() });
   await admin.connect();
@@ -132,6 +145,36 @@ export async function dropTestDb() {
     await admin.query(`DROP DATABASE IF EXISTS ${TEST_DB}`).catch(() => {});
   }
   await admin.end();
+}
+
+// ------------------------------------------------------------
+// ⚠️ Test များ ပျက်ကျ/ကြားဖြတ်ရပ်လျှင် (watchdog · Ctrl+C) ကိုယ့် DB ကို ပြန်မဖျက်နိုင်တော့ဘဲ
+//    ကွက်ကျန်သည် — ထို့ကြောင့် run တစ်ခု **မစမီ** တစ်ကြိမ် ရှင်းသည် (test/sweep-test-dbs.mjs)။
+//    worker တိုင်းက မရှင်းပါ — တစ်ပြိုင်နက် run နေသည့် အခြား worker ရဲ့ DB ကို ဖျက်မိမည်။
+// ------------------------------------------------------------
+export async function sweepStaleTestDbs() {
+  const admin = new pg.Client({ connectionString: adminDbUrl(), ssl: sslOpt() });
+  await admin.connect();
+  const dropped = [];
+  try {
+    const { rows } = await admin.query(
+      `SELECT datname FROM pg_database
+        WHERE datname = 'realestate_test' OR datname ~ '^realestate_test_[0-9]+$'
+        ORDER BY datname`
+    );
+    for (const { datname } of rows) {
+      if (datname === TEST_DB) continue; // ကိုယ့် DB — မထိရ
+      try {
+        await admin.query(`DROP DATABASE IF EXISTS "${datname}" WITH (FORCE)`);
+      } catch {
+        await admin.query(`DROP DATABASE IF EXISTS "${datname}"`).catch(() => {});
+      }
+      dropped.push(datname);
+    }
+  } finally {
+    await admin.end();
+  }
+  return dropped;
 }
 
 // ------------------------------------------------------------
@@ -150,6 +193,17 @@ export function freePort() {
 
 const children = [];
 let logs = { out: '', err: '' };
+
+/**
+ * စတင်ထားသော test server ၏ **pid** — `/api/backup/restore` ကဲ့သို့ temp ဖိုင် အမည်ထဲ
+ * pid ပါသော ဖိုင်များကို ကိုယ့် server က ချန်ခဲ့သည်လား ခွဲခြားရန်။
+ * (worker များ တစ်ပြိုင်နက် run ချိန် `os.tmpdir()/umtk-tmp` ကို မျှသုံးသဖြင့်
+ *  အခြား worker ၏ temp ဖိုင်ကို "ကိုယ့် ဖိုင် ကျန်နေသည်" ဟု မှားမစစ်ရ။)
+ */
+export function testServerPid(port) {
+  const child = children.find((c) => c.testPort === port) || children[children.length - 1];
+  return child ? child.pid : null;
+}
 
 // env = { KEY: value } — အပိုပေးလျှင် ထို env ဖြင့် server သီးခြားစတင်သည်
 // (ဥပမာ MAX_UPLOAD_MB သေးသေးထား၍ file-size-limit စမ်းရန်)
@@ -179,14 +233,17 @@ export async function startTestServer(env = {}) {
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  child.testPort = port; // testServerPid() က port → pid ရှာရန်
   children.push(child);
   if (children.length === 1) logs = { out: '', err: '' };
   child.stdout.on('data', (d) => { logs.out += d; });
   child.stderr.on('data', (d) => { logs.err += d; });
 
-  // /api/health တုန့်ပြန်သည်အထိ စောင့် (max 45s) — boot တွင် brotli precompress (79 assets) +
-  // PDF Chrome warm-up ပါသောကြောင့် loaded machine တွင် 20s+ ကြာနိုင်သည်
-  const deadline = Date.now() + 45000;
+  // /api/health တုန့်ပြန်သည်အထိ စောင့် (max 90s · TEST_BOOT_TIMEOUT_MS ဖြင့် ချိန်) — boot တွင်
+  // brotli precompress (79 assets) + PDF Chrome warm-up ပါသောကြောင့် loaded machine တွင် 20s+ ကြာသည်;
+  // test ဖိုင် ၃–၄ ဖိုင် တစ်ပြိုင်နက် boot လုပ်လျှင် 45s သည် မလုံလောက်တော့ဘဲ မမှန်ဘဲ ကျနိုင်သည်
+  const bootMs = Number(process.env.TEST_BOOT_TIMEOUT_MS || 90000);
+  const deadline = Date.now() + bootMs;
   for (;;) {
     if (child.exitCode !== null) throw new Error(`Server exited early (${child.exitCode}): ${logs.err.slice(-500)}`);
     try {

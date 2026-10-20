@@ -7,10 +7,11 @@ import { logActivity } from '../lib/audit.js';
 import { recordPropertyChanges } from '../lib/history.js';
 import { computePolygonAreas, formatArea } from '../lib/area.js';
 import { getCodePrefix, formatPropertyCode } from '../lib/codegen.js';
-import { buildBrandedPdf } from '../lib/pdf.js';
+import { buildBrandedPdfFile, pdfPageOptions } from '../lib/pdf.js';
+import { safeUnlink, streamFileAndDelete } from '../lib/tempArtifacts.js';
 import { withUrlAll, PHOTOS_COL, COVER_POS_COL, COVER_ZOOM_COL } from '../lib/media.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
-import { readSheet, isBlankCell, xlsxBuffer } from '../lib/excel.js';
+import { readSheet, isBlankCell, xlsxBuffer, xlsxFile, XLSX_MIME } from '../lib/excel.js';
 import { verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { hasForeignLetters } from '../lib/myanmarText.js';
 import { insertAd } from './ads.js';
@@ -786,8 +787,10 @@ async function buildPropertiesPdf(src, user) {
   const cols = String(src.cols || '').split(',').map((s) => s.trim()).filter((k) => PDF_COL_KEYS.has(k));
   const columns = PDF_COLUMNS.filter((c) => (cols.length ? cols.includes(c.key) : DEFAULT_PDF_COLS.includes(c.key)));
 
-  // branding (ကုမ္ပဏီ/logo/ငွေယူနစ်) ကို buildBrandedPdf က query တစ်ခုတည်းဖြင့် ဆွဲပေးသည်
-  const buf = await buildBrandedPdf({
+  // branding (ကုမ္ပဏီ/logo/ငွေယူနစ်) ကို buildBrandedPdfFile က query တစ်ခုတည်းဖြင့် ဆွဲပေးသည်
+  // PDF ကို disk ပေါ်သို့ တိုက်ရိုက် ရေးသည် — RAM ထဲ buffer မစု (caller က ဖျက်ရမည်)
+  const pdfPath = await buildBrandedPdfFile({
+    ...pdfPageOptions(src), // ?format=Legal&landscape=1 — မပေးလျှင် A4 · Portrait
     title: 'အိမ်ခြံမြေ စာရင်း (Properties)',
     subtitle: `စုစုပေါင်း ${rows.rows.length} ခု`,
     user: user.full_name,
@@ -814,7 +817,7 @@ async function buildPropertiesPdf(src, user) {
     totals: [{ col: 0, label: `စုစုပေါင်း ${rows.rows.length} ခု` }],
   });
 
-  return { buf, rows };
+  return { path: pdfPath, rows };
 }
 
 router.get('/export', requirePerm('properties.export'), async (req, res) => {
@@ -843,10 +846,9 @@ router.get('/export', requirePerm('properties.export'), async (req, res) => {
     created_at: r.created_at ? fmtYmd(r.created_at) : '', updated_at: r.updated_at ? fmtYmd(r.updated_at) : '',
   }));
 
-  const buf = await xlsxBuffer({ sheets: [{ name: 'Properties', rows: data }] });
-  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  res.setHeader('Content-Disposition', `attachment; filename="properties_export_${Date.now()}.xlsx"`);
-  res.send(buf);
+  // disk ပေါ် ရေးပြီး stream ပို့သည် — xlsx buffer ကို RAM ထဲ မစု (ပို့ပြီးချင်း ဖျက်သည်)
+  const xlsxPath = await xlsxFile({ sheets: [{ name: 'Properties', rows: data }] });
+  await streamFileAndDelete(res, xlsxPath, { filename: `properties_export_${Date.now()}.xlsx`, contentType: XLSX_MIME });
 });
 
 router.get('/template', requirePerm('properties.import'), async (req, res) => {
@@ -918,10 +920,9 @@ router.get('/template', requirePerm('properties.import'), async (req, res) => {
 
 // ---------------- EXPORT PDF ----------------
 router.get('/export/pdf', requirePerm('properties.export'), async (req, res) => {
-  const { buf } = await buildPropertiesPdf(req.query, req.user);
-  res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="properties_${Date.now()}.pdf"`);
-  res.send(buf);
+  const { path: pdfPath } = await buildPropertiesPdf(req.query, req.user);
+  // disk မှ stream ပို့ပြီး ပို့ပြီးချင်း ဖျက်သည် (client ကြားဖြတ်ရပ်လည်း ဖျက်သည်)
+  await streamFileAndDelete(res, pdfPath, { filename: `properties_${Date.now()}.pdf`, contentType: 'application/pdf' });
 });
 
 // ---------------- EXPORT EMAIL (Properties PDF → email) ----------------
@@ -932,7 +933,7 @@ router.post('/email', requirePerm('properties.export'), async (req, res) => {
   const to = String(recipient || toParam || '').trim() || cfg.auth.user;
   if (!to) return res.status(400).json({ error: 'လက်ခံမည့် email ထည့်ပါ' });
 
-  const { buf, rows } = await buildPropertiesPdf(filters, req.user);
+  const { path: pdfPath, rows } = await buildPropertiesPdf(filters, req.user);
   const company = (await q1(`SELECT value FROM settings WHERE key='company_name'`))?.value || 'အိမ်ခြံမြေစနစ်';
   try {
     await sendMail(cfg, {
@@ -946,11 +947,14 @@ router.post('/email', requirePerm('properties.export'), async (req, res) => {
         </div>
         <div style="background:#f8fafc;padding:10px 22px;color:#64748b;font-size:12px">${escapeHtml(req.user.full_name || req.user.username)} မှ ${new Date().toLocaleString()} တွင် ပို့လိုက်ပါသည်။</div>
       </div>`,
-      attachments: [{ filename: `properties_${Date.now()}.pdf`, content: buf }],
+      // content (buffer) မဟုတ်တော့ဘဲ path — nodemailer က disk မှ တိုက်ရိုက် stream ဖတ်သည်
+      attachments: [{ filename: `properties_${Date.now()}.pdf`, path: pdfPath }],
     });
     res.json({ ok: true, message: `အိမ်ခြံမြေ အစီရင်ခံစာ PDF ကို ${to} သို့ ပို့ပြီးပါပြီ` });
   } catch (e) {
     res.status(400).json({ error: `Email ပို့၍မရပါ: ${e.message}` });
+  } finally {
+    safeUnlink(pdfPath); // ပို့ပြီး/ကျပြီးချင်း temp PDF ကို ဖျက်သည်
   }
 });
 

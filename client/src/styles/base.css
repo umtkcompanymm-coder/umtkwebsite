@@ -3,7 +3,7 @@
    ============================================================ */
 :root {
   /* Company မူလအရောင် — modern green (real-estate trust) #007a2d ladder · accent = logo red */
-  --brand: #007a2d;
+  --brand: #107c2a;
   --brand-50: #ecfdf5;
   --brand-100: #d1fae5;
   --brand-200: #a7f3d0;
@@ -637,6 +637,7 @@ pre { max-width: 100%; overflow-x: auto; }
 .badge-new { background: var(--info-50); color: var(--info); }
 .badge-contacted { background: var(--brand-50); color: var(--brand-600); }
 .badge-closed { background: var(--bg); color: var(--text-3); }
+.badge-superadmin { background: #fee2e2; color: #b91c1c; }
 .badge-admin { background: #fef3c7; color: #b45309; }
 .badge-manager { background: #e0f2fe; color: #0369a1; }
 .badge-staff { background: #f1f5f9; color: #64748b; }
@@ -1255,6 +1256,7 @@ pre { max-width: 100%; overflow-x: auto; }
 .dark-mode .badge-shop { background: #3f1d24; color: #fda4af; }
 .dark-mode .badge-office { background: var(--surface-2); color: var(--text-2); }
 .dark-mode .badge-other { background: var(--surface-2); color: var(--text-2); }
+.dark-mode .badge-superadmin { background: #40191c; color: #fca5a5; }
 .dark-mode .badge-admin { background: #3b2f12; color: #fcd34d; }
 .dark-mode .badge-manager { background: #0f2c40; color: #7dd3fc; }
 .dark-mode .badge-viewer { background: #2a1b3f; color: #d8b4fe; }

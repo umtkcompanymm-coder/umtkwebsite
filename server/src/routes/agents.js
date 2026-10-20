@@ -6,7 +6,8 @@ import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
 import { upload, UPLOAD_DIR, imageToDbPayload, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
-import { buildBrandedPdf } from '../lib/pdf.js';
+import { buildBrandedPdfFile, pdfPageOptions } from '../lib/pdf.js';
+import { safeUnlink, streamFileAndDelete } from '../lib/tempArtifacts.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
 
 // အကျိုးဆောင်များ (Agent) စာရင်းအုပ်ချုပ်မှု — Administration မှ စီမံသော စာရင်း
@@ -168,7 +169,7 @@ router.delete('/:id/avatar', requirePerm('agents.manage'), async (req, res) => {
 });
 
 // ---------------- PDF / EMAIL — အကျိုးဆောင် စာရင်း (ဒေါင်းလုဒ် + email) ----------------
-async function buildAgentsPdf(user) {
+async function buildAgentsPdf(user, src = {}) {
   const rows = await query(
     `SELECT a.*,
        (SELECT COUNT(*)::int FROM properties p WHERE p.agent_name = a.name AND p.is_active = true) AS property_count,
@@ -178,8 +179,10 @@ async function buildAgentsPdf(user) {
      FROM agents a
      ORDER BY a.active DESC, a.name NULLS LAST`
   );
-  // branding (ကုမ္ပဏီ/logo/ငွေယူနစ်) ကို buildBrandedPdf က တစ်ခါတည်း ဆွဲပေးသည်
-  const buf = await buildBrandedPdf({
+  // branding (ကုမ္ပဏီ/logo/ငွေယူနစ်) ကို buildBrandedPdfFile က တစ်ခါတည်း ဆွဲပေးသည်
+  // PDF ကို disk ပေါ်သို့ တိုက်ရိုက် ရေးသည် — RAM ထဲ buffer မစု (caller က ဖျက်ရမည်)
+  const pdfPath = await buildBrandedPdfFile({
+    ...pdfPageOptions(src), // ?format=Legal&landscape=1 — မပေးလျှင် A4 · Portrait
     title: 'အကျိုးဆောင်များ (Agents)',
     subtitle: `စုစုပေါင်း ${rows.rows.length} ဦး`,
     user: user.full_name || user.username,
@@ -208,14 +211,13 @@ async function buildAgentsPdf(user) {
     })),
     totals: [{ col: 0, label: `စုစုပေါင်း ${rows.rows.length} ဦး` }],
   });
-  return { buf, rows };
+  return { path: pdfPath, rows };
 }
 
 router.get('/export/pdf', requirePerm('agents.manage'), async (req, res) => {
-  const { buf } = await buildAgentsPdf(req.user);
-  res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="agents_${Date.now()}.pdf"`);
-  res.send(buf);
+  const { path: pdfPath } = await buildAgentsPdf(req.user, req.query);
+  // disk မှ stream ပို့ပြီး ပို့ပြီးချင်း ဖျက်သည် (client ကြားဖြတ်ရပ်လည်း ဖျက်သည်)
+  await streamFileAndDelete(res, pdfPath, { filename: `agents_${Date.now()}.pdf`, contentType: 'application/pdf' });
 });
 
 router.post('/email', requirePerm('agents.manage'), async (req, res) => {
@@ -223,7 +225,7 @@ router.post('/email', requirePerm('agents.manage'), async (req, res) => {
   if (!cfg) return res.status(400).json({ error: 'SMTP မဖွင့်ရသေးပါ — Administration → ဆက်တင်မှ အီးမေးလ် ဖွင့်ပါ' });
   const to = String(req.body?.recipient || '').trim() || cfg.auth.user;
   if (!to) return res.status(400).json({ error: 'လက်ခံမည့် email ထည့်ပါ' });
-  const { buf, rows } = await buildAgentsPdf(req.user);
+  const { path: pdfPath, rows } = await buildAgentsPdf(req.user, req.body || {});
   const company = (await q1(`SELECT value FROM settings WHERE key='company_name'`))?.value || 'အိမ်ခြံမြေစနစ်';
   try {
     await sendMail(cfg, {
@@ -236,11 +238,14 @@ router.post('/email', requirePerm('agents.manage'), async (req, res) => {
         </div>
         <div style="background:#f8fafc;padding:10px 22px;color:#64748b;font-size:12px">${escapeHtml(req.user.full_name || req.user.username)} မှ ${new Date().toLocaleString()} တွင် ပို့လိုက်ပါသည်။</div>
       </div>`,
-      attachments: [{ filename: `agents_${Date.now()}.pdf`, content: buf }],
+      // content (buffer) မဟုတ်တော့ဘဲ path — nodemailer က disk မှ တိုက်ရိုက် stream ဖတ်သည်
+      attachments: [{ filename: `agents_${Date.now()}.pdf`, path: pdfPath }],
     });
     res.json({ ok: true, message: `အကျိုးဆောင် စာရင်း PDF ကို ${to} သို့ ပို့ပြီးပါပြီ` });
   } catch (e) {
     res.status(400).json({ error: `Email ပို့၍မရပါ: ${e.message}` });
+  } finally {
+    safeUnlink(pdfPath); // ပို့ပြီး/ကျပြီးချင်း temp PDF ကို ဖျက်သည်
   }
 });
 

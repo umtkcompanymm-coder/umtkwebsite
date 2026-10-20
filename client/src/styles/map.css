@@ -312,6 +312,15 @@
   box-shadow: none;
   padding: 0;
   margin: 0;
+  /* 🏷 ဗဟိုချက်ချိန် — Leaflet သည် label ကို နေရာချတိုင်း `offsetWidth/offsetHeight` ကို ဖတ်၍
+     (direction: 'center') ထက်ဝက် နုတ်သည်။ ထို ဖတ်ချက်သည် forced synchronous reflow ဖြစ်သဖြင့်
+     label ၈၀၀ အထိ ရှိသည့် zoom တွင် စက္ကန့် တစ်ဝက်ခန့် ရပ်သွားသည် (၂၀၂၆-၁၀-၁၆ ·
+     “Zoom in/out မှာ QGIS data load လုပ်တာ အရမ်းကြာ”)။
+     ထို့ကြောင့် ဗဟိုချက်ကို **CSS** က လုပ်သည် — `translate` သည် Leaflet ရေးသည့် `transform`
+     နှင့် သီးခြား property ဖြစ်သဖြင့် နှစ်ခု ပေါင်းလုပ်ပြီး မူလ နေရာအတိအကျ ရသည်။
+     `client/src/lib/plotLabelDom.js` (LABEL_CENTER_CSS) နှင့် **တူရမည်** —
+     `plotLabelCss.test.js` က စစ်သည်။ */
+  translate: -50% -50%;
   font-family: 'Open Sans', 'Noto Sans Myanmar', sans-serif;
   white-space: nowrap;
   font-weight: 600;

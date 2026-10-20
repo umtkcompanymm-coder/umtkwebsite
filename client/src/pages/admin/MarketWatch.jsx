@@ -15,6 +15,7 @@ import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/Tabl
 import { IconPlus, IconTrash, IconSearch, IconDownload, IconDoc, IconAlert, IconMail, IconEdit } from '../../components/Icons.jsx';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine } from 'recharts';
 import TableMoreHint from '../../components/TableMoreHint.jsx';
+import PdfPageOptions, { usePdfPrefs, pdfPrefsQuery } from '../../components/PdfPageOptions.jsx';
 
 // ဈေးလမ်းကြောင်း အရောင် — badge (▲=ဈေးတက် / ▼=ဈေးကျ) နှင့် ညီညွတ်ရန်
 // light: ▲=အနီ · ▼=အစိမ်း — dark: ▲=rose · ▼=cyan (dark mode တွင် အစိမ်းစာသား ရှောင် · modern)
@@ -404,9 +405,14 @@ export default function MarketWatch() {
     return qs.toString() ? `?${qs}` : '';
   };
   const exportExcel = () => downloadWithAuth(`/api/ads/market/export${exportQs()}`, `${t('ကြော်ငြာမှတ်တမ်း')}.xlsx`);
+  // 📄 PDF မထုတ်မီ စာမျက်နှာ အရွယ်အစား/အပြင်အဆင် ရွေးသည်
+  const [pdfPage, setPdfPage] = usePdfPrefs();
+  const [showPdfOpts, setShowPdfOpts] = useState(false);
   const exportPdf = async () => {
+    setShowPdfOpts(false);
     toast(t('PDF ထုတ်နေသည် — ပထမအကြိမ် တစ်မိနစ်ခန့် ကြာနိုင်သည်…'));
-    try { await downloadWithAuth(`/api/ads/market/export/pdf${exportQs()}`, `${t('ကြော်ငြာမှတ်တမ်း')}.pdf`); toast(t('PDF ဒေါင်းလုဒ် စတင်ပါပြီ')); }
+    const sep = exportQs() ? '&' : '?';
+    try { await downloadWithAuth(`/api/ads/market/export/pdf${exportQs()}${sep}${pdfPrefsQuery(pdfPage)}`, `${t('ကြော်ငြာမှတ်တမ်း')}.pdf`); toast(t('PDF ဒေါင်းလုဒ် စတင်ပါပြီ')); }
     catch (e) { toast(e.message || t('PDF ထုတ်မရပါ'), 'error'); }
   };
 
@@ -417,7 +423,8 @@ export default function MarketWatch() {
     if (!emailTo.trim()) { toast(t('Email လိပ်စာ ထည့်ပါ'), 'warning'); return; }
     setSending(true);
     try {
-      const body = { recipient: emailTo.trim(), ...applied };
+      // 📄 email ပါ ရွေးထားသည့် စာမျက်နှာ ဆက်တင်အတိုင်း ထွက်ရန်
+      const body = { recipient: emailTo.trim(), ...applied, format: pdfPage.format, landscape: pdfPage.landscape ? '1' : '' };
       const res = await api.post('/api/ads/market/email', body);
       toast(res.message || t('Email ပို့ပြီးပါပြီ'));
       setEmailTo('');
@@ -481,11 +488,20 @@ export default function MarketWatch() {
         </div>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <button className="btn btn-outline" onClick={exportExcel} title={t('လက်ရှိ filter စာရင်းကို Excel ထုတ်ရန်')}><IconDownload /> Excel</button>
-          <button className="btn btn-outline" onClick={exportPdf} title={t('လက်ရှိ filter စာရင်းကို PDF ထုတ်ရန်')}><IconDoc /> PDF</button>
+          <button className="btn btn-outline" onClick={() => setShowPdfOpts(true)} title={t('လက်ရှိ filter စာရင်းကို PDF ထုတ်ရန်')}><IconDoc /> PDF</button>
           <button className="btn btn-outline" onClick={() => setShowEmail((v) => !v)} title={t('ကြော်ငြာမှတ်တမ်း PDF ကို email သို့ ပို့ရန်')}><IconMail /> {t('Email ပို့ရန်')}</button>
           <button className="btn btn-primary" onClick={() => { setPreSelectProp(null); setShowAdd(true); }}><IconPlus /> {t('ကြော်ငြာမှတ်တမ်း ထည့်ရန်')}</button>
         </div>
       </div>
+
+      {/* 📄 PDF စာမျက်နှာ ဆက်တင် — ထုတ်မည့် အရွယ်အစား/အပြင်အဆင် ရွေး */}
+      <Modal open={showPdfOpts} onClose={() => setShowPdfOpts(false)} title={t('PDF စာမျက်နှာ ဆက်တင်')}
+        footer={<>
+          <button className="btn btn-outline" onClick={() => setShowPdfOpts(false)}>{t('မလုပ်တော့ပါ')}</button>
+          <button className="btn btn-primary" onClick={exportPdf}>{t('PDF ထုတ်မည်')}</button>
+        </>}>
+        <PdfPageOptions value={pdfPage} onChange={setPdfPage} />
+      </Modal>
 
       {showEmail && (
         <div className="filter-bar mb-4" style={{ border: '1px dashed var(--brand)', background: 'color-mix(in srgb, var(--brand) 4%, white)' }}>

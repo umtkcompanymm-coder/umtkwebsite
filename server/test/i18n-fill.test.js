@@ -10,6 +10,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   FILL_LANGS,
   buildLookup,
@@ -23,7 +24,7 @@ import {
 } from '../src/lib/i18nFill.js';
 import { CANONICAL_SETTINGS, TRANSLATABLE } from '../src/lib/i18n.js';
 
-const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GLOSSARY_FILE = path.join(HERE, '..', 'data', 'i18n-translations.json');
 
 const glossary = {

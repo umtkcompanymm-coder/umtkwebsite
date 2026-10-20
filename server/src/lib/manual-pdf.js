@@ -12,7 +12,8 @@
 //     စာလုံးတစ်လုံးချင်းစီကို နှိပ်၍ သက်ဆိုင်ရာ အခန်းသို့ ခုန်နိုင်သည်
 //   · PDF viewer ၏ ကိုယ်ပိုင် ရှာဖွေရေး (Ctrl+F / ⌘F) လည်း သုံးနိုင်သည်
 // ============================================================
-import { htmlToPdf, logoDataUri, logoBoxHtml, esc } from './pdf-html.js';
+import { htmlToPdfFile, logoDataUri, logoBoxHtml, esc } from './pdf-html.js';
+import { newTempPath, safeUnlink } from './tempArtifacts.js';
 
 function tipBoxHtml(type, text) {
   const isWarn = type === 'warn';
@@ -49,7 +50,11 @@ function chapterNum(c) {
   return m ? m[1] : '';
 }
 
-export async function buildManualPdf({ chapters = [], companyName, tagline, logoUrl, logoBg, logoShape, logoSize, logoPadding, user }) {
+/**
+ * လက်စွဲ PDF ကို **disk** ပေါ်သို့ တိုက်ရိုက် တည်ဆောက်သည် (RAM ထဲ PDF buffer မစု)။
+ * @returns {Promise<string>} temp PDF လမ်းကြောင်း — caller က အသုံးပြုပြီးချင်း ဖျက်ရမည်
+ */
+export async function buildManualPdfFile({ chapters = [], companyName, tagline, logoUrl, logoBg, logoShape, logoSize, logoPadding, user, format, landscape }) {
   const logo = await logoDataUri(logoUrl);
 
   const logoCoverHtml = logo
@@ -139,5 +144,13 @@ export async function buildManualPdf({ chapters = [], companyName, tagline, logo
   const html = cover + toc + chapterHtml + indexHtml;
 
   const footer = `${esc(companyName || 'အိမ်ခြံမြေ စနစ်')}  ·  အသုံးပြုသူ လက်စွဲ  ·  စာမျက်နှာ <span class="pageNumber"></span> / <span class="totalPages"></span>`;
-  return htmlToPdf(html, { footer });
+  const outPath = newTempPath('.pdf', 'manual');
+  try {
+    // စာမျက်နှာ အရွယ်အစား/အပြင်အဆင် — route မှ ?format=Legal&landscape=1 ဖြင့် လာသည်
+    // (မပေးလျှင် pdf-html.js ၏ မူလ A4 · Portrait)
+    return await htmlToPdfFile(html, { footer, outPath, pdf: { format, landscape } });
+  } catch (e) {
+    safeUnlink(outPath); // ကျန်ခဲ့သော တစ်စိတ်တစ်ပိုင်း ဖိုင် — မကျန်စေရ
+    throw e;
+  }
 }

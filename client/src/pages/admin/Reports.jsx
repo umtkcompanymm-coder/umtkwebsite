@@ -11,6 +11,8 @@ import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
 import TableMoreHint from '../../components/TableMoreHint.jsx';
+import Modal from '../../components/Modal.jsx';
+import PdfPageOptions, { usePdfPrefs, pdfPrefsQuery } from '../../components/PdfPageOptions.jsx';
 import InquiryOpsReport from '../../components/InquiryOpsReport.jsx';
 import RevenueMonthTable from '../../components/RevenueMonthTable.jsx';
 
@@ -182,7 +184,8 @@ export default function Reports() {
     if (!emailTo.trim()) { toast(tr('Email လိပ်စာ ထည့်ပါ'), 'warning'); return; }
     setSending(true);
     try {
-      const res = await api.post('/api/reports/email', { from, to, recipient: emailTo.trim(), tab: t });
+      // 📄 email ပါ ရွေးထားသည့် စာမျက်နှာ ဆက်တင်အတိုင်း ထွက်ရန်
+      const res = await api.post('/api/reports/email', { from, to, recipient: emailTo.trim(), tab: t, format: pdfPage.format, landscape: pdfPage.landscape ? '1' : '' });
       toast(res.message || tr('Email ပို့ပြီးပါပြီ'));
       setEmailTo('');
     } catch (e) { toast(e.message, 'error'); } finally { setSending(false); }
@@ -307,9 +310,15 @@ export default function Reports() {
     return () => { cancelled = true; };
   }, [tab, tlFilter.q, tlFilter.property_id, tlFilter.kind]);
 
+  // 📄 PDF မထုတ်မီ စာမျက်နှာ အရွယ်အစား/အပြင်အဆင် ရွေးသည် (pdfOpts = ရွေးနေသည့် tab)
+  const [pdfPage, setPdfPage] = usePdfPrefs();
+  const [pdfOpts, setPdfOpts] = useState(null);
+
   const exportPdf = async (t = tab) => {
+    setPdfOpts(null);
     toast(tr('PDF ထုတ်နေသည် — ပထမအကြိမ် တစ်မိနစ်ခန့် ကြာနိုင်သည်…'));
     const qs = new URLSearchParams({ tab: t, from: from || '', to: to || '' });
+    for (const [k, v] of new URLSearchParams(pdfPrefsQuery(pdfPage))) qs.set(k, v);
     if (t === 'properties') Object.entries(propsFilter).forEach(([k, v]) => { if (v) qs.set(k, v); });
     if (t === 'transactions' && txnFilter.kind) qs.set('kind', txnFilter.kind);
     if (t === 'timeline' && tlFilter.property_id) qs.set('property_id', tlFilter.property_id);
@@ -396,7 +405,7 @@ export default function Reports() {
 
   const exportBar = (t) => (
     <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-      <button className="btn btn-outline" onClick={() => exportPdf(t)}><IconDoc /> {tr('PDF ထုတ်ရန်')}</button>
+      <button className="btn btn-outline" onClick={() => setPdfOpts(t)}><IconDoc /> {tr('PDF ထုတ်ရန်')}</button>
       <button className="btn btn-outline" onClick={() => exportExcel(t)}><IconDownload /> {tr('Excel ထုတ်ရန်')}</button>
       {t === 'transactions' && (
         <button className="btn btn-outline" onClick={() => setShowEmail((v) => !v)} title={tr('အစီရင်ခံစာ PDF ကို email သို့ ပို့ရန်')}>
@@ -428,6 +437,15 @@ export default function Reports() {
           </button>
         ))}
       </div>
+
+      {/* 📄 PDF စာမျက်နှာ ဆက်တင် — ထုတ်မည့် tab ကို ရွေးပြီးမှ ဤနေရာတွင် အတည်ပြုသည် */}
+      <Modal open={!!pdfOpts} onClose={() => setPdfOpts(null)} title={tr('PDF စာမျက်နှာ ဆက်တင်')}
+        footer={<>
+          <button className="btn btn-outline" onClick={() => setPdfOpts(null)}>{tr('မလုပ်တော့ပါ')}</button>
+          <button className="btn btn-primary" onClick={() => exportPdf(pdfOpts)}>{tr('PDF ထုတ်မည်')}</button>
+        </>}>
+        <PdfPageOptions value={pdfPage} onChange={setPdfPage} />
+      </Modal>
 
       {showEmail && tab === 'transactions' && (
         <div className="filter-bar mb-4" style={{ border: '1px dashed var(--brand)', background: 'color-mix(in srgb, var(--brand) 4%, white)' }}>

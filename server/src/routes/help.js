@@ -3,7 +3,9 @@ import { query, q1 } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
-import { buildManualPdf } from '../lib/manual-pdf.js';
+import { buildManualPdfFile } from '../lib/manual-pdf.js';
+import { pdfPageOptions } from '../lib/pdf.js';
+import { streamFileAndDelete } from '../lib/tempArtifacts.js';
 import { sendServerError } from '../lib/httpError.js';
 
 const router = Router();
@@ -732,7 +734,9 @@ router.get('/manual', requireAuth, async (req, res) => {
     const rows = (await query('SELECT key, value FROM settings')).rows;
     const s = {};
     for (const r of rows) s[r.key] = r.value;
-    const buf = await buildManualPdf({
+    // PDF ကို disk ပေါ်သို့ တိုက်ရိုက် ရေးသည် — RAM ထဲ buffer မစု
+    const pdfPath = await buildManualPdfFile({
+      ...pdfPageOptions(req.query), // ?format=Legal&landscape=1 — မပေးလျှင် A4 · Portrait
       chapters: await mergedChapters(),
       companyName: s.company_name,
       tagline: s.tagline,
@@ -743,9 +747,8 @@ router.get('/manual', requireAuth, async (req, res) => {
       logoPadding: s.logo_padding,
       user: req.user.full_name || req.user.username,
     });
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="user-manual.pdf"`);
-    res.send(buf);
+    // disk မှ stream ပို့ပြီး ပို့ပြီးချင်း ဖျက်သည် (client ကြားဖြတ်ရပ်လည်း ဖျက်သည်)
+    await streamFileAndDelete(res, pdfPath, { filename: 'user-manual.pdf', contentType: 'application/pdf' });
   } catch (e) {
     console.error('[help/manual]', e);
     return sendServerError(res, e, 'help');

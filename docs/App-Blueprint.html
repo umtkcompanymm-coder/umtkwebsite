@@ -132,7 +132,7 @@
       <tr><th>ဇယား</th><th>ရည်ရွယ်ချက်</th><th>အဓိက ကော်လံများ</th></tr>
       <tr><td>settings</td><td>App/company ချိန်ညှိမှု (key-value)</td><td>key (PK) · value</td></tr>
       <tr><td>user_groups</td><td>ခွင့်ပြုချက် အဖွဲ့များ</td><td>name · permissions TEXT[]</td></tr>
-      <tr><td>users</td><td>အကောင့်များ</td><td>username · password_hash · role (admin/manager/staff/viewer) · group_id · permissions[] · must_change_password · avatar(+data/mime) · totp_secret/totp_enabled/totp_backup_codes · otp_code(+expires) · reset_token(+expires)</td></tr>
+      <tr><td>users</td><td>အကောင့်များ</td><td>username · password_hash · role (superadmin · admin/manager/staff/viewer) · group_id · permissions[] · must_change_password · avatar(+data/mime) · totp_secret/totp_enabled/totp_backup_codes · otp_code(+expires) · reset_token(+expires)</td></tr>
       <tr><td>activity_logs</td><td>User လုပ်ဆောင်ချက်မှတ်တမ်း</td><td>user_id · action · entity_type/id · details JSONB</td></tr>
       <tr><td>properties</td><td>အိမ်ခြံမြေစာရင်းများ (အဓိက)</td><td>code (unique) · title · type (house/condo/land/farm/shop/office) · status (available/sold/rented/withdrawn) · purpose (sale/rent/both) · price/rent_price · area_value/unit + area_computed · description · region/township/ward_village/street · lat/lng · google_map_url · polygon (GeoJSON JSONB) · polygon_area_acres/sqft/sqm · bedrooms/bathrooms/floors/facing · land_type/doc_type/owner_status · dim_length/width/frontage_ft · price_per_sqft · tags[] · features JSONB · entry_date · fb/tiktok/youtube/instagram URLs · views · is_active · created_by/updated_by</td></tr>
       <tr><td>property_media</td><td>ဓာတ်ပုံ/ဗီဒီယို/စာရွက်</td><td>property_id (cascade) · kind (photo/video/document) · filename · mime · size · is_cover · data (base64 backup)</td></tr>
@@ -473,7 +473,7 @@ AUTO_SETUP=true ဖြင့် boot ချိန် schema+admin seed) · custo
 အထက်ပါအတိုင်း အပြည့်အစုံ build ပြီး — Admin + Website နှစ်ဖက်လုံး စမ်းသပ် (test)
 ရေးပြီး Test Report ပါ ထုတ်ပေးပါ။
     </pre>
-    <div class="note blue">💡 ပိုတိကျချင်လျှင် — အထက်ပါ prompt နှင့်အတူ ဤ App-Blueprint.pdf ကိုပါ AI ကို ပေးနိုင်ပါသည် (DB schema နှင့် API စာရင်းအပြည့်အစုံ ပါဝင်လို့)။</div>
+    <div class="note blue">💡 ပိုတိကျချင်လျှင် — အထက်ပါ prompt နှင့်အတူ ဤ blueprint ကိုပါ AI ကို ပေးနိုင်ပါသည် (DB schema နှင့် API စာရင်းအပြည့်အစုံ ပါဝင်လို့)။</div>
   </section>
 
   <div class="footer">

@@ -133,7 +133,7 @@ npm run dev        # Website on http://localhost:5173 (API ကို proxy လ�
 
 ```bash
 cd server
-npm test        # API tests (လက်ရှိ 332) — သီးခြား realestate_test DB တွင် run (production မထိ)
+npm test        # API tests (လက်ရှိ 938) — test ဖိုင် (worker) တိုင်း သီးခြား test DB (realestate_test_<pid>) · production မထိ
 cd ../client
 npm test        # UI/unit tests (လက်ရှိ 292)
 ```
@@ -304,7 +304,7 @@ Deploy ဘက်တွင် ပြင်သင့်သည်:
 2. **DB:** `npm install && npx puppeteer browsers install chrome && npm run setup && npm run seed`
 3. **Server:** `npm start` (http://localhost:3001) · **Client:** `cd ../client && npm install && npm run dev` (http://localhost:5173)
 4. **Login:** `admin` / `admin123` (ပထမဆုံး login ပြီး password ချက်ချင်း ပြောင်းပါ)
-5. **Test:** `cd server && npm test` (332 API/security tests) · `cd client && npm test` (292 UI tests) · `cd server && npm run test:a11y` (public browser accessibility checks) — production data မထိ၊ သီးခြား `realestate_test` DB တွင် run
+5. **Test:** `cd server && npm test` (938 API/security tests · worker ၃ ခု တစ်ပြိုင်နက်) · `cd client && npm test` (292 UI tests) · `cd server && npm run test:a11y` (public browser accessibility checks) — production data မထိ၊ test ဖိုင် တိုင်း ကိုယ်ပိုင် `realestate_test_<pid>` DB တွင် run (စုစုပေါင်း ~၅ မိနစ်)
 
 **အရေးကြီးသော သိထားရမည့်အချက်များ:**
 

@@ -19,6 +19,7 @@ import {
   labelPointOf,
   labelTextOf,
 } from '../lib/plots.js';
+import { applyFastLabelPosition, labelCenterSupported } from '../lib/plotLabelDom.js';
 
 // ============================================================
 //  🗺 QGIS layer များကို မြေပုံပေါ် **QGIS အတိုင်း** ပြသည်
@@ -85,6 +86,13 @@ import {
 // ကန့်သတ်ချက် ကျော်သည့် ဒေတာ (ဥပမာ ၅၀၀၀ ကွက်) တွင်မူ မြင်ကွင်း အလယ်က အကွက်များ ပေါ်မည်။
 const MAX_LABELS = 800;
 
+// 🧱 **ချိတ်ထားနိုင်သည့်** label အများဆုံး အရေအတွက် — `unbind` မလုပ်တော့သဖြင့် (ချဲ့/ချုံ့ တိုင်း
+// ပြန်ချိတ်ရခြင်း မရှိစေရန် — @see updateLabels) ချိတ်ထားသည့် DOM များက zoom/pan တစ်လျှောက်
+// စုလာနိုင်သည်။ ဖိုင် ကြီးလွန်းသည့် layer (အကွက် ၁၀,၀၀၀ ကျော်) တွင် memory မပေါက်စေရ ဤသတ်မှတ်
+// အရေအတွက်အထိသာ ချိတ်သည် — ကျော်သည့် ကွက်များတွင် နံပါတ် မပေါ် (မီတာ ချိတ်ထားသည့် ၈၀၀ က
+// မြင်ကွင်း အလယ်အလိုက် ရွေးချတ်ခံရဆဲ — တူညီသော ရှုခင်း အသွင်အပြင်)။
+const MAX_BOUND_LABELS = 2000;
+
 // 🧱 ညာဘက်အောက်ထောင့် ခလုတ်စု box ကို ဤမျှ (px) ချဲ့၍ စစ်သည် — tooltip သည် anchor ၏ **အလယ်**တွင်
 // ရှိသဖြင့် box အပြင်ဘက် အနည်းငယ်မှ anchor ဖြစ်လည် စာသား တစ်ဝက်ခန့် အတွင်းသို့ ကျော်ဝင်နိုင်သည်။
 const CORNER_PAD_PX = 12;
@@ -115,7 +123,9 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
   // 🏷 label စီမံခန့်ခွဲမှု — tooltip များကို လက်ရှိ မြင်ကွင်းအတွင်း features အပေါ်သာ ချိတ်သည် (MAX_LABELS)။
   // registry — set.id → { set, layer, items: Map(fl → { fl, text, latLng, attached }) } (addLayerOf မှ မှတ်သည်)
   const labelRegRef = useRef(new Map());
-  const boundRef = useRef(new Set()); // လက်ရှိ ချိတ်ထားပြီးသော fl (updateLabels မှ)
+  const boundRef = useRef(new Set()); // tooltip ချိတ်ထားပြီးသော fl (updateLabels မှ · ဖျောက်ထားသည့် ဟာလည် ပါ)
+  // 👁 လက်ရှိ **မြင်ရနေသည့်** label များ — မမြင်ရသည့်ဟာများကို `unbind` မလုပ်ဘဲ `display` ဖြင့် ဖျောက်
+  const shownRef = useRef(new Set());
   const labelSeqRef = useRef(0); // updateLabels အစီအစဉ် — async build ပြီးလျှင် ဟောင်း မပြန်လုပ်ရ
   const zoomSeqRef = useRef(0); // syncZoom အစီအစဉ် — zoom ဟောင်း၏ ရလဒ်က အသစ်ကို မလွှမ်းရ
   const updateLabelsRef = useRef(null); // moveend (pan) တွင် ခေါ်ရန် — syncZoom က label ပြန်ချိန်ရာ
@@ -282,18 +292,10 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
     }
     if (seq !== zoomSeqRef.current) return;
 
-    // zoom ပြောင်းလျှင် label အရွယ်ကို feature အလိုက် ပြန်ချိန် (QGIS ကိန်း ကျော် မကျော်စေရ)
-    // + interior-point label များကို ထိုနေရာမှာ ပြန်ချ (Leaflet updatePosition က _latlng သုံးသည်)
-    for (const set of show) {
-      const layer = layersRef.current.get(set.id);
-      if (!layer || typeof layer.eachLayer !== 'function') continue;
-      layer.eachLayer((fl) => {
-        const tip = fl.getTooltip && fl.getTooltip();
-        if (!tip) return;
-        const el = tip.getElement && tip.getElement();
-        if (el) styleLabelEl(set, el, fl, map);
-      });
-    }
+    // ⚠️ ယခင် ဤနေရာတွင် layer တစ်ခုလုံး၏ feature **တိုင်း**ကို ဖြတ်၍ bound tooltip များကို ပြန် style
+    // လုပ်ခဲ့သည် (zoom တစ်ချက် = feature ၁၅၀၀ × getBounds + projection)။ ယခု — `updateLabels` သည်
+    // လက်ရှိ **မြင်ရသည့်** label များကိုသာ တစ်ကြိမ် style လုပ်သဖြင့် ထို ပတ်လမ်း မလိုတော့ပါ
+    // (ဖျောက်ထားသည့် label များကို ပြန်ပေါ်ချိန်တွင် style လုပ်သည်)။
     const showIds = new Set(show.map((s) => s.id));
     for (const [id, layer] of layersRef.current) {
       const want = showIds.has(id);
@@ -352,6 +354,7 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
     layersRef.current = new Map();
     labelRegRef.current = new Map();
     boundRef.current = new Set();
+    shownRef.current = new Set();
     labelSeqRef.current += 1;
   }, [mapRef]);
 
@@ -377,11 +380,25 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
    * ထို feature (polygon) မြေပုံပေါ်တွင် မည်မျှ ကြီးသည်ကို ကြည့်ပြီး အံဝင်သည့် အရွယ် ချိန်သည်
    * (zoom ပြောင်းတိုင်း ပြန်ချိန် — နယ်နိမိတ် ကျော်လွန်ခြင်း မရှိစေရ)။
    */
+  /**
+   * feature (polygon) ၏ lat/lng bounds — **တစ်ကြိမ်သာ တွက်၍** layer ပေါ် မှတ်ထားသည်။
+   * ⚠️ `fl.getBounds()` သည် ခေါ်တိုင်း LatLngBounds အသစ် တည်၍ vertex တိုင်းကို LatLng အဖြစ်
+   * ပြန်ပြောင်းသဖြင့် (အကွက် ၁၅၀၀ ခန့် တွင် object သောင်းနှင့်ချီ) — zoom/pan တိုင်း နှစ်ကြိမ်
+   * (syncZoom + updateLabels) ခေါ်သည့် ဤလမ်းတွင် အလဟဿ ကြီးသည်။ bounds သည် feature တစ်ခုလျှင်
+   * မပြောင်းသဖြင့် cache လုပ်နိုင်သည် (layer အသစ် ဆွဲတိုင်း layer object အသစ် — cache အလိုအလျောက် ပျောက်)။
+   */
+  const boundsOf = (fl) => {
+    if (fl.__plotBounds) return fl.__plotBounds;
+    const b = fl.getBounds();
+    if (b) fl.__plotBounds = b;
+    return b;
+  };
+
   /** feature (polygon) ၏ မြေပုံပေါ် အရွယ် (px) — bbox ကို container point ၂ ခု ပြောင်း၍ တွက် */
   const boxOf = (fl, map) => {
     if (!fl || !map || typeof fl.getBounds !== 'function') return null;
     try {
-      const b = fl.getBounds();
+      const b = boundsOf(fl);
       const sw = map.latLngToContainerPoint(b.getSouthWest());
       const ne = map.latLngToContainerPoint(b.getNorthEast());
       return { w: Math.abs(ne.x - sw.x), h: Math.abs(ne.y - sw.y) };
@@ -454,6 +471,39 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
   };
 
   /**
+   * 🏷 label တစ်ခုကို **မမြင်ရ**စေခြင်း — `display: none` သာဖြစ်သည် (`unbind` မလုပ် — @see updateLabels)။
+   * tooltip DOM ကို ချန်ထား၍ နောက် ပြန်ပေါ်လျှင် ထို DOM ကိုပင် ပြန်သုံးသည်။
+   */
+  const hideLabelEl = (fl) => {
+    try {
+      const tip = fl.getTooltip && fl.getTooltip();
+      const el = tip && tip.getElement && tip.getElement();
+      if (el) el.style.display = 'none';
+    } catch { /* mock များ/ပုံစံ မမှန် — ဖျောက်ခြင်း ကျော် */ }
+  };
+
+  /**
+   * 🏷 label တစ်ခုကို **မြင်ရ**စေသည် — `display` ပြ + QGIS style (font/အရောင်/halo/အရွယ်) ချိန် +
+   * အတွင်းအမှတ် (interior point) တွင် ချထား။ zoom တိုင်း ခေါ်သည် — QGIS ကိန်းအရွယ်သည် feature ၏
+   * မြေပုံပေါ် အရွယ်အပေါ် မူတည်သဖြင့် ချဲ့/ချုံ့ တိုင်း ပြန်ချိန်ရမည် (ဖျောက်ထားခဲ့သည့် ဟာလည် ပြန်ချိန်)။
+   * ⚠️ `'tooltipopen'` handler ကို item တစ်ခုလျှင် **တစ်ကြိမ်သာ** ချိတ် — ထပ်ချိတ်လျှင် handler များ စုလိုက်
+   * သဖြင့် (`fl.on` က ရှင်းမပစ်) memory ကြီးသွားမည်။
+   */
+  const showLabelEl = (item, set, map) => {
+    try {
+      if (!item.attached) {
+        item.attached = true;
+        item.fl.on('tooltipopen', (e) => styleLabelEl(set, e.tooltip && e.tooltip.getElement && e.tooltip.getElement(), item.fl, map));
+      }
+      const tip = item.fl.getTooltip && item.fl.getTooltip();
+      const el = tip && tip.getElement && tip.getElement();
+      if (el && el.style.display === 'none') el.style.display = ''; // ဖျောက်ထားခဲ့သည့် ဟာ — ပြန်ပြ
+      if (tip && item.latLng) tip.setLatLng([item.latLng[0], item.latLng[1]]);
+      if (el) styleLabelEl(set, el, item.fl, map);
+    } catch { /* mock များ/ပုံစံ မမှန် — label သာ ပြ */ }
+  };
+
+  /**
    * 🏷 label များကို **လက်ရှိ မြင်ကွင်းအတွင်း features** အပေါ်သာ ချိတ်/ဖျုပ် (MAX_LABELS အတိုင်း)။
    * ဖိုင် အစီအစဉ် ပထမ 400 ကို ချိတ်ခြင်း မဟုတ်တော့ — ဒေတာ နေရာ ကွဲနေသည့် ဖိုင် (ဥပမာ
    * အနောက်/အရှေ့ အစု နှစ်ခု) တွင်လည်း ကြည့်နေသည့် အစုမှာ နံပါတ်များ အမြဲ ပေါ်သည်။
@@ -470,6 +520,10 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
   const updateLabels = useCallback(async (map) => {
     const group = groupRef.current;
     if (!map || !group) return;
+    // 🏷 ဗဟိုချက်ချိန်ကို CSS က လုပ်နိုင်သည့် browser တွင် Leaflet ၏ offsetWidth/Height ဖတ်ချက်
+    // (label တစ်ခုစီ forced reflow → zoom တွင် ရာနှင့်ချီ · @see lib/plotLabelDom.js) ကို ဖယ်ရှားသည်။
+    // ⚠️ updateLabels ခေါ်စဉ် **တစ်ကြိမ်သာ** စစ် — label တစ်ခုစီ စစ်လျှင် အလဟဿ ဖြစ်သည်
+    const fastLabelPos = labelCenterSupported();
     let view = null;
     try {
       const b = map.getBounds();
@@ -495,36 +549,41 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
     // 🏷 padded view အတွင်း ကွက်များထဲမှ မြင်ကွင်း အလယ် အနီးဆုံး MAX_LABELS ခု
     const want = pickLabels(candidates, view, { max: MAX_LABELS });
     const wantSet = new Set(want.map((w) => w.item.fl));
-    for (const fl of [...boundRef.current]) {
-      if (!wantSet.has(fl)) {
-        try { fl.unbindTooltip(); } catch { /* ဖြုတ်ပြီးသား */ }
-        boundRef.current.delete(fl);
-      }
+    // 🏷 မမြင်ရတော့သည့် label များကို **`unbind` မလုပ်တော့** — `display: none` ဖြင့်သာ ဖျောက်သည်။
+    //
+    // ⚠️ အကွောင်းရင်း (၂၀၂၆-၁၀-၁၆ တိုင်းတာချက် — Chromium 1200 အကွက်/800 label တွင်):
+    //   · tooltip တစ်ခု ဖန်တီး/ဖျက် (bind/unbind) = **~1ms** (DOM + Leaflet tooltip ၏ compositing layer)
+    //     → ၈၀၀ ကွက် အတွက် ~၈၀၀ms။
+    //   · `display` style တစ်ခု ရေးခြင်း = ~0.01ms → ၈၀၀ ကွက် ~၂ms။
+    // ယခင် နည်းလမ်းတွင် zoom အဆင့် တစ်ဆင့် ကူးတိုင်း (label အံဝင်/မဝင် ပြောင်းတိုင်း) — ၈၀၀ ခု
+    // ဖြုတ်၍ ပြန်ချိတ်သဖြင့် **~၀.၈ စက္ကန့် ရပ်သည်** (အသုံးပြုသူ တိုင်ချက် — “Zoom in, Zoom out မှာ
+    // QGIS Data လွတ်တာ အရမ်းကြာ”)။ ယခု — တစ်ကြိမ် ချိတ်ပြီးသား DOM ကိုပင် ပြန်သုံးသဖြင့်
+    // ကူးတိုင်း ~၂ms (ဆိုလိုသည်မှာ ချုံ့/ချဲ့ တိုင်း နှေး​တော့မည် မဟုတ်)။
+    for (const fl of [...shownRef.current]) {
+      if (wantSet.has(fl)) continue;
+      hideLabelEl(fl);
+      shownRef.current.delete(fl);
     }
     for (const { item, set } of want) {
-      if (boundRef.current.has(item.fl)) continue;
-      if (seq !== labelSeqRef.current) return; // ခေါ်ဆိုမှု အသစ် ဝင်လာ — ရပ်
-      if (typeof item.fl.bindTooltip !== 'function') continue;
-      item.fl.bindTooltip(item.text, {
-        permanent: true,
-        direction: 'center',
-        interactive: false,
-        className: `plot-label${set.kind === 'plot' ? '' : ' plot-label-area'}`,
-      });
-      boundRef.current.add(item.fl);
-      // style — QGIS font/အရောင်/halo (bbox အလယ် အစား အတွင်းအမှတ် ချထား)
-      // ⚠️ 'tooltipopen' handler ကို item တစ်ခုလျှင် **တစ်ကြိမ်သာ** ချိတ် — rebind တိုင်း ထပ်ချိတ်လျှင်
-      // handler များ စုလိုက်သဖြင့် (fl.on က ရှင်းမပစ်) memory ကြီးသွားမည်
-      try {
-        if (!item.attached) {
-          item.attached = true;
-          item.fl.on('tooltipopen', (e) => styleLabelEl(set, e.tooltip && e.tooltip.getElement && e.tooltip.getElement(), item.fl, map));
+      if (!boundRef.current.has(item.fl)) {
+        if (seq !== labelSeqRef.current) return; // ခေါ်ဆိုမှု အသစ် ဝင်လာ — ရပ်
+        if (boundRef.current.size >= MAX_BOUND_LABELS) continue; // 🧱 memory ကာကွယ်ရန် (@see MAX_BOUND_LABELS)
+        if (typeof item.fl.bindTooltip !== 'function') continue;
+        item.fl.bindTooltip(item.text, {
+          permanent: true,
+          direction: 'center',
+          interactive: false,
+          className: `plot-label${set.kind === 'plot' ? '' : ' plot-label-area'}`,
+        });
+        boundRef.current.add(item.fl);
+        // 🏷 နေရာချခြင်း — CSS က ဗဟိုချက်ချိန်သည့် browser များတွင် Leaflet ကို offset မတွက်ခိုင်း
+        // (offsetWidth/Height ဖတ်ချက် = forced reflow · zoom တစ်ချက်လျှင် label အရေအတွက် အတိုင်း)
+        if (fastLabelPos) {
+          try { applyFastLabelPosition(L, item.fl.getTooltip && item.fl.getTooltip()); } catch { /* mock — မူလ အတိုင်း */ }
         }
-        const tip = item.fl.getTooltip && item.fl.getTooltip();
-        if (tip && item.latLng) tip.setLatLng([item.latLng[0], item.latLng[1]]);
-        const el = tip && tip.getElement && tip.getElement();
-        if (el) styleLabelEl(set, el, item.fl, map);
-      } catch { /* mock များ/ပုံစံ မမှန် — label သာ ချိတ် */ }
+      }
+      showLabelEl(item, set, map);
+      shownRef.current.add(item.fl);
     }
   }, []);
   useEffect(() => { updateLabelsRef.current = updateLabels; }, [updateLabels]);
@@ -648,6 +707,7 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
     rendererRef.current = null; // canvas အသစ် — ဟောင်း container နှင့် အတူ ပျောက်သည်
     labelRegRef.current = new Map(); // 🏷 label registry ရှင်း — အသစ် ဆွဲတိုင်း ပြန်မှတ်သည်
     boundRef.current = new Set();
+    shownRef.current = new Set(); // ဖျောက်/ပြ မှတ်တမ်း ရှင်း (tooltip DOM များလည် layer နှင့် အတူ ပျောက်)
     labelSeqRef.current += 1; // လည်ပတ်နေသည့် updateLabels ရပ်
     zoomSeqRef.current += 1; // လည်ပတ်နေသည့် syncZoom ရပ်
     setLegend([]);

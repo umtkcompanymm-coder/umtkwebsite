@@ -73,11 +73,12 @@ export function loadImage(url) {
 
 // App ၏ မူလအရောင် (Default) — CSS base --brand နှင့် server DEFAULTS တို့နှင့် တသမတ်တည်း
 // "မူလအရောင် ပြန်ထားမည်" ခလုတ်အတွက် သုံးသည် (company logo နှင့် တိုက်ရိုက်လိုက်ဖက်ရန် — sky cyan + red swoosh)
-export const DEFAULT_THEME = { primary: '#007a2d', accent: '#ef4444' };
+export const DEFAULT_THEME = { primary: '#107c2a', accent: '#ef4444' };
 
 // One-click theme presets
 export const PRESET_THEMES = [
-  { name: 'UMTK', primary: '#007a2d', accent: '#ef4444' },   // modern green (real-estate trust) + logo red
+  { name: 'UMTK', primary: '#107c2a', accent: '#ef4444' },   // vibrant green (hero) + logo red
+  { name: 'UMTK (Classic)', primary: '#007a2d', accent: '#ef4444' },   // modern green (real-estate trust) + logo red
   { name: 'အစိမ်း', primary: '#14532d', accent: '#0ea5e9' },
   { name: 'အပြာ', primary: '#1e3a8a', accent: '#0ea5e9' },
   { name: 'အနီ', primary: '#7f1d1d', accent: '#f97316' },
@@ -139,7 +140,7 @@ export function applyThemeVars(root, primary, accent) {
   const p = deriveShades(primary);
   const a = deriveShades(accent);
   const accentSafe = darkenForReadability(isHex(accent) ? accent : '#ef4444');
-  root.style.setProperty('--brand', isHex(primary) ? primary : '#007a2d');
+  root.style.setProperty('--brand', isHex(primary) ? primary : '#107c2a');
   root.style.setProperty('--brand-50', p['50']);
   root.style.setProperty('--brand-100', p['100']);
   root.style.setProperty('--brand-200', p['200']);

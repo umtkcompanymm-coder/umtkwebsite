@@ -10,7 +10,7 @@ cd client && npm run build
 cd server && npm test
 ```
 
-The server API suite uses the isolated `realestate_test` database and must not be pointed at production data.
+The server API suite uses an isolated database per test-file worker (`realestate_test_<pid>`, created and dropped by `test/helpers.js`) and must never be pointed at production data. Leftover databases from an interrupted run are swept by `test/sweep-test-dbs.mjs` before the suite starts. Because each worker owns its database, `node --test --test-concurrency=3` (what `npm test` runs) can execute three files at once — the suite finishes in roughly a third of the serial time.
 
 ## Browser smoke and accessibility checks
 

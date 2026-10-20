@@ -2,9 +2,10 @@ import { Router } from 'express';
 import { query, q1 } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
-import { buildBrandedPdf } from '../lib/pdf.js';
+import { buildBrandedPdfFile, pdfPageOptions } from '../lib/pdf.js';
+import { safeUnlink, streamFileAndDelete } from '../lib/tempArtifacts.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
-import { xlsxBuffer } from '../lib/excel.js';
+import { XLSX_MIME, xlsxFile } from '../lib/excel.js';
 // 📐 ဧရိယာ ပြသမှု — စာရင်းသွင်းတုန်း တန်ဖိုးအတိုင်း (40×60 ပေ / 2,400 စတုရန်းပေ · ယူနစ် မပြောင်း) — lib/areaDisplay.js
 import { areaDisplay } from '../lib/areaDisplay.js';
 import { FIELD_LABELS, formatChangeValue } from '../lib/history.js';
@@ -763,10 +764,9 @@ router.get('/export', async (req, res) => {
   if (tab === 'timeline') rows = await fetchTimelineRows(req);
   else rows = await fetchTabRows(tab, req);
   const sheetNames = { transactions: 'Transactions', properties: 'Properties', agents: 'Agents', clients: 'Clients', ads: 'Ads', timeline: 'Timeline' };
-  const buf = await xlsxBuffer({ sheets: [{ name: sheetNames[tab] || 'Report', rows }] });
-  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  res.setHeader('Content-Disposition', `attachment; filename="report_${tab}_${Date.now()}.xlsx"`);
-  res.send(buf);
+  // disk ပေါ် ရေးပြီး stream ပို့သည် — xlsx buffer ကို RAM ထဲ မစု (ပို့ပြီးချင်း ဖျက်သည်)
+  const xlsxPath = await xlsxFile({ sheets: [{ name: sheetNames[tab] || 'Report', rows }] });
+  await streamFileAndDelete(res, xlsxPath, { filename: `report_${tab}_${Date.now()}.xlsx`, contentType: XLSX_MIME });
 });
 
 // ---------------- REPORT EXPORT (PDF) ----------------
@@ -775,7 +775,7 @@ const TYPE_LABELS = { house: 'အိမ်', land: 'မြေ', condo: 'ကွ�
 const STATUS_LABELS = { available: 'ရောင်းရန်', sold: 'ရောင်းပြီး', rented: 'ငှားပြီး', withdrawn: 'ပြန်ရုတ်' };
 const PURPOSE_LABELS = { sale: 'ရောင်း', rent: 'ငှား', both: 'နှစ်မျိုး' };
 
-async function buildReportPdf(req, from, to, kind, tab = 'transactions') {
+async function buildReportPdf(req, from, to, kind, tab = 'transactions', pageSrc = {}) {
   const rows = tab === 'timeline' ? await fetchTimelineRows(req) : await fetchTabRows(tab, req);
 
   const period = from || to
@@ -894,8 +894,10 @@ async function buildReportPdf(req, from, to, kind, tab = 'transactions') {
     ];
   }
 
-  // branding (ကုမ္ပဏီ/logo/ငွေယူနစ်) ကို buildBrandedPdf က query တစ်ခုတည်းဖြင့် ဆွဲပေးသည်
-  const buf = await buildBrandedPdf({
+  // branding (ကုမ္ပဏီ/logo/ငွေယူနစ်) ကို buildBrandedPdfFile က query တစ်ခုတည်းဖြင့် ဆွဲပေးသည်
+  // PDF ကို disk ပေါ်သို့ တိုက်ရိုက် ရေးသည် — RAM ထဲ buffer မစု (caller က ဖျက်ရမည်)
+  const pdfPath = await buildBrandedPdfFile({
+    ...pdfPageOptions(pageSrc), // ?format=Legal&landscape=1 — မပေးလျှင် A4 · Portrait
     title: titles[tab] || 'အစီရင်ခံစာ',
     subtitle: `ကာလ: ${period}`,
     user: req.user.full_name,
@@ -905,15 +907,14 @@ async function buildReportPdf(req, from, to, kind, tab = 'transactions') {
     totals,
   });
 
-  return { buf, rows, period };
+  return { path: pdfPath, rows, period };
 }
 
 router.get('/export/pdf', async (req, res) => {
   const { from, to, kind, tab = 'transactions' } = req.query;
-  const { buf } = await buildReportPdf(req, from, to, kind, tab);
-  res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="report_${tab}_${Date.now()}.pdf"`);
-  res.send(buf);
+  const { path: pdfPath } = await buildReportPdf(req, from, to, kind, tab, req.query);
+  // disk မှ stream ပို့ပြီး ပို့ပြီးချင်း ဖျက်သည် (client ကြားဖြတ်ရပ်လည်း ဖျက်သည်)
+  await streamFileAndDelete(res, pdfPath, { filename: `report_${tab}_${Date.now()}.pdf`, contentType: 'application/pdf' });
 });
 
 // ---------------- REPORT EMAIL (monthly report → email) ----------------
@@ -924,7 +925,7 @@ router.post('/email', async (req, res) => {
   const to = String(recipient || toParam || '').trim() || cfg.auth.user;
   if (!to) return res.status(400).json({ error: 'လက်ခံမည့် email ထည့်ပါ' });
 
-  const { buf, rows, period } = await buildReportPdf(req, from, toParam, kind, tab);
+  const { path: pdfPath, rows, period } = await buildReportPdf(req, from, toParam, kind, tab, req.body || {});
   const company = (await q1(`SELECT value FROM settings WHERE key='company_name'`))?.value || 'အိမ်ခြံမြေစနစ်';
   const sum = (f) => rows.reduce((a, r) => a + (Number(r[f]) || 0), 0);
   try {
@@ -940,11 +941,14 @@ router.post('/email', async (req, res) => {
         </div>
         <div style="background:#f8fafc;padding:10px 22px;color:#64748b;font-size:12px">${escapeHtml(req.user.full_name || req.user.username)} မှ ${new Date().toLocaleString()} တွင် ပို့လိုက်ပါသည်။</div>
       </div>`,
-      attachments: [{ filename: `report_${Date.now()}.pdf`, content: buf }],
+      // content (buffer) မဟုတ်တော့ဘဲ path — nodemailer က disk မှ တိုက်ရိုက် stream ဖတ်သည်
+      attachments: [{ filename: `report_${Date.now()}.pdf`, path: pdfPath }],
     });
     res.json({ ok: true, message: `အစီရင်ခံစာ PDF ကို ${to} သို့ ပို့ပြီးပါပြီ` });
   } catch (e) {
     res.status(400).json({ error: `Email ပို့၍မရပါ: ${e.message}` });
+  } finally {
+    safeUnlink(pdfPath); // ပို့ပြီး/ကျပြီးချင်း temp PDF ကို ဖျက်သည်
   }
 });
 

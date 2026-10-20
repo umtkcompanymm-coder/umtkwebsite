@@ -4,7 +4,7 @@
 //  တကယ် render ဖြစ်/မဖြစ် စစ်သည်။
 //
 //  ဘာကြောင့် လိုအပ်လဲ — PDF builder ၏ branding payload သည် route ၅ ခုတွင်
-//  ထပ်နေခဲ့ရာ helper (lib/pdf.js → buildBrandedPdf / brandingPdfFields) သို့
+//  ထပ်နေခဲ့ရာ helper (lib/pdf.js → buildBrandedPdfFile / brandingPdfFields) သို့
 //  ရွှေ့ထားသည်။ ထို refactor ကြောင့် logo/company/tagline/font လွတ်သွားလျှင်
 //  error မတက်ဘဲ PDF ထဲ ကွက်လပ်ဖြစ်နေတတ်သည် — ဤ script က ဖမ်းသည်။
 //

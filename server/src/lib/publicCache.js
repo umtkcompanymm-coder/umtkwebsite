@@ -59,6 +59,32 @@ export function shortCache(ttlMs, prefix = 'default') {
   };
 }
 
+// ------------------------------------------------------------
+//  filter နှင့် မဆိုင်သော (သို့) ပြောင်းလဲမှု ရှားသော read query များအတွက် TTL memo
+//  — e.g. listing facets (`SELECT DISTINCT township/region/…`) ကို request တိုင်း
+//    ပြန်တွက်နေခြင်း ရပ်ရန် (တစ်ချိန်တည်း ခေါ်သူများလည်း query တစ်ခုသာ ပြေးသည်)။
+//  · reject ဖြစ်လျှင် entry ကို ဖျက်၍ နောက်အကြိမ် ပြန်ကြိုးစားသည် (error ကို TTL မတွဲစေရ)
+//  · `shortCache` (middleware) နှင့် မတူ — ဤဟာက **query အဆင့်** memo ဖြစ်သည်
+//    (request တစ်ခုအတွင်း တွက်ပြီးသား ရလဒ်ကို request တစ်ခုလုံးအတွက် ပြန်သုံးနိုင်)
+// ------------------------------------------------------------
+const memos = new Map();
+
+/**
+ * @param {string} key — memo key (prefix ဖြင့် group ဖွဲ့ရန် e.g. `facets:townships`)
+ * @param {number} ttlMs — သက်တမ်း (milliseconds)
+ * @param {() => Promise<any>} fn — cache miss တွင်သာ ခေါ်မည့် loader (query)
+ */
+export function memoQuery(key, ttlMs, fn) {
+  const hit = memos.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.promise;
+  const promise = Promise.resolve().then(fn).catch((err) => {
+    memos.delete(key);
+    throw err;
+  });
+  memos.set(key, { at: Date.now(), promise });
+  return promise;
+}
+
 /**
  * သတ်မှတ်ထားသော prefix ၏ cache အားလုံးကို ဖျက်သည်
  * (Admin မှ settings/announcements ပြောင်းလဲချိန်တွင် ခေါ်ရန်)
@@ -66,4 +92,33 @@ export function shortCache(ttlMs, prefix = 'default') {
  */
 export function invalidatePublic(prefix) {
   stores.get(prefix)?.clear();
+}
+
+// ------------------------------------------------------------
+//  🗺 QGIS အကွက် data (`/plots/<id>.geojson?v=<hash>`) — Cache-Control
+// ------------------------------------------------------------
+/** content hash ပုံစံ — `qgisExport.toIndexPayload` / `plots-import.mjs` က sha1 ၏ ၁၀ လုံး ဖြတ်သည် */
+export const PLOT_HASH_RE = /^[0-9a-f]{10}$/i;
+
+/**
+ * `/plots/<id>.geojson` ၏ `Cache-Control` တန်ဖိုး။
+ *
+ * Client (`lib/plots.js` — `plotsFileUrl`) သည် index.json ၏ `hash` (content-derived · DB
+ * `content_hash`) ကို `?v=` အဖြစ် တပ်သည် — ဒေတာ ပြောင်းလျှင် hash လည်း ပြောင်း၍ **URL ပြောင်း**သည်
+ * (index.json ကိုယ်တိုင် no-cache ဖြစ်သဖြင့် hash အသစ် ချက်ချင်း ရောက်သည်)။ ထို့ကြောင့် hash
+ * မှန်သည့် URL သည် **content-addressed** — immutable (တစ်နှစ်) ပေးနိုင်သည်။
+ *
+ * ⚠️ ယခင် (၂၀၂၆-၁၀-၁၆ အထိ) အမြဲ `no-cache` ဖြစ်သဖြင့် — မြေပုံ ချဲ့/ချုံ့တိုင်း၊ စာမျက်နှာ
+ * ပြန်လာတိုင်း ဖိုင်ကြီး (အကွက် ၁၀၀၀+) ကို server → DB မှ ပြန်ဆွဲနေခဲ့သည် (“QGIS data load
+ * လုပ်တာ အရမ်းကြာ”)။ ယခု — hash ပါသည့် URL ကို browser/disk cache က ချက်ချင်း ပြန်ပေးသည်
+ * (network မထိ · DB မထိ)။
+ *
+ * hash မပါ/ပုံစံမမှန် (အဟောင်း client · hash မရှိသည့် layer · LS cache အဟောင်း) လျှင် `no-cache`
+ * — ဒေတာ ပြောင်းလျှင် ချက်ချင်း ရောက်ရမည် (မှားသည့် အဟောင်း အကွက် ရက်ပေါင်းများစွာ မကျန်စေရ)။
+ *
+ * @param {unknown} v — request ၏ `?v=` တန်ဖိုး
+ * @returns {string} Cache-Control header တန်ဖိုး
+ */
+export function plotDataCacheControl(v) {
+  return PLOT_HASH_RE.test(String(v ?? '')) ? 'public, max-age=31536000, immutable' : 'no-cache';
 }

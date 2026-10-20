@@ -74,7 +74,7 @@ export async function runFollowUpReminders() {
       }
       // 3) မည်သူမျှ မရှိလျှင် — admin အကောင့်များထံ (chat ID ရှိသူ)
       if (!ok) {
-        const admins = (await query(`SELECT id, telegram_chat_id, email FROM users WHERE role = 'admin' AND active = true`)).rows;
+        const admins = (await query(`SELECT id, telegram_chat_id, email FROM users WHERE role IN ('admin','superadmin') AND active = true`)).rows;
         for (const ad of admins) {
           if (ad.telegram_chat_id && (await isTelegramEnabled())) { ok = await sendMessage(ad.telegram_chat_id, text); if (ok) break; }
         }
@@ -90,6 +90,6 @@ export async function runFollowUpReminders() {
 }
 
 async function findAdminId() {
-  const r = await q1(`SELECT id FROM users WHERE role = 'admin' AND active = true ORDER BY id ASC LIMIT 1`);
+  const r = await q1(`SELECT id FROM users WHERE role IN ('admin','superadmin') AND active = true ORDER BY id ASC LIMIT 1`);
   return r?.id ?? null;
 }

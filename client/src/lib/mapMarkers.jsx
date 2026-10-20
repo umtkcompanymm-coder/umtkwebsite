@@ -35,7 +35,7 @@ export function addLocateDot(map, lat, lng, ttl = 6000) {
 }
 
 export const DEFAULT_PURPOSE_COLORS = {
-  sale: '#007a2d', // အစိမ်း — ရောင်းရန်
+  sale: '#107c2a', // အစိမ်း — ရောင်းရန်
   rent: '#2563eb', // အပြာ — ငှားရန်
   both: '#9333ea', // ခရမ်း — နှစ်မျိုးလုံး
 };

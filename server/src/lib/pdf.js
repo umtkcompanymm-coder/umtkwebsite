@@ -3,11 +3,15 @@
 // ------------------------------------------------------------
 // မြန်မာစာ (complex script) မှန်ကန်စွာ ပုံဖော်ရန် Chromium/HarfBuzz ကို သုံးသည်
 // (PDFKit သည် သရ/ဗျည်းတွဲစပ်မှုကို မှားယွင်းစွာ ထုတ်ပေးသည်)။
-// buildPdf ၏ signature ကို မပြောင်းပါ — reports/properties/ads routes များ
-// ပြောင်းစရာမလိုဘဲ ဆက်သုံးနိုင်သည်။
+// ⚠️ 2026-10-14 — PDF ကို RAM ထဲ buffer အဖြစ် **မဆောက်တော့ပါ**။ route များသည်
+// `buildPdfFile()` / `buildBrandedPdfFile()` (disk path ပြန်) ကို သုံးပြီး
+// `streamFileAndDelete()` (download) သို့ `attachments:[{path}]` (email) ဖြင့်
+// ပို့ပြီးချင်း ဖျက်သည် — buffer ပြန်သည့် path ကို route မှ မခေါ်ရ
+// (guard: test/export-temp-files.test.js)။
 // ============================================================
-import { htmlToPdf, logoDataUri, logoBoxHtml, esc } from './pdf-html.js';
+import { htmlToPdfFile, logoDataUri, logoBoxHtml, esc } from './pdf-html.js';
 import { getBranding } from './branding.js';
+import { newTempPath, safeUnlink } from './tempArtifacts.js';
 
 // moneyUnit: 'lakh' (သိန်း) / 'kyat' (ကျပ် အလုံးစုံ) — Admin ရွေးထားသည့်အတိုင်း client နှင့် တစ်ပြေးညီ
 // ⚠️ ဆက်တင်ဟောင်း ('million'/'crore') ကျန်နေလျှင် သိန်း အဖြစ်သာ ပြသည် — သန်း/ကုဋေ ဖြုတ်ပြီး
@@ -35,12 +39,13 @@ function cellText(raw, col, moneyUnit, currency) {
 }
 
 /**
- * Build a polished PDF report.
+ * Report အတွက် HTML စာသား + footer ကို တည်ဆောက်သည် (sync မဟုတ် — logo data-URI အတွက် async)။
+ * disk path နှင့် buffer path နှစ်ခုလုံး ဤတစ်နေရာတည်းမှ ထုတ်သဖြင့် ရလဒ် တူညီသည်။
  * columns: [{ header, width (pt), key, align ('left'|'center'|'right'), money, date }]
  * rows:    array of plain objects
  */
-export async function buildPdf({ companyName = '', tagline = '', logoUrl = null, logoBg = '', logoShape = 'rounded', logoSize = 40, logoPadding = 4,
-                                 title, subtitle = '', user = '', generatedAt = new Date(), columns = [], rows = [], totals = [], moneyUnit = 'lakh' }) {
+async function renderPdfHtml({ companyName = '', tagline = '', logoUrl = null, logoBg = '', logoShape = 'rounded', logoSize = 40, logoPadding = 4,
+                               title, subtitle = '', user = '', generatedAt = new Date(), columns = [], rows = [], totals = [], moneyUnit = 'lakh' }) {
   const logo = await logoDataUri(logoUrl);
   const totalW = columns.reduce((a, c) => a + (Number(c.width) || 0), 0) || 1;
   const pct = (w) => `${((Number(w) || 0) / totalW * 100).toFixed(2)}%`;
@@ -86,21 +91,79 @@ export async function buildPdf({ companyName = '', tagline = '', logoUrl = null,
   </table>`;
 
   const footer = `${esc(companyName || '')}  ·  စာမျက်နှာ <span class="pageNumber"></span> / <span class="totalPages"></span>`;
-  return htmlToPdf(html, { footer });
+  return { html, footer };
+}
+
+/**
+ * PDF ကို **disk** ပေါ်သို့ တိုက်ရိုက် ရေးပြီး temp လမ်းကြောင်း ပြန်သည် —
+ * RAM ထဲ PDF buffer ကို လုံးဝ မစုပါ (2026-10-14 OOM ပြီးနောက် ရည်ရွယ်ချက်)။
+ * caller က `streamFileAndDelete(res, path, ...)` (သို့) `attachments: [{ path }]` +
+ * `safeUnlink()` ဖြင့် အသုံးပြုပြီးချင်း ဖျက်ရမည်။
+ * @returns {Promise<string>} temp PDF လမ်းကြောင်း
+ */
+export async function buildPdfFile(opts = {}) {
+  const { html, footer } = await renderPdfHtml(opts);
+  const outPath = newTempPath('.pdf', 'report');
+  try {
+    const pdfOpts = {
+      format: opts.format,
+      landscape: opts.landscape,
+      width: opts.width,
+      height: opts.height,
+      margin: opts.margin,
+      printBackground: opts.printBackground,
+      outline: opts.outline,
+      displayHeaderFooter: opts.displayHeaderFooter,
+      headerTemplate: opts.headerTemplate,
+    };
+    Object.keys(pdfOpts).forEach((k) => pdfOpts[k] === undefined && delete pdfOpts[k]);
+    return await htmlToPdfFile(html, { footer, outPath, pdf: pdfOpts });
+  } catch (e) {
+    safeUnlink(outPath); // ကျန်ခဲ့သော တစ်စိတ်တစ်ပိုင်း ဖိုင် — မကျန်စေရ
+    throw e;
+  }
 }
 
 // ============================================================
 // Branding → PDF options — route တိုင်းတွင် payload ၈ လိုင်း ထပ်မရေးရ
 // ------------------------------------------------------------
-// routes/ads · agents · clients · properties · reports တို့တွင် buildPdf အတွက်
+// routes/ads · agents · clients · properties · reports တို့တွင် PDF builder အတွက်
 // companyName / tagline / logo* / moneyUnit ကို တစ်ခုချင်း ရေးထားသဖြင့်
 // တူညီသော ၈ လိုင်း ၅ နေရာ ထပ်နေခဲ့သည် — ဤ helper နှစ်ခုဖြင့် တစ်နေရာတည်းသာ ထားသည်။
 //
 // getBranding() သည် default များ ('rounded' / '40' / '4' / 'lakh') ကို ဖြည့်ပြီးသား
-// ဖြစ်သဖြင့် buildPdf ၏ default များနှင့် တူညီသည် — payload တန်ဖိုး မပြောင်းပါ။
+// ဖြစ်သဖြင့် `renderPdfHtml()` ၏ default များနှင့် တူညီသည် — payload တန်ဖိုး မပြောင်းပါ။
 // ============================================================
 
-/** branding settings → buildPdf ရဲ့ branding fields (sync — query ထပ်မခေါ်ရ) */
+// ============================================================
+// 📄 PDF စာမျက်နှာ ဆက်တင် — အရွယ်အစား (A4/Legal/…) + အပြင်အဆင် (Portrait/Landscape)
+// ------------------------------------------------------------
+// Client က `?format=Legal&landscape=1` (download) သို့မဟုတ် body `{format, landscape}`
+// (email) ဖြင့် ပို့လာသည်ကို route တိုင်း တစ်နေရာတည်းမှ ဖတ်သည် — route တစ်ခုချင်း
+// parse ရေးစရာ မလိုအပ်စေရ။
+// ⚠️ ခွင့်ပြုထားသော တန်ဖိုးသာ လက်ခံသည် — မမှန်ကန်လျှင် **မူလ (A4 · Portrait)** သို့
+//    တိတ်တဆိတ် ပြန်ကျသည် (Puppeteer က မမှန်သော format ဖြင့် throw လုပ်မည် မဟုတ်စေရ၊
+//    သုံးသူက URL ကို ကိုယ်တိုင် ပြင်ရိုက်လျှင်လည်း အလုပ်မပျက်စေရ)။
+// ============================================================
+export const PDF_FORMATS = ['A4', 'A5', 'A3', 'Letter', 'Legal', 'Tabloid'];
+const LANDSCAPE_VALUES = new Set(['1', 'true', 'yes', 'on', 'landscape', 'horizontal']);
+
+/**
+ * route ၏ query/body မှ PDF page option ကို ထုတ်သည်။
+ * @param {object} src — req.query သို့မဟုတ် req.body (သို့) filter object
+ * @returns {{format?: string, landscape?: boolean}} `buildPdfFile()` သို့ တိုက်ရိုက် ဖြန့်ထည့်နိုင်
+ */
+export function pdfPageOptions(src = {}) {
+  const raw = String(src?.format ?? src?.page_size ?? src?.pageSize ?? '').trim();
+  const hit = PDF_FORMATS.find((f) => f.toLowerCase() === raw.toLowerCase());
+  const landscape = LANDSCAPE_VALUES.has(String(src?.landscape ?? src?.orientation ?? '').trim().toLowerCase());
+  const out = {};
+  if (hit) out.format = hit; // A4 သည် မူလဖြစ်၍ ထည့်မထည့် ရလဒ် တူသည်
+  if (landscape) out.landscape = true;
+  return out;
+}
+
+/** branding settings → PDF builder ရဲ့ branding fields (sync — query ထပ်မခေါ်ရ) */
 export function brandingPdfFields(b) {
   return {
     companyName: b.companyName,
@@ -114,8 +177,9 @@ export function brandingPdfFields(b) {
   };
 }
 
-/** branding ကို ဆွဲပြီး branded PDF တည်ဆောက်သည် (opts က အနိုင်ရသည်) */
-export async function buildBrandedPdf(opts = {}) {
+/** branding ကို ဆွဲပြီး branded PDF ကို disk ပေါ် တည်ဆောက်သည် (opts က အနိုင်ရသည်)
+ * @returns {Promise<string>} temp PDF လမ်းကြောင်း — caller က အသုံးပြုပြီးချင်း ဖျက်ရမည် */
+export async function buildBrandedPdfFile(opts = {}) {
   const b = await getBranding();
-  return buildPdf({ ...brandingPdfFields(b), ...opts });
+  return buildPdfFile({ ...brandingPdfFields(b), ...opts });
 }

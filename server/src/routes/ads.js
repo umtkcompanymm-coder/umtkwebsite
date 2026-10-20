@@ -3,9 +3,10 @@ import { query, q1 } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
-import { buildPdf, fmtMoney, brandingPdfFields } from '../lib/pdf.js';
+import { buildPdfFile, fmtMoney, brandingPdfFields, pdfPageOptions } from '../lib/pdf.js';
+import { safeUnlink, streamFileAndDelete } from '../lib/tempArtifacts.js';
 import { getBranding } from '../lib/branding.js';
-import { xlsxBuffer } from '../lib/excel.js';
+import { xlsxFile, XLSX_MIME } from '../lib/excel.js';
 // 📐 ဧရိယာ ပြသမှု — စာရင်းသွင်းတုန်း တန်ဖိုးအတိုင်း (ယူနစ် မပြောင်း · 'sqft' → 'စတုရန်းပေ') — lib/areaDisplay.js
 import { areaDisplay } from '../lib/areaDisplay.js';
 
@@ -305,7 +306,8 @@ router.get('/market/export', requirePerm('properties.export'), async (req, res) 
     // 0.65 factor — မြန်မာစာလုံးများက ASCII ထက် ကျယ်သောကြောင့် ပိုလုံခြုံအောင် သုံးသည် (အောက်ဆုံးလိုင်း မဖြတ်စေရန်)
     return str.split('\n').reduce((n, seg) => n + Math.max(1, Math.ceil(seg.length / (TL_WCH * 0.65))), 0);
   };
-  const buf = await xlsxBuffer({
+  // disk ပေါ် ရေးပြီး stream ပို့သည် — xlsx buffer ကို RAM ထဲ မစု (ပို့ပြီးချင်း ဖျက်သည်)
+  const xlsxPath = await xlsxFile({
     sheets: [{
       name: 'ကြော်ငြာမှတ်တမ်း',
       rows: data,
@@ -314,9 +316,7 @@ router.get('/market/export', requirePerm('properties.export'), async (req, res) 
       rowHeights: [24, ...data.map((row) => Math.max(20, estimateLines(row['ကြော်ငြာမှတ်တမ်း']) * 15 + 8))],
     }],
   });
-  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  res.setHeader('Content-Disposition', `attachment; filename="ads_market_${Date.now()}.xlsx"`);
-  res.send(buf);
+  await streamFileAndDelete(res, xlsxPath, { filename: `ads_market_${Date.now()}.xlsx`, contentType: XLSX_MIME });
 });
 
 // ---------------- MARKET EXPORT (PDF) — download ရော email ရော နှစ်နေရာမှာ သုံးရန် ခွဲထုတ် ----------------
@@ -331,7 +331,9 @@ async function buildMarketPdf(src, user) {
   const b = await getBranding();
   const grouped = groupByProperty(rows.rows);
   const moneyUnit = b.moneyUnit || 'lakh';
-  const buf = await buildPdf({
+  // PDF ကို disk ပေါ်သို့ တိုက်ရိုက် ရေးသည် — RAM ထဲ buffer မစု (caller က ဖျက်ရမည်)
+  const pdfPath = await buildPdfFile({
+    ...pdfPageOptions(src), // ?format=Legal&landscape=1 — မပေးလျှင် A4 · Portrait
     ...brandingPdfFields(b), // branding payload — lib/pdf.js တွင် တစ်နေရာတည်း
     moneyUnit,
     title: 'ကြော်ငြာမှတ်တမ်း (ဈေးကွက် စောင့်ကြည့်)',
@@ -362,14 +364,13 @@ async function buildMarketPdf(src, user) {
     }),
     totals: [{ col: 0, label: `မြေကွက် ${grouped.length} ခု · ကြော်ငြာစုစုပေါင်း ${rows.rows.length} ခု` }],
   });
-  return { buf, rows, grouped };
+  return { path: pdfPath, rows, grouped };
 }
 
 router.get('/market/export/pdf', requirePerm('properties.export'), async (req, res) => {
-  const { buf } = await buildMarketPdf(req.query, req.user);
-  res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="ads_market_${Date.now()}.pdf"`);
-  res.send(buf);
+  const { path: pdfPath } = await buildMarketPdf(req.query, req.user);
+  // disk မှ stream ပို့ပြီး ပို့ပြီးချင်း ဖျက်သည် (client ကြားဖြတ်ရပ်လည်း ဖျက်သည်)
+  await streamFileAndDelete(res, pdfPath, { filename: `ads_market_${Date.now()}.pdf`, contentType: 'application/pdf' });
 });
 
 router.post('/market/email', requirePerm('properties.export'), async (req, res) => {
@@ -378,7 +379,7 @@ router.post('/market/email', requirePerm('properties.export'), async (req, res) 
   if (!cfg) return res.status(400).json({ error: 'SMTP မဖွင့်ရသေးပါ — Administration → ဆက်တင်မှ အီးမေးလ် ဖွင့်ပါ' });
   const to = String(recipient || '').trim() || cfg.auth.user;
   if (!to) return res.status(400).json({ error: 'လက်ခံမည့် email ထည့်ပါ' });
-  const { buf, rows, grouped } = await buildMarketPdf(filters, req.user);
+  const { path: pdfPath, rows, grouped } = await buildMarketPdf(filters, req.user);
   const company = (await q1(`SELECT value FROM settings WHERE key='company_name'`))?.value || 'အိမ်ခြံမြေစနစ်';
   try {
     await sendMail(cfg, {
@@ -391,11 +392,14 @@ router.post('/market/email', requirePerm('properties.export'), async (req, res) 
         </div>
         <div style="background:#f8fafc;padding:10px 22px;color:#64748b;font-size:12px">${escapeHtml(req.user.full_name || req.user.username)} မှ ${new Date().toLocaleString()} တွင် ပို့လိုက်ပါသည်။</div>
       </div>`,
-      attachments: [{ filename: `ads_market_${Date.now()}.pdf`, content: buf }],
+      // content (buffer) မဟုတ်တော့ဘဲ path — nodemailer က disk မှ တိုက်ရိုက် stream ဖတ်သည်
+      attachments: [{ filename: `ads_market_${Date.now()}.pdf`, path: pdfPath }],
     });
     res.json({ ok: true, message: `ကြော်ငြာမှတ်တမ်း PDF ကို ${to} သို့ ပို့ပြီးပါပြီ` });
   } catch (e) {
     res.status(400).json({ error: `Email ပို့၍မရပါ: ${e.message}` });
+  } finally {
+    safeUnlink(pdfPath); // ပို့ပြီး/ကျပြီးချင်း temp PDF ကို ဖျက်သည်
   }
 });
 

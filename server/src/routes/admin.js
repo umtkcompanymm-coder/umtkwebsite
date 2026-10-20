@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { query, q1 } from '../db.js';
 import { requireAuth, revokeUserSessions } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
+import { ROLES, SUPERADMIN_ROLE, isAdminRole, isSuperAdminRole } from '../../../shared/roles.js';
 import { logActivity } from '../lib/audit.js';
 import { isPrimaryAdmin, setZipPassword } from '../lib/zipPassword.js';
 import { normalizePlanFeatures } from '../lib/monetization.js';
@@ -280,6 +281,14 @@ async function resolvePlanFields(b) {
 router.post('/users', requirePerm('users.manage'), async (req, res) => {
   const b = req.body || {};
   if (!b.username || !b.password) return res.status(400).json({ error: 'Username and password required' });
+  // 🔐 Role — သတ်မှတ်ထားသော စာရင်းသာ (DB CHECK မကျမီ ရှင်းလင်းသော error)
+  if (b.role !== undefined && !ROLES.includes(String(b.role))) {
+    return res.status(400).json({ error: `အခန်းကဏ္ဍ မမှန်ပါ — ${ROLES.join(' / ')}` });
+  }
+  // 🔐 ဆူပါ အက်ဒမင် ဖန်တီးခြင်းကို ဆူပါ အက်ဒမင် သာ လုပ်နိုင်သည် (admin က ခွင့်ပြုချက် မြှင့်တင်၍ မရ)
+  if (String(b.role) === SUPERADMIN_ROLE && !isSuperAdminRole(req.user.role)) {
+    return res.status(403).json({ error: 'ဆူပါ အက်ဒမင် အကောင့် ဖန်တီးခြင်းကို ဆူပါ အက်ဒမင် သာ လုပ်နိုင်ပါသည်' });
+  }
   const hash = await bcrypt.hash(b.password, 10);
   try {
     // 📛 duplicate email/phone ကာကွယ် — 409 (ထပ်နေသော အကောင့် အသစ် မဖန်တီးစေရန်)
@@ -322,6 +331,16 @@ router.post('/users', requirePerm('users.manage'), async (req, res) => {
 router.put('/users/:id', requirePerm('users.manage'), async (req, res) => {
   const b = req.body || {};
   const editId = parseInt(req.params.id, 10);
+  if (b.role !== undefined && !ROLES.includes(String(b.role))) {
+    return res.status(400).json({ error: `အခန်းကဏ္ဍ မမှန်ပါ — ${ROLES.join(' / ')}` });
+  }
+  // 🔐 ဆူပါ အက်ဒမင် ခန့်/ဖျက် (role ပြောင်း) ကို ဆူပါ အက်ဒမင် သာ လုပ်နိုင်သည်
+  const targetRow = await q1('SELECT role FROM users WHERE id = $1', [editId]);
+  if (!targetRow) return res.status(404).json({ error: 'User မတွေ့ပါ' });
+  if (!isSuperAdminRole(req.user.role)
+    && (String(b.role) === SUPERADMIN_ROLE || targetRow.role === SUPERADMIN_ROLE)) {
+    return res.status(403).json({ error: 'ဆူပါ အက်ဒမင် အကောင့်ကို ဆူပါ အက်ဒမင် သာ ပြင်ဆင်နိုင်ပါသည်' });
+  }
   // 📛 duplicate email/phone ကာကွယ် — ကိုယ့်အကောင့်ကိုယ် မဟုတ်သူနှင့် တူလျှင် 409
   if (b.email !== undefined && String(b.email).trim()) {
     const ex = await q1('SELECT username FROM users WHERE LOWER(email) = LOWER($1) AND id <> $2', [String(b.email).trim(), editId]);
@@ -417,7 +436,7 @@ router.post('/users/:id/merge', requirePerm('users.manage'), async (req, res) =>
   const s = await q1('SELECT id, username, role FROM users WHERE id = $1', [src]);
   const d = await q1('SELECT id, username, role FROM users WHERE id = $1', [dst]);
   if (!s || !d) return res.status(404).json({ error: 'User not found' });
-  if (s.role === 'admin' || d.role === 'admin') return res.status(400).json({ error: 'Admin အကောင့်များကို merge မလုပ်နိုင်ပါ' });
+  if (isAdminRole(s.role) || isAdminRole(d.role)) return res.status(400).json({ error: 'Admin အကောင့်များကို merge မလုပ်နိုင်ပါ' });
   // အိမ်ခြံမြေ — ပိုင်ရှင်/ဖန်တီးသူ အကုန် target သို့ ရွှေ့ (inquiries များက property မှတဆင့် ပါသွားသည်)
   const props = await query('UPDATE properties SET owner_user_id = $1, created_by = $1 WHERE owner_user_id = $2 RETURNING id', [dst, src]);
   await query('UPDATE properties SET created_by = $1 WHERE created_by = $2 AND owner_user_id IS NULL', [dst, src]);

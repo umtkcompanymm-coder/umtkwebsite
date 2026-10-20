@@ -11,7 +11,7 @@ export const ZIP_PASSWORD_KEY = 'zip_password';
 // အဓိက admin = အစောဆုံး ဖန်တီးထားသော admin-role အကောင့် (owner) — ဤအကောင့်၏ စကားဝှက်သာ
 // backup ZIP password အဖြစ် သုံးသည်
 export async function primaryAdminId() {
-  const r = await q1(`SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1`);
+  const r = await q1(`SELECT id FROM users WHERE role IN ('admin','superadmin') ORDER BY id ASC LIMIT 1`);
   return r?.id ?? null;
 }
 

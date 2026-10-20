@@ -1,7 +1,7 @@
 // ============================================================
 //  Server API tests — Auth / Permission / Properties CRUD
 //  Run:  cd server && npm test
-//  ⚠️ Uses a dedicated realestate_test database — production data untouched.
+//  ⚠️ Uses a dedicated test database (realestate_test_<pid> — worker တိုင်း သီးသန့်) — production data untouched.
 // ============================================================
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,12 +11,13 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import {
   setupTestDb, dropTestDb, startTestServer, stopTestServer, stopNewestTestServer,
-  request, login, serverLogs, testDbUrl,
+  request, login, serverLogs, testDbUrl, testServerPid,
 } from './helpers.js';
 import { matchesMagic, UPLOAD_CAPS, verifyUploadSize } from '../src/middleware/upload.js';
 import bcrypt from 'bcryptjs';
 import pg from 'pg';
 import { readSheet, xlsxBuffer } from '../src/lib/excel.js';
+import { TEMP_ROOT } from '../src/lib/tempArtifacts.js';
 import { ZipReader, BlobReader, Uint8ArrayWriter } from '@zip.js/zip.js/index-native.js';
 
 let port;
@@ -1418,6 +1419,39 @@ describe('Security — all upload routes magic-byte coverage', () => {
     });
     assert.equal(r.status, 400, 'non-JSON backup must be rejected');
   });
+
+  it('POST /api/backup/restore — ကျသည့်/ငြင်းခံရသည့် upload တိုင်း temp ဖိုင် ပြန်ဖျက်ခံသည် (diskStorage cleanup)', async () => {
+    // 🗂️ (2026-10-14) memoryStorage → diskStorage ဖြစ်သဖြင့် multer သည် ဖိုင်ကို disk ပေါ်
+    // တကယ် ရေးသည်။ request ငြင်းခံရလျှင် (magic mismatch · ZIP ဖွင့်မရ · JSON မမှန်) ဖိုင်
+    // ကျန်နေပါက client backup ဖိုင် (လျှို့ဝှက် ဒေတာ) များ `umtk-tmp` ထဲ တစ်ပုံကြီး စုပုံမည် —
+    // ၄ မျိုးလုံးတွင် ဖိုင် ပြန်ဖျက်ကြောင်း စစ်သည်။
+    const list = () => (fs.existsSync(TEMP_ROOT) ? fs.readdirSync(TEMP_ROOT) : []);
+    const before = new Set(list());
+    // ⚠️ `umtk-tmp` ကို worker တိုင်း (· temp-artifacts/export test များ · အခြား test server များ) မျှသုံးသည်။
+    // ထို့ကြောင့် "run တစ်ခုလုံး၏ ဖိုင်သစ် အားလုံး" ကို စစ်လျှင် တစ်ပြိုင်နက် run နေသည့် အခြား worker ၏
+    // temp ဖိုင်ကို လွဲမှားစွာ ကျန်နေသည် ဟု သတ်မှတ်မိမည်။ multer ဖိုင် အမည်တွင် ဤ server ၏ pid ပါသဖြင့်
+    // **ကိုယ့် server ဖန်တီးသော ဖိုင်ကိုသာ** စစ်သည် (ခွဲခြားချက် မထိခိုက်စေရ — ဖိုင်ကျန်လျှင် ဆက်လက် ကျမည်)။
+    const serverPid = testServerPid(port);
+    assert.ok(serverPid, 'test server pid မရ — temp ဖိုင် ကိုယ့်ဟာလား ခွဲခြားလို့ မရပါ');
+
+    const cases = [
+      ['bad.bin', Buffer.from('not a backup at all'), 'application/octet-stream'],      // magic mismatch
+      ['bad.jpg', Buffer.from('not an image'), 'image/jpeg'],                           // kind mismatch
+      ['bad-content.json', Buffer.from('not-json-at-all'), 'application/json'],         // handler ရောက် → JSON parse ကျ
+      ['broken.zip', Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0]), 'application/zip'], // ZIP magic ရှိသော်လည်း ဖွင့်မရ
+    ];
+    for (const [name, buf, mime] of cases) {
+      const r = await request(port, '/api/backup/restore', {
+        method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+        form: uploadForm(name, buf, mime, {}, 'file'),
+      });
+      assert.equal(r.status, 400, `${name} → 400 ဖြစ်ရမည် (${JSON.stringify(r.body)})`);
+    }
+    await new Promise((r) => setTimeout(r, 300)); // response close + cleanup အတွက်
+
+    const leaked = list().filter((n) => !before.has(n) && n.includes(`-${serverPid}-`));
+    assert.deepEqual(leaked, [], `temp ဖိုင် ကျန်နေသည် (client backup ဒေတာ ပါနိုင်): ${leaked.join(', ')}`);
+  });
 });
 
 // ============================================================
@@ -1765,9 +1799,7 @@ describe('Views — unique visitor counting', () => {
     // spawned server (VIEW_CLEANUP_FIRST_MS=0 — boot တွင် job ချက်ချင်း ပြေး) — server process အတွင်းမှ
     // အမှန်တကယ် run ကြောင်း အတည်ပြုသည် (in-process မစစ် — runner ၏ DB pool သည် dev DB ကို ညွှန်သောကြောင့်)
     const { default: pg } = await import('pg');
-    const url = new URL(process.env.DATABASE_URL);
-    url.pathname = '/realestate_test';
-    const c = new pg.Client({ connectionString: url.toString() });
+    const c = new pg.Client({ connectionString: testDbUrl() });
     await c.connect();
     // job မစတင်မီ — အဟောင်း (31 ရက်) + လတ်တလော row များ ထည့် · knowledge row (FK အတွက်)
     const k = await c.query(`INSERT INTO knowledge (title, body) VALUES ('L-7 cleanup test', '') RETURNING id`);
@@ -1777,16 +1809,28 @@ describe('Views — unique visitor counting', () => {
     // dedicated server — boot တွင် cleanup job ပြေးမည်
     await startTestServer({ VIEW_CLEANUP_FIRST_MS: '0' });
     try {
-      // job run ပြီးကြောင်း — အဟောင်း row ပျောက်သည်အထိ poll (max 5s)
-      let gone = false;
-      for (let i = 0; i < 25 && !gone; i++) {
-        await new Promise((r) => setTimeout(r, 200));
-        const left = await c.query(`SELECT 1 FROM property_view_log WHERE property_id = $1 AND ip_hash = 'l7old'`, [propId]);
-        gone = left.rowCount === 0;
-      }
-      assert.ok(gone, '31-day-old property view log must be deleted by the background job');
-      const leftK = await c.query(`SELECT 1 FROM knowledge_view_log WHERE ip_hash = 'l7old'`);
-      assert.equal(leftK.rowCount, 0, '31-day-old knowledge view log must be deleted');
+      // job run ပြီးကြောင်း — အဟောင်း row ပျောက်သည်အထိ poll (max ၁၀s — loaded machine တွင် boot-နောက်
+      // background job နောက်ကျနိုင်သည်)
+      // ⚠️ `runViewLogCleanup()` သည် ဇယား ၂ ခုကို Promise.all ဖြင့် **တစ်ပြိုင်နက်** ဖျက်သည်။
+      // တစ်ခု ပြီးသည်နှင့် ကျန်တစ်ခုလည်း ပြီးပြီ ဟု မယူဆရ — loaded machine တွင် ဇယားတစ်ခုက
+      // lock/queue ကြောင့် နောက်ကျနိုင်သည် (parallel worker များ run ချိန် တကယ် ကျခဲ့သည်)။
+      // ထို့ကြောင့် ဇယား တစ်ခုချင်းစီကို သီးခြား poll သည် (assertion မပျော့ — ၁၀ စက္ကန့်အတွင်း မပျောက်လျှင် ကျမည်)။
+      const goneWithin = async (sql, params) => {
+        for (let i = 0; i < 50; i++) {
+          const left = await c.query(sql, params);
+          if (left.rowCount === 0) return true;
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        return false;
+      };
+      assert.ok(
+        await goneWithin(`SELECT 1 FROM property_view_log WHERE property_id = $1 AND ip_hash = 'l7old'`, [propId]),
+        '31-day-old property view log must be deleted by the background job'
+      );
+      assert.ok(
+        await goneWithin(`SELECT 1 FROM knowledge_view_log WHERE ip_hash = 'l7old'`),
+        '31-day-old knowledge view log must be deleted'
+      );
       const fresh = await c.query(`SELECT 1 FROM property_view_log WHERE property_id = $1 AND ip_hash = 'l7new'`, [propId]);
       assert.equal(fresh.rowCount, 1, 'recent log must survive cleanup');
     } finally {
@@ -2813,9 +2857,7 @@ describe('Register with email OTP (register_otp_enabled) — Agent + Customer', 
     // OTP code ကို ရယူရန် admin users API မှ မရ — အစား login attempt ဖြင့် စစ်သည်
     // (verify-otp သည် otp_code column ဖြင့် စစ်သည် — ထို code ကို test DB မှ တိုက်ရိုက် ဖတ်ရန် pg သုံးသည်)
     const { default: pg } = await import('pg');
-    const url = new URL(process.env.DATABASE_URL);
-    url.pathname = '/realestate_test';
-    const c = new pg.Client({ connectionString: url.toString() });
+    const c = new pg.Client({ connectionString: testDbUrl() });
     await c.connect();
     const u = await c.query("SELECT id, otp_code FROM users WHERE email = 'otp.agent@example.com'");
     assert.ok(u.rows[0]?.otp_code, 'OTP code stored in DB');
@@ -2864,9 +2906,7 @@ describe('Register with email OTP (register_otp_enabled) — Agent + Customer', 
 
   it('customer OTP verify → session (role=customer)', async () => {
     const { default: pg } = await import('pg');
-    const url = new URL(process.env.DATABASE_URL);
-    url.pathname = '/realestate_test';
-    const c = new pg.Client({ connectionString: url.toString() });
+    const c = new pg.Client({ connectionString: testDbUrl() });
     await c.connect();
     const u = await c.query("SELECT otp_code FROM users WHERE email = 'cust.otp@example.com'");
     assert.ok(u.rows[0]?.otp_code, 'OTP code stored in DB');
@@ -2891,9 +2931,7 @@ describe('Register with email OTP (register_otp_enabled) — Agent + Customer', 
     assert.ok(/OTP|အတည်ပြုကုဒ်/.test(r.body.error), 'clear error message');
     // အကောင့် လုံးဝ မဖန်တီးခဲ့ကြောင်း စစ် (orphan account မကျန်ရ)
     const { default: pg } = await import('pg');
-    const url = new URL(process.env.DATABASE_URL);
-    url.pathname = '/realestate_test';
-    const c = new pg.Client({ connectionString: url.toString() });
+    const c = new pg.Client({ connectionString: testDbUrl() });
     await c.connect();
     const u = await c.query("SELECT id FROM users WHERE phone = '09770001234'");
     await c.end();
@@ -3015,9 +3053,7 @@ describe('OTP resend (POST /api/auth/resend-otp)', () => {
 
   async function readOtpCode(email) {
     const { default: pg } = await import('pg');
-    const url = new URL(process.env.DATABASE_URL);
-    url.pathname = '/realestate_test';
-    const c = new pg.Client({ connectionString: url.toString() });
+    const c = new pg.Client({ connectionString: testDbUrl() });
     await c.connect();
     const u = await c.query('SELECT otp_code FROM users WHERE email = $1', [email]);
     await c.end();
@@ -3078,9 +3114,7 @@ describe('OTP resend (POST /api/auth/resend-otp)', () => {
     // ⚠️ Company/Agent (agent) + Customer အကောင့်များသည် login OTP မမေးတော့ပါ —
     //    alt_methods စမ်းရန် staff role + email ရှိသော အကောင့် လိုသည် (အပေါ် RESEND_EMAIL က agent)
     const { default: pg } = await import('pg');
-    const url = new URL(process.env.DATABASE_URL);
-    url.pathname = '/realestate_test';
-    const c = new pg.Client({ connectionString: url.toString() });
+    const c = new pg.Client({ connectionString: testDbUrl() });
     await c.connect();
     const staffHash = await bcrypt.hash(STAFF_LOGIN_PW, 10);
     await c.query(
@@ -3133,9 +3167,7 @@ describe('OTP resend (POST /api/auth/resend-otp)', () => {
     });
     // OTP channel စမ်းရန် ဖန်တီးခဲ့သော staff အကောင့် ရှင်းလင်း
     const { default: pg } = await import('pg');
-    const url = new URL(process.env.DATABASE_URL);
-    url.pathname = '/realestate_test';
-    const c = new pg.Client({ connectionString: url.toString() });
+    const c = new pg.Client({ connectionString: testDbUrl() });
     await c.connect();
     await c.query('DELETE FROM users WHERE username = $1', [STAFF_LOGIN_USER]).catch(() => {});
     await c.end();
@@ -3170,9 +3202,7 @@ describe('OTP switch SMS⇄Email (SMS dev console)', () => {
   it('register (sms) → switch to email → switch back to sms — both codes verify', async () => {
     // SMS code (dev console log မှ) — DB မှ ဖတ်
     const { default: pg } = await import('pg');
-    const url = new URL(process.env.DATABASE_URL);
-    url.pathname = '/realestate_test';
-    const c = new pg.Client({ connectionString: url.toString() });
+    const c = new pg.Client({ connectionString: testDbUrl() });
     await c.connect();
     const readCode = async () => (await c.query('SELECT otp_code FROM users WHERE email = $1', [SW_EMAIL])).rows[0]?.otp_code || '';
 
@@ -3240,9 +3270,7 @@ describe('Phone registration (agent needs email + phone · customer phone-only)'
 
   async function readOtp(phone) {
     const { default: pg } = await import('pg');
-    const url = new URL(process.env.DATABASE_URL);
-    url.pathname = '/realestate_test';
-    const c = new pg.Client({ connectionString: url.toString() });
+    const c = new pg.Client({ connectionString: testDbUrl() });
     await c.connect();
     const u = await c.query('SELECT otp_code FROM users WHERE phone = $1', [phone]);
     await c.end();
@@ -3282,9 +3310,7 @@ describe('Phone registration (agent needs email + phone · customer phone-only)'
     assert.ok(v.cookie, 'session after phone OTP verify');
 
     const { default: pg } = await import('pg');
-    const url = new URL(process.env.DATABASE_URL);
-    url.pathname = '/realestate_test';
-    const c = new pg.Client({ connectionString: url.toString() });
+    const c = new pg.Client({ connectionString: testDbUrl() });
     await c.connect();
     const u = await c.query('SELECT phone_verified_at FROM users WHERE phone = $1', [PH]);
     await c.end();
@@ -3322,9 +3348,7 @@ describe('Phone registration (agent needs email + phone · customer phone-only)'
     assert.ok(!r.cookie, 'no session before OTP verification');
     // OTP အတည်ပြုပြီးမှ session ရသည်
     const { default: pg } = await import('pg');
-    const url = new URL(process.env.DATABASE_URL);
-    url.pathname = '/realestate_test';
-    const c = new pg.Client({ connectionString: url.toString() });
+    const c = new pg.Client({ connectionString: testDbUrl() });
     await c.connect();
     const u = await c.query("SELECT otp_code FROM users WHERE email = 'cust.nophone@example.com'");
     await c.end();
@@ -3555,9 +3579,7 @@ describe('Plan expiry reminders (30/7/1 ရက် email)', () => {
 
   it('plan_expiry_notifications rows recorded (30/7/1 only)', async () => {
     const { default: pg } = await import('pg');
-    const url = new URL(process.env.DATABASE_URL);
-    url.pathname = '/realestate_test';
-    const c = new pg.Client({ connectionString: url.toString() });
+    const c = new pg.Client({ connectionString: testDbUrl() });
     await c.connect();
     const rows = await c.query(
       `SELECT u.username, n.days FROM plan_expiry_notifications n JOIN users u ON u.id = n.user_id ORDER BY n.days`
@@ -4129,9 +4151,7 @@ describe('Telegram link — C-2 webhook security', () => {
 
   async function dbClient() {
     const { default: pg } = await import('pg');
-    const url = new URL(process.env.DATABASE_URL);
-    url.pathname = '/realestate_test';
-    const c = new pg.Client({ connectionString: url.toString() });
+    const c = new pg.Client({ connectionString: testDbUrl() });
     await c.connect();
     return c;
   }
@@ -4228,9 +4248,7 @@ describe('H-2+F-07 — uploads/document auth guard', () => {
     for (const f of [pubFile, cliFile, txFile]) fs.writeFileSync(path.join(docDir, f), 'h2-test');
 
     const { default: pg } = await import('pg');
-    const url = new URL(process.env.DATABASE_URL);
-    url.pathname = '/realestate_test';
-    dbc = new pg.Client({ connectionString: url.toString() });
+    dbc = new pg.Client({ connectionString: testDbUrl() });
     await dbc.connect();
 
     // ပိုင်ရှင် agent + မပိုင်သော agent — clients.assigned_to / transactions.created_by ဖြင့် စစ်ရန်

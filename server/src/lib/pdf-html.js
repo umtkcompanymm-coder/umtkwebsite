@@ -12,6 +12,7 @@ import puppeteer from 'puppeteer';
 import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
+import { pipeline } from 'stream/promises';
 import { fileURLToPath } from 'url';
 import { logoForPdf } from './images.js';
 
@@ -246,24 +247,70 @@ export function warmUpPdf() {
 }
 
 /**
- * @param {string} html — <body> အတွင်း ထည့်မည့် အကြောင်းအရာ
- * @param {object} opts
- * @param {string} [opts.footer] — footer စာသား (စာမျက်နှာ နံပါတ် နေရာတွင် <span class="pageNumber"> / <span class="totalPages"> သုံးနိုင်)
- * @returns {Promise<Buffer>} PDF buffer
+ * shared browser ကို ပိတ်သည် (graceful shutdown / test teardown)။
+ *
+ * ဘာကြောင့် လိုအလဲ — `browserPromise` သည် module-level ဖြစ်၍ Chromium child process ကို
+ * ကိုင်ထားသည်။ ၎င်းကို မပိတ်လျှင် ① `pm2 restart` တိုင်း Chrome တစ်ခုစီ ကျန်နေပြီး
+ * memory စုပုံလာသည် ② test/script က process မှ မထွက်နိုင် (event loop အလွတ် မဖြစ်)။
+ * နောက်တစ်ကြိမ် PDF လိုအပ်လျှင် `getBrowser()` က အသစ် ပြန်ဖွင့်သည်။
+ * @returns {Promise<boolean>} browser တစ်ခု တကယ် ပိတ်ခဲ့သည်/မခဲ့
  */
-export async function htmlToPdf(html, { footer = '' } = {}) {
-  // Chromium သည် runtime တွင် ပျက်သွားနိုင်သည် (memory pressure)
-  // — error ဖြစ်လျှင် browser ကို ပြန်ဖွင့်ပြီး တစ်ကြိမ် ပြန်ကြိုးစားသည်
+export async function closeSharedBrowser() {
+  const pending = browserPromise;
+  browserPromise = null;
+  warmPromise = null;
+  if (!pending) return false;
   try {
-    return await renderOnce(html, footer);
-  } catch (err) {
-    browserPromise = null; // stale browser ကို စွန့်ပြီး နောက်တစ်ကြိမ် အသစ်ဖွင့်ရန်
-    console.error('[pdf-html] retry after error:', err.message);
-    return await renderOnce(html, footer);
+    const b = await pending;
+    await b.close();
+    return true;
+  } catch {
+    return false; // ပျက်သွားပြီးသား / ပိတ်လို့မရ — နောက်တစ်ခါ အသစ် ဖွင့်မည်
   }
 }
 
-async function renderOnce(html, footer) {
+/**
+ * pdf() နှင့် createPDFStream() နှစ်မျိုးလုံး သုံးမည့် option — **တူညီရမည်**
+ * (buffer path နှင့် disk path က ရလဒ် တစ်ထပ်တည်း ဖြစ်စေရန်)
+ */
+function pdfOptions(footer, opts = {}) {
+  const {
+    format = 'A4',
+    landscape = false,
+    width,
+    height,
+    margin = { top: '0.5in', bottom: '0.64in', left: '0.56in', right: '0.56in' },
+    printBackground = true,
+    outline = true,
+    displayHeaderFooter = true,
+    headerTemplate = '<span></span>',
+  } = opts || {};
+
+  const base = {
+    printBackground,
+    // <h1>–<h6> ခေါင်းစဉ်များမှ PDF bookmarks (outline) အလိုအလျောက် ထုတ်ပေးသည်
+    outline,
+    displayHeaderFooter,
+    headerTemplate,
+    footerTemplate: footer && displayHeaderFooter
+      ? `<div style="width:100%;font-family:'Pyidaungsu',sans-serif;font-size:8pt;color:#94a3b8;text-align:center;padding:4pt 40pt;">${FOOTER_FONT_STYLE}${footer}</div>`
+      : '<span></span>',
+    margin,
+    landscape: !!landscape,
+  };
+
+  if (width && height) {
+    base.width = width;
+    base.height = height;
+  } else {
+    base.format = format;
+  }
+
+  return base;
+}
+
+/** page တစ်ခု ဖွင့် → HTML ထည့် → ဖောင့် load ပြီးမှ fn(page) ကို ခေါ် → page ကို အမြဲ ပိတ် */
+async function withPdfPage(html, fn) {
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
@@ -282,22 +329,63 @@ table { border-collapse: collapse; width: 100%; }
     await page.evaluate(() => document.fonts.ready);
     await new Promise((r) => setTimeout(r, 80));
 
-    const buf = await page.pdf({
-      format: 'A4',
-      printBackground: true,
-      // <h1>–<h6> ခေါင်းစဉ်များမှ PDF bookmarks (outline) အလိုအလျောက် ထုတ်ပေးသည်
-      outline: true,
-      displayHeaderFooter: true,
-      headerTemplate: '<span></span>',
-      footerTemplate: footer
-        ? `<div style="width:100%;font-family:'Pyidaungsu',sans-serif;font-size:8pt;color:#94a3b8;text-align:center;padding:4pt 40pt;">${FOOTER_FONT_STYLE}${footer}</div>`
-        : '<span></span>',
-      margin: { top: '0.5in', bottom: '0.64in', left: '0.56in', right: '0.56in' },
-    });
-    return Buffer.from(buf);
+    return await fn(page);
   } finally {
     await page.close().catch(() => {});
   }
+}
+
+/** Chromium သည် runtime တွင် ပျက်သွားနိုင်သည် (memory pressure) — error ဖြစ်လျှင် browser အသစ်ဖွင့်ပြီး တစ်ကြိမ် ပြန်ကြိုးစားသည် */
+async function withPdfRetry(render) {
+  try {
+    return await render();
+  } catch (err) {
+    browserPromise = null; // stale browser ကို စွန့်ပြီး နောက်တစ်ကြိမ် အသစ်ဖွင့်ရန်
+    console.error('[pdf-html] retry after error:', err.message);
+    return await render();
+  }
+}
+
+async function renderOnce(html, footer, pdfOpts = {}) {
+  return withPdfPage(html, async (page) => Buffer.from(await page.pdf(pdfOptions(footer, pdfOpts))));
+}
+
+/**
+ * PDF ကို **disk သို့ တိုက်ရိုက် stream ရေးသည်** — PDF တစ်ခုလုံးကို RAM ထဲ Buffer အဖြစ် မစုပါ။
+ * Puppeteer ၏ `createPDFStream()` သည် CDP `Page.printToPDF` ကို `transferMode: 'ReturnAsStream'`
+ * ဖြင့် ခေါ်၍ Chromium မှ chunk အလိုက် ရောက်လာသဖြင့် archive ကြီးလည်း progress RAM သည်
+ * ကိန်းသေနီးပါး ဖြစ်သည် (buffer path သည် PDF အရွယ်အစားနှင့် အချိုးကျ တိုးသည်)။
+ */
+async function renderOnceToFile(html, footer, outPath, pdfOpts = {}) {
+  return withPdfPage(html, async (page) => {
+    const rs = await page.createPDFStream(pdfOptions(footer, pdfOpts));
+    // mode 0600 — company/client အချက်အလက် ပါနိုင်သဖြင့် အခြားသူ မဖတ်နိုင်ရ
+    await pipeline(rs, fs.createWriteStream(outPath, { mode: 0o600 }));
+    return outPath;
+  });
+}
+
+/**
+ * PDF buffer ပြန်သည် — offline build script များအတွက်သာ။
+ * ⚠️ **in-app (route) generation သည် `htmlToPdfFile()` ကို သုံးရမည်** —
+ * ဤ function သည် PDF တစ်ခုလုံးကို RAM ထဲ ထားသဖြင့် ဖိုင်ကြီးလျှင် memory တိုးသည်။
+ * @param {string} html — <body> အတွင်း ထည့်မည့် အကြောင်းအရာ
+ * @param {object} opts
+ * @param {string} [opts.footer] — footer စာသား (စာမျက်နှာ နံပါတ် နေရာတွင် <span class="pageNumber"> / <span class="totalPages"> သုံးနိုင်)
+ * @returns {Promise<Buffer>} PDF buffer
+ */
+export async function htmlToPdf(html, { footer = '', pdf: pdfOpts = {} } = {}) {
+  return withPdfRetry(() => renderOnce(html, footer, pdfOpts));
+}
+
+/**
+ * PDF ကို `outPath` သို့ stream ရေးပြီး လမ်းကြောင်း ပြန်သည် (RAM ထဲ PDF တစ်ခုလုံး မစု)။
+ * ဖိုင်ကို ဖျက်ခြင်းသည် caller ၏ တာဝန် (`streamFileAndDelete()` / `safeUnlink()` သုံးပါ)။
+ * @returns {Promise<string>} outPath
+ */
+export async function htmlToPdfFile(html, { footer = '', outPath, pdf: pdfOpts = {} } = {}) {
+  if (!outPath) throw new Error('htmlToPdfFile: outPath လိုအပ်သည်');
+  return withPdfRetry(() => renderOnceToFile(html, footer, outPath, pdfOpts));
 }
 
 /**

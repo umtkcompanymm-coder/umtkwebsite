@@ -139,8 +139,42 @@ npm install --no-audit --no-fund 2>&1 | tail -2
 npm run build 2>&1 | tail -30
 
 echo "==> 6/6 restart app"
-pm2 restart re-app
-pm2 save
+# 🔁 Update တိုင်း app ကို **တကယ်** restart ဖြစ်ရမည် —
+#   · pm2 process မရှိတော့လျှင် (reboot / pm2 kill / လူကိုယ်တိုင် ဖျက်ခဲ့လျှင်) `pm2 restart` က ကျသည်
+#     → `set -e` ကြောင့် deploy တစ်ခုလုံး 6/6 တွင် abort ဖြစ်ပြီး site က ဟောင်းကုဒ်/မတက်ဘဲ ကျန်ခဲ့သည်
+#   · pm2 ကိုယ်တိုင် မရှိလျှင် (fresh restore / အခြား machine) ပြန်တပ်ပေးသည်
+if ! command -v pm2 >/dev/null 2>&1; then
+  echo "   … pm2 မရှိ — global install လုပ်ပြီး app ကို ပြန်တင်သည်"
+  npm install -g pm2
+fi
+cd "$APP_DIR/server"
+if ! pm2 describe re-app >/dev/null 2>&1; then
+  echo "   … pm2 process 're-app' မရှိ — အသစ် စတင်သည်"
+  pm2 start src/index.js --name re-app
+  pm2 startup systemd -u root --hp /root >/dev/null 2>&1 || true
+  systemctl enable pm2-root >/dev/null 2>&1 || true
+elif ! pm2 restart re-app --update-env; then
+  # process ရှိသော်လည်း restart ကျ (pm2 state ပျက်) → delete + start ဖြင့် ပြန်တင်
+  echo "   ⚠️ pm2 restart မအောင် — delete + start ဖြင့် ပြန်တင်သည်"
+  pm2 delete re-app >/dev/null 2>&1 || true
+  pm2 start src/index.js --name re-app
+fi
+pm2 save >/dev/null 2>&1 || true
+
+# restart ပြီးနောက် တကယ် အလုပ်လုပ်မလုပ် စစ်သည် (port 3001 · /api/health) —
+# "restart ပြီး" ဆိုရုံနှင့် မပြီး: .env မှား/lock ပြဿနာကြောင့် process တက်၍ ချက်ချင်း သေနိုင်သည်
+HEALTH_OK=0
+for _i in $(seq 1 30); do
+  if curl -fsS --max-time 3 http://127.0.0.1:3001/api/health >/dev/null 2>&1; then HEALTH_OK=1; break; fi
+  sleep 2
+done
+if [[ "$HEALTH_OK" -ne 1 ]]; then
+  echo "❌ app restart ပြီးနောက် health မရ — အမှား အသေးစိတ်:"
+  pm2 logs re-app --lines 40 --nostream 2>/dev/null || true
+  echo "   → ဒေတာ မထိပါ · ကုဒ် ပြန်တင်ရန်: bash /root/rollback.sh --with-db --yes"
+  exit 1
+fi
+echo "   ✓ app online — health OK (restart ပြီးပါပြီ)"
 
 [[ -n "$SNAP_ID" ]] && record_event deploy "$SNAP_ID" ok "HEAD=$(git -C "$APP_DIR" rev-parse --short HEAD) health=ok"
 
