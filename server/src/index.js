@@ -2,13 +2,14 @@
 // ဒီ patch ကို ပထမဆုံး import လုပ်ထားလျှင် async error အကုန် အောက်က error middleware ဆီ ရောက်သည်
 import 'express-async-errors';
 import express from 'express';
+import crypto from 'node:crypto';
 import compression from 'compression';
 import cors from 'cors';
 import helmet from 'helmet';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import { loadServerEnv } from './lib/loadEnv.js';
+import { loadServerEnv, ENV_PATH } from './lib/loadEnv.js';
 import { query, q1 } from './db.js';
 import { prerenderHomeShell } from './home-shell-parts.js';
 // ⚡ Homepage API preload (home route သီးသန့်) — စည်းမျဉ်းများ/URL များ: ./home-preloads.js
@@ -766,6 +767,25 @@ if (process.env.SKIP_RATE_LIMITS === '1') {
 // ဤစစ်ချက်သည် boot အစတွင် (DB မချိတ်မီ) ပြေးသည် — settings.js/CI .env မှားမိလျှင် ချက်ချင်း သိရသည်။
 // key ဖန်တီးရန်: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 // အဟောင်း (plaintext) secret များ ပြန်စာဝှက်ရန် — docs/H2-Secrets-Encryption-Key-Runbook.md
+//
+// 🔐 H-2 — dev/local: SETTINGS_ENCRYPTION_KEY env တွင် **လုံးဝ မသတ်မှတ်ထား** (undefined — .env ထဲ မပါ)
+// ဆိုလျှင် server boot ကိုယ်တိုင် key ဖန်တီး၍ server/.env ထဲ ရေးသိမ်းပေးသည် (တစ်ခါတည်း —
+// setup.sh က Linux server fresh install တွင် ဖန်တီးပြီးသား · local dev (.env.example copy —
+// key line comment ဖြစ်) တွင် လူက ထပ်ထည့်နေရခြင်းကို အဆုံးသတ်သည်)။
+// ⚠️ ခွဲခြားမှု — `SETTINGS_ENCRYPTION_KEY: ''` (empty string — test fail-closed path) ကို မထိ။
+//    undefined (env မပါ) သာ auto-generate — env-failfast tests ၏ 409/warning expectations မပျက်ရ။
+// production တွင် မဖြစ်ရ — setup.sh/运维 က key ကို စီမံပြီး fail-closed (အပေါ်က) က အဓိက ကာကွယ်မှု။
+if (process.env.NODE_ENV !== 'production' && process.env.SETTINGS_ENCRYPTION_KEY === undefined) {
+  try {
+    const newKey = crypto.randomBytes(32).toString('hex');
+    const stamp = new Date().toISOString().slice(0, 10);
+    fs.appendFileSync(ENV_PATH, `\n# 🔐 H-2 — server boot က ${stamp} တွင် အလိုအလျောက် ဖန်တီး (settings secrets encryption — ဤ key ပျောက်လျှင် secret များ ဖတ်၍မရ)\nSETTINGS_ENCRYPTION_KEY=${newKey}\n`);
+    process.env.SETTINGS_ENCRYPTION_KEY = newKey; // key cache တွက်မီ set — ဤ boot ချက်ချင်း အသုံးပြုနိုင်
+    console.log('🔐 SETTINGS_ENCRYPTION_KEY အသစ် ဖန်တီးပြီး (server/.env) — settings secrets ကို အလိုအလျောက် စာဝှက်သိမ်းမည် (⚠️ backup ထားပါ)');
+  } catch (e) {
+    console.warn(`🔐 SETTINGS_ENCRYPTION_KEY အလိုအလျောက် ဖန်တီး/သိမ်း၍မရ (${e.message}) — secret သိမ်းလျှင် 409 ဖြစ်မည် (server/.env ထဲ ထည့်ပါ)`);
+  }
+}
 if (!encryptionKeyConfigured()) {
   const why = encryptionKeyProblem() || 'SETTINGS_ENCRYPTION_KEY မကောင်းပါ';
   const hint = 'key ဖန်တီး: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))" → server/.env တွင် SETTINGS_ENCRYPTION_KEY=<hex 64> ထည့်ပြီး ပြန်စပါ';

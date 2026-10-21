@@ -17,6 +17,8 @@ import { hasForeignLetters } from '../lib/myanmarText.js';
 import { insertAd } from './ads.js';
 import { sendServerError } from '../lib/httpError.js';
 import { notifySavedSearchMatches } from '../lib/propertyAlerts.js';
+// 🚩 Listing reports (Website 🚩 Report) — admin list query (db-health နှင့် တူညီသော SQL)
+import { listPropertyReports } from '../lib/propertyReports.js';
 import { insertPropertyRow, codeAssignSql } from '../lib/propertyInsert.js';
 // 🌐 Data i18n — ဘာသာပြန် (title/description/address…) ကို i18n JSONB ထဲ သိမ်း (မြန်မာ မထိ)
 import { normalizeI18nInput } from '../lib/i18n.js';
@@ -965,20 +967,12 @@ router.post('/email', requirePerm('properties.export'), async (req, res) => {
 //  (/:id route ရှေ့တွင် ထားရမည် — 'reports' ကို id အဖြစ် မဖတ်စေရန်)
 // ============================================================
 router.get('/reports', requirePerm('properties.edit'), async (req, res) => {
-  const status = req.query.status || 'open';
-  const rows = await query(
-    `SELECT r.*, p.code AS property_code, p.title AS property_title,
-            u.full_name AS reporter_resolved_by
-     FROM property_reports r
-     JOIN properties p ON p.id = r.property_id
-     LEFT JOIN users u ON u.id = r.resolved_by
-     WHERE r.status = $1
-     ORDER BY r.created_at DESC
-     LIMIT 200`,
-    [status]
-  );
+  const status = req.query.status === 'resolved' ? 'resolved' : 'open';
+  // query ကို lib/propertyReports.js မှ — `/api/admin/db-health` (ops စစ်ဆေးမှု) ကလည်း
+  // အတိအကျ တူညီသော SQL ကို သုံးသည် (route ကျိုးလျှင် health check က ချက်ချင်း ပြမည်)
+  const items = await listPropertyReports(status);
   const openCount = await q1(`SELECT COUNT(*)::int AS n FROM property_reports WHERE status = 'open'`);
-  res.json({ items: rows.rows, open_count: openCount.n });
+  res.json({ items, open_count: openCount.n });
 });
 
 router.patch('/reports/:id', requirePerm('properties.edit'), async (req, res) => {

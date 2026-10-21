@@ -9,6 +9,8 @@ import { isPrimaryAdmin, setZipPassword } from '../lib/zipPassword.js';
 import { normalizePlanFeatures } from '../lib/monetization.js';
 // 🔐 Login OTP — code ပို့နိုင်သော လမ်း မရှိသော အကောင့်များ (Admin သတိပေးချက်)
 import { auditOtpChannels } from '../lib/otpChannels.js';
+// 🩺 DB health — 🚩 reports list က သုံးသည့် SQL ကိုပါ စစ်သည် (တူညီသော query)
+import { REPORT_LIST_SQL } from '../lib/propertyReports.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -204,9 +206,10 @@ router.get('/users', requirePerm('users.manage'), async (req, res) => {
 // အကောင့်များ (staff/admin/manager/viewer) သည် **ဝင်ခွင့် မရှိတော့ပါ** (login 403 · login_otp_blocked)။
 // User ဘက်တွင် 400 dead-end error မပေးတော့ဘဲ admin ဘက်မှ ဖြေရှင်းနိုင်ရန် (email/ဖုန်း ထည့် · Email/SMS ဆက်တင် ဖွင့်)
 router.get('/otp-channel-audit', requirePerm('users.manage', 'settings.manage'), async (req, res) => {
+  // ⚠️ active သာ — suspended/deactivated account များ မပါစေရ (login မဝင်နိုင်သော account ကို at-risk အဖြစ် မပြ)
   const rows = await query(
     `SELECT id, username, full_name, email, phone, role, active, otp_method, totp_enabled, totp_secret
-     FROM users ORDER BY id`);
+     FROM users WHERE active ORDER BY id`);
   const { sms_enabled, telegram_enabled, mail_enabled, at_risk } = await auditOtpChannels(rows.rows);
   res.json({
     otp_enabled: (await q1("SELECT value FROM settings WHERE key = 'otp_enabled'"))?.value === '1',
@@ -972,6 +975,78 @@ router.patch('/wanted/:id', requirePerm('wanted.manage'), async (req, res) => {
 router.delete('/wanted/:id', requirePerm('wanted.manage'), async (req, res) => {
   await q1('DELETE FROM wanted_listings WHERE id = $1', [parseInt(req.params.id, 10)]);
   res.json({ ok: true });
+});
+
+// ---------------- 🩺 DB HEALTH (ops စစ်ဆေးမှု) ----------------
+// ဘာကြောင့် လိုလဲ — production တွင် စာမျက်နှာ တစ်ခု "ဆာဗာ အမှား" (500) တက်လျှင်
+// client ကို H-4 အရ generic message သာ ပြန်သည် → ဘာကျိုးလဲ မသိနိုင်။ ဤ endpoint က
+// **admin အတွက်** ဖွဲ့စည်းပုံ (ဇယား/ကော်လံ/owner) + တကယ့် query ရဲ့ error message ကို
+// JSON ဖြင့် ပြသည် — SSH/log မလိုဘဲ browser ဖြင့် စစ်နိုင်သည်။
+// 🔐 ဖတ်ရုံသာ (SELECT/information_schema) — ဒေတာ မပြောင်း · admin/settings ခွင့်ရှိသူသာ
+router.get('/db-health', requirePerm('settings.manage'), async (req, res) => {
+  const checks = [];
+  const add = (name, ok, detail = '') => checks.push({ name, ok, detail: String(detail || '') });
+
+  // ၁) ချိတ်ဆက်မှု + ဆာဗာ version
+  try {
+    const v = await q1('SELECT version() AS v');
+    add('database', true, String(v?.v || '').split(',')[0]);
+  } catch (e) {
+    add('database', false, e.message);
+  }
+
+  // ၂) migration အခြေအနေ (boot တွင် ဘယ်အထိ ရောက်ပြီးလဲ)
+  try {
+    const n = await q1('SELECT COUNT(*)::int AS n FROM schema_migrations');
+    const latest = await q1('SELECT name, applied_at FROM schema_migrations ORDER BY version DESC LIMIT 1');
+    add('migrations', true, `${n?.n || 0} applied · latest ${latest?.name || '—'}`);
+  } catch (e) {
+    // 42P01 = ဇယားမရှိ — schema.sql snapshot ဖြင့် ဆောက်ထားသော DB (test · migrate မဖြစ်ရသေး)
+    // တွင် ပုံမှန် ဖြစ်နိုင်သဖြင့် ကျရှုံးမှုအဖြစ် မမှတ် (အချက်အလက်အဖြစ်သာ ပြ)
+    if (e.code === '42P01') add('migrations', true, 'schema_migrations မရှိပါ — schema.sql snapshot DB (migrate မဖြစ်ရသေး)');
+    else add('migrations', false, e.message);
+  }
+
+  // ၃) 🚩 property_reports ဇယား — ရှိ/မရှိ · ကော်လံ · owner (owner မကိုက်လျှင် permission ကျ)
+  try {
+    const cols = await query(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_schema = current_schema() AND table_name = 'property_reports'
+       ORDER BY ordinal_position`
+    );
+    const owner = await q1(
+      `SELECT tableowner FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'property_reports'`
+    );
+    const names = cols.rows.map((r) => r.column_name);
+    add('table property_reports', names.length > 0,
+      names.length ? `${names.length} columns · owner ${owner?.tableowner || '—'}` : 'ဇယား မတွေ့ပါ');
+  } catch (e) {
+    add('table property_reports', false, e.message);
+  }
+
+  // ၄) admin list က တကယ် သုံးသည့် query ကို အတိအကျ dry-run (LIMIT 1)
+  try {
+    const r = await query(REPORT_LIST_SQL, ['open', 1]);
+    add('property reports list query', true, `${r.rows.length} row(s) · ${r.fields?.length || 0} columns`);
+  } catch (e) {
+    add('property reports list query', false, `${e.code || ''} ${e.message}`.trim());
+  }
+
+  // ၅) table အရေအတွက် (အခြေခံ ဒေတာ ကျန်းမာရေး)
+  for (const [name, sql] of [
+    ['properties', 'SELECT COUNT(*)::int AS n FROM properties'],
+    ['users', 'SELECT COUNT(*)::int AS n FROM users'],
+    ['property_reports', 'SELECT COUNT(*)::int AS n FROM property_reports'],
+  ]) {
+    try {
+      const n = await q1(sql);
+      add(`count ${name}`, true, `${n?.n ?? 0}`);
+    } catch (e) {
+      add(`count ${name}`, false, e.message);
+    }
+  }
+
+  res.json({ ok: checks.every((c) => c.ok), time: new Date().toISOString(), checks });
 });
 
 export default router;

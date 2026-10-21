@@ -15,12 +15,20 @@ export default function PropertyReportsPage() {
   const confirm = useConfirm();
   const [data, setData] = useState({ items: [], open_count: 0 });
   const [status, setStatus] = useState('open');
+  // ⚠️ ဖတ်၍ မရခြင်း (server error) ကို "သတင်းပို့မှု မရှိပါ" နှင့် မရောထွေးရ —
+  // ယခင်က error တက်လျှင် ဇယားက အလွတ်ဖြစ်ပြီး "မရှိပါ — အကောင်းပါ" ဟု ပြသခဲ့သည်
+  // (အမှားရှိလျက်နှင့် အားလုံး ကောင်းသည်ဟု ထင်ရသည်)။ ယခု error ကို အတိအကျ ပြသည်။
+  const [error, setError] = useState('');
 
   const load = useCallback(async () => {
     try {
       const res = await api.get(`/api/properties/reports?status=${status}`);
       setData(res);
-    } catch (e) { toast(e.message, 'error'); }
+      setError('');
+    } catch (e) {
+      setError(e.message || 'Request failed');
+      toast(e.message, 'error');
+    }
   }, [status, toast]);
   useEffect(() => { load(); }, [load]);
 
@@ -95,10 +103,21 @@ export default function PropertyReportsPage() {
           </table>
           <TableMoreHint />
         </div>
-        {!data.items.length && (
+        {!data.items.length && !error && (
           <div className="empty">
             <div style={{ fontSize: 34 }}>🚩</div>
             <h3>{status === 'open' ? t('သတင်းပို့မှု မရှိပါ — အကောင်းပါ') : t('ဖြေရှင်းပြီးသော သတင်းပို့မှု မရှိသေးပါ')}</h3>
+          </div>
+        )}
+        {/* ဖတ်၍ မရခြင်း — ဘာကြောင့်လဲ (server message) + ပြန်စမ်းရန် */}
+        {error && (
+          <div className="empty" role="alert" style={{ borderTop: '1px solid var(--border, #e5e7eb)' }}>
+            <div style={{ fontSize: 34 }}>⚠️</div>
+            <h3 style={{ marginBottom: 6 }}>{error}</h3>
+            <div className="muted text-sm" style={{ marginBottom: 12 }}>
+              {`GET /api/properties/reports?status=${status}`}
+            </div>
+            <button className="btn btn-outline btn-sm" onClick={() => load()}>{t('ပြန်စမ်းရန်')}</button>
           </div>
         )}
       </div>

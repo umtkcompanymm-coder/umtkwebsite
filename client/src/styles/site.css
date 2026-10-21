@@ -1532,9 +1532,11 @@
 }
 .banner-grad {
   position: absolute; inset: 0;
-  /* gradient ပုံစံက မူလအတိုင်း (brand → brand-600 → ပေါ့ပါးသောအဆုံး) — နောက်ဆုံး stop ကိုမူ
-     teal hardcode အစား theme မှ ဆင်းသက်သော --brand-400 (theme ပြောင်းတိုင်း လိုက်ပြောင်းသည်) */
-  background: linear-gradient(120deg, var(--brand, #14532d) 0%, var(--brand-600, #166534) 55%, var(--brand-400, #4c7c5f) 100%);
+  /* gradient ပုံစံ — brand → brand-600 → ရင့်သောအဆုံး (--brand-800) · teal hardcode မဟုတ်
+     (theme ပြောင်းတိုင်း လိုက်ပြောင်းသည်) ·
+     ⚠️ ယခင် နောက်ဆုံး stop က --brand-400 (အဖြူ 24% ရော) ဖြစ်သဖြင့် ညာဘက်ခြမ်း စိမ်းဖျော့ (ဖျော့ဖတ်)
+     ဖြစ်နေသည် — hero နှင့် tone တူညီအောင် အစိမ်းရင့် ပြောင်း (guard: src/lib/siteHeroToneCss.test.js) */
+  background: linear-gradient(120deg, var(--brand, #14532d) 0%, var(--brand-600, #166534) 55%, var(--brand-800, #0b3d20) 100%);
 }
 .banner-veil {
   position: absolute; inset: 0;
@@ -2298,10 +2300,15 @@
    DOM မပြောင်းသော CSS-only ဖြစ်၍ SSR home-shell hydration နှင့် မထိခိုက်။
    (Knowledge banner နှင့် တစ်ပြေးညီ — green banner အားလုံး တူညီသော tone ထား)
    ================================================================== */
+/* ⚠️ ၂၀၂၆-၁၀-၂၁ — အစိမ်းရောင် "ဖျော့" မှု ပြင် (အသုံးပြုသူ တိုင်ချက်)
+   ဤနေရာက `--accent` (ပုံသေ အနီ #ef4444) ကို 40% ဖြင့် hero ညာထိပ် (90% -18%) တွင် ထပ်ခဲ့သည် —
+   အနီနှင့် အစိမ်း ရောသဖြင့် hero သည် စိမ်းမှိုင်း/ဖျော့ (#508065 ခန့်) ဖြစ်သွားပြီး
+   အစိမ်းရင့် မဟုတ်တော့ပါ။ ယခု accent glow ကို ဖယ်၍ brand အစိမ်းသာ (brand → brand-600 → brand-800)
+   ထားသည် — အစိမ်းရင့် (deep green) ပြန်ရသည် · အတိမ်အနက် (depth) ကို အဖြူ 6% glow ဖြင့်သာ ထိန်းထားသည်။
+   site-hero · kn-hero · banner-grad သုံးခုလုံး tone တူရမည် — guard: src/lib/siteHeroToneCss.test.js */
 .site-hero {
   background:
-    radial-gradient(1100px 560px at 90% -18%, color-mix(in srgb, var(--accent) 40%, transparent), transparent 62%),
-    radial-gradient(900px 560px at -6% 118%, rgba(255,255,255,0.10), transparent 68%),
+    radial-gradient(900px 520px at -6% 118%, rgba(255,255,255,0.06), transparent 68%),
     linear-gradient(135deg, var(--brand) 0%, var(--brand-600) 55%, var(--brand-800) 100%);
 }
 /* subtle grid pattern — pl-brand::after ကဲ့သို့ */
@@ -2313,11 +2320,12 @@
   pointer-events: none;
 }
 .site-hero-inner { position: relative; z-index: 1; }
-/* Knowledge (.kn-hero) — ရောင်ခြည် (glow) များကို ထပ်တူထည့် (blob circles များမှာ ရှိပြီးသား) */
+/* Knowledge (.kn-hero) — ရောင်ခြည် (glow) များကို ထပ်တူထည့် (blob circles များမှာ ရှိပြီးသား)
+   ⚠️ accent (အနီ) glow ကို hero နည်းတူ ဖယ်ထားသည် — မဟုတ်လျှင် banner နှစ်ခု tone မတူဘဲ
+   Knowledge က စိမ်းမှိုင်း/ဖျော့ ဖြစ်နေမည် (guard: src/lib/siteHeroToneCss.test.js) */
 .kn-hero {
   background:
-    radial-gradient(760px 440px at 96% -20%, color-mix(in srgb, var(--accent) 32%, transparent), transparent 60%),
-    radial-gradient(560px 380px at -4% 116%, rgba(255,255,255,0.08), transparent 66%),
+    radial-gradient(560px 380px at -4% 116%, rgba(255,255,255,0.06), transparent 66%),
     linear-gradient(135deg, var(--brand) 0%, var(--brand-600) 55%, var(--brand-800) 100%);
 }
 /* Hero ရှာဖွေရေး box — ပိုနက်သော glass card (backdrop-filter မသုံး — LCP စောင့်) */

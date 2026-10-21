@@ -607,8 +607,10 @@ function OtpChannelWarning({ enabled }) {
       <button className="btn btn-outline" style={{ marginTop: 8 }} onClick={() => setShowList((v) => !v)}>
         {showList ? t('စာရင်း ပိတ်မည်') : t('စာရင်း ကြည့်မည်')}
       </button>
+      {/* 🔧 contrast fix — table-wrap က dark mode မှာ var(--surface) (အမှောင်) ဖြစ်ပေမယ့် parent box ၏
+          brown (#92400e) text inherit ဖြစ်၍ မဖတ်ရ — table area ကို theme text color ဖြင့် ဖတ်နိုင်အောင် သတ်မှတ် */}
       {showList && (
-        <div className="table-wrap" style={{ marginTop: 10, maxHeight: 260, overflow: 'auto' }}>
+        <div className="table-wrap" style={{ marginTop: 10, maxHeight: 260, overflow: 'auto', color: 'var(--text)' }}>
           <table className="table">
             <thead>
               <tr><th>{t('အမည်')}</th><th>{t('အမျိုးအစား')}</th><th>Email / {t('ဖုန်း')}</th><th>{t('အကြောင်းရင်း')}</th></tr>

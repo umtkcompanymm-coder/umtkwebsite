@@ -746,6 +746,8 @@ CREATE TABLE IF NOT EXISTS property_reports (
 );
 CREATE INDEX IF NOT EXISTS idx_property_reports_status ON property_reports(status);
 CREATE INDEX IF NOT EXISTS idx_property_reports_property ON property_reports(property_id);
+-- admin list — status အလိုက် အသစ်ဆုံးအရင် (036_property_reports_repair)
+CREATE INDEX IF NOT EXISTS idx_property_reports_created ON property_reports(created_at DESC);
 
 -- Website ဝယ်လိုသူ စာရင်းများ (Wanted — admin /app/wanted) (003)
 CREATE TABLE IF NOT EXISTS wanted_listings (
