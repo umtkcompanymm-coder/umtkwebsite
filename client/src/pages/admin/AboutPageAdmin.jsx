@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useToast } from '../../components/Toast.jsx';
+import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
@@ -32,6 +33,7 @@ function parseTrust(raw) {
 export default function AboutPageAdmin() {
   const { t } = useLang();
   const { toast } = useToast();
+  const confirm = useConfirm();
   const { settings, refresh } = useSettings();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -113,6 +115,20 @@ export default function AboutPageAdmin() {
     toast(t('မသိမ်းရသေးသော ပြင်ဆင်မှုများကို ပယ်ဖျက်ပြီးပါပြီ'));
   };
 
+  // 🏭 Factory default ပြန်ထား — About စာသားကို ဗလာ + trust card များကို hard-coded DEFAULT_TRUST အတိုင်း ပြန်ထား
+  //   ⚠️ custom အကြောင်းအရာ ပျက်နိုင်သဖြင့် in-app confirm (danger) ဖြင့် အတည်ပြုမှသာ လုပ် — server ပေါ်တွင် Save မလုပ်မချင်း မပြောင်းသေး
+  const resetToFactory = async () => {
+    if (!(await confirm({
+      title: t('မူလ (default) အတိုင်း ပြန်ထားမည်'),
+      message: t('About စာသားနှင့် "ဘာကြောင့် ရွေးချယ်သင့်သလဲ" အချက်များကို မူလအတိုင်း ပြန်ထားမည် — သင် ပြင်ထားသော အကြောင်းအရာများ ပျက်သွားမည် ("သိမ်းမည်" မနှိပ်မချင်း Website တွင် မပြောင်းသေး)'),
+      danger: true,
+      okText: t('ပြန်ထားမည်'),
+    }))) return;
+    setAbout('');
+    setTrust(DEFAULT_TRUST.map((x) => ({ ...x })));
+    toast(t('မူလ (default) အတိုင်း ပြန်ထားပြီးပါပြီ — Website တွင် သက်ရောက်ရန် "သိမ်းမည်" နှိပ်ပါ'));
+  };
+
   // 🚪 မသိမ်းရသေးပါက tab ပိတ်/refresh တွင် browser က အတည်ပြုချက် တောင်း (အမှားတင်မှု ကာကွယ်)
   useEffect(() => {
     if (!isDirty) return undefined;
@@ -143,9 +159,13 @@ export default function AboutPageAdmin() {
           {/* ↩️ မူလအတိုင်း ပြန်ထား — မသိမ်းရသေးပါကသာ ပေါ် */}
           {isDirty && (
             <button className="btn btn-outline btn-sm" onClick={resetToBaseline}>
-              {t('မူလအတိုင်း ပြန်ထားမည်')}
+              {t('မသိမ်းရသေးသည့်အတိုင်း ပြန်ထားမည်')}
             </button>
           )}
+          {/* 🏭 Factory default — custom အကြောင်းအရာကို မူလ DEFAULT_TRUST အတိုင်း ပြန်ထား (confirm ပါ) */}
+          <button className="btn btn-outline btn-sm" onClick={resetToFactory} title={t('About စာသားနှင့် အချက်များကို မူလ (default) အတိုင်း ပြန်ထားမည်')}>
+            {t('မူလ (default) အတိုင်း ပြန်ထားမည်')}
+          </button>
           <button className="btn btn-primary btn-sm" onClick={save} disabled={saving}>
             {saving ? t('သိမ်းနေသည်...') : t('သိမ်းမည်')}
           </button>
