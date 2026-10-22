@@ -22,6 +22,7 @@ import { useLang } from '../../context/LangContext.jsx';
 import { myanmarOnly } from '../../lib/myanmarText.js';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import TableMoreHint from '../../components/TableMoreHint.jsx';
+import SuperAdminSecurity from './SuperAdminSecurity.jsx';
 
 // Full admin settings payload ဖြစ်မဖြစ် — server က admin (token ပါ) အား SMTP/notify_email ကဲ့သို့
 // admin-သာ fields အကုန်ပါသော full payload ကိုသာ ပေးသည် (public cache / brand cache တွင် မပါ)
@@ -30,7 +31,7 @@ import TableMoreHint from '../../components/TableMoreHint.jsx';
 const isFullSettings = (s) => !!s && typeof s === 'object' && ('smtp_enabled' in s || 'notify_email' in s);
 
 // အမှတ်တံဆိပ် / Theme သည် "စနစ် ဆက်တင်" (/app/settings — SettingsPage) တွင်သာ ရှိသည် —
-// Administration တွင် User/Group · Unit စာရင်း · နေရာစာရင်းသာ (တာဘာ ၄ ခု — strip မပြည့်စေရ)
+// Administration တွင် User/Group · Unit စာရင်း · နေရာစာရင်း · Security (Super Admin သီးသန့်) — အားလုံး tab အဖြစ်
 // ကျန် အပိုင်းများကို sidebar စာမျက်နှာများအဖြစ် ရွှေ့ထားသည် —
 //   · ကြော်ငြာများ + အသိပညာ → "Website" အဖွဲ့ (Announcements.jsx / Knowledge.jsx)
 //   · ဖောက်သည်ချီးကျူးစာများ → "Website" အဖွဲ့ (Testimonials.jsx)
@@ -47,12 +48,11 @@ const ADMIN_TABS = [
 
 // 🧭 ယခင် Administration tab များ (bookmark · အခြား စာမျက်နှာမှ လင့်များ) —
 // sidebar စာမျက်နှာ အသစ်များသို့ လွှဲပေးသည် (မလွှဲလျှင် ?tab=testimonials သည် ပထမ tab သို့ ကျမည်)
+// ⚠️ security ကို ဤနေရာတွင် မ ထည့်ရ — ၎င်းသည် **tab အဖြစ်** ဤစာမျက်နှာထဲတွင်သာ ပြသည်
+// (အသုံးပြုသူ တိုင်ချက် — “Security နှိတ်ရင် Tab မ ဟုတ်ဘဲ စာမျက်နှာ တစ်ခုသို့ ရောက်သွားသည်”)
 const LEGACY_TAB_PAGES = {
   testimonials: '/app/testimonials',
   alerts: '/app/alert-subscribers',
-  // 🛡️ ဆူပါ အက်ဒမင် သီးသန့် — tab သည် သီးသန့် စာမျက်နှာ (/app/security) သို့ လွှဲသည်
-  // (routeCoverage guard — pages/** ဖိုင် တိုင်း App.jsx မှ route ရှိရမည်)
-  security: '/app/security',
 };
 
 export default function AdminPanel() {
@@ -75,6 +75,8 @@ export default function AdminPanel() {
     const n = new URLSearchParams(searchParams);
     n.set('tab', k);
     setSearchParams(n, { replace: true });
+    // tab အသစ်၏ အပေါ်ဆုံးမှ စပြရန် (ရှည်သော tab မှ တိုသော tab သို့ ကူးလျှင် scroll က အလယ်တွင် ကျန်တတ်သည်)
+    window.scrollTo(0, 0);
   };
   if (legacyPage) return <Navigate to={legacyPage} replace />;
   return (
@@ -94,6 +96,8 @@ export default function AdminPanel() {
       {tab === 'groups' && <GroupsTab />}
       {tab === 'units' && <UnitSettingsTab />}
       {tab === 'locations' && <LocationsTab />}
+      {/* 🛡️ ဆူပါ အက်ဒမင် — သီးသန့် စာမျက်နှာ မ ဟုတ်ဘဲ tab အဖြစ် (`embedded` — စာမျက်နှာ ခေါင်းစဉ် မပြ) */}
+      {tab === 'security' && <SuperAdminSecurity embedded />}
     </div>
   );
 }

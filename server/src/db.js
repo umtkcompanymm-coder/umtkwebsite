@@ -5,7 +5,18 @@ import { loadServerEnv } from './lib/loadEnv.js';
 
 loadServerEnv();
 
-const { Pool } = pg;
+const { Pool, types } = pg;
+
+// 🔢 PostgreSQL NUMERIC/BIGINT → JS number (string မဟုတ်ရန်)
+// ------------------------------------------------------------
+//  node-postgres က NUMERIC (OID 1700) · BIGINT (OID 20) ကို precision မဆုံးရှုံ့စေရန်
+//  **string** အဖြစ် ပြန်ပေးသည် — SUM(price) ကဲ့သို့ ဈေးနှုန်း sum များ အကုန် string ဖြစ်နေသည်။
+//  ၎င်းကြောင့် recharts (client) ၏ Y-axis `auto` domain တွက်ချက်မှု (lodash max — string ကို
+//  lexicographic နှိုင်းယှဉ်) မှားပြီး “4000000000” > “18550000000” ဖြစ်ကာ axis က ဈေးကြီးသော
+//  လ (ဥပမာ 185,500 သိန်း) ကို ချန်ထားခဲ့ — “ရောင်းရငွေ line ထောင်တက်သွားရင် မမြင်ရ” bug။
+//  ဒေတာ ပမာဏများသည် MMK ဈေးနှုန်းများသာဖြစ်၍ float64 (9e15 အထိ အတိအကျ) လုံလောက်သည်။
+types.setTypeParser(1700, (v) => (v === null ? null : Number(v))); // numeric
+types.setTypeParser(20, (v) => (v === null ? null : Number(v)));   // bigint/int8
 
 // 🔧 DATABASE_URL ထဲတွင် password ၌ `@` (သို့) အခြား special character ပါလျှင် —
 // pg library ၏ connectionString parser က URL-encoded (%40) ကို မှန်ကန်စွာ မဖြေနိုင်ပါ

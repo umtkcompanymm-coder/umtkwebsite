@@ -74,3 +74,7 @@ export const IconFlag = () => <I><path d="M4 22V4a1 1 0 011-1h12.3a1 1 0 01.9 1.
 export const IconWanted = () => <I><circle cx="11" cy="11" r="8" /><path d="M21 21l-4.3-4.3" /><path d="M11 8v6M8 11h6" /></I>;
 // 📣 ပို့မည် — ဝယ်သူ/ငှားသူ များထံ ကြေညာချက် ပို့ခြင်း (CustomerBroadcasts)
 export const IconSend = (p) => <I {...p}><path d="M22 2L11 13" /><path d="M22 2l-7 20-4-9-9-4z" /></I>;
+// 🖥️ Desktop မြင်ကွင်း — About (Admin) Live Preview device toggle
+export const IconMonitor = (p) => <I {...p}><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></I>;
+// 📱 ဖုန်း မြင်ကွင်း — About (Admin) Live Preview device toggle
+export const IconSmartphone = (p) => <I {...p}><rect x="6" y="2" width="12" height="20" rx="2" /><path d="M11 18h2" /></I>;

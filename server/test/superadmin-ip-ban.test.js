@@ -466,7 +466,11 @@ describe('🧩 wiring guard — ချိတ်ဆက်မှု မပြတ�
     assert.ok(panel.includes("key: 'security'"), 'Super Admin tab မရှိ');
     assert.ok(panel.includes('superadminOnly: true'), 'tab ကို superadmin သီးသန့် မထားပါ');
     assert.ok(panel.includes("user?.role === 'superadmin'"), 'role အရ tab မစစ်ပါ');
-    assert.ok(panel.includes("security: '/app/security'"), 'tab က စာမျက်နှာ အသစ်သို့ မလွှဲပါ');
+    // 🐞 အသုံးပြုသူ တိုင်ချက် — "Security နှိပ်ရင် tab မဟုတ်ဘဲ စာမျက်နှာ တစ်ခုသို့ ရောက်သွားသည်"
+    // ထို့ကြောင့် security သည် ဤစာမျက်နှာ၏ tab အဖြစ် ကိုယ်တိုင် render ဖြစ်ရမည် (လွှဲခြင်း မ ရှိရ)
+    assert.ok(panel.includes('<SuperAdminSecurity embedded />'), 'tab က လုံခြုံရေး စာမျက်နှာကို ကိုယ်တိုင် မ render ပါ');
+    assert.ok(/import SuperAdminSecurity from '\.\/SuperAdminSecurity\.jsx'/.test(panel), 'SuperAdminSecurity import မရှိ');
+    assert.ok(!/security: '\/app\/security'/.test(panel), 'tab က စာမျက်နှာ အသစ်သို့ ပြန်လွှဲနေသည် (တိုင်ချက် ပြန်ပေါ်မည်)');
 
     // route coverage guard — pages/** ဖိုင် တိုင်း App.jsx မှ route ရှိရမည်
     const app = clientRead('src/App.jsx');

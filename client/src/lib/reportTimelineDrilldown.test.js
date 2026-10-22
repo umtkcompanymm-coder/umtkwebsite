@@ -7,6 +7,10 @@
 //  → Timeline tab ၏ badge/KPI ကတ်/Data သွင်းနေ့ များကို **နှိပ်လို့ရ** ဖြစ်စေပြီး
 //    ထို အမျိုးအစား (+အိမ်ခြံမြေ) ဖြစ်ရပ်များသာ ပြသော ဖြစ်ရပ် ဇယားသို့ ဆင်းသည်။
 //
+//  📌 2026-10-22 ထပ်တိုးချက် — ဇယား badge သည် ယခု **အသေးစိတ် popup** (`openTlDetail`) ဖွင့်သည်
+//     (ထို အိမ်ခြံမြေ၏ ပြင်ဆင်မှု/ရောင်း-ငှား/ကြော်ငြာ မှတ်တမ်းများ) — popup ထဲက
+//     "ဖြစ်ရပ်ဇယားတွင် ကြည့်ရန်" က `diveTl` ဖြင့် ဇယားသို့ ဆင်းသည်။
+//
 //  ⚠️ ဤ guard သည် **client** wiring ကိုသာ စစ်သည် — server ၏ kind စစ်ထုတ်မှုကို
 //     `server/test/report-timeline-kind.test.js` က တကယ့် API/DB ဖြင့် စစ်သည်။
 // ============================================================
@@ -34,14 +38,19 @@ describe('🕘 Reports → Timeline drill-down — wiring', () => {
     // ဇယား badge ၃ ခု (ပြင်ဆင်မှု · ရောင်း/ငှား · ကြော်ငြာ) + ရက်စွဲ link
     expect(countOf(src, 'badge-btn')).toBeGreaterThanOrEqual(3);
     expect(countOf(src, 'tl-link')).toBeGreaterThanOrEqual(1);
-    expect(src).toContain("dive({ property_id: String(p.id), kind: 'change' })");
-    expect(src).toContain("dive({ property_id: String(p.id), kind: 'deal' })");
-    expect(src).toContain("dive({ property_id: String(p.id), kind: 'ad' })");
-    expect(src).toContain("dive({ property_id: String(p.id), kind: 'entry' })");
+    // ၃ ခုသည် အသေးစိတ် popup ဖွင့်သည် (အရေအတွက် 0 ဖြစ်လည်း နှိပ်လို့ရ — "မှတ်တမ်း မရှိပါ" ပြ)
+    expect(src).toContain("openTlDetail(p, 'change')");
+    expect(src).toContain("openTlDetail(p, 'deal')");
+    expect(src).toContain("openTlDetail(p, 'ad')");
+    expect(src).toContain("openTlDetail = async (property, kind)");
+    expect(src).toContain('property-timeline?property_id=');
+    expect(src).toContain("tr('မှတ်တမ်း မရှိပါ')");
+    expect(src).toContain("diveTl({ property_id: String(p.id), kind: 'entry' })");
     // KPI ကတ် (စုစုပေါင်း / ပြင်ဆင်မှုများ / ရောင်း/ငှား) — button + is-on
     expect(countOf(src, 'stat-card-btn')).toBeGreaterThanOrEqual(3);
-    expect(src).toContain("dive({ property_id: '', kind: 'change' })");
-    expect(src).toContain("dive({ property_id: '', kind: 'deal' })");
+    expect(src).toContain("diveTl({ property_id: '', kind: 'change' })");
+    expect(src).toContain("diveTl({ property_id: '', kind: 'deal' })");
+    expect(src).toContain("diveTl({ property_id: '', kind: 'ad' })");
     // ဆင်းသည့် နေရာ — ဖြစ်ရပ် ဇယား
     expect(src).toContain('id="tl-events"');
     expect(src).toContain("document.getElementById('tl-events')?.scrollIntoView");
@@ -65,7 +74,7 @@ describe('🕘 Reports → Timeline drill-down — wiring', () => {
     expect(src).toContain('const counts = tlData?.counts || events.reduce(');
     // စစ်ထုတ်ထားချိန် စစ် (chip) + ရှင်းမည် ခလုတ် ရှိရမည်
     expect(src).toContain('{filtered && (');
-    expect(src).toContain("onClick={() => dive({ kind: '', property_id: '' })}");
+    expect(src).toContain("onClick={() => diveTl({ kind: '', property_id: '' })}");
   });
 
   it('CSS — clickable badge/ကတ်/link ၏ ပုံစံ သတ်မှတ်ထားသည် (UA button style ဖျက်)', () => {

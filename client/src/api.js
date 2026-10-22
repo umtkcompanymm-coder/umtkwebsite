@@ -274,11 +274,11 @@ async function request(path, options = {}) {
 }
 
 export const api = {
-  get: (path) => request(path),
-  post: async (path, body, opts = {}) => { if (!opts.skipGuard) await guardMutate(path); return request(path, { method: 'POST', body: body instanceof FormData ? body : JSON.stringify(body) }); },
-  put: async (path, body, opts = {}) => { if (!opts.skipGuard) await guardMutate(path); return request(path, { method: 'PUT', body: JSON.stringify(body) }); },
-  patch: async (path, body, opts = {}) => { if (!opts.skipGuard) await guardMutate(path); return request(path, { method: 'PATCH', body: JSON.stringify(body) }); },
-  del: async (path, opts = {}) => { if (!opts.skipGuard) await guardMutate(path); return request(path, { method: 'DELETE' }); },
+  get: (path, opts = {}) => request(path, opts),
+  post: async (path, body, opts = {}) => { if (!opts.skipGuard) await guardMutate(path); return request(path, { ...opts, method: 'POST', body: body instanceof FormData ? body : JSON.stringify(body) }); },
+  put: async (path, body, opts = {}) => { if (!opts.skipGuard) await guardMutate(path); return request(path, { ...opts, method: 'PUT', body: JSON.stringify(body) }); },
+  patch: async (path, body, opts = {}) => { if (!opts.skipGuard) await guardMutate(path); return request(path, { ...opts, method: 'PATCH', body: JSON.stringify(body) }); },
+  del: async (path, opts = {}) => { if (!opts.skipGuard) await guardMutate(path); return request(path, { ...opts, method: 'DELETE' }); },
   upload: async (path, formData, opts = {}) => { if (!opts.skipGuard) await guardMutate(path); return request(path, { method: 'POST', body: formData }); },
   // တင်နေစဉ် အစစ်အမှန် % ပြရန် — XMLHttpRequest (fetch က upload progress မပေးပါ)
   // onProgress({ loaded, total, pct }) — pct 100 ရောက်ပြီးနောက် ဆာဗာက ပုံများ ပြင်ဆင်နေချိန် ဖြစ်သည်

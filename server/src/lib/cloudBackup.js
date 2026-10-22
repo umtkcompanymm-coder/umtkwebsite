@@ -6,6 +6,9 @@
 //   mega_enabled '0'|'1'  ·  mega_email  ·  mega_password  ·  mega_folder
 //   cloud_status — JSON { telegram: {ok,at,error}, mega: {...} } — နောက်ဆုံး ရလဒ်
 import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { pipeline } from 'stream/promises';
 import { query, q1 } from '../db.js';
 import { Storage } from 'megajs';
 // 🔐 M-5 — settings ထဲ စာဝှက်ထားသော tg_token / mega_password ဖြည်ရန်
@@ -16,6 +19,11 @@ import { decryptSecretsInPlace } from './secretCrypto.js';
 // ထို့ကြောင့် မပို့မီ စစ်သည် (အလကား RAM/bandwidth မကုန်စေရ — OOM ကာကွယ်ချက်)။
 // local Bot API server (telegram-bot-api --local) သုံးလျှင် 2 GB အထိ ရသည် — ထိုအခါ ဤတန်ဖိုး တင်ပါ။
 const TELEGRAM_MAX_DOCUMENT_BYTES = 50 * 1024 * 1024;
+// ✂️ ကန့်သတ်ချက် ကျော်သော ဖိုင်များကို အပိုင်း ခွဲပို့သည် — အပိုင်း တစ်ခုစီကို 49 MB ထား၍
+// 50 MB ကန့်သတ်ချက် အောက် ခိုင်မာစွာ ရှိနေစေရန် ၁ MB အနားသတ် ချန်ထားသည်။
+const TELEGRAM_PART_BYTES = 49 * 1024 * 1024;
+// အပိုင်း အရေအတွက် အများဆုံး (~4.9 GB) — မရပ်တန့်ဘဲ ပို့နေခြင်း မဖြစ်စေရ
+const TELEGRAM_MAX_PARTS = 100;
 const mb = (n) => (n / (1024 * 1024)).toFixed(1);
 
 const CFG_KEYS = [
@@ -64,11 +72,13 @@ export async function sendTelegramMessage(token, chatId, text) {
 // ⚠️ ယခင် ဗားရှင်းသည် ဖိုင် buffer တစ်ခုလုံးကို `new Blob([buf])` ဖြင့် RAM ထဲ ထပ်ကူးခဲ့သည်
 // (761 MB ဖိုင် → 761 MB ထပ်ပို)။ ယခု — `fs.openAsBlob()` ၏ file-backed Blob သုံး၍
 // undici က ဖိုင်မှ တိုက်ရိုက် stream ဖြင့် ပို့သဖြင့် RAM အသုံး နည်းသည်။
-export async function uploadTelegramFile(token, chatId, filePath, filename) {
+export async function uploadTelegramFile(token, chatId, filePath, filename, caption = '') {
   const form = new FormData();
   // full backup (ZIP) အတွက် application/zip · သာမန် JSON backup အတွက် application/json
-  const mime = String(filename || '').endsWith('.zip') ? 'application/zip' : 'application/json';
+  // (အပိုင်း အမည်က `file.zip.part01of16` ဖြစ်သဖြင့် `.zip` ပါမပါ စစ်သည် — icon မှန်‌စေရ)
+  const mime = String(filename || '').includes('.zip') ? 'application/zip' : 'application/json';
   form.append('chat_id', String(chatId));
+  if (caption) form.append('caption', String(caption).slice(0, 1000));
   form.append('document', await fs.openAsBlob(filePath, { type: mime }), filename);
   const res = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
     method: 'POST',
@@ -79,6 +89,78 @@ export async function uploadTelegramFile(token, chatId, filePath, filename) {
   const data = await res.json();
   if (!data.ok) throw new Error(data.description || `Telegram HTTP ${res.status}`);
   return data;
+}
+
+// ✂️ ဖိုင်၏ `start`–`end` အပိုင်းကို temp ဖိုင် တစ်ခုအဖြစ် ရေး (stream — RAM ထဲ မ ဖတ်ရ)
+// ⚠️ ဖိုင် တစ်ခုလုံးကို အပိုင်း အားလုံး တစ်ပြိုင်နက် မခွဲပါ — တစ်ချိန်လျှင် အပိုင်း တစ်ခု (49 MB)
+// သာ disk ပေါ် ရှိ၍ backup temp ဖိုင်နှင့် တွဲပြီး disk မ ပြည့်စေရ။
+async function writeFileSlice(filePath, start, end, destPath) {
+  await pipeline(fs.createReadStream(filePath, { start, end: end - 1 }), fs.createWriteStream(destPath));
+  return end - start;
+}
+
+// ဖိုင်ကို `maxBytes` အပိုင်း အားလုံး အဖြစ် ခွဲပြီး ပြန်ပေးသည် (ခေါ်သူက ရှင်းရမည်) —
+// upload လုပ်ငန်းစဉ်တွင် ဤ function ကို မ သုံးပါ (တစ်ချိန်လျှင် တစ်ပိုင်းသာ ရေး၍ ပို့သည်)
+export async function splitFileToParts(filePath, maxBytes) {
+  const { size } = await fs.promises.stat(filePath);
+  const parts = [];
+  for (let start = 0, i = 1; start < size; start += maxBytes, i += 1) {
+    const end = Math.min(start + maxBytes, size);
+    const p = path.join(os.tmpdir(), `umtk-tgpart-${process.pid}-${Date.now()}-${i}.bin`);
+    parts.push({ path: p, size: await writeFileSlice(filePath, start, end, p) });
+  }
+  return parts;
+}
+
+// အပိုင်း အမည် — အစီအစဉ် မှန်၍ ပြန်ပေါင်းရလွယ်စေရ (`file.zip.part01of16`)
+// (PC တွင် `cat "file.zip.part"* > file.zip` ဖြင့် ပြန်ပေါင်းနိုင်သည်)
+export function telegramPartName(filename, index, total) {
+  const width = Math.max(2, String(total).length);
+  const pad = (n) => String(n).padStart(width, '0');
+  return `${filename}.part${pad(index)}of${pad(total)}`;
+}
+
+// 📨 ဖိုင်တစ်ခုကို Telegram သို့ ပို့ — ကန့်သတ်ချက် ကျော်လျှင် အပိုင်း ခွဲ၍ အစီအစဉ် လိုက် ပို့သည်။
+// ပြန်ပေးချက် — `{ parts, size }` · မအောင်မြင်လျှင် throw (ဘယ် အပိုင်း ကျသည်ကို ပြ)
+export async function uploadTelegramDocument(token, chatId, filePath, filename, {
+  maxBytes = TELEGRAM_MAX_DOCUMENT_BYTES,
+  partBytes = TELEGRAM_PART_BYTES,
+  maxParts = TELEGRAM_MAX_PARTS,
+} = {}) {
+  const { size } = await fs.promises.stat(filePath);
+  if (size <= maxBytes) {
+    await uploadTelegramFile(token, chatId, filePath, filename);
+    return { parts: 1, size };
+  }
+
+  const total = Math.ceil(size / partBytes);
+  if (total > maxParts) {
+    throw new Error(`ဖိုင် ${mb(size)} MB — အပိုင်း ${total} ခု လိုသည် (အများဆုံး ${maxParts}) · MEGA သို့မဟုတ် local Bot API server သုံးပါ`);
+  }
+
+  // အသိပေး စာ (best-effort) — ဘယ်လို ပြန်ပေါင်းရမည် ကို channel ထဲ မှတ်ထားရန်
+  try {
+    await sendTelegramMessage(token, chatId,
+      `📦 ${filename} — ${mb(size)} MB\nTelegram Bot API ကန့်သတ်ချက် 50 MB ကြောင့် အပိုင်း ${total} ခု ဖြင့် ပို့သည်။\nပြန်ပေါင်းရန် — အပိုင်း အားလုံး download ပြီး 7-Zip (သို့) terminal တွင် cat "${filename}.part"* > "${filename}"`);
+  } catch { /* စာ မပို့နိုင်လည်း ဖိုင် ပို့မှုကို မ ရပ်ရ */ }
+
+  // တစ်ပိုင်း ရေး → ပို့ → ဖျက် → နောက်တစ်ပိုင်း (disk ပေါ် တစ်ချိန်လျှင် ၄၉ MB သာ)
+  for (let i = 0; i < total; i += 1) {
+    const start = i * partBytes;
+    const end = Math.min(start + partBytes, size);
+    const name = telegramPartName(filename, i + 1, total);
+    const partPath = path.join(os.tmpdir(), `umtk-tgpart-${process.pid}-${Date.now()}-${i + 1}.bin`);
+    try {
+      const partSize = await writeFileSlice(filePath, start, end, partPath);
+      await uploadTelegramFile(token, chatId, partPath, name, `📦 ${name} · ${mb(partSize)} MB`);
+    } catch (e) {
+      throw new Error(`အပိုင်း ${i + 1}/${total} မအောင်ပါ — ${e.message || e}`);
+    } finally {
+      // ✅ ပို့ပြီး/မအောင် ဖြစ်ပါစေ ထို အပိုင်း temp ဖိုင် ချက်ချင်း ဖျက်
+      try { fs.unlinkSync(partPath); } catch {}
+    }
+  }
+  return { parts: total, size };
 }
 
 // ---------------- MEGA (megajs — account email+password ဖြင့်) ----------------
@@ -195,22 +277,13 @@ export async function pushCloudFile(filePath, filename, size = null) {
   const status = { ...prev };
 
   if (cfg.tg_enabled === '1' && cfg.tg_token && cfg.tg_chat_id) {
-    if (bytes > TELEGRAM_MAX_DOCUMENT_BYTES) {
-      // ⚠️ ဤဖိုင်ကို ပို့လျှင် Telegram က အမြဲ ကျမည် — ထို့ကြောင့် မပို့ဘဲ ကျိုးကြောင်း ပြတ်သား မှတ်သည်
-      // (ယခင် ကုဒ်သည် ထိုအရွယ်အစားအတိုင်း `Blob` ဆောက်၍ RAM ပြည့်ခဲ့သည် — 2026-10-14 OOM)
-      status.telegram = {
-        ok: false, at: new Date().toISOString(),
-        error: `ဖိုင် ${mb(bytes)} MB — Telegram Bot API ကန့်သတ်ချက် ${mb(TELEGRAM_MAX_DOCUMENT_BYTES)} MB ကျော်သည် (MEGA ဖွင့်ပါ သို့မဟုတ် local Bot API server သုံးပါ)`,
-      };
-      console.error(`[cloud-backup] telegram skip — ${mb(bytes)} MB > ${mb(TELEGRAM_MAX_DOCUMENT_BYTES)} MB limit`);
-    } else {
-      try {
-        await uploadTelegramFile(cfg.tg_token, cfg.tg_chat_id, filePath, filename);
-        status.telegram = { ok: true, at: new Date().toISOString(), error: '' };
-      } catch (e) {
-        status.telegram = { ok: false, at: new Date().toISOString(), error: String(e.message || e).slice(0, 300) };
-        console.error('[cloud-backup] telegram upload failed:', e.message);
-      }
+    try {
+      // 50 MB ကျော်လျှင် uploadTelegramDocument ကိုယ်တိုင် အပိုင်း ခွဲပို့သည် (ယခင် — လုံးဝ မ ပို့ဘဲ ကျ)
+      const sent = await uploadTelegramDocument(cfg.tg_token, cfg.tg_chat_id, filePath, filename);
+      status.telegram = { ok: true, at: new Date().toISOString(), parts: sent.parts, size: sent.size, error: '' };
+    } catch (e) {
+      status.telegram = { ok: false, at: new Date().toISOString(), error: String(e.message || e).slice(0, 300) };
+      console.error('[cloud-backup] telegram upload failed:', e.message);
     }
   }
 

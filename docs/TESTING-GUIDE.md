@@ -42,8 +42,8 @@ For every section verify loading, empty state, search/filter, pagination, create
 
 ## Current verification notes
 
-- Client unit tests cover 46 tests (9 test files).
-- Server API/security tests cover 92 tests.
+- Client unit tests cover 1113 tests (117 test files).
+- Server API/security tests cover 971 tests (incl. `api-numeric-types.test.js` — PostgreSQL NUMERIC ကို response တွင် number အဖြစ်သာ ရောက်ရန် chart Y-axis guard).
 - Client production build succeeds.
 - Accessibility checks cover the five public routes above; authenticated admin pages and interactive map drawing/editing still require manual/browser scenario testing.
 - Vite currently prints a non-blocking circular `vendor -> react -> vendor` chunk warning.

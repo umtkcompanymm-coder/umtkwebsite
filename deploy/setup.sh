@@ -302,6 +302,9 @@ server {
   location / {
     proxy_pass http://127.0.0.1:3001;
     proxy_http_version 1.1;
+    # ⏱️ Cloud backup အပိုင်း ခွဲပို့ခြင်း ကြာနိုင် — nginx default 60s တွင် 504 မ ပေးစေရ
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
     proxy_set_header Host \$host;
     proxy_set_header X-Real-IP \$remote_addr;
     proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;

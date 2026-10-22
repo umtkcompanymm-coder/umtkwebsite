@@ -110,7 +110,9 @@ export default function BackupPage() {
     setBusy(true);
     try {
       // Cloud-first — server က ဖွင့်ထားသော cloud (Telegram/MEGA) သို့ ပို့ပြီး Full Backup (ZIP — ဒေတာ + ပုံ/ဖိုင်အစစ်) ကို PC သို့ တိုက်ရိုက် download ပြန်ပို့သည် (server မသိမ်း)
-      const res = await api.post('/api/backup/create-download', { note });
+      // ⏱️ 50 MB ကျော် backup ကို Telegram သို့ အပိုင်း ခွဲပို့သဖြင့် (အပိုင်း ၁၆ ခု ဆိုလျှင်) မိနစ် များစွာ ကြာနိုင် —
+      // client timeout ကို ၆၀ မိနစ် ထား (nginx proxy timeout ကိုပါ deploy config တွင် ၁ နာရီ ထားသည်)
+      const res = await api.post('/api/backup/create-download', { note }, { timeout: 60 * 60 * 1000 });
       const blob = await res.blob();
       const cd = res.headers.get('content-disposition') || '';
       const m = cd.match(/filename="?([^\";]+)"?/);
@@ -230,7 +232,7 @@ export default function BackupPage() {
     const st = cloudStatus?.[svc];
     if (!st) return null;
     return st.ok
-      ? <span className="badge badge-available">✅ {fmtDateTime(st.at)}</span>
+      ? <span className="badge badge-available">✅ {fmtDateTime(st.at)}{Number(st.parts) > 1 ? ` · ${t('အပိုင်း')} ${st.parts}` : ''}</span>
       : <span className="badge badge-cancelled" title={st.error || ''}>❌ {st.error ? st.error.slice(0, 80) : 'မအောင်ပါ'} · {fmtDateTime(st.at)}</span>;
   };
 
@@ -401,6 +403,8 @@ export default function BackupPage() {
               </button>
               {cloudStatusBadge('telegram')}
             </div>
+            {/* ✂️ Bot API က 50 MB သာ လက်ခံသဖြင့် ကြီးသော backup များကို အပိုင်း ခွဲပို့သည် */}
+            <div className="hint">{t('50 MB ကျော် ဖိုင်များကို 49 MB စီ အပိုင်းခွဲ၍ အစီအစဉ် လိုက် ပို့သည် — ပြန်ပေါင်းရန် ညွှန်ကြားချက် စာကို channel ထဲ အလိုအလျောက် ပို့ပေးသည်')}</div>
             {tgChatHint()}
           </div>
 

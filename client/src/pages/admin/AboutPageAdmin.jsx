@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useToast } from '../../components/Toast.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
-import { IconPlus, IconTrash, IconEye } from '../../components/Icons.jsx';
+import { IconPlus, IconTrash, IconEye, IconMonitor, IconSmartphone } from '../../components/Icons.jsx';
+import { KNOWLEDGE_COVERS } from '../../lib/knowledgeCategories.js';
 
 // Website About စာမျက်နှာ — မူလ (default) "ဘာကြောင့် ရွေးချယ်သင့်သလဲ" အချက်များ
 // (SiteAbout.jsx နှင့် ကိုက်ညီ — admin မပြင်ရသေးလျှင် ဤအတိုင်း ပြသည်)
@@ -31,12 +32,16 @@ function parseTrust(raw) {
 export default function AboutPageAdmin() {
   const { t } = useLang();
   const { toast } = useToast();
-  const { refresh } = useSettings();
+  const { settings, refresh } = useSettings();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [about, setAbout] = useState('');
   const [trust, setTrust] = useState(DEFAULT_TRUST.map((x) => ({ ...x })));
   const [flashIdx, setFlashIdx] = useState(null);
+  // 👁️ Live preview မြင်ကွင်း — 'desktop' (အပြည့်အကျယ်) သို့မဟုတ် 'phone' (ဖုန်း အကျယ် 390px)
+  const [previewDevice, setPreviewDevice] = useState('desktop');
+  // 💾 မသိမ်းရသေးသည့် ပြင်ဆင်မှု ခြေရာခံ — baseline = နောက်ဆုံး ဖွင့်/သိမ်းထားသော အခြေအနေ (isDirty ၏ အခြေခံ)
+  const [baseline, setBaseline] = useState({ about: '', trust: DEFAULT_TRUST.map((x) => ({ ...x })) });
   const trustEditorRef = useRef(null);
 
   useEffect(() => {
@@ -45,9 +50,13 @@ export default function AboutPageAdmin() {
       .then((res) => {
         if (!on) return;
         const s = res.settings || {};
-        setAbout(s.about || '');
+        const nextAbout = s.about || '';
         const parsed = parseTrust(s.about_trust);
-        setTrust(parsed.length ? parsed : DEFAULT_TRUST.map((x) => ({ ...x })));
+        const nextTrust = parsed.length ? parsed : DEFAULT_TRUST.map((x) => ({ ...x }));
+        setAbout(nextAbout);
+        setTrust(nextTrust);
+        // ဖွင့်ချိန်ကို baseline အဖြစ် သတ်မှတ် — ထိုအခြေအနေနှင့် ကွဲလျှင် “မသိမ်းရသေး” ပြမည်
+        setBaseline({ about: nextAbout, trust: nextTrust });
         setLoading(false);
       })
       .catch((e) => { if (on) { toast(e.message, 'error'); setLoading(false); } });
@@ -85,9 +94,32 @@ export default function AboutPageAdmin() {
       });
       toast(t('About စာမျက်နှာ သိမ်းပြီးပါပြီ — Website မှာ ချက်ချင်း သက်ရောက်ပါပြီ'));
       refresh();
+      // သိမ်းပြီးလျှင် baseline ကို လက်ရှိအတိုင်း ပြန်သတ်မှတ် — “မသိမ်းရသေး” badge ပျက်သွားစေရန်
+      setBaseline({ about, trust });
     } catch (e) { toast(e.message, 'error'); }
     finally { setSaving(false); }
   };
+
+  // 💾 မသိမ်းရသေးသည့် ပြင်ဆင်မှု ရှိ/မရှိ — လက်ရှိ ခုံး/စာရင်းကို baseline နှင့် နှိုင်းယှဉ်
+  const isDirty = useMemo(
+    () => about !== baseline.about || JSON.stringify(trust) !== JSON.stringify(baseline.trust),
+    [about, trust, baseline]
+  );
+
+  // ↩️ မူလအတိုင်း ပြန်ထား — မသိမ်းရသေးသော ပြင်ဆင်မှုအားလုံးကို ပယ်ဖျက်၍ baseline (နောက်ဆုံးသိမ်းထားသည့်) အတိုင်း ပြန်ထား
+  const resetToBaseline = () => {
+    setAbout(baseline.about);
+    setTrust(baseline.trust.map((x) => ({ ...x })));
+    toast(t('မသိမ်းရသေးသော ပြင်ဆင်မှုများကို ပယ်ဖျက်ပြီးပါပြီ'));
+  };
+
+  // 🚪 မသိမ်းရသေးပါက tab ပိတ်/refresh တွင် browser က အတည်ပြုချက် တောင်း (အမှားတင်မှု ကာကွယ်)
+  useEffect(() => {
+    if (!isDirty) return undefined;
+    const onBeforeUnload = (e) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isDirty]);
 
   if (loading) return <PageSkeleton variant="form" />;
 
@@ -98,17 +130,29 @@ export default function AboutPageAdmin() {
           <h1 style={{ marginBottom: 2 }}>{t('About စာမျက်နှာ')}</h1>
           <div className="muted text-sm">{t('Website ၏ About (အကြောင်း) စာမျက်နှာတွင် ပြသမည့် အကြောင်းအရာများ — သိမ်းလိုက်တာနဲ့ ချက်ချင်း သက်ရောက်သည်')}</div>
         </div>
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+          {/* 💾 မသိမ်းရသေးသည့် ပြင်ဆင်မှု indicator — baseline နှင့် ကွဲမှသာ ပေါ် */}
+          {isDirty && (
+            <span className="badge badge-pending" title={t('ဤစာမျက်နှာတွင် မသိမ်းရသေးသော ပြင်ဆင်မှု ရှိသည်')}>
+              ● {t('ပြင်ဆင်မှု မသိမ်းရသေးပါ')}
+            </span>
+          )}
           <button className="btn btn-outline btn-sm" onClick={() => window.open('/about', '_blank')}>
             <IconEye /> {t('Website မှာ ကြည့်ရန်')}
           </button>
+          {/* ↩️ မူလအတိုင်း ပြန်ထား — မသိမ်းရသေးပါကသာ ပေါ် */}
+          {isDirty && (
+            <button className="btn btn-outline btn-sm" onClick={resetToBaseline}>
+              {t('မူလအတိုင်း ပြန်ထားမည်')}
+            </button>
+          )}
           <button className="btn btn-primary btn-sm" onClick={save} disabled={saving}>
             {saving ? t('သိမ်းနေသည်...') : t('သိမ်းမည်')}
           </button>
         </div>
       </div>
 
-      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', alignItems: 'start' }}>
+      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', alignItems: 'start', gap: 16 }}>
         <div className="col" style={{ gap: 16 }}>
           <div className="card card-pad">
             <div className="card-title"><span className="s-icon">📖</span>{t('ကုမ္ပဏီအကြောင်း')}</div>
@@ -135,12 +179,33 @@ export default function AboutPageAdmin() {
               {trust.map((it, i) => (
                 <div key={i} className={`trust-editor-row${flashIdx === i ? ' flash' : ''}`}>
                   <div className="row" style={{ gap: 8, alignItems: 'center', width: '100%' }}>
-                    <input
-                      className="input trust-editor-icon"
-                      value={it.icon}
-                      onChange={(e) => setTrustAt(i, 'icon', e.target.value)}
-                      title={t('အိုင်ကွန် (emoji)')}
-                    />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span className="kn-tile" style={{ width: 32, height: 32, fontSize: 16, flexShrink: 0 }}>{it.icon || '✅'}</span>
+                      <details style={{ position: 'relative' }}>
+                        <summary className="btn btn-ghost btn-xs" style={{ padding: '4px 8px' }}>{t('ပြောင်းမည်')}</summary>
+                        <div style={{ position: 'absolute', zIndex: 10, top: '100%', left: 0, marginTop: 4, background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 8, padding: 8, boxShadow: 'var(--shadow)' }}>
+                          <div className="kn-cover-picker" style={{ maxWidth: 220 }}>
+                            {KNOWLEDGE_COVERS.map((c) => (
+                              <button
+                                key={c.icon}
+                                type="button"
+                                className={`kn-cover-opt${it.icon === c.icon ? ' selected' : ''}`}
+                                style={{
+                                  background: `color-mix(in srgb, ${c.color} 13%, transparent)`,
+                                  color: c.color,
+                                  boxShadow: it.icon === c.icon ? `0 0 0 2px var(--surface), 0 0 0 4px ${c.color}` : 'none',
+                                }}
+                                onClick={() => setTrustAt(i, 'icon', c.icon)}
+                                title={c.icon}
+                                aria-label={c.icon}
+                              >
+                                {c.icon}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </details>
+                    </div>
                     <input
                       className="input"
                       value={it.title}
@@ -165,23 +230,66 @@ export default function AboutPageAdmin() {
           </div>
         </div>
 
-        <div className="col" style={{ gap: 16 }}>
+        {/* 👁️ Live preview — ရိုက်ထည့်သည်နှင့် ချက်ချင်း ပြသည် (Website ၏ About စာမျက်နှာ ပုံစံအတိုင်း) */}
+        <div className="col" style={{ gap: 16, position: 'sticky', top: 72, alignSelf: 'start' }}>
           <div className="card card-pad">
-            <div className="card-title"><span className="s-icon">⭐</span>{t('ဖောက်သည်ချီးကျူးစာများ')}</div>
-            <p className="text-sm muted">{t('About စာမျက်နှာ၏ \"ဖောက်သည်များ၏ ချီးကျူးစာများ\" ကဏ္ဍကို sidebar → Website → ⭐ ဖောက်သည်ချီးကျူးစာများ စာမျက်နှာ တွင် စီမံသည် (ထည့်/ပြင်/ဖျက် + အတည်ပြု approve)')}</p>
-            <Link to="/app/admin" className="btn btn-outline btn-sm"><IconPlus /> {t('ဖောက်သည်ချီးကျူးစာများ စီမံရန်')}</Link>
-          </div>
-
-          <div className="card card-pad">
-            <div className="card-title"><span className="s-icon">🏢</span>{t('Logo / ကုမ္ပဏီအမည်')}</div>
-            <p className="text-sm muted">{t('About စာမျက်နှာ၏ ထိပ်ဆုံး (Hero) — logo + ကုမ္ပဏီအမည် + tagline ကို ဆက်တင် → Brand tab တွင် ပြင်ဆင်သည်')}</p>
-            <Link to="/app/settings" className="btn btn-outline btn-sm"><IconPlus /> {t('Brand ဆက်တင်သို့ သွားရန်')}</Link>
-          </div>
-
-          <div className="card card-pad">
-            <div className="card-title"><span className="s-icon">👁️</span>{t('ကြိုကြည့်ရှုမှု')}</div>
-            <p className="text-sm muted">{t('သိမ်းပြီးပါက \"Website မှာ ကြည့်ရန်\" ဖြင့် လက်တွေ့ စစ်ဆေးနိုင်သည် — ကုမ္ပဏီအကြောင်း · ယုံကြည်စိတ်ချရမှု အချက်များ · ဖောက်သည်ချီးကျူးစာများ · ဆက်သွယ်ရန် အကုန် ပါဝင်သည်')}</p>
-            <button className="btn btn-outline btn-sm" onClick={() => window.open('/about', '_blank')}><IconEye /> {t('Website မှာ ကြည့်ရန်')}</button>
+            <div className="row-between" style={{ gap: 8 }}>
+              <div className="card-title" style={{ marginBottom: 0 }}><span className="s-icon">👁️</span>{t('Website တွင် ပြသပုံ')}</div>
+              <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+                {/* 📱/🖥️ — ဖုန်း နှင့် Desktop မြင်ကွင်း လှည့်ကြည့်ရန် */}
+                <div className="preview-device-toggle" role="group" aria-label={t('မြင်ကွင်း ရွေးရန် — ဖုန်း သို့မဟုတ် Desktop')}>
+                  <button
+                    type="button"
+                    aria-pressed={previewDevice === 'desktop'}
+                    onClick={() => setPreviewDevice('desktop')}
+                    title={t('Desktop မြင်ကွင်း')}
+                    aria-label={t('Desktop မြင်ကွင်း')}
+                  >
+                    <IconMonitor />
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={previewDevice === 'phone'}
+                    onClick={() => setPreviewDevice('phone')}
+                    title={t('ဖုန်း မြင်ကွင်း')}
+                    aria-label={t('ဖုန်း မြင်ကွင်း')}
+                  >
+                    <IconSmartphone />
+                  </button>
+                </div>
+                <span className="badge badge-neutral">{t('Live Preview')}</span>
+              </div>
+            </div>
+            <div className="muted text-sm mt-1">{t('ရိုက်ထည့်သည်နှင့် ဤနေရာတွင် ချက်ချင်း ပြောင်းသည် — “သိမ်းမည်” နှိပ်မှသာ Website မှာ တကယ် သက်ရောက်မည်')}</div>
+            <div className={`about-preview-frame mt-2${previewDevice === 'phone' ? ' is-phone' : ''}`}>
+              <div className="about-hero" style={{ padding: '18px 14px 8px' }}>
+                <div className="about-hero-logo" style={{ marginBottom: 8 }}>
+                  <img src={settings?.logo || '/icons/umtk-logo.png'} alt={settings?.company_name || 'UMTK Real Estate'} style={{ maxWidth: 56, maxHeight: 56 }} />
+                </div>
+                <h1 style={{ fontSize: 18 }}>{settings?.company_name || 'UMTK Real Estate'}</h1>
+                {settings?.tagline ? <div className="about-hero-tagline" style={{ fontSize: 12 }}>{settings.tagline}</div> : null}
+              </div>
+              <div className="about-block" style={{ marginTop: 0, padding: '0 14px 12px' }}>
+                <h2 style={{ fontSize: 13, marginBottom: 6 }}>{t('ကုမ္ပဏီအကြောင်း')}</h2>
+                <p className="about-story" style={{ fontSize: 12.5, lineHeight: 1.8 }}>{about || t('အိမ်၊ ခြံ၊ မြေ အကျိုးဆောင်။ ယုံကြည်စိတ်ချရသော ဝန်ဆောင်မှု။')}</p>
+              </div>
+              <div className="about-block" style={{ marginTop: 0, padding: '0 14px 14px' }}>
+                <h2 style={{ fontSize: 13, marginBottom: 6 }}>{t('ဘာကြောင့် ကျွန်ုပ်တို့ကို ရွေးချယ်သင့်သလဲ')}</h2>
+                {trust.filter((x) => x.title.trim() || x.text.trim()).length === 0 ? (
+                  <div className="muted text-sm">{t('အချက် မရှိသေးပါ')}</div>
+                ) : (
+                  <div className="about-trust-grid" style={{ gap: 8, gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
+                    {trust.filter((x) => x.title.trim() || x.text.trim()).map((it, i) => (
+                      <div key={i} className="about-trust-card" style={{ padding: '10px 12px', gap: 4 }}>
+                        <span className="about-trust-ico" style={{ fontSize: 18 }}>{it.icon || '✅'}</span>
+                        <div className="bold" style={{ fontSize: 12 }}>{it.title}</div>
+                        <div className="muted" style={{ fontSize: 11, lineHeight: 1.6 }}>{it.text}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       </div>

@@ -527,6 +527,63 @@
   padding: 6px 4px;
 }
 
+/* ---- About (Admin) — Live Preview မြင်ကွင်း လှည့်ရန် (📱 ဖုန်း / 🖥️ Desktop) ---- */
+.preview-device-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border-2);
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+.preview-device-toggle button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+.preview-device-toggle button svg { width: 15px; height: 15px; }
+.preview-device-toggle button:hover { color: var(--text); }
+.preview-device-toggle button[aria-pressed="true"] {
+  background: var(--brand);
+  color: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
+}
+/* Preview frame — Desktop မှာ ခုံးဖြင့် အပြည့်အကျယ် · ဖုန်း မှာ 390px အကျယ်သို့ ကျုံ့ပြီး device ပုံစံ ပြ */
+.about-preview-frame {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface);
+  transition: max-width 0.22s ease, border-radius 0.22s ease;
+}
+.about-preview-frame.is-phone {
+  max-width: 390px;
+  margin: 0 auto;
+  border-width: 2px;
+  border-radius: 22px;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
+}
+/* ဖုန်း ပုံစံ — ထိပ်တွင် notch အတု */
+.about-preview-frame.is-phone::before {
+  content: "";
+  display: block;
+  width: 64px;
+  height: 5px;
+  margin: 7px auto 0;
+  border-radius: 999px;
+  background: var(--border-2);
+}
+
 /* ---- Icon-based Social Links Editor (SocialEditor) ---- */
 .social-field-label {
   display: flex;

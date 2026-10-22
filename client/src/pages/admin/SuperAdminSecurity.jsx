@@ -38,7 +38,7 @@ const EVENT_LABELS = {
   login_otp_blocked: 'OTP မပို့နိုင်သဖြင့် ပိတ်',
 };
 
-export default function SuperAdminSecurity() {
+export default function SuperAdminSecurity({ embedded = false }) {
   const { t } = useLang();
   const { user } = useAuth();
   const { toast } = useToast();
@@ -136,12 +136,15 @@ export default function SuperAdminSecurity() {
 
   return (
     <div>
-      <div className="row-between mb-4">
-        <div>
-          <h1 style={{ marginBottom: 2 }}>{t('လုံခြုံရေး — ဆူပါ အက်ဒမင်')}</h1>
-          <div className="muted text-sm">{t('IP Ban · Security alert (API/Email) · လုံခြုံရေး အဖြစ်အပျက်များ — ဆူပါ အက်ဒမင် သီးသန့်')}</div>
+      {/* `embedded` — စနစ် စီမံခန့်ခွဲမှု စာမျက်နှာ၏ tab အဖြစ် ပြချိန် စာမျက်နှာ ခေါင်းစဉ် ထပ်မ ပြရ */}
+      {!embedded && (
+        <div className="row-between mb-4">
+          <div>
+            <h1 style={{ marginBottom: 2 }}>{t('လုံခြုံရေး — ဆူပါ အက်ဒမင်')}</h1>
+            <div className="muted text-sm">{t('IP Ban · Security alert (API/Email) · လုံခြုံရေး အဖြစ်အပျက်များ — ဆူပါ အက်ဒမင် သီးသန့်')}</div>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* ---------- IP Ban ---------- */}
       <section style={{ marginBottom: 18 }}>
@@ -289,7 +292,8 @@ export default function SuperAdminSecurity() {
                   <div key={r.id} className="row-between" style={{ gap: 10, borderBottom: '1px solid var(--border-2)', paddingBottom: 6 }}>
                     <div className="col" style={{ gap: 2 }}>
                       <span className="text-sm bold">{t(EVENT_LABELS[r.action] || r.action)}</span>
-                      <span className="text-xs muted mono">{r.ip || '—'}{r.identifier ? ` · ${r.identifier}` : ''}</span>
+                      {/* 🌐 IP — ဤနေရာတွင် ပြသည် (`::1` = localhost မှ ဝင်ခဲ့ခြင်း · proxy နောက်တွင် မှန်ကန်ရန် TRUST_PROXY လိုသည်) */}
+                      <span className="text-xs muted mono">IP: {r.ip || '—'}{r.identifier ? ` · ${r.identifier}` : ''}</span>
                     </div>
                     <span className="text-xs muted">{r.created_at ? fmtDateTime(r.created_at) : ''}</span>
                   </div>

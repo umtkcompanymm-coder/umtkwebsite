@@ -5,6 +5,7 @@ import {
   BarChart, Bar, LineChart, Line, PieChart, Pie, Cell,
 } from 'recharts';
 import { fmtMoney } from '../api.js';
+import { toNumericRows } from '../lib/chartData.js';
 import { PALETTE } from '../lib/chartColors.js';
 
 // Live CSS variables (resolved by the browser at render time) so every chart
@@ -23,9 +24,13 @@ const tooltipStyle = {
 export function AreaTimeChart({ data, xKey = 'period', series = [{ key: 'sale_amount', name: 'ရောင်းရငွေ', color: BRAND }], money = true }) {
   const { t } = useLang(); // 🌐 legend အမည်များ (ဥပမာ "ရောင်းရငွေ") ဘာသာပြန်ရန်
   const named = series.map((s) => ({ ...s, name: t(s.name) })); // default ဖြစ်စေ caller ပေးသည်ဖြစ်စေ
+  // 🔢 string တန်ဖိုးများ (PostgreSQL NUMERIC → “18550000000”) ကို number ပြောင်း — recharts Y-axis
+  //    auto domain (lodash max) က string ကို lexicographic နှိုင်းယှဉ်သဖြင့် ဈေးကြီးသော လ axis မှ
+  //    ချန်ကျန်ပြီး line ထောင်တက် ပျောက်သွားသည့် bug (root fix = server/src/db.js type parser)
+  const rows = toNumericRows(data, named.map((s) => s.key));
   return (
     <ResponsiveContainer width="100%" height="100%">
-      <AreaChart data={data} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+      <AreaChart data={rows} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
         <defs>
           {named.map((s) => (
             <linearGradient key={s.key} id={`grad-${s.key}`} x1="0" y1="0" x2="0" y2="1">

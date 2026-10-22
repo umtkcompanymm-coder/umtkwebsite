@@ -17,7 +17,7 @@ import InquiryOpsReport from '../../components/InquiryOpsReport.jsx';
 import RevenueMonthTable from '../../components/RevenueMonthTable.jsx';
 
 const PRESETS = [
-  { label: 'ဒီလ', from: startOfMonth(), to: '' },
+  { label: 'ယခုလ', from: startOfMonth(), to: '' },
   { label: 'လွန်ခဲ့သော ၃ လ', from: monthsAgo(3), to: '' },
   { label: 'လွန်ခဲ့သော ၆ လ', from: monthsAgo(6), to: '' },
   { label: 'ဒီနှစ်', from: `${new Date().getFullYear()}-01-01`, to: '' },
@@ -179,6 +179,10 @@ export default function Reports() {
   const [adsLoading, setAdsLoading] = useState(false);
   const [tlData, setTlData] = useState(null);
   const [tlLoading, setTlLoading] = useState(false);
+  // 🕘 Timeline — ကော်လံ/ကတ် နှိတ်လျှင် ပြမည့် အသေးစိတ် popup (အိမ်ခြံမြေ + အမျိုးအစား)
+  const [tlDetail, setTlDetail] = useState(null);
+  const [tlDetailItems, setTlDetailItems] = useState([]);
+  const [tlDetailLoading, setTlDetailLoading] = useState(false);
 
   const sendReportEmail = async (t = tab) => {
     if (!emailTo.trim()) { toast(tr('Email လိပ်စာ ထည့်ပါ'), 'warning'); return; }
@@ -367,6 +371,46 @@ export default function Reports() {
     }), { sale_amount: 0, rent_amount: 0, sale_count: 0, rent_count: 0, commission: 0 });
   }, [timeline]);
 
+  // ရောင်း/ငှား tab — ရွေးထားသော ကာလ (preset သို့မဟုတ် date ရွေးချယ်မှု) အတွင်း စုစုပေါင်းများ
+  const txnTotals = useMemo(() => {
+    return (txnData || []).reduce((acc, x) => {
+      const amt = Number(x.price || 0);
+      const com = Number(x.commission || 0);
+      if (x.kind === 'sale') { acc.sale_amount += amt; acc.sale_count += 1; }
+      else { acc.rent_amount += amt; acc.rent_count += 1; }
+      acc.commission += com;
+      return acc;
+    }, { sale_amount: 0, rent_amount: 0, sale_count: 0, rent_count: 0, commission: 0 });
+  }, [txnData]);
+
+  // 🕘 Timeline — ဖြစ်ရပ် ဇယားသို့ ဆင်း (ကတ်/ခလုတ် နှိတ်လျှင် ထို အမျိုးအစား (+အိမ်ခြံမြေ) သာ ပြ)
+  // ⚠️ toggle သည် **patch တစ်ခုလုံး တူမှသာ** ဖျက်သည် — မတူသော အိမ်ခြံမြေ၏ တူညီသည့် badge ကို
+  //    နှိတ်လျှင် အမျိုးအစားကို မဖျက်ဘဲ ထို အိမ်ခြံမြေသို့ ပြောင်းသည် (မဟုတ်လျှင် မလိုလားသည့် ရလဒ် ထွက်သည်)
+  const diveTl = (patch) => {
+    setTlFilter((f) => {
+      const same = Object.entries(patch).every(([k, v]) => String(f[k] || '') === String(v || ''));
+      if (same) {
+        const next = { ...f };
+        for (const k of Object.keys(patch)) next[k] = '';
+        return next;
+      }
+      return { ...f, ...patch };
+    });
+    setTimeout(() => document.getElementById('tl-events')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+  };
+
+  // အိမ်ခြံမြေ တစ်ခု၏ သက်ဆိုင်ရာ ဖြစ်ရပ်များ (ပြင်ဆင်မှု/ရောင်း-ငှား/ကြော်ငြာ) ကို popup တွင် ပြ
+  const openTlDetail = async (property, kind) => {
+    setTlDetail({ property, kind });
+    setTlDetailLoading(true);
+    setTlDetailItems([]);
+    try {
+      const r = await api.get(`/api/reports/property-timeline?property_id=${property.id}`);
+      setTlDetailItems((r.events || []).filter((e) => e.kind === kind));
+    } catch (e) { toast(e.message, 'error'); }
+    finally { setTlDetailLoading(false); }
+  };
+
   const dealsData = timeline.map((x) => ({
     period: x.period,
     sale: Number(x.sale_count || 0),
@@ -464,9 +508,12 @@ export default function Reports() {
       {(tab === 'overview' || tab === 'transactions') && (
         <div className="filter-bar mb-4">
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-            {PRESETS.map((p) => (
-              <button key={tr(p.label)} className="btn btn-sm btn-outline" onClick={() => setPreset(p)}>{tr(p.label)}</button>
-            ))}
+            {PRESETS.map((p) => {
+              const active = p.from === from && (p.to || today()) === to;
+              return (
+                <button key={tr(p.label)} className={`btn btn-sm ${active ? 'btn-brand' : 'btn-outline'}`} onClick={() => setPreset(p)}>{tr(p.label)}</button>
+              );
+            })}
           </div>
           <div className="spacer" />
           <SearchableSelect style={{ width: 110 }} options={(geo?.years || []).map((y) => ({ value: y, label: y }))} value={yearSel} onChange={pickYear} emptyLabel={tr('နှစ် အားလုံး')} placeholder={tr('နှစ်')} />
@@ -725,6 +772,17 @@ export default function Reports() {
       )}
 
       {tab === 'transactions' && (txnLoading ? <PageSkeleton variant="table" /> : (
+        <>
+        {/* ရွေးထားသော ကာလ၏ စုစုပေါင်းများ — preset (ယခုလ/လွန်ခဲ့သော ၃ လ…) သို့မဟုတ် date ရွေးချယ်မှုအလိုက် */}
+        <div className="muted text-sm mb-2">
+          {tr('ရွေးထားသော ကာလအတွင်း')}: {from || tr('အားလုံး')} → {to || '—'} · {txnData.length} {tr('ကြိမ်')}
+        </div>
+        <div className="grid mb-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+          <div className="stat-card"><div className="label">{tr('ရောင်းရငွေ')}</div><div className="value" style={{ color: 'var(--brand-600)' }}>{fmtMoney(txnTotals.sale_amount)}</div><div className="sub">{txnTotals.sale_count} {tr('ကြိမ်')}</div></div>
+          <div className="stat-card"><div className="label">{tr('ငှားရငွေ')}</div><div className="value" style={{ color: 'var(--accent-readable)' }}>{fmtMoney(txnTotals.rent_amount)}</div><div className="sub">{txnTotals.rent_count} {tr('ကြိမ်')}</div></div>
+          <div className="stat-card"><div className="label">{tr('အကျိုးဆောင် ဝင်ငွေ')}</div><div className="value" style={{ color: 'var(--accent-readable)' }}>{fmtMoney(txnTotals.commission)}</div><div className="sub">{tr('ကော်မရှင် စုစုပေါင်း')}</div></div>
+          <div className="stat-card"><div className="label">{tr('စုစုပေါင်း အရောင်းအဝယ်')}</div><div className="value">{txnTotals.sale_count + txnTotals.rent_count} {tr('ကြိမ်')}</div><div className="sub">{tr('ရွေးထားသော ကာလအတွင်း')}</div></div>
+        </div>
         <div className="card">
           <div className="filter-bar" style={{ borderBottom: '1px solid var(--border)', borderRadius: 'var(--radius) var(--radius) 0 0' }}>
             <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -764,6 +822,7 @@ export default function Reports() {
             <TableMoreHint />
           </div>
         </div>
+        </>
       ))}
 
       {tab === 'agents' && (agentLoading ? <PageSkeleton variant="table" /> : (
@@ -919,21 +978,6 @@ export default function Reports() {
           return a;
         }, {});
         const filtered = Boolean(tlFilter.kind || tlFilter.property_id);
-        // 🔎 Drill-down — badge/ကတ် နှိပ်လျှင် ထို အမျိုးအစား (+အိမ်ခြံမြေ) သာ ပြပြီး ဖြစ်ရပ် ဇယားသို့ ဆင်း
-        // ⚠️ toggle သည် **patch တစ်ခုလုံး တူမှသာ** ဖျက်သည် — မတူသော အိမ်ခြံမြေ၏ တူညီသည့် badge ကို
-        //    နှိပ်လျှင် အမျိုးအစားကို မဖျက်ဘဲ ထို အိမ်ခြံမြေသို့ ပြောင်းသည် (မဟုတ်လျှင် မလိုလားသည့် ရလဒ် ထွက်သည်)
-        const dive = (patch) => {
-          setTlFilter((f) => {
-            const same = Object.entries(patch).every(([k, v]) => String(f[k] || '') === String(v || ''));
-            if (same) {
-              const next = { ...f };
-              for (const k of Object.keys(patch)) next[k] = '';
-              return next;
-            }
-            return { ...f, ...patch };
-          });
-          setTimeout(() => document.getElementById('tl-events')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
-        };
         const kindBadge = (e) => {
           if (e.kind === 'entry') return <span className="badge badge-completed">📥 {tr('Data သွင်း')}</span>;
           if (e.kind === 'change') return <span className="badge badge-pending">✏️ {tr('ပြင်ဆင်')}</span>;
@@ -947,22 +991,28 @@ export default function Reports() {
             <div className="grid grid-4 mb-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
               <div className="stat-card"><div className="label">{tr('အိမ်ခြံမြေ')}</div><div className="value">{props.length} {tr('ခု')}</div><div className="sub">{tr('Timeline ရှိသော စာရင်းများ')}</div></div>
               <button type="button" className={`stat-card stat-card-btn${!tlFilter.kind && !tlFilter.property_id ? ' is-on' : ''}`}
-                title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => dive({ property_id: '', kind: '' })}>
+                title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => diveTl({ property_id: '', kind: '' })}>
                 <div className="label">{tr('စုစုပေါင်း ဖြစ်ရပ်')}</div>
                 <div className="value">{counts.total ?? events.length} {tr('ခု')}</div>
                 <div className="sub">{tr('Data သွင်း + ပြင်ဆင် + ရောင်း/ငှား + ကြော်ငြာ')}</div>
               </button>
               <button type="button" className={`stat-card stat-card-btn${tlFilter.kind === 'change' ? ' is-on' : ''}`}
-                title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => dive({ property_id: '', kind: 'change' })}>
+                title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => diveTl({ property_id: '', kind: 'change' })}>
                 <div className="label">{tr('ပြင်ဆင်မှုများ')}</div>
                 <div className="value" style={{ color: 'var(--accent-600)' }}>{counts.change || 0} {tr('ခု')}</div>
                 <div className="sub">{tr('ဈေး/အခြေအနေ စသည့် ပြောင်းလဲမှု')}</div>
               </button>
               <button type="button" className={`stat-card stat-card-btn${tlFilter.kind === 'deal' ? ' is-on' : ''}`}
-                title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => dive({ property_id: '', kind: 'deal' })}>
+                title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => diveTl({ property_id: '', kind: 'deal' })}>
                 <div className="label">{tr('ရောင်း/ငှား ဖြစ်ရပ်')}</div>
                 <div className="value" style={{ color: 'var(--brand-600)' }}>{counts.deal || 0} {tr('ခု')}</div>
                 <div className="sub">{counts.entry || 0} {tr('Data သွင်း')} · {counts.ad || 0} {tr('ကြော်ငြာ')}</div>
+              </button>
+              <button type="button" className={`stat-card stat-card-btn${tlFilter.kind === 'ad' ? ' is-on' : ''}`}
+                title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => diveTl({ property_id: '', kind: 'ad' })}>
+                <div className="label">{tr('ကြော်ငြာ')}</div>
+                <div className="value" style={{ color: 'var(--accent-600)' }}>{counts.ad || 0} {tr('ခု')}</div>
+                <div className="sub">{tr('ကြော်ငြာမှတ်တမ်းများ')}</div>
               </button>
             </div>
 
@@ -998,21 +1048,24 @@ export default function Reports() {
                         {/* 🖱️ ဤ badge/ရက်စွဲများသည် နှိပ်လို့ရသည် — ထို အိမ်ခြံမြေ၏ ထို အမျိုးအစား ဖြစ်ရပ်များ သာ ပြသည် */}
                         <td>{p.entry_date ? (
                           <button type="button" className={`tl-link${tlFilter.kind === 'entry' && String(tlFilter.property_id) === String(p.id) ? ' is-on' : ''}`}
-                            title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => dive({ property_id: String(p.id), kind: 'entry' })}>{p.entry_date}</button>
+                            title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => diveTl({ property_id: String(p.id), kind: 'entry' })}>{p.entry_date}</button>
                         ) : '—'}</td>
                         <td>{p.updated_at || '—'}</td>
-                        <td>{p.changes > 0 ? (
+                        <td>{(
                           <button type="button" className={`badge badge-pending badge-btn${tlFilter.kind === 'change' && String(tlFilter.property_id) === String(p.id) ? ' is-on' : ''}`}
-                            title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => dive({ property_id: String(p.id), kind: 'change' })}>{p.changes} {tr('ခု')}</button>
-                        ) : '—'}</td>
-                        <td>{p.deals > 0 ? (
+                            style={p.changes > 0 ? undefined : { opacity: 0.55 }}
+                            title={tr('အသေးစိတ် ကြည့်ရန်')} onClick={() => openTlDetail(p, 'change')}>{p.changes > 0 ? `${p.changes} ${tr('ခု')}` : '—'}</button>
+                        )}</td>
+                        <td>{(
                           <button type="button" className={`badge badge-completed badge-btn${tlFilter.kind === 'deal' && String(tlFilter.property_id) === String(p.id) ? ' is-on' : ''}`}
-                            title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => dive({ property_id: String(p.id), kind: 'deal' })}>{p.deals} {tr('ကြိမ်')}</button>
-                        ) : '—'}</td>
-                        <td>{p.ad_count > 0 ? (
+                            style={p.deals > 0 ? undefined : { opacity: 0.55 }}
+                            title={tr('အသေးစိတ် ကြည့်ရန်')} onClick={() => openTlDetail(p, 'deal')}>{p.deals > 0 ? `${p.deals} ${tr('ကြိမ်')}` : '—'}</button>
+                        )}</td>
+                        <td>{(
                           <button type="button" className={`badge badge-neutral badge-btn${tlFilter.kind === 'ad' && String(tlFilter.property_id) === String(p.id) ? ' is-on' : ''}`}
-                            title={tr('ဖြစ်ရပ်များကို ကြည့်ရန်')} onClick={() => dive({ property_id: String(p.id), kind: 'ad' })}>{p.ad_count} {tr('ခု')}</button>
-                        ) : '—'}</td>
+                            style={p.ad_count > 0 ? undefined : { opacity: 0.55 }}
+                            title={tr('အသေးစိတ် ကြည့်ရန်')} onClick={() => openTlDetail(p, 'ad')}>{p.ad_count > 0 ? `${p.ad_count} ${tr('ခု')}` : '—'}</button>
+                        )}</td>
                         <td>{p.views}</td>
                       </tr>
                     ))}
@@ -1034,7 +1087,7 @@ export default function Reports() {
                         {tlFilter.kind ? tr(TL_KIND_LABELS[tlFilter.kind]) : tr('Timeline ဖြစ်ရပ်များ')}
                         {tlFilter.property_id ? ` · ${props.find((p) => String(p.id) === String(tlFilter.property_id))?.code || ''}` : ''}
                       </span>
-                      <button className="btn btn-sm btn-outline" onClick={() => dive({ kind: '', property_id: '' })}>{tr('ရှင်းမည်')}</button>
+                      <button className="btn btn-sm btn-outline" onClick={() => diveTl({ kind: '', property_id: '' })}>{tr('ရှင်းမည်')}</button>
                     </>
                   )}
                 </div>
@@ -1068,6 +1121,52 @@ export default function Reports() {
           </>
         );
       })())}
+
+      {/* 🕘 Timeline အသေးစိတ် — ကော်လံ badge နှိပ်လျှင် ထို အိမ်ခြံမြေ၏ သက်ဆိုင်ရာ မှတ်တမ်းများ */}
+      <Modal open={!!tlDetail} onClose={() => setTlDetail(null)} size="lg"
+        title={tlDetail
+          ? `${tlDetail.property.code} · ${tr(TL_KIND_LABELS[tlDetail.kind] || tlDetail.kind)} ${tr('အသေးစိတ်')}`
+          : tr('အသေးစိတ်')}
+        footer={<>
+          <button className="btn btn-outline" onClick={() => setTlDetail(null)}>{tr('ပိတ်မည်')}</button>
+          <button className="btn btn-primary" onClick={() => {
+            if (tlDetail) diveTl({ property_id: String(tlDetail.property.id), kind: tlDetail.kind });
+            setTlDetail(null);
+          }}>{tr('ဖြစ်ရပ်ဇယားတွင် ကြည့်ရန်')}</button>
+        </>}>
+        {tlDetail && (
+          <>
+            <div className="muted text-sm mb-2">
+              {tlDetail.property.code} · {tlDetail.property.title}
+              {tlDetail.property.township ? ` · ${tlDetail.property.township}` : ''}
+            </div>
+            {tlDetailLoading ? (
+              <div className="muted text-sm" style={{ padding: 16 }}>{tr('ခေတ္တစောင့်ပါ…')}</div>
+            ) : tlDetailItems.length === 0 ? (
+              <div className="empty" style={{ padding: 24 }}><h3>{tr('မှတ်တမ်း မရှိပါ')}</h3></div>
+            ) : (
+              <div style={{ maxHeight: '55vh', overflow: 'auto' }}>
+                <table className="data-table">
+                  <thead><tr>
+                    <th>{tr('ရက်')}</th>
+                    <th>{tr('အသေးစိတ်')}</th>
+                    <th>{tr('ပြုလုပ်သူ')}</th>
+                  </tr></thead>
+                  <tbody>
+                    {tlDetailItems.map((e, i) => (
+                      <tr key={i}>
+                        <td className="mono">{String(e.date || '').slice(0, 10) || '—'}</td>
+                        <td>{e.detail || '—'}</td>
+                        <td>{e.by || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      </Modal>
     </div>
   );
 }
