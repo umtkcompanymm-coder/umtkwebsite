@@ -29,7 +29,9 @@ const STORED = {
   gemini_api_key: 'STORED-GEMINI-KEY',
   gemini_model: 'gemini-3.8-flash',
   ai_provider_chain: 'groq,openrouter',
-  tg_token: 'STORED-TG-TOKEN',
+  // 🔐 server က Telegram token ကို plaintext မပေးတော့ပါ — set flag သာ (2026-10-23)
+  tg_token: '',
+  tg_token_set: '1',
   tg_chat_id: '-100123',
   mail_api: '',
   mail_api_key: 'STORED-MAIL-KEY',
@@ -137,7 +139,22 @@ describe('API Keys Hub — တစ်နေရာတည်းမှ ထည့်/
     expect(screen.getByDisplayValue('-100123')).toBeTruthy();
   });
 
+  it('🔐 သာမန် admin — Telegram token input ပိတ်ထား · "Super Admin သာ ပြောင်းနိုင်" ပြ · ရှင်းသည့် ခလုတ် မပါ', async () => {
+    renderHub();
+    await openRow(/Telegram Bot/);
+    const input = document.querySelector('input[type=password]');
+    expect(input.disabled).toBe(true);
+    expect(document.body.textContent).toContain('Super Admin သာ ပြောင်းနိုင်သည်');
+    expect(screen.queryByTitle(/တန်ဖိုးကို ရှင်းမည်/)).toBeNull();
+  });
+
   it('💾 ရိုက်ပြီးမှ သိမ်း — in-app dialog အတည်ပြုပြီးမှ ရိုက်ထားသော secret + non-secret တန်ဖိုးများသာ ပို့သည် (မရိုက်သော key မပါ)', async () => {
+    // 🔐 Telegram token ကို Super Admin သာ ပြောင်းနိုင်သဖြင့် ဤ test တွင် superadmin အဖြစ် render
+    get.mockImplementation(async (path) => {
+      if (path === '/api/auth/me') return { user: { id: 1, full_name: 'Super', role: 'superadmin', permissions: ['settings.manage'] } };
+      if (path === '/api/settings') return { settings: { ...STORED } };
+      return {};
+    });
     renderHub();
     await openRow(/Telegram Bot/);
     const input = document.querySelector('input[type=password]');

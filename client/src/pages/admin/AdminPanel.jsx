@@ -8,6 +8,8 @@ import { ROLE_LABELS } from '../../components/Labels.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { can, PERMISSION_GROUPS, PERM_LABELS } from '../../lib/permissions.js';
+// 🔐 role စစ်ချက် — server နှင့် တူညီသော အဓိပ္ပာယ် (superadmin သည် admin အဆင့်ပါဝင်)
+import { isAdminRole } from '../../../../shared/roles.js';
 import { extractColorsFromImage, loadImage, PRESET_THEMES, DEFAULT_THEME, isHex, applyThemeVars, deriveShades } from '../../lib/theme.js';
 import { FONT_STACKS, useSettings } from '../../context/SettingsContext.jsx';
 import { mergeDropdowns } from '../../components/Labels.jsx';
@@ -1753,7 +1755,10 @@ export function ApiKeysTab() {
   // settings.manage ရှိသော admin-မဟုတ်သူ (manager) အတွက် value များ ဗလာ ပြန်လာမည် — ထိုအခါ
   // badge ကို "မသတ်မှတ်ရသေး" ဟု မှားမပြရ (🔒 Admin သာ မြင်ရ) ဟု ပြသည်
   const { user } = useAuth();
-  const seer = user?.role === 'admin';
+  // 🔐 `admin` တစ်ခုတည်း မဟုတ်ဘဲ superadmin လည်း secrets မြင်ရသည် (server က isAdminRole ဖြင့် ပေးသည်)
+  const seer = isAdminRole(user?.role);
+  // 🔐 Telegram bot token ကို Super Admin သာ ပြောင်းနိုင်သည် (server က PUT တွင် တိတ်ဆိတ်စွာ ဖယ်သည်)
+  const isSuperadmin = user?.role === 'superadmin';
   const [open, setOpen] = useState('gemini');
   const [busy, setBusy] = useState('');
   // ဖောင်တန်ဖိုးများ — secret များ အတွက် ရိုက်ထားသည့် တန်ဖိုးသာ (သိမ်းထားပြီးသား တန်ဖိုး မပါ)
@@ -1762,6 +1767,9 @@ export function ApiKeysTab() {
   if (!isFullSettings(settings)) return <PageSkeleton variant="form" />;
 
   const stored = (k) => String(settings?.[k] ?? '').trim();
+  // 🔐 သိမ်းထားပြီး/မပြီး — Telegram token ကို server က plaintext မပေးတော့သဖြင့် `tg_token_set` flag ဖြင့် စစ်သည်
+  // (သာမန် admin အတွက် `tg_token` သည် '' ဖြစ်သဖြင့် `stored()` ဖြင့် badge မှား ဖြစ်မည်)
+  const hasStored = (k) => (k === 'tg_token' ? String(settings?.tg_token_set ?? '') === '1' : !!stored(k));
   // non-secret အကွက်များ — settings မှ ကြိုဖြည့် · secret များ — ရိုက်ထားသည့် တန်ဖိုးသာ
   const val = (f) => (vals[f.k] !== undefined ? vals[f.k] : (f.secret ? '' : stored(f.k)));
   const onChangeField = (f, v) => {
@@ -1864,10 +1872,13 @@ export function ApiKeysTab() {
       return <SearchableSelect options={f.select} value={val(f)} onChange={(v) => onChangeField(f, v)} placeholder={t(f.label)} />;
     }
     if (f.secret) {
-      const has = !!stored(f.k);
+      const has = hasStored(f.k);
+      // 🔐 Super Admin သာ ပြောင်းနိုင်သည့် field (ယခု — Telegram bot token) — အခြားသူအတွက် ပိတ်ထား
+      const locked = f.superadminOnly && !isSuperadmin;
       return (
         <input type="password" className="input mono" value={vals[f.k] || ''} onChange={(e) => onChangeField(f, e.target.value)}
-          placeholder={has ? '•••••••• (သိမ်းပြီး — ပြောင်းလိုမှ ရိုက်ပါ)' : (f.placeholder || '••••••••')} autoComplete="new-password" />
+          disabled={locked}
+          placeholder={locked ? t('Super Admin သာ ပြောင်းနိုင်သည်') : has ? '•••••••• (သိမ်းပြီး — ပြောင်းလိုမှ ရိုက်ပါ)' : (f.placeholder || '••••••••')} autoComplete="new-password" />
       );
     }
     return <input className="input mono" value={val(f)} onChange={(e) => onChangeField(f, e.target.value)} placeholder={f.placeholder || ''} />;
@@ -1917,15 +1928,19 @@ export function ApiKeysTab() {
             <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', marginTop: 10 }}>
               {g.fields.map((f) => (
                 <div className="field" key={f.k}>
-                  <label>{t(f.label)}{f.secret && stored(f.k) ? <span className="text-xs muted"> — {t('သိမ်းထားပြီး')}</span> : null}</label>
+                  <label>{t(f.label)}{f.secret && hasStored(f.k) ? <span className="text-xs muted"> — {t('သိမ်းထားပြီး')}</span> : null}</label>
                   <div className="row" style={{ gap: 8 }}>
                     {fieldInput(f)}
-                    {f.secret && stored(f.k) && !typed[f.k] && (
+                    {f.secret && hasStored(f.k) && !typed[f.k] && !(f.superadminOnly && !isSuperadmin) && (
                       <button className="btn btn-outline" type="button" disabled={busy === 'save:' + g.key}
                         title={t('သိမ်းထားပြီးသား တန်ဖိုးကို ရှင်းမည်')} onClick={() => clearSecret(g, f)}>🗑</button>
                     )}
                   </div>
                   {f.hint && <div className="hint">{t(f.hint)}</div>}
+                  {/* 🔐 သာမန် admin သည် token ကို မမြင်ရ/မပြောင်းနိုင် — အကြောင်းရင်း ရှင်းပြရန် */}
+                  {f.superadminOnly && !isSuperadmin && (
+                    <div className="hint">🔒 {t('Super Admin သာ ပြောင်းနိုင်သည်')}</div>
+                  )}
                 </div>
               ))}
             </div>
@@ -2012,9 +2027,11 @@ export function ApiKeysTab() {
     },
     {
       key: 'telegram', icon: '💬', name: t('Telegram Bot'), secretKey: 'tg_token', test: 'telegram',
+      // 🔐 `tg_token` ကို server က plaintext မပေးတော့ပါ — `tg_token_set` flag ဖြင့် badge တွက်သည်
+      ready: (s) => s('tg_token_set') === '1' || !!s('tg_token'),
       use: t('OTP code · မေးမြန်းချက် အကြောင်းကြားချက် · Cloud Backup — တစ်နေရာတည်းမှ ဖွင့်/ပိတ်'),
       fields: [
-        { k: 'tg_token', label: t('Bot Token'), secret: true, placeholder: '123456789:AA…', hint: t('@BotFather → /newbot · သိမ်းလိုက်သည်နှင့် webhook + bot အမည် အလိုအလျောက် မှတ်ပုံတင်ပေးမည်') },
+        { k: 'tg_token', label: t('Bot Token'), secret: true, superadminOnly: true, placeholder: '123456789:AA…', hint: t('@BotFather → /newbot · သိမ်းလိုက်သည်နှင့် webhook + bot အမည် အလိုအလျောက် မှတ်ပုံတင်ပေးမည်') },
         { k: 'tg_chat_id', label: t('Backup Chat ID (Cloud)'), placeholder: '-1001234567890', hint: t('Backup ပို့မည့် channel — Cloud Backup ကိုသာ သုံးသည်') },
         { k: 'notify_telegram_chat', label: t('အကြောင်းကြားချက် Chat ID'), placeholder: '123456789', hint: t('မေးမြန်းချက်အသစ် အကြောင်းကြားချက် ရမည့် chat — bot ကို chat ထဲ အဒမင်ထည့်ထားရမည်') },
       ],

@@ -438,7 +438,9 @@ router.get('/telegram-bot-info', async (req, res) => {
     if (!data.ok) return res.json({ ok: false, error: 'invalid-token', message: data.description || 'Token မမှန်ပါ' });
     res.json({
       ok: true,
-      username: data.result.username ? `@${String(data.result.username).replace(/^@+/, '')}` : '',
+      // ⚠️ `@` ကို ဤနေရာတွင် မထည့်ရ — client (BackupPage.jsx) က `🤖 @{username}` ဖြင့် ပြသသဖြင့်
+      //    နှစ်ဖက်လုံး ထည့်လျှင် `@@umtkbackupbot` ကဲ့သို့ ထပ်နေသည် (username သည် raw ဖြစ်ရမည်)
+      username: data.result.username ? String(data.result.username).replace(/^@+/, '') : '',
       name: data.result.first_name || '',
       bot_id: data.result.id,
     });
@@ -453,6 +455,8 @@ router.post('/test-cloud', async (req, res) => {
   const b = req.body || {};
   const cfg = await cloudConfig();
   const merged = { ...cfg, ...Object.fromEntries(Object.entries(b).filter(([, v]) => v !== undefined && v !== null && v !== '')) };
+  // 🔐 မျက်နှာဖုံး (••••••••abcd) ကို client က ပြန်ပို့မိလျှင် — သိမ်းထားသည့် token ကို သုံးမည် (mask ဖြင့် Telegram API မခေါ်ရ)
+  if (String(merged.tg_token || '').includes('•')) merged.tg_token = cfg.tg_token;
   try {
     if (b.service === 'telegram') {
       if (!merged.tg_token || !merged.tg_chat_id) return res.status(400).json({ error: 'Telegram token + Chat ID နှစ်ခုလုံး ဖြည့်ပါ' });

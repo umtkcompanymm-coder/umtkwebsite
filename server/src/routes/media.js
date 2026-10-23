@@ -5,6 +5,7 @@ import { query, q1, pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm, getEffectivePermissions } from '../lib/permissions.js';
 import { isAdminRole } from '../../../shared/roles.js';
+import { canWriteProperty } from '../lib/propertyOwnership.js';
 import { upload, UPLOAD_DIR, KINDS, fixMojibake, imageToDbPayload, MAX_DB_PROPERTY_PHOTO, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { logActivity } from '../lib/audit.js';
 import { makePhotoThumb, getLogoBuffer, applyPdfWatermark } from '../lib/images.js';
@@ -37,7 +38,17 @@ function authUnlessSigned(req, res, next) {
 router.use(authUnlessSigned);
 
 // ---- property media ----
-router.post('/property/:propertyId', requirePerm('properties.edit', 'properties.create'), upload.array('files', 20), verifyUploadSize, verifyUploadContent, async (req, res) => {
+// 🔐 ownership (2026-10-23) — multer က disk ပေါ် ရောက်မီ ပိုင်ရှင်စစ် — non-admin သည်
+// ကိုယ့်ပိုင် property ၏ media ကိုသာ တင်/ပြင်/ဖျက်နိုင် (admin အဆင့် အားလုံး)
+async function requireOwnedProperty(req, res, next) {
+  const prop = await q1('SELECT id, owner_user_id FROM properties WHERE id = $1', [parseInt(req.params.propertyId, 10)]);
+  if (!prop) return res.status(404).json({ error: 'Property not found' });
+  if (!canWriteProperty(req.user, prop)) {
+    return res.status(403).json({ error: 'ဤအိမ်ခြံမြေ၏ media များကို စီမံခွင့် မရှိပါ — ကိုယ့်ပိုင် အိမ်ခြံမြေ စာရင်းကိုသာ (admin က အားလုံး)' });
+  }
+  next();
+}
+router.post('/property/:propertyId', requirePerm('properties.edit', 'properties.create'), requireOwnedProperty, upload.array('files', 20), verifyUploadSize, verifyUploadContent, async (req, res) => {
   const propertyId = parseInt(req.params.propertyId, 10);
   const prop = await q1('SELECT id FROM properties WHERE id = $1', [propertyId]);
   if (!prop) return res.status(404).json({ error: 'Property not found' });
@@ -96,8 +107,15 @@ router.post('/property/:propertyId', requirePerm('properties.edit', 'properties.
 });
 
 router.delete('/property-media/:id', requirePerm('properties.edit', 'properties.create'), async (req, res) => {
-  const row = await q1('SELECT * FROM property_media WHERE id = $1', [parseInt(req.params.id, 10)]);
+  const row = await q1(
+    `SELECT m.*, p.owner_user_id FROM property_media m JOIN properties p ON p.id = m.property_id WHERE m.id = $1`,
+    [parseInt(req.params.id, 10)]
+  );
   if (!row) return res.status(404).json({ error: 'Not found' });
+  // 🔐 ownership (2026-10-23) — ဖျက်မီ ပိုင်ရှင်စစ် (unlink မတိုင်မီ)
+  if (!canWriteProperty(req.user, row)) {
+    return res.status(403).json({ error: 'ဤ media ကို စီမံခွင့် မရှိပါ — ကိုယ့်ပိုင် အိမ်ခြံမြေ စာရင်းကိုသာ (admin က အားလုံး)' });
+  }
   const filePath = path.join(UPLOAD_DIR, row.kind, row.filename);
   try { fs.unlinkSync(filePath); } catch {}
   await q1('DELETE FROM property_media WHERE id = $1', [row.id]);
@@ -106,7 +124,16 @@ router.delete('/property-media/:id', requirePerm('properties.edit', 'properties.
 });
 
 router.patch('/property-media/:id', requirePerm('properties.edit', 'properties.create'), async (req, res) => {
-  const row = await q1('UPDATE property_media SET caption = $1 WHERE id = $2 RETURNING *', [req.body?.caption || '', parseInt(req.params.id, 10)]);
+  const id = parseInt(req.params.id, 10);
+  // 🔐 ownership (2026-10-23) — ပြင်ဆင်မီ ပိုင်ရှင်စစ် (row မရှိပါက အောက်က UPDATE pass-through — ယခင်အတိုင်း)
+  const chk = await q1(
+    `SELECT m.id, p.owner_user_id FROM property_media m JOIN properties p ON p.id = m.property_id WHERE m.id = $1`,
+    [id]
+  );
+  if (chk && !canWriteProperty(req.user, chk)) {
+    return res.status(403).json({ error: 'ဤ media ကို ပြင်ဆင်ခွင့် မရှိပါ — ကိုယ့်ပိုင် အိမ်ခြံမြေ စာရင်းကိုသာ (admin က အားလုံး)' });
+  }
+  const row = await q1('UPDATE property_media SET caption = $1 WHERE id = $2 RETURNING *', [req.body?.caption || '', id]);
   const { data, ...rest } = row || {};
   res.json({ media: rest });
 });
@@ -118,8 +145,15 @@ router.patch('/property-media/:id', requirePerm('properties.edit', 'properties.c
 // admin ချိန်ထားသည့် အတိုင်း (WYSIWYG) ပြမည်။
 router.patch('/property-media/:id/cover-pos', requirePerm('properties.edit', 'properties.create'), async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  const target = await q1('SELECT * FROM property_media WHERE id = $1 AND kind = $2', [id, 'photo']);
+  const target = await q1(
+    `SELECT m.*, p.owner_user_id FROM property_media m JOIN properties p ON p.id = m.property_id WHERE m.id = $1 AND m.kind = $2`,
+    [id, 'photo']
+  );
   if (!target) return res.status(404).json({ error: 'Photo not found' });
+  // 🔐 ownership (2026-10-23) — ပိုင်ရှင်သာ ဖျိုး/zoom ပြင်နိုင်
+  if (!canWriteProperty(req.user, target)) {
+    return res.status(403).json({ error: 'ဤဓာတ်ပုံကို ပြင်ဆင်ခွင့် မရှိပါ — ကိုယ့်ပိုင် အိမ်ခြံမြေ စာရင်းကိုသာ (admin က အားလုံး)' });
+  }
   const x = Math.max(0, Math.min(100, Number(req.body?.x)));
   const y = Math.max(0, Math.min(100, Number(req.body?.y)));
   if (isNaN(x) || isNaN(y)) return res.status(400).json({ error: 'x, y (0–100) လိုအပ်ပါသည်' });
@@ -144,8 +178,15 @@ router.patch('/property-media/:id/cover-pos', requirePerm('properties.edit', 'pr
 // ဤဓာတ်ပုံကို "မူလပုံ" (cover) အဖြစ် သတ်မှတ်ရန် — ထို အိမ်ခြံမြေ၏ အခြားပုံများ အားလုံးကို cover မဟုတ်တော့ပါ
 router.patch('/property-media/:id/cover', requirePerm('properties.edit', 'properties.create'), async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  const target = await q1('SELECT * FROM property_media WHERE id = $1 AND kind = $2', [id, 'photo']);
+  const target = await q1(
+    `SELECT m.*, p.owner_user_id FROM property_media m JOIN properties p ON p.id = m.property_id WHERE m.id = $1 AND m.kind = $2`,
+    [id, 'photo']
+  );
   if (!target) return res.status(404).json({ error: 'Photo not found' });
+  // 🔐 ownership (2026-10-23) — ပိုင်ရှင်/admin သာ cover ပြောင်းနိုင်
+  if (!canWriteProperty(req.user, target)) {
+    return res.status(403).json({ error: 'ဤဓာတ်ပုံကို ပြင်ဆင်ခွင့် မရှိပါ — ကိုယ့်ပိုင် အိမ်ခြံမြေ စာရင်းကိုသာ (admin က အားလုံး)' });
+  }
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

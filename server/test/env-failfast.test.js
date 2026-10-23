@@ -145,16 +145,30 @@ describe('H-2 — settings secrets encryption key fail-closed', () => {
     const a = await login(p, 'admin', 'admin123');
     assert.ok(a.cookie, `admin login failed: ${JSON.stringify(a.body)}`);
 
-    const put = await request(p, '/api/settings', {
+    // 🔐 tg_token သည် Super Admin သာ ပြောင်းနိုင် (2026-10-23) — သာမန် admin ပို့မိလျှင်
+    //    တိတ်ဆိတ်စွာ ဖယ်ခံရ (200) ၍ H-2 409 မကျဘဲ stored row လည်း မထိ
+    const strip = await request(p, '/api/settings', {
       method: 'PUT', cookie: a.cookie, csrfCookie: a.csrf, csrfHeader: a.csrf,
       body: { tg_token: 'should-not-be-stored' },
+    });
+    assert.equal(strip.status, 200, `plain admin tg_token attempt must be ignored: ${JSON.stringify(strip.body)}`);
+    const tok = new pg.Client({ connectionString: testDbUrl() });
+    await tok.connect();
+    const tokVal = (await tok.query(`SELECT value FROM settings WHERE key = 'tg_token'`)).rows[0]?.value;
+    await tok.end();
+    assert.equal(String(tokVal || ''), 'tg-secret-test', 'stored token untouched by plain admin');
+
+    // secret အခြားတစ်ခု (gemini_api_key — သာမန် admin ပြင်နိုင်) + key မရှိ → 409 (H-2 fail-closed)
+    const put = await request(p, '/api/settings', {
+      method: 'PUT', cookie: a.cookie, csrfCookie: a.csrf, csrfHeader: a.csrf,
+      body: { gemini_api_key: 'should-not-be-stored' },
     });
     assert.equal(put.status, 409, `secret သိမ်းခြင်းကို ငြင်းရမည်: ${JSON.stringify(put.body)}`);
     assert.equal(put.body.code, 'secrets_key_missing');
 
     // DB ထဲ မရောက်ကြောင်း — test DB ထဲ ရှိပြီးသား (legacy plaintext) တန်ဖိုး ဆက်ရှိရမည်
     const after = await request(p, '/api/settings', { cookie: a.cookie });
-    assert.equal(String(after.body.settings?.tg_token || ''), 'tg-secret-test', 'တန်ဖိုးအသစ် မသိမ်းမိရ');
+    assert.equal(String(after.body.settings?.gemini_api_key || ''), 'gemini-secret-test', 'တန်ဖိုးအသစ် မသိမ်းမိရ');
 
     // secret မဟုတ်သော setting များမူ ဆက်သိမ်းနိုင်သည် (fail-closed သည် secret ကိုသာ ပိတ်သည်)
     const ok = await request(p, '/api/settings', {
@@ -170,19 +184,21 @@ describe('H-2 — settings secrets encryption key fail-closed', () => {
   it('key မရှိ + မပြောင်းလဲသော secret ပြန်ပို့ → 200 (stored row မထိ) · toggle လည်း သိမ်းနိုင်', async () => {
     const p = await startTestServer({ SETTINGS_ENCRYPTION_KEY: '' });
     const a = await login(p, 'admin', 'admin123');
-    // GET → form က ပြန်ပို့မည့် တန်ဖိုး (legacy plaintext 'tg-secret-test' ဟုတ်ကြောင်း ယခင် test က အတည်ပြု)
+    // GET → form က ပြန်ပို့မည့် တန်ဖိုး (legacy plaintext 'mega-secret-test' ဟုတ်ကြောင်း ယခင် test က အတည်ပြု)
+    // 🔐 tg_token ကို superadmin သာ ဖတ်/ပြောင်းနိုင်သဖြင့် ဤ unchanged round-trip ကို
+    //    သာမန် admin လည်း ပြင်နိုင်သေးသော secret (mega_password) ဖြင့် စမ်းသည်
     const get = await request(p, '/api/settings', { cookie: a.cookie });
-    const unchangedSecret = String(get.body.settings?.tg_token || '');
+    const unchangedSecret = String(get.body.settings?.mega_password || '');
     assert.ok(unchangedSecret, 'stored secret readable via admin GET');
 
     const put = await request(p, '/api/settings', {
       method: 'PUT', cookie: a.cookie, csrfCookie: a.csrf, csrfHeader: a.csrf,
-      body: { tg_token: unchangedSecret, cloud_auto_enabled: '1' },
+      body: { mega_password: unchangedSecret, cloud_auto_enabled: '1' },
     });
     assert.equal(put.status, 200, `unchanged secret ကို ပိတ်မိမရ: ${JSON.stringify(put.body)}`);
 
     const after = await request(p, '/api/settings', { cookie: a.cookie });
-    assert.equal(String(after.body.settings?.tg_token || ''), unchangedSecret, 'stored value intact');
+    assert.equal(String(after.body.settings?.mega_password || ''), unchangedSecret, 'stored value intact');
     assert.equal(after.body.settings?.cloud_auto_enabled, '1', 'non-secret setting ဆက်သိမ်းနိုင်');
     await stopNewestTestServer();
   }, 60000);
@@ -191,16 +207,17 @@ describe('H-2 — settings secrets encryption key fail-closed', () => {
     const p = await startTestServer({ SETTINGS_ENCRYPTION_KEY: 'upgrade-key-0123456789abcdef0123456789' });
     const a = await login(p, 'admin', 'admin123');
     const get = await request(p, '/api/settings', { cookie: a.cookie });
-    const unchangedSecret = String(get.body.settings?.tg_token || '');
+    const unchangedSecret = String(get.body.settings?.mega_password || '');
+    assert.ok(unchangedSecret, 'legacy plaintext mega_password must be readable via admin GET');
     const put = await request(p, '/api/settings', {
       method: 'PUT', cookie: a.cookie, csrfCookie: a.csrf, csrfHeader: a.csrf,
-      body: { tg_token: unchangedSecret },
+      body: { mega_password: unchangedSecret },
     });
     assert.equal(put.status, 200, JSON.stringify(put.body));
     // DB ထဲ တိုက်ရိုက် စစ် — prefix ပါရမည် (plaintext မကျန်)
     const dbc = new pg.Client({ connectionString: testDbUrl() });
     await dbc.connect();
-    const row = await dbc.query(`SELECT value FROM settings WHERE key = 'tg_token'`);
+    const row = await dbc.query(`SELECT value FROM settings WHERE key = 'mega_password'`);
     await dbc.end();
     assert.match(String(row.rows[0]?.value || ''), /^enc:v1§§/, 'legacy plaintext must be upgraded to encrypted at rest');
     await stopNewestTestServer();

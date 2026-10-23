@@ -6,7 +6,7 @@ import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
-import { IconPlus, IconTrash, IconEye, IconMonitor, IconSmartphone } from '../../components/Icons.jsx';
+import { IconPlus, IconTrash, IconMonitor, IconSmartphone } from '../../components/Icons.jsx';
 import { KNOWLEDGE_COVERS } from '../../lib/knowledgeCategories.js';
 
 // Website About စာမျက်နှာ — မူလ (default) "ဘာကြောင့် ရွေးချယ်သင့်သလဲ" အချက်များ
@@ -40,6 +40,8 @@ export default function AboutPageAdmin() {
   const [about, setAbout] = useState('');
   const [trust, setTrust] = useState(DEFAULT_TRUST.map((x) => ({ ...x })));
   const [flashIdx, setFlashIdx] = useState(null);
+  // 🎨 အိုင်ကွန် ရွေးသည့် panel — တစ်ချိန်တည်း တစ်ခုသာ ဖွင့်သည် (အပေါ်တစ်ခု ဖွင့်ထားပြီး အောက်တစ်ခု ဖွင့်လျှင် အပေါ်က အလိုအလျောက် ပိတ်သည်)
+  const [iconPickerIdx, setIconPickerIdx] = useState(null);
   // 👁️ Live preview မြင်ကွင်း — 'desktop' (အပြည့်အကျယ်) သို့မဟုတ် 'phone' (ဖုန်း အကျယ် 390px)
   const [previewDevice, setPreviewDevice] = useState('desktop');
   // 💾 မသိမ်းရသေးသည့် ပြင်ဆင်မှု ခြေရာခံ — baseline = နောက်ဆုံး ဖွင့်/သိမ်းထားသော အခြေအနေ (isDirty ၏ အခြေခံ)
@@ -83,7 +85,26 @@ export default function AboutPageAdmin() {
       if (title) title.focus();
     }, 40);
   };
-  const removeTrust = (i) => setTrust((arr) => arr.filter((_, idx) => idx !== i));
+  const removeTrust = (i) => {
+    setIconPickerIdx(null); // row ဖျက်လျှင် ဖွင့်ထားသည့် panel လည်း ပိတ် (index ရွေ့သွားသဖြင့် မှားယွင်း မပေါ်စေရန်)
+    setTrust((arr) => arr.filter((_, idx) => idx !== i));
+  };
+
+  // 🖱️ panel အပြင် နှိပ် / Esc နှိပ်လျှင် ပိတ်
+  useEffect(() => {
+    if (iconPickerIdx === null) return undefined;
+    const onDown = (e) => {
+      if (e.target && e.target.closest && e.target.closest('.trust-icon-picker')) return;
+      setIconPickerIdx(null);
+    };
+    const onKey = (e) => { if (e.key === 'Escape') setIconPickerIdx(null); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [iconPickerIdx]);
 
   const save = async () => {
     setSaving(true);
@@ -153,9 +174,6 @@ export default function AboutPageAdmin() {
               ● {t('ပြင်ဆင်မှု မသိမ်းရသေးပါ')}
             </span>
           )}
-          <button className="btn btn-outline btn-sm" onClick={() => window.open('/about', '_blank')}>
-            <IconEye /> {t('Website မှာ ကြည့်ရန်')}
-          </button>
           {/* ↩️ မူလအတိုင်း ပြန်ထား — မသိမ်းရသေးပါကသာ ပေါ် */}
           {isDirty && (
             <button className="btn btn-outline btn-sm" onClick={resetToBaseline}>
@@ -172,7 +190,8 @@ export default function AboutPageAdmin() {
         </div>
       </div>
 
-      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', alignItems: 'start', gap: 16 }}>
+      {/* 📱 `minmax(360px, 1fr)` သည် ဖုန်း (360px အောက်) တွင် ကော်လံကို 360px သတ်မှတ်သဖြင့် စာမျက်နှာ ညာဘက် ဖြတ်ခံရ — `min(360px, 100%)` ဖြင့် ကျဉ်းသည့် မျက်နှာပြင်တွင် လိုက်လျောညီထွေ */}
+      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(360px, 100%), 1fr))', alignItems: 'start', gap: 16 }}>
         <div className="col" style={{ gap: 16 }}>
           <div className="card card-pad">
             <div className="card-title"><span className="s-icon">📖</span>{t('ကုမ္ပဏီအကြောင်း')}</div>
@@ -201,37 +220,52 @@ export default function AboutPageAdmin() {
                   <div className="row" style={{ gap: 8, alignItems: 'center', width: '100%' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <span className="kn-tile" style={{ width: 32, height: 32, fontSize: 16, flexShrink: 0 }}>{it.icon || '✅'}</span>
-                      <details style={{ position: 'relative' }}>
-                        <summary className="btn btn-ghost btn-xs" style={{ padding: '4px 8px' }}>{t('ပြောင်းမည်')}</summary>
-                        <div style={{ position: 'absolute', zIndex: 10, top: '100%', left: 0, marginTop: 4, background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 8, padding: 8, boxShadow: 'var(--shadow)' }}>
-                          <div className="kn-cover-picker" style={{ maxWidth: 220 }}>
-                            {KNOWLEDGE_COVERS.map((c) => (
-                              <button
-                                key={c.icon}
-                                type="button"
-                                className={`kn-cover-opt${it.icon === c.icon ? ' selected' : ''}`}
-                                style={{
-                                  background: `color-mix(in srgb, ${c.color} 13%, transparent)`,
-                                  color: c.color,
-                                  boxShadow: it.icon === c.icon ? `0 0 0 2px var(--surface), 0 0 0 4px ${c.color}` : 'none',
-                                }}
-                                onClick={() => setTrustAt(i, 'icon', c.icon)}
-                                title={c.icon}
-                                aria-label={c.icon}
-                              >
-                                {c.icon}
-                              </button>
-                            ))}
+                      {/* 🎨 `<details>` အစား state ဖြင့် ထိန်းသည် — `<details>` ဆိုလျှင် တစ်ခုချင်း သီးခြား ဖွင့်နေသဖြင့်
+                          အပေါ်တစ်ခု မပိတ်ဘဲ နှစ်ခု ပြိုင်တူ ပွင့်နေတတ်သည် */}
+                      <div className="trust-icon-picker" style={{ position: 'relative' }}>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-xs"
+                          style={{ padding: '4px 8px' }}
+                          onClick={() => setIconPickerIdx(iconPickerIdx === i ? null : i)}
+                          aria-expanded={iconPickerIdx === i}
+                          aria-haspopup="true"
+                        >
+                          {t('ပြောင်းမည်')}
+                        </button>
+                        {/* ⬜ panel နောက်ခံ — ယခင် `var(--card)` သည် CSS တွင် မသတ်မှတ်ထားသဖြင့်
+                            background အလွတ် ဖြစ်၍ ဖောင် စာသားများ icon များ အောက်မှ ထွင်းမြင်နေခဲ့သည် — `var(--surface)` ဖြင့် အလုံအခွံ ဖြစ်စေသည် */}
+                        {iconPickerIdx === i && (
+                          <div style={{ position: 'absolute', zIndex: 10, top: '100%', left: 0, marginTop: 4, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: 8, boxShadow: 'var(--shadow)' }}>
+                            <div className="kn-cover-picker" style={{ maxWidth: 220 }}>
+                              {KNOWLEDGE_COVERS.map((c) => (
+                                <button
+                                  key={c.icon}
+                                  type="button"
+                                  className={`kn-cover-opt${it.icon === c.icon ? ' selected' : ''}`}
+                                  style={{
+                                    // 🎨 `transparent` ဖြင့် ရောလျှင် ခလုတ်များ ကိုယ်တိုင် ထွင်းမြင်နေသဖြင့် ဖောင် စာသား ထိုးထွက်လာ
+                                    background: `color-mix(in srgb, ${c.color} 13%, var(--surface))`,
+                                    color: c.color,
+                                    boxShadow: it.icon === c.icon ? `0 0 0 2px var(--surface), 0 0 0 4px ${c.color}` : 'none',
+                                  }}
+                                  onClick={() => { setTrustAt(i, 'icon', c.icon); setIconPickerIdx(null); }}
+                                  title={c.icon}
+                                  aria-label={c.icon}
+                                >
+                                  {c.icon}
+                                </button>
+                              ))}
+                            </div>
                           </div>
-                        </div>
-                      </details>
+                        )}
+                      </div>
                     </div>
                     <input
                       className="input"
                       value={it.title}
                       onChange={(e) => setTrustAt(i, 'title', e.target.value)}
                       placeholder={t('ခေါင်းစဉ် — ဥပမာ လိုင်စင်ရ ဝန်ဆောင်မှု')}
-                      style={{ flex: 1 }}
                     />
                     <button className="icon-btn danger" title={t('ဖျက်မည်')} onClick={() => removeTrust(i)}><IconTrash /></button>
                   </div>

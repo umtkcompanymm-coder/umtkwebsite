@@ -206,6 +206,16 @@ router.get('/', optionalAuth, shortCache(30 * 1000, 'settings'), async (req, res
       }
     }
   }
+  // 🔐 Telegram bot token — plaintext ကို client သို့ ဘယ်တော့မှ မပြန်တော့ပါ (2026-10-23)၊
+  //   · Super Admin — မျက်နှာဖုံး (•••••••• + နောက်ဆုံး ၄ လုံး) သာ မြင်ရ (token မှန်/မမှန် ခွဲဖို့)
+  //   · အခြား admin — '' သာ · `tg_token_set` ဖြင့် သတ်မှတ်ပြီး/မပြီး သိရ (UI badge မမှားစေရ)
+  //   · non-admin — အပေါ်တွင် '' ပြီးသား (ဖျက်ခံရသည်)
+  // ပြောင်းခြင်း/ရှင်းခြင်းကို Super Admin သာ လုပ်နိုင်သည် (PUT handler) — mask ကို ပြန်ပို့မိလျှင်လည်း မသိမ်းရ
+  if (isAdmin) {
+    const tgPlain = String(s.tg_token || '').trim();
+    s.tg_token_set = tgPlain ? '1' : '0';
+    s.tg_token = tgPlain && isSuperAdminRole(req.user?.role) ? maskTokenTail(tgPlain) : '';
+  }
   // 🔐 Security alert ဆက်တင်များ (Super Admin → Security) — သာမန် admin/အခြားသူများသို့ မ​ပြ
   // (သာမန် admin က Settings form ဖြင့် မပြင်နိုင်ရန် — GET တွင်ပါ မပြထားခြင်းက ပိုလုံခြုံ)
   if (!isSuperAdminRole(req.user?.role)) {
@@ -225,6 +235,13 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
   // တိတ်ဆိတ်စွာ ဖယ်သည် (အခြား settings သိမ်းမှု မပျက်စေရ · တန်ဖိုးလည်း မ​ပြောင်း)
   if (!isSuperAdminRole(req.user.role)) {
     for (const k of SECURITY_SETTING_KEYS) delete body[k];
+  }
+  // 🔐 Telegram bot token — Super Admin သာ ပြောင်း/ရှင်းနိုင်။ သာမန် admin ပို့မိလျှင်
+  // တိတ်ဆိတ်စွာ ဖယ်သည် (အခြား setting သိမ်းမှု မပျက်စေရ — SECURITY_SETTING_KEYS နှင့် တူညီသော ပုံစံ)။
+  // မျက်နှာဖုံး (••••••••abcd) ကို ပြန်ပို့မိလျှင်လည်း "မပြောင်း" ဟု ယူ — mask ကို token အဖြစ် မသိမ်းရ။
+  if (body.tg_token !== undefined) {
+    if (!isSuperAdminRole(req.user.role)) delete body.tg_token;
+    else if (typeof body.tg_token === 'string' && body.tg_token.includes('•')) delete body.tg_token;
   }
   // 🔐 zip_password (admin စကားဝှက်) ကို ဤ endpoint မှ မသိမ်းနိုင် —
   // backup/zip-password (admin စကားဝှက် မှန်ကြောင်း စစ်ပြီးမှသာ) / password ပြောင်းသည့် routes များမှသာ သိမ်းသည်
@@ -411,6 +428,12 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
   if (Object.keys(body).includes('login_trusted_ips')) clearTrustedIpCache();
   res.json({ ok: true, codesUpdated, telegramWebhook });
 });
+
+// လျှို့ဝှက် token ကို မျက်နှာဖုံးပြ — နောက်ဆုံး ၄ လုံးသာ ကျန် (••••••••abcd)
+function maskTokenTail(v) {
+  const str = String(v || '');
+  return str ? `••••••••${str.slice(-4)}` : '';
+}
 
 function escapeRegExp(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

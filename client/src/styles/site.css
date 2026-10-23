@@ -673,12 +673,16 @@
   background: var(--bg-2);
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
 }
-.about-hero h1 { margin-bottom: 4px; }
+/* ကုမ္ပဏီအမည် — ပိုထူ (800) ပြီး tagline ကို ရွှေရောင် (အသုံးပြုသူ တောင်းဆိုချက်)
+   🟡 ရွှေရောင်ကို theme အလိုက် ကွဲထား — light တွင် ဖတ်ရ ရှင်းသည့် နက်သော ရွှေ (contrast ≥4.5)
+   · dark တွင် တောက်ပသည့် ရွှေ (contrast ≈10) — နှစ်မျိုးလုံး WCAG AA အတွက် */
+.about-hero h1 { margin-bottom: 4px; font-weight: 800; }
 .about-hero-tagline {
-  color: var(--brand-600);
-  font-weight: 600;
+  color: #8a6a08;
+  font-weight: 700;
   font-size: calc(15px * var(--font-scale));
 }
+.dark-mode .about-hero-tagline { color: #f5c451; }
 .about-block { margin-top: 30px; }
 .about-block h2 { font-size: 1.35em; margin-bottom: 12px; }
 .about-story {
@@ -785,6 +789,44 @@
   outline: 2px solid var(--ring, #16a34a);
   outline-offset: 2px;
   border-radius: 6px;
+}
+
+/* ---- About page — ဖုန်း မျက်နှာပြင် (≤640px) ----
+   ဖုန်းတွင် ကော်လံ တစ်ခုတည်း ဖြစ်၍ trust ကတ်တိုင်းက (icon အပေါ် · စာသား အောက်) အမြင့် များစွာ
+   ယူသဖြင့် စာမျက်နှာ ရှည်လွန်းနေသည် — icon ကို ခေါင်းစဉ် ဘေးသို့ ရွှေ့ပြီး padding ကို ကျဉ်းစေသည်။
+   `.about-page` scope ဖြင့်သာ ချိန်သည် — အခြား public စာမျက်နှာများ၏ `.site-section` padding ကို မထိစေရ */
+@media (max-width: 640px) {
+  .about-page { padding: 26px 14px 34px; }
+  .about-hero { padding: 2px 0 18px; }
+  .about-hero-logo { margin-bottom: 8px; }
+  .about-hero-logo img { max-width: 76px; max-height: 76px; }
+  .about-hero-tagline { font-size: calc(14px * var(--font-scale)); }
+  .about-block { margin-top: 22px; }
+  .about-block h2 { font-size: 1.18em; margin-bottom: 10px; }
+  .about-story { max-width: none; font-size: calc(14px * var(--font-scale)); }
+  .about-trust-grid { gap: 10px; }
+  /* icon ဘယ် · ခေါင်းစဉ်/စာသား ညာ — ကတ် အမြင့် သိသိသာသာ လျော့ (scroll နည်း) */
+  .about-trust-card {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 12px;
+    row-gap: 2px;
+    align-items: start;
+    padding: 13px 14px;
+    border-radius: 12px;
+  }
+  .about-trust-ico { grid-row: span 2; font-size: calc(22px * var(--font-scale)); line-height: 1.4; }
+  .about-testimonial-grid { gap: 10px; }
+  .about-testimonial-card { padding: 14px; border-radius: 12px; }
+  .about-testimonial-form { margin-top: 16px; padding: 14px; border-radius: 12px; }
+  .about-testimonial-form h3 { font-size: 1em; }
+  /* ပို့ရန် ခလုတ် — ဖုန်းတွင် အပြည့် (လက်မဖြင့် ထိရ လွယ်ရန်) */
+  .about-testimonial-form .btn-primary { width: 100%; }
+  /* ကြယ် ၅ ခု — ထိရ လွယ်သော အရွယ် (ယခင် ထိ ဧရိယာ ~28px → ~36px) */
+  .about-star-pick { gap: 2px; }
+  .about-star-pick button { font-size: 28px; padding: 4px; }
+  /* /about#contact သို့ တိုက်ရိုက် ရောက်လျှင် sticky nav က ခေါင်းစဉ်ကို မဖုံးစေရ */
+  .about-page #contact { scroll-margin-top: 74px; }
 }
 
 /* Contact page trust bar — page အတွင်းမှာ ပေါ့ပါးသော ပုံစံ */

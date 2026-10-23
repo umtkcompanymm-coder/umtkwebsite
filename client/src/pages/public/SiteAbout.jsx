@@ -60,7 +60,7 @@ export default function SiteAbout() {
   } catch { /* invalid JSON — မူလအတိုင်း */ }
 
   return (
-    <section className="site-section">
+    <section className="site-section about-page">
       {/* Hero — logo + company name + tagline */}
       <div className="about-hero">
         <div className="about-hero-logo">{logoEl}</div>

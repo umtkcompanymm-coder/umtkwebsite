@@ -5,6 +5,7 @@ import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import { IconBackup, IconDownload, IconTrash, IconUpload } from '../../components/Icons.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
 import { useLang } from '../../context/LangContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 
 // Zero Settings scope စာရင်း — server ရဲ့ RESET_SCOPES နှင့် ကိုက်ညီရမည်
 const RESET_ORDER = ['properties', 'transactions', 'clients', 'sales_stats', 'inquiries', 'ads', 'users', 'settings', 'logs'];
@@ -22,6 +23,10 @@ export default function BackupPage() {
   const { t } = useLang();
   const { toast } = useToast();
   const confirm = useConfirm();
+  // 🔐 Telegram bot token ကို Super Admin သာ ပြောင်းနိုင်သည် · သိမ်းထား/မထား ကို `tg_token_set` flag ဖြင့်သာ သိသည်
+  // (server က token ကို plaintext မပေးတော့ပါ — input ထဲ ဘယ်တော့မှ မဖြည့်တော့)
+  const { user } = useAuth();
+  const isSuperadmin = user?.role === 'superadmin';
   const [tab, setTab] = useState('backup');
   const [backups, setBackups] = useState([]);
   const [note, setNote] = useState('');
@@ -61,6 +66,7 @@ export default function BackupPage() {
 
   // Cloud Backup (Telegram / MEGA) ဆက်တင်
   const [cloud, setCloud] = useState({ tg_enabled: '0', tg_token: '', tg_chat_id: '', mega_enabled: '0', mega_email: '', mega_password: '', mega_folder: 'umtk-backups', cloud_auto_enabled: '0', cloud_auto_hours: '24' });
+  const [tgTokenSet, setTgTokenSet] = useState(false); // သိမ်းထားပြီးသား token ရှိ/မရှိ (mask မဟုတ်ဘဲ flag)
   const [cloudStatus, setCloudStatus] = useState(null); // { telegram: {ok,at,error}, mega: {...} }
   const [botInfo, setBotInfo] = useState(null); // { ok, username, name, bot_id, error? } — သိမ်းထားသော token မှ bot @username
   const [savingCloud, setSavingCloud] = useState(false);
@@ -81,9 +87,10 @@ export default function BackupPage() {
       setZipPwSet(!!z.set);
       setBackups(b.items);
       setPreview(p.scopes);
+      setTgTokenSet(String(s.settings?.tg_token_set ?? '') === '1' || !!s.settings?.tg_token);
       setCloud({
         tg_enabled: String(s.settings?.tg_enabled ?? '0'),
-        tg_token: s.settings?.tg_token || '',
+        tg_token: '',
         tg_chat_id: s.settings?.tg_chat_id || '',
         mega_enabled: String(s.settings?.mega_enabled ?? '0'),
         mega_email: s.settings?.mega_email || '',
@@ -94,7 +101,7 @@ export default function BackupPage() {
       });
       setCloudStatus(parseCloudStatus(s.settings?.cloud_status));
       // သိမ်းထားသော token ရှိလျှင် bot @username ကို ယူ (bot ကို channel ထဲ မှန်မှန် ထည့်နိုင်ရန်)
-      if (s.settings?.tg_token) {
+      if (s.settings?.tg_token || String(s.settings?.tg_token_set ?? '') === '1') {
         api.get('/api/backup/telegram-bot-info')
           .then((r) => setBotInfo(r))
           .catch(() => setBotInfo({ ok: false, error: 'unreachable' }));
@@ -204,7 +211,11 @@ export default function BackupPage() {
   const saveCloud = async () => {
     setSavingCloud(true);
     try {
-      await api.put('/api/settings', cloud);
+      // 🔐 ရိုက်ထည့်ထားသော token သာ ပို့မည် (ဗလာ/မျက်နှာဖုံး = "မပြောင်း" — server က သိမ်းထားသည့် တန်ဖိုး ထိန်းထားသည်)
+      const body = { ...cloud };
+      const tok = String(body.tg_token || '').trim();
+      if (!tok || tok.includes('•') || !isSuperadmin) delete body.tg_token;
+      await api.put('/api/settings', body);
       toast('☁️ Cloud Backup ဆက်တင် သိမ်းပြီးပါပြီ');
       load();
     } catch (e) { toast(e.message, 'error'); } finally { setSavingCloud(false); }
@@ -214,7 +225,11 @@ export default function BackupPage() {
     setTestingCloud(service);
     try {
       // သိမ်းထားသေးသော ဖောင်ထဲက တန်ဖိုးများဖြင့် စမ်းသည် (server က ဆက်တင်နှင့် ပေါင်းပေးသည်)
-      const res = await api.post('/api/backup/test-cloud', { service, ...cloud });
+      // 🔐 မျက်နှာဖုံး/ဗလာ token ကို မပို့ — server က သိမ်းထားသည့် တန်ဖိုးဖြင့် စမ်းသည်
+      const body = { service, ...cloud };
+      const tok = String(body.tg_token || '').trim();
+      if (!tok || tok.includes('•') || !isSuperadmin) delete body.tg_token;
+      const res = await api.post('/api/backup/test-cloud', body);
       toast(res.message || 'OK');
     } catch (e) { toast(e.message, 'error'); } finally { setTestingCloud(null); }
   };
@@ -376,7 +391,8 @@ export default function BackupPage() {
               <span className="text-xs muted" style={{ marginLeft: 4 }}>{t('ဤ token ကို Telegram OTP နှင့် အတူတူ အသုံးပြုသည်')}</span>
               {botInfo && botInfo.ok && (
                 <span className="text-xs" style={{ marginLeft: 4, color: 'var(--brand-readable)' }}>
-                  🤖 @{botInfo.username}{botInfo.name ? ` (${botInfo.name})` : ''} — {t('channel ထဲ ထည့်ရမည့် bot')}
+                  {/* ⚠️ server က `@` ပါ ပို့လာလျှင်ပါ `@@` မဖြစ်စေရန် — ဤနေရာတွင် တစ်ချက် normalize */}
+                  🤖 @{String(botInfo.username || '').replace(/^@+/, '')}{botInfo.name ? ` (${botInfo.name})` : ''} — {t('channel ထဲ ထည့်ရမည့် bot')}
                 </span>
               )}
               {botInfo && botInfo.ok === false && (
@@ -388,8 +404,11 @@ export default function BackupPage() {
             <div className="grid grid-2" style={{ marginTop: 8 }}>
               <div className="field" style={{ marginBottom: 0 }}>
                 <label className="text-xs muted">Bot Token (BotFather မှ — OTP နှင့် တူညီသော token)</label>
-                <input className="input" type="password" value={cloud.tg_token} placeholder="123456:ABC-..."
+                <input className="input" type="password" value={cloud.tg_token}
+                  disabled={!isSuperadmin}
+                  placeholder={!isSuperadmin ? t('Super Admin သာ ပြောင်းနိုင်သည်') : tgTokenSet ? '•••••••• (သိမ်းပြီး — ပြောင်းလိုမှ ရိုက်ပါ)' : '123456:ABC-...'}
                   onChange={(e) => setCloud((c) => ({ ...c, tg_token: e.target.value }))} />
+                {!isSuperadmin && <div className="hint">🔒 {t('Super Admin သာ ပြောင်းနိုင်သည်')}</div>}
               </div>
               <div className="field" style={{ marginBottom: 0 }}>
                 <label className="text-xs muted">Channel / Chat ID</label>

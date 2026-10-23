@@ -177,7 +177,8 @@ function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDele
         <label>{t('မျက်နှာဖုံး (Cover)')}</label>
         <div className="kn-cover-row">
           {/* အကြိုကြည့်ရှုမှု — public page မှာ ဒီအတိုင်း ပေါ်မည် */}
-          <span className="kn-tile" style={{ background: `color-mix(in srgb, ${coverFor(form).color} 14%, transparent)`, color: coverFor(form).color }}>{coverFor(form).icon}</span>
+          {/* ⬜ background ကို `transparent` မဟုတ်ဘဲ `var(--surface)` နှင့် ရော — ဖောင် စာသား နောက်ကနေ ထွင်းမမြင်ရ */}
+          <span className="kn-tile" style={{ background: `color-mix(in srgb, ${coverFor(form).color} 14%, var(--surface))`, color: coverFor(form).color }}>{coverFor(form).icon}</span>
           <div className="kn-cover-picker">
             {KNOWLEDGE_COVERS.map((c) => (
               <button
@@ -185,7 +186,9 @@ function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDele
                 type="button"
                 className={`kn-cover-opt${form.cover_emoji === c.icon ? ' selected' : ''}`}
                 style={{
-                  background: `color-mix(in srgb, ${c.color} 13%, transparent)`,
+                  // 🎨 background ကို `transparent` ဖြင့် ရောလျှင် ဖောင်၏ စာသား/အကွက်များ ခလုတ်များ အောက်မှ ထွင်းမြင်နေ
+                  //    (ရှုပ်ထွေးဟန်) ဖြစ်သဖြင့် `var(--surface)` နှင့် ရော၍ အလုံအခွံ ဖြစ်စေသည်
+                  background: `color-mix(in srgb, ${c.color} 13%, var(--surface))`,
                   color: c.color,
                   boxShadow: form.cover_emoji === c.icon ? `0 0 0 2px var(--surface), 0 0 0 4px ${c.color}` : 'none',
                 }}

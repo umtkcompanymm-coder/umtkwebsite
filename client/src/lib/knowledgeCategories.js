@@ -53,4 +53,15 @@ export const coverFor = (article = {}) => {
   return COVER_PRESETS[hashOf(article.title || article.category || '') % COVER_PRESETS.length];
 };
 
-export const KNOWLEDGE_COVERS = COVER_PRESETS;
+// 🎛️ ရွေးစရာ (picker) စာရင်း — ဤ ၄ ခုကို ထပ်ဖြည့်ထားသည် (📌 နေရာ · 🤝 သဘောတူညီမှု · ⏰ အချိန် · ✅ အတည်ပြု)
+// ⚠️ COVER_PRESETS ထဲ တိုက်ရိုက် မထည့်ရ — coverFor() က `hash % COVER_PRESETS.length` သုံးသဖြင့်
+//    အရှည် ပြောင်းလျှင် မျက်နှာဖုံး မရွေးထားသော ဆောင်းပါးအားလုံး၏ auto cover ပြောင်းသွားမည်
+const EXTRA_COVERS = [
+  { icon: '📌', color: '#be123c' },
+  { icon: '🤝', color: '#0f766e' },
+  { icon: '⏰', color: '#b45309' },
+  { icon: '⏱️', color: '#475569' },
+  { icon: '✅', color: '#15803d' },
+];
+
+export const KNOWLEDGE_COVERS = [...COVER_PRESETS, ...EXTRA_COVERS];

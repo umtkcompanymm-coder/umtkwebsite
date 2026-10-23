@@ -3647,6 +3647,7 @@ const EN = {
   '⚠️ gemini-2.5-flash ကို Google က ပိတ်ပြီးပါပြီ (no longer available) · env GEMINI_MODEL မရှိလျှင် ဤတန်ဖိုး သုံးမည် · ⚠️ မြန်မာ/တရုတ် network ကနေ API ကို မခေါ်နိုင်ပါ': '⚠️ gemini-2.5-flash has been retired by Google (no longer available) · used when env GEMINI_MODEL is not set · ⚠️ the API cannot be called from Myanmar/China networks',
   // 🛡️ Super Admin → Security (IP Ban · alert email/threshold) — AdminPanel.jsx · SuperAdminSecurity.jsx
   'ဆူပါ အက်ဒမင် သာ ဝင်နိုင်ပါသည်': 'Super Admin only',
+  'Super Admin သာ ပြောင်းနိုင်သည်': 'Only a Super Admin can change this',
   'ဤအပိုင်းသည် IP Ban နှင့် security alert ဆက်တင်များအတွက် ဖြစ်သဖြင့် ဆူပါ အက်ဒမင် (Super Admin) အကောင့်ဖြင့်သာ ကြည့်/ပြင်နိုင်သည်': 'This section covers IP bans and security alert settings, so only a Super Admin account can view or change it.',
   'ခေတ္တစောင့်ပါ…': 'Please wait…',
   'IP လိပ်စာ ထည့်ပါ': 'Enter an IP address',
@@ -3695,10 +3696,11 @@ const EN = {
   'မသိမ်းရသေးသည့်အတိုင်း ပြန်ထားမည်': 'Discard unsaved changes',
   'မူလ (default) အတိုင်း ပြန်ထားမည်': 'Reset to factory default',
   'ပြန်ထားမည်': 'Reset',
-  'မူလ (default) အတိုင်း ပြန်ထားပြီးပါပြီ — Website တွင် သက်ရောက်ရန် \\"သိမ်းမည်\\" နှိပ်ပါ': 'Reset to factory defaults — press "Save" to apply to the website',
+  'မူလ (default) အတိုင်း ပြန်ထားပြီးပါပြီ — Website တွင် သက်ရောက်ရန် "သိမ်းမည်" နှိပ်ပါ': 'Reset to factory defaults — press "Save" to apply to the website',
   'About စာသားနှင့် အချက်များကို မူလ (default) အတိုင်း ပြန်ထားမည်': 'Reset the About text and items to factory defaults',
   'မသိမ်းရသေးသော ပြင်ဆင်မှုများကို ပယ်ဖျက်ပြီးပါပြီ': 'Unsaved changes discarded',
   'လုံခြုံရေး — ဆူပါ အက်ဒမင်': 'Security — Super Admin',
   'IP Ban · Security alert (API/Email) · လုံခြုံရေး အဖြစ်အပျက်များ — ဆူပါ အက်ဒမင် သီးသန့်': 'IP Ban · Security alerts (API/Email) · security events — Super Admin only',
+  'About စာသားနှင့် "ဘာကြောင့် ရွေးချယ်သင့်သလဲ" အချက်များကို မူလအတိုင်း ပြန်ထားမည် — သင် ပြင်ထားသော အကြောင်းအရာများ ပျက်သွားမည် ("သိမ်းမည်" မနှိပ်မချင်း Website တွင် မပြောင်းသေး)': 'Reset the About text and "Why choose us" items to factory defaults — your edits will be lost (the website stays unchanged until you press "Save")',
 };
 export default EN;

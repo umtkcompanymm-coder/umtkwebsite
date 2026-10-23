@@ -46,7 +46,8 @@ export default function InquiryForm({ idPrefix = 'inq' }) {
   return (
     <form onSubmit={submit}>
       <div className="field"><label htmlFor={`${idPrefix}-name`}>{t('အမည် *')}</label><input id={`${idPrefix}-name`} className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-      <div className="grid grid-2">
+      {/* ဖုန်း/အီးမေးလ် — ဖုန်း မျက်နှာပြင် (≤820px) တွင် တစ်ကော်လံ (ဘေး ချင်း 148px ကျဉ်းလွန်း၍ ရိုက်ရ ခက်) */}
+      <div className="grid grid-2 grid-stack">
         <div className="field"><label htmlFor={`${idPrefix}-phone`}>{t('ဖုန်း')}</label><input id={`${idPrefix}-phone`} className="input" inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
         <div className="field"><label htmlFor={`${idPrefix}-email`}>{t('အီးမေးလ်')}</label><input id={`${idPrefix}-email`} className="input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
       </div>

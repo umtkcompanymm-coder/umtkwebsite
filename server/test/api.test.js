@@ -201,6 +201,227 @@ describe('Permission — enforcement', () => {
 });
 
 // ============================================================
+// 🔐 Privilege escalation guard — users.manage ≠ admin (2026-10-23)
+// users.manage ရှိ non-admin (manager/staff) ဖြင့် admin အဆင့်
+//    မဖန်တီး · မတက် · admin အကောင့် password မပြောင်းနိုင်
+// ============================================================
+describe('Role escalation guard (users.manage ≠ admin)', () => {
+  let mgrCookie, mgrCsrf, db;
+
+  before(async () => {
+    db = new pg.Client({ connectionString: testDbUrl() });
+    await db.connect();
+    const hash = bcrypt.hashSync('mgr12345', 10);
+    await db.query(
+      `INSERT INTO users (username, password_hash, full_name, role, permissions)
+       VALUES ('perm_mgr', $1, 'Perm Manager', 'manager', '{users.manage}'::text[])
+       ON CONFLICT (username) DO UPDATE SET role = 'manager', permissions = '{users.manage}'::text[], password_hash = $1`,
+      [hash]
+    );
+    const l = await login(port, 'perm_mgr', 'mgr12345');
+    mgrCookie = l.cookie;
+    mgrCsrf = l.csrf;
+    assert.ok(mgrCookie, `perm_mgr login failed: ${JSON.stringify(l.body)}`);
+  });
+
+  after(async () => {
+    await db.query(`DELETE FROM users WHERE username IN ('admin_created_admin', 'mgr_created_staff')`).catch(() => {});
+    await db.end();
+  });
+
+  it('non-admin users.manage holder — create admin user → 403 · no account created', async () => {
+    const r = await request(port, '/api/admin/users', {
+      method: 'POST', cookie: mgrCookie, csrfCookie: mgrCsrf, csrfHeader: mgrCsrf,
+      body: { username: 'escalated_admin', password: 'pass12345', role: 'admin' },
+    });
+    assert.equal(r.status, 403, `non-admin must not create an admin account: ${JSON.stringify(r.body)}`);
+    const chk = await db.query(`SELECT id FROM users WHERE username = 'escalated_admin'`);
+    assert.equal(chk.rows.length, 0, 'no escalated account may be created');
+  });
+
+  it('non-admin users.manage holder — promote staff to admin → 403 · role unchanged', async () => {
+    const tgt = await db.query(`SELECT id FROM users WHERE username = 'staff'`);
+    const id = tgt.rows[0].id;
+    const r = await request(port, `/api/admin/users/${id}`, {
+      method: 'PUT', cookie: mgrCookie, csrfCookie: mgrCsrf, csrfHeader: mgrCsrf,
+      body: { role: 'admin' },
+    });
+    assert.equal(r.status, 403, `non-admin must not promote to admin: ${JSON.stringify(r.body)}`);
+    const after = await db.query(`SELECT role FROM users WHERE id = $1`, [id]);
+    assert.equal(after.rows[0].role, 'staff', 'target role must stay unchanged');
+  });
+
+  it('non-admin users.manage holder — reset an admin password → 403 (takeover blocked)', async () => {
+    const tgt = await db.query(`SELECT id FROM users WHERE username = 'admin'`);
+    const r = await request(port, `/api/admin/users/${tgt.rows[0].id}/reset-password`, {
+      method: 'POST', cookie: mgrCookie, csrfCookie: mgrCsrf, csrfHeader: mgrCsrf,
+      body: { password: 'hijacked123' },
+    });
+    assert.equal(r.status, 403, 'non-admin must not reset an admin password');
+  });
+
+  it('non-admin users.manage holder — staff ဖန်တီး/ passwordပြန်သတ်မှတ်ခြင်း ဆက်လုပ်နိုင် (201 · 200)', async () => {
+    const cr = await request(port, '/api/admin/users', {
+      method: 'POST', cookie: mgrCookie, csrfCookie: mgrCsrf, csrfHeader: mgrCsrf,
+      body: { username: 'mgr_created_staff', password: 'staffpass1', role: 'staff', permissions: [] },
+    });
+    assert.equal(cr.status, 201, JSON.stringify(cr.body));
+    const rs = await request(port, `/api/admin/users/${cr.body.user.id}/reset-password`, {
+      method: 'POST', cookie: mgrCookie, csrfCookie: mgrCsrf, csrfHeader: mgrCsrf,
+      body: { password: 'staffpass2' },
+    });
+    assert.equal(rs.status, 200, JSON.stringify(rs.body));
+  });
+
+  it('admin — create admin user still allowed → 201 (positive control)', async () => {
+    const r = await request(port, '/api/admin/users', {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { username: 'admin_created_admin', password: 'adminpass1', role: 'admin' },
+    });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+  });
+});
+
+// ============================================================
+// 🔐 Property ownership — non-admin ကိုယ့်ပိုင် စာရင်း/ media ကိုသာ (2026-10-23)
+//  · staff ကဖန်တီးသည့် စာရင်း owner = ကိုယ်တိုင် · admin ကဖန်တီး = company (owner NULL)
+//  · အခြား staff — ပြင်/ active/ featured / media တင်/ ဖျက် အားလုံး 403
+// ============================================================
+describe('Property ownership (non-admin writes own only)', () => {
+  let db, staffBCookie, staffBCsrf;
+  let ownedId;    // staff က ဖန်တီး (owner = staff)
+  let companyId;  // admin က ဖန်တီး (owner = NULL — company စာရင်း)
+  let mediaId;
+
+  before(async () => {
+    db = new pg.Client({ connectionString: testDbUrl() });
+    await db.connect();
+    const hash = bcrypt.hashSync('staffb123', 10);
+    await db.query(
+      `INSERT INTO users (username, password_hash, full_name, role, permissions)
+       VALUES ('staff_b', $1, 'Staff B', 'staff', $2::text[])
+       ON CONFLICT (username) DO UPDATE SET role = 'staff', permissions = $2::text[], password_hash = $1`,
+      [hash, ['dashboard', 'properties.view', 'properties.create', 'properties.edit', 'map.view']]
+    );
+    const l = await login(port, 'staff_b', 'staffb123');
+    staffBCookie = l.cookie;
+    staffBCsrf = l.csrf;
+    assert.ok(staffBCookie, `staff_b login failed: ${JSON.stringify(l.body)}`);
+    const mine = await request(port, '/api/properties', {
+      method: 'POST', cookie: staffCookie, body: { title: 'Ownership mine', type: 'land', price: 1100000 },
+    });
+    assert.equal(mine.status, 201, JSON.stringify(mine.body));
+    ownedId = mine.body.property.id;
+    const comp = await request(port, '/api/properties', {
+      method: 'POST', cookie: adminCookie, body: { title: 'Company property', type: 'land', price: 2200000 },
+    });
+    assert.equal(comp.status, 201, JSON.stringify(comp.body));
+    companyId = comp.body.property.id;
+  });
+
+  after(async () => { await db.end(); });
+
+  it('staff create → owner_user_id = creator (ကိုယ့်ပိုင် ဖြစ်)', async () => {
+    const staffRow = await db.query(`SELECT id FROM users WHERE username = 'staff'`);
+    const r = await db.query(`SELECT owner_user_id FROM properties WHERE id = $1`, [ownedId]);
+    assert.equal(r.rows[0].owner_user_id, staffRow.rows[0].id, 'creator must own the listing');
+  });
+
+  it('another staff — edit / active / featured on other-owned → 403 · data unchanged', async () => {
+    const u = await request(port, `/api/properties/${ownedId}`, {
+      method: 'PUT', cookie: staffBCookie,
+      body: { title: 'Hijacked title' },
+    });
+    assert.equal(u.status, 403, `staff B must not edit staff A's property: ${JSON.stringify(u.body)}`);
+    const a = await request(port, `/api/properties/${ownedId}/active`, {
+      method: 'PATCH', cookie: staffBCookie,
+    });
+    assert.equal(a.status, 403, 'staff B must not toggle a listing owned by someone else');
+    const f = await request(port, `/api/properties/${ownedId}/featured`, {
+      method: 'PATCH', cookie: staffBCookie,
+      body: { featured_until: new Date(Date.now() + 86400000).toISOString() },
+    });
+    assert.equal(f.status, 403, 'staff B must not feature a listing owned by someone else');
+    const t = await db.query(`SELECT title, is_active FROM properties WHERE id = $1`, [ownedId]);
+    assert.equal(t.rows[0].title, 'Ownership mine', 'title must stay unchanged');
+  });
+
+  it('owner staff — edit own property still → 200', async () => {
+    const r = await request(port, `/api/properties/${ownedId}`, {
+      method: 'PUT', cookie: staffCookie,
+      body: { title: 'Ownership mine (edited)' },
+    });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.property.title, 'Ownership mine (edited)');
+  });
+
+  it('admin — edit other-owned AND company (owner NULL) property → 200 (bypass)', async () => {
+    const o = await request(port, `/api/properties/${ownedId}`, {
+      method: 'PUT', cookie: adminCookie, body: { title: 'Ownership mine (admin edit)' },
+    });
+    assert.equal(o.status, 200, JSON.stringify(o.body));
+    const c = await request(port, `/api/properties/${companyId}`, {
+      method: 'PUT', cookie: adminCookie, body: { title: 'Company property edited' },
+    });
+    assert.equal(c.status, 200, JSON.stringify(c.body));
+  });
+
+  it('staff — company property (owner NULL) ပြင်ဆင် → 403 (company rows admin-only)', async () => {
+    const r = await request(port, `/api/properties/${companyId}`, {
+      method: 'PUT', cookie: staffCookie, body: { title: 'Staff takes company row' },
+    });
+    assert.equal(r.status, 403, 'company (unowned) rows must stay admin-only for writes');
+    const t = await db.query(`SELECT title FROM properties WHERE id = $1`, [companyId]);
+    assert.equal(t.rows[0].title, 'Company property edited', 'company row unchanged');
+  });
+
+  it('media ownership — non-owner upload/caption/cover/cover-pos/delete → 403 · owner → 201/200', async () => {
+    // owner (staff) — upload → 201
+    const up = await request(port, `/api/media/property/${ownedId}`, {
+      method: 'POST', cookie: staffCookie,
+      form: uploadForm('own-photo.png', PNG_1PX, 'image/png', { kind: 'photo' }),
+    });
+    assert.equal(up.status, 201, JSON.stringify(up.body));
+    mediaId = up.body.media[0].id;
+
+    // staff B — အားလုံး 403
+    const upB = await request(port, `/api/media/property/${ownedId}`, {
+      method: 'POST', cookie: staffBCookie,
+      form: uploadForm('intruder.png', PNG_1PX, 'image/png', { kind: 'photo' }),
+    });
+    assert.equal(upB.status, 403, `staff B must not upload to another owner's property: ${JSON.stringify(upB.body)}`);
+    const capB = await request(port, `/api/media/property-media/${mediaId}`, {
+      method: 'PATCH', cookie: staffBCookie, body: { caption: 'mine now' },
+    });
+    assert.equal(capB.status, 403, 'staff B must not edit a caption belonging to someone else');
+    const cvB = await request(port, `/api/media/property-media/${mediaId}/cover`, {
+      method: 'PATCH', cookie: staffBCookie,
+    });
+    assert.equal(cvB.status, 403, 'staff B must not set the cover of a photo belonging to someone else');
+    const posB = await request(port, `/api/media/property-media/${mediaId}/cover-pos`, {
+      method: 'PATCH', cookie: staffBCookie, body: { x: 50, y: 50 },
+    });
+    assert.equal(posB.status, 403, 'staff B must not reframe a photo belonging to someone else');
+    const delB = await request(port, `/api/media/property-media/${mediaId}`, {
+      method: 'DELETE', cookie: staffBCookie,
+    });
+    assert.equal(delB.status, 403, `staff B must not delete another owner's media: ${JSON.stringify(delB.body)}`);
+    const still = await db.query(`SELECT id FROM property_media WHERE id = $1`, [mediaId]);
+    assert.equal(still.rows.length, 1, 'media row must survive the intruder');
+
+    // owner — caption + delete own media → 200
+    const cap = await request(port, `/api/media/property-media/${mediaId}`, {
+      method: 'PATCH', cookie: staffCookie, body: { caption: 'mine' },
+    });
+    assert.equal(cap.status, 200, JSON.stringify(cap.body));
+    const del = await request(port, `/api/media/property-media/${mediaId}`, {
+      method: 'DELETE', cookie: staffCookie,
+    });
+    assert.equal(del.status, 200, JSON.stringify(del.body));
+  });
+});
+
+// ============================================================
 // 🏠 Properties — CRUD lifecycle
 // ============================================================
 describe('Properties — CRUD', () => {
@@ -1275,9 +1496,86 @@ describe('Security — all upload routes magic-byte coverage', () => {
     assert.ok(!('logo_mime' in r.body.settings), 'logo_mime must NOT be sent to client');
     // 🔐 C-1 — admin သာ secrets အစစ်များကို မြင်ရမည် (test DB တွင် ထည့်ထားသော တန်ဖိုးများ)
     assert.equal(r.body.settings.smtp_pass, 'smtp-secret-test', 'admin must see real smtp_pass');
-    assert.equal(r.body.settings.tg_token, 'tg-secret-test', 'admin must see real Telegram token');
+    // 🔐 Telegram bot token — plaintext ကို client သို့ ဘယ်တော့မှ မပို့တော့ပါ (2026-10-23)
+    // သာမန် admin က set flag သာ ရသည်
+    assert.equal(r.body.settings.tg_token, '', 'admin must NOT receive the plaintext Telegram token');
+    assert.equal(r.body.settings.tg_token_set, '1', 'admin still learns whether a token is set');
     assert.equal(r.body.settings.gemini_api_key, 'gemini-secret-test', 'admin must see real Gemini key');
     assert.equal(r.body.settings.google_maps_api_key, 'maps-secret-test', 'admin must see real Maps key');
+  });
+
+  it('GET /api/settings (superadmin) — Telegram token ကို မျက်နှာဖုံး (အမြီး ၄ လုံး) သာ · plaintext မပါ', async () => {
+    // Super Admin အကောင့် ဖန်တီး (API မှ admin က superadmin မဖန်တီးနိုင်သဖြင့် DB တိုက်ရိုက်)
+    const db = new pg.Client({ connectionString: testDbUrl() });
+    await db.connect();
+    const hash = bcrypt.hashSync('super123', 10);
+    await db.query(
+      `INSERT INTO users (username, password_hash, full_name, role, permissions)
+       VALUES ($1,$2,$3,'superadmin','{}'::text[]) ON CONFLICT (username) DO UPDATE SET role = 'superadmin', password_hash = $2`,
+      ['super_test', hash, 'Super Test']
+    );
+    await db.end();
+    const s = await login(port, 'super_test', 'super123');
+    assert.ok(s.cookie, `superadmin login failed: ${JSON.stringify(s.body)}`);
+    try {
+      const r = await request(port, '/api/settings', { cookie: s.cookie });
+      assert.equal(r.status, 200);
+      // 'tg-secret-test' → နောက်ဆုံး ၄ လုံးသာ (test)
+      assert.equal(r.body.settings.tg_token, '••••••••test', 'superadmin sees only a masked tail');
+      assert.ok(!String(r.body.settings.tg_token).includes('secret'), 'full token must never be sent');
+      assert.equal(r.body.settings.tg_token_set, '1');
+    } finally {
+      const c = new pg.Client({ connectionString: testDbUrl() });
+      await c.connect();
+      await c.query(`DELETE FROM users WHERE username = 'super_test'`);
+      await c.end();
+    }
+  });
+
+  it('PUT /api/settings — သာမန် admin က Telegram token ပြောင်း/ရှင်းလို့ မရ (တိတ်ဆိတ်စွာ ဖယ်)', async () => {
+    const db = new pg.Client({ connectionString: testDbUrl() });
+    await db.connect();
+    const before = (await db.query(`SELECT value FROM settings WHERE key = 'tg_token'`)).rows[0]?.value;
+    const r = await request(port, '/api/settings', {
+      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { tg_token: '__CLEAR__' },
+    });
+    const after = (await db.query(`SELECT value FROM settings WHERE key = 'tg_token'`)).rows[0]?.value;
+    await db.end();
+    assert.equal(r.status, 200, 'တခြား setting များ သိမ်းမှု မပျက်ရ');
+    assert.equal(after, before, 'admin must not be able to change or clear the Telegram token');
+  });
+
+  it('PUT /api/settings — မျက်နှာဖုံး တန်ဖိုးကို token အဖြစ် မသိမ်းရ (superadmin)', async () => {
+    const db = new pg.Client({ connectionString: testDbUrl() });
+    await db.connect();
+    const hash = bcrypt.hashSync('super123', 10);
+    await db.query(
+      `INSERT INTO users (username, password_hash, full_name, role, permissions)
+       VALUES ($1,$2,$3,'superadmin','{}'::text[]) ON CONFLICT (username) DO UPDATE SET role = 'superadmin', password_hash = $2`,
+      ['super_test', hash, 'Super Test']
+    );
+    const before = (await db.query(`SELECT value FROM settings WHERE key = 'tg_token'`)).rows[0]?.value;
+    await db.end();
+    const s = await login(port, 'super_test', 'super123');
+    try {
+      const r = await request(port, '/api/settings', {
+        method: 'PUT', cookie: s.cookie, csrfCookie: s.csrf, csrfHeader: s.csrf,
+        body: { tg_token: '••••••••test' },
+      });
+      assert.equal(r.status, 200);
+      const c = new pg.Client({ connectionString: testDbUrl() });
+      await c.connect();
+      const after = (await c.query(`SELECT value FROM settings WHERE key = 'tg_token'`)).rows[0]?.value;
+      await c.query(`DELETE FROM users WHERE username = 'super_test'`);
+      await c.end();
+      assert.equal(after, before, 'masked value must never overwrite the stored token');
+    } finally {
+      const c = new pg.Client({ connectionString: testDbUrl() });
+      await c.connect();
+      await c.query(`DELETE FROM users WHERE username = 'super_test'`);
+      await c.end();
+    }
   });
 
   it('GET /api/settings (non-admin staff) — C-1 fix: SMTP/cloud/AI secrets အားလုံး ဖျောက်သည်', async () => {
@@ -4777,14 +5075,34 @@ describe('M-5 — settings secrets encrypted at rest', () => {
     } finally {
       await client.end();
     }
+    // 🔐 2026-10-23 — Telegram token ကို plaintext မပြတော့ပါ — သာမန် admin က set flag သာ ရသည်
     const g = await request(port, '/api/settings', { cookie: adminCookie });
     assert.equal(g.status, 200);
-    assert.equal(g.body.settings.tg_token, 'legacy-plain-token', 'legacy plaintext must be served unchanged');
-    // cleanup — အခြား tests (C-1 suite) မြင်မည့် တန်ဖိုး ပြန်ထား
-    await request(port, '/api/settings', {
-      method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
-      body: { tg_token: 'tg-secret-test' },
-    });
+    assert.equal(g.body.settings.tg_token, '', 'legacy plaintext must NOT be served to a plain admin');
+    assert.equal(g.body.settings.tg_token_set, '1', 'legacy row must be recognized as set');
+    // back-compat ကို သက်သေပြရန် — superadmin ဖြင့် ဖြည်ပြီး မျက်နှာဖုံး ပြနိုင်ရမည် ('legacy-plain-token' → oken)
+    const db2 = new pg.Client({ connectionString: testDbUrl(), ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false });
+    await db2.connect();
+    const hash = bcrypt.hashSync('legacy123', 10);
+    await db2.query(
+      `INSERT INTO users (username, password_hash, full_name, role, permissions)
+       VALUES ($1,$2,$3,'superadmin','{}'::text[]) ON CONFLICT (username) DO UPDATE SET role = 'superadmin', password_hash = $2`,
+      ['super_legacy', hash, 'Super Legacy']
+    );
+    await db2.end();
+    try {
+      const s = await login(port, 'super_legacy', 'legacy123');
+      assert.ok(s.cookie, `superadmin login failed: ${JSON.stringify(s.body)}`);
+      const sg = await request(port, '/api/settings', { cookie: s.cookie });
+      assert.equal(sg.body.settings.tg_token, '••••••••oken', 'legacy plaintext must still decrypt for superadmin (masked)');
+    } finally {
+      // cleanup — အခြား tests မြင်မည့် တန်ဖိုး ပြန်ထား (Telegram API မခေါ်ရန် DB တိုက်ရိုက်)
+      const c = new pg.Client({ connectionString: testDbUrl(), ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false });
+      await c.connect();
+      await c.query(`UPDATE settings SET value = 'tg-secret-test' WHERE key = 'tg_token'`);
+      await c.query(`DELETE FROM users WHERE username = 'super_legacy'`);
+      await c.end();
+    }
   });
 });
 
@@ -4996,11 +5314,32 @@ describe('🔑 API Keys Hub — test-telegram · secret clear · maps key encryp
     const r = await c.query('SELECT value FROM settings WHERE key = $1', [key]);
     return r.rows[0]?.value;
   });
+  // 🔐 Telegram bot token ကို Super Admin သာ ပြောင်းနိုင်သည် (2026-10-23) — ဤ suite ၏ PUT များကို superadmin ဖြင့်
+  let superCookie;
+  let superCsrf;
+  before(async () => {
+    await withDb(async (c) => {
+      const hash = bcrypt.hashSync('hubsuper123', 10);
+      await c.query(
+        `INSERT INTO users (username, password_hash, full_name, role, permissions)
+         VALUES ($1,$2,$3,'superadmin','{}'::text[]) ON CONFLICT (username) DO UPDATE SET role = 'superadmin', password_hash = $2`,
+        ['super_hub', hash, 'Super Hub']
+      );
+    });
+    const s = await login(port, 'super_hub', 'hubsuper123');
+    assert.ok(s.cookie, `superadmin login failed: ${JSON.stringify(s.body)}`);
+    superCookie = s.cookie;
+    superCsrf = s.csrf;
+  });
   const putSettings = (body) => request(port, '/api/settings', {
-    method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body,
+    method: 'PUT', cookie: superCookie, csrfCookie: superCsrf, csrfHeader: superCsrf, body,
   });
   const adminSettings = async () => {
     const r = await request(port, '/api/settings', { cookie: adminCookie });
+    return r.body.settings || {};
+  };
+  const superSettings = async () => {
+    const r = await request(port, '/api/settings', { cookie: superCookie });
     return r.body.settings || {};
   };
 
@@ -5020,22 +5359,27 @@ describe('🔑 API Keys Hub — test-telegram · secret clear · maps key encryp
     assert.equal(denied.status, 403);
   });
 
-  it('tg_token — စာဝှက် သိမ်းသည် · ဗလာ ပို့လျှင် မထိ · __CLEAR__ ဖြင့်သာ ရှင်းသည်', async () => {
+  it('tg_token — စာဝှက် သိမ်းသည် · ဗလာ ပို့လျှင် မထိ · __CLEAR__ ဖြင့်သာ ရှင်းသည် (Super Admin သာ)', async () => {
     const set = await putSettings({ tg_token: '123456789:AAH-test-token-value' });
     assert.equal(set.status, 200);
 
-    // admin က ပြန်ဖတ်နိုင်သည်
-    assert.equal((await adminSettings()).tg_token, '123456789:AAH-test-token-value');
-    // 🔐 DB ထဲ plaintext မကျန်ရ — AES-256-GCM ciphertext (enc:v1§§ prefix)
+    // 🔐 Super Admin က မျက်နှာဖုံး (အမြီး ၄ လုံး) သာ ရသည် — plaintext ကို ဘယ်သူမှ မရတော့ပါ
+    const asSuper = await superSettings();
+    assert.equal(asSuper.tg_token, '••••••••alue', 'superadmin sees only the masked tail');
+    assert.equal(asSuper.tg_token_set, '1');
+    // သာမန် admin ကို လုံးဝ မပြရ (set flag သာ)
+    assert.equal((await adminSettings()).tg_token, '', 'plain admin must not receive the token');
     assert.match(String(await rawSetting('tg_token')), /^enc:v1§§/, 'tg_token သည် DB ထဲ စာဝှက် သိမ်းရမည်');
 
     // ဗလာ ပို့လျှင် သိမ်းထားပြီးသားကို မဖျက် (မူလ စည်းမျဉ်း)
+    const rawBefore = String(await rawSetting('tg_token'));
     await putSettings({ tg_token: '' });
-    assert.equal((await adminSettings()).tg_token, '123456789:AAH-test-token-value');
+    assert.equal(String(await rawSetting('tg_token')), rawBefore, 'ဗလာ = မထိ');
 
     // __CLEAR__ sentinel ဖြင့် ရှင်း (Admin Hub ရဲ့ 🗑 ခလုတ်)
     await putSettings({ tg_token: '__CLEAR__' });
-    assert.equal((await adminSettings()).tg_token, '');
+    assert.equal((await superSettings()).tg_token, '');
+    assert.equal((await superSettings()).tg_token_set, '0');
     assert.equal(String((await rawSetting('tg_token')) || ''), '', 'DB row ပါ ဗလာ ဖြစ်ရမည်');
   });
 

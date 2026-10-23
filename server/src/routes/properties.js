@@ -3,6 +3,9 @@ import multer from 'multer';
 import { query, q1, pool } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
+import { isAdminRole } from '../../../shared/roles.js';
+// 🔐 ownership (2026-10-23) — non-admin က ကိုယ့်ပိုင် property/media ကိုသာ ပြင်/တင်နိုင်
+import { canWriteProperty } from '../lib/propertyOwnership.js';
 import { logActivity } from '../lib/audit.js';
 import { recordPropertyChanges } from '../lib/history.js';
 import { computePolygonAreas, formatArea } from '../lib/area.js';
@@ -1193,7 +1196,13 @@ router.post('/', requirePerm('properties.create'), async (req, res) => {
   const dup = await findDuplicateProperty(body);
   if (dup) return res.status(409).json({ error: dupMsg(dup) });
   // INSERT — lib/propertyInsert.js · autoCode: false (code ကို အောက်တွင် updated_at နှင့် SQL တစ်ကြောင်းတည်း ပေါင်းသည်)
-  const row = await insertPropertyRow(body, { createdBy: req.user.id, autoCode: false });
+  // 🔐 ownership (2026-10-23) — non-admin က ဖန်တီးသည့် စာရင်း၏ ပိုင်ရှင် ကိုယ်တိုင် ဖြစ်
+  // (နောက်ပိုင်း ပြင်ဆင်း/media ခွင့်အတွက်) · admin က ဖန်တီးလျှင် company စာရင်း — owner NULL (ယခင်အတိုင်း)
+  const row = await insertPropertyRow(body, {
+    createdBy: req.user.id,
+    ownerUserId: isAdminRole(req.user.role) ? null : req.user.id,
+    autoCode: false,
+  });
   // Post-insert ပြုပြင်မှုများ — code + updated_at ကို query တစ်ခုတည်းဖြင့် ပြုလုပ်သည် (round-trip လျှော့ရန်)
   // code prefix ကို settings မှ SQL တွင်ပင် ရယူ၍ code ကို ဖော်မတ်သည် (getCodePrefix query မလို)
   const sets = [];
@@ -1233,6 +1242,10 @@ router.put('/:id', requirePerm('properties.edit'), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const existing = await q1('SELECT * FROM properties WHERE id = $1', [id]);
   if (!existing) return res.status(404).json({ error: 'Property not found' });
+  // 🔐 ownership (2026-10-23) — non-admin သည် ကိုယ့်ပိုင် စာရင်းကိုသာ ပြင်နိုင် (admin အားလုံး)
+  if (!canWriteProperty(req.user, existing)) {
+    return res.status(403).json({ error: 'ဤအိမ်ခြံမြေ စာရင်းကို ပြင်ဆင်ခွင့် မရှိပါ — ကိုယ့်ပိုင်စာရင်းကိုသာ ပြင်နိုင်ပါသည် (admin က အားလုံး ပြင်နိုင်သည်)' });
+  }
 
   const raw = await applyNewLocation(req, await applyNewOptions(req, await applyNewAgent(req, req.body || {})));
   const body = pickProperty(raw);
@@ -1294,6 +1307,10 @@ router.patch('/:id/active', requirePerm('properties.edit'), async (req, res) => 
   const id = parseInt(req.params.id, 10);
   const existing = await q1('SELECT * FROM properties WHERE id = $1', [id]);
   if (!existing) return res.status(404).json({ error: 'Property not found' });
+  // 🔐 ownership (2026-10-23) — non-admin သည် ကိုယ့်ပိုင် စာရင်းကိုသာ ပြင်နိုင် (admin အားလုံး)
+  if (!canWriteProperty(req.user, existing)) {
+    return res.status(403).json({ error: 'ဤအိမ်ခြံမြေ စာရင်းကို ပြင်ဆင်ခွင့် မရှိပါ — ကိုယ့်ပိုင်စာရင်းကိုသာ ပြင်နိုင်ပါသည် (admin က အားလုံး ပြင်နိုင်သည်)' });
+  }
 
   // body.is_active ပါလာလျှင် ထိုအတိုင်း၊ မပါလျှင် ပြောင်းပြန် (toggle)
   const next = req.body && typeof req.body.is_active === 'boolean' ? req.body.is_active : !existing.is_active;
@@ -1313,6 +1330,10 @@ router.patch('/:id/featured', requirePerm('properties.edit'), async (req, res) =
   const id = parseInt(req.params.id, 10);
   const existing = await q1('SELECT * FROM properties WHERE id = $1', [id]);
   if (!existing) return res.status(404).json({ error: 'Property not found' });
+  // 🔐 ownership (2026-10-23) — non-admin သည် ကိုယ့်ပိုင် စာရင်းကိုသာ ပြင်နိုင် (admin အားလုံး)
+  if (!canWriteProperty(req.user, existing)) {
+    return res.status(403).json({ error: 'ဤအိမ်ခြံမြေ စာရင်းကို ပြင်ဆင်ခွင့် မရှိပါ — ကိုယ့်ပိုင်စာရင်းကိုသာ ပြင်နိုင်ပါသည် (admin က အားလုံး ပြင်နိုင်သည်)' });
+  }
   const rawUntil = req.body?.featured_until;
   // ဖြုတ်ရန် — null / '' / 'null' → featured ပြုတ်
   if (rawUntil === null || rawUntil === undefined || rawUntil === '' || String(rawUntil).toLowerCase() === 'null') {

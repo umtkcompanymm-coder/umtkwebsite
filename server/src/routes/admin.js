@@ -292,6 +292,11 @@ router.post('/users', requirePerm('users.manage'), async (req, res) => {
   if (String(b.role) === SUPERADMIN_ROLE && !isSuperAdminRole(req.user.role)) {
     return res.status(403).json({ error: 'ဆူပါ အက်ဒမင် အကောင့် ဖန်တီးခြင်းကို ဆူပါ အက်ဒမင် သာ လုပ်နိုင်ပါသည်' });
   }
+  // 🔐 (2026-10-23) Admin အကောင့် ဖန်တီးခြင်းကို Admin/Super Admin သာ —
+  // users.manage ရှိ non-admin (manager/staff) ဖြင့် admin အဆင့် မမြှင့်တင်နိုင်စေရ (privilege escalation)
+  if (isAdminRole(String(b.role)) && !isAdminRole(req.user.role)) {
+    return res.status(403).json({ error: 'Admin အကောင့် ဖန်တီးခြင်းကို Admin / Super Admin သာ လုပ်နိုင်ပါသည်' });
+  }
   const hash = await bcrypt.hash(b.password, 10);
   try {
     // 📛 duplicate email/phone ကာကွယ် — 409 (ထပ်နေသော အကောင့် အသစ် မဖန်တီးစေရန်)
@@ -343,6 +348,11 @@ router.put('/users/:id', requirePerm('users.manage'), async (req, res) => {
   if (!isSuperAdminRole(req.user.role)
     && (String(b.role) === SUPERADMIN_ROLE || targetRow.role === SUPERADMIN_ROLE)) {
     return res.status(403).json({ error: 'ဆူပါ အက်ဒမင် အကောင့်ကို ဆူပါ အက်ဒမင် သာ ပြင်ဆင်နိုင်ပါသည်' });
+  }
+  // 🔐 (2026-10-23) Admin အဆင့်သို့ တက်ခြင်း/ပြင်ခြင်း · admin အကောင့်ကို ပြင်ခြင်း —
+  // users.manage ရှိ non-admin ဖြင့် escalation မဖြစ်စေရ (target ကိုယ်တိုင် admin ဖြစ်လျှင်လည်း ပိတ်)
+  if (!isAdminRole(req.user.role) && (isAdminRole(String(b.role)) || isAdminRole(String(targetRow.role)))) {
+    return res.status(403).json({ error: 'Admin / Super Admin အကောင့်များကို Admin အဆင့်သာ ဖန်တီး/ပြင်ဆင်နိုင်ပါသည်' });
   }
   // 📛 duplicate email/phone ကာကွယ် — ကိုယ့်အကောင့်ကိုယ် မဟုတ်သူနှင့် တူလျှင် 409
   if (b.email !== undefined && String(b.email).trim()) {
@@ -411,6 +421,15 @@ router.post('/users/:id/reset-password', requirePerm('users.manage'), async (req
   const b = req.body || {};
   if (!b.password || b.password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
   const targetId = parseInt(req.params.id, 10);
+  // 🔐 (2026-10-23) — admin/superadmin အကောင့်၏ စကားဝှက်ကို အဆင့်တူ/အထက်သာ ပြန်သတ်မှတ်နိုင်
+  // (non-admin ဖြင့် admin takeover = escalation · admin ဖြင့် superadmin takeover မဖြစ်စေရ)
+  const target = await q1('SELECT role FROM users WHERE id = $1', [targetId]);
+  if (target && !isSuperAdminRole(req.user.role) && isSuperAdminRole(String(target.role))) {
+    return res.status(403).json({ error: 'ဆူပါ အက်ဒမင် အကောင့်၏ စကားဝှက်ကို ဆူပါ အက်ဒမင် သာ ပြန်သတ်မှတ်နိုင်ပါသည်' });
+  }
+  if (target && !isAdminRole(req.user.role) && isAdminRole(String(target.role))) {
+    return res.status(403).json({ error: 'Admin / Super Admin အကောင့်၏ စကားဝှက်ကို Admin အဆင့်သာ ပြန်သတ်မှတ်နိုင်ပါသည်' });
+  }
   const hash = await bcrypt.hash(b.password, 10);
   await q1('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, targetId]);
   // 🔐 M-1 — admin က စကားဝှက် ပြန်သတ်မှတ်ပြီးနောက် ထို user ၏ session + remember-device tokens အားလုံး ရုပ်သိမ်း
