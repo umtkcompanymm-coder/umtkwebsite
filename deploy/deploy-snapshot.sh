@@ -21,7 +21,7 @@
 #
 # Env override (server ပေါ် အခြေအနေ ကွာလျှင် / emergency):
 #   APP_DIR (default /opt/realestate) · UPLOADS_DIR · BACKUP_ROOT (/opt/realestate-backups)
-#   KEEP (default 5 — သိမ်းမည့် restore point အရေအတွက်) · DATABASE_URL
+#   KEEP (default 2 — သိမ်းမည့် restore point အရေအတွက် · snapshot တစ်ခုလျှင် ~450–800MB) · DATABASE_URL
 #   SKIP_DB=1 (dump မလုပ် — ⚠️ rollback လုပ်ရင် DB ပြန်တင် မရ) · ALLOW_LOW_DISK=1
 # ============================================================
 set -euo pipefail
@@ -30,7 +30,7 @@ APP_DIR="${APP_DIR:-/opt/realestate}"
 BACKUP_ROOT="${BACKUP_ROOT:-/opt/realestate-backups}"
 DEPLOY_DIR="$BACKUP_ROOT/deploy"
 UPLOADS_DIR="${UPLOADS_DIR:-$APP_DIR/server/uploads}"
-KEEP="${KEEP:-5}"
+KEEP="${KEEP:-2}"
 MIN_FREE_KB="${MIN_FREE_KB:-524288}"   # 512MB — အောက်ဆိုရင် deploy ရပ် (disk ပြည့်ခြင်းကို ကာကွယ်)
 
 KIND="deploy"
@@ -44,7 +44,7 @@ while [[ $# -gt 0 ]]; do
     --prev-commit) PREV_COMMIT="${2:-}"; shift 2 ;;
     --new-commit)  NEW_COMMIT="${2:-}"; shift 2 ;;
     --note)        NOTE="${2:-}"; shift 2 ;;
-    --keep)        KEEP="${2:-5}"; shift 2 ;;
+    --keep)        KEEP="${2:-2}"; shift 2 ;;
     *) echo "⚠️  မသိသော argument: $1" >&2; shift ;;
   esac
 done

@@ -15,14 +15,14 @@
 #    · DB dump (pg_dump -F c)   · uploads snapshot (rsync --link-dest)
 #    · meta + index  →  $BACKUP_ROOT/deploy/# deploy ကျရှုံးရင် / ပြဿနာ တက်ရင် **ခလုတ်တစ်ချက်** ပြန်တင်ရန်:
 #      bash /root/rollback.sh --with-db --yes      (Windows: deploy/rollback-zcom.bat)
-#    Env: PRE_DEPLOY_KEEP (default 5) · SKIP_PRE_DEPLOY_BACKUP=1 (emergency)
+#    Env: PRE_DEPLOY_KEEP (default 2) · SKIP_PRE_DEPLOY_BACKUP=1 (emergency)
 # ============================================================
 set -euo pipefail
 
 BUNDLE="${1:-/root/app-update.bundle}"
 APP_DIR="${APP_DIR:-/opt/realestate}"
 BACKUP_ROOT="${BACKUP_ROOT:-/opt/realestate-backups}"
-PRE_DEPLOY_KEEP="${PRE_DEPLOY_KEEP:-5}"
+PRE_DEPLOY_KEEP="${PRE_DEPLOY_KEEP:-2}"
 SNAP_ID=""
 
 # deploy ရလဒ်ကို events.tsv သို့ မှတ် (rollback-zcom.py က ဤ မှတ်တမ်းကို ဖတ်သည်)

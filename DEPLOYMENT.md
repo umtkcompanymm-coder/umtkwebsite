@@ -124,9 +124,9 @@ python deploy/deploy-zcom.py --local-test C:/path/to/fake-server-repo
 
 | ဖိုင် | ဘယ်မှာ run | တကယ် upload လား | အလုပ်အတိအက် |
 |---|---|---|---|
-| `deploy/deploy-zcom.bat` · `deploy-zcom1.bat` | Windows (double-click) | ✔ (`deploy-zcom.py` ကို ခေါ်) | **အကြံပြုသည့် deploy** — git repo မလိုဘဲ server history ကို ဆွဲ၍ ဤ folder ရဲ့ ဖိုင်များ တင် |
+| `deploy/deploy-zcom.bat` | Windows (double-click) | ✔ (`deploy-zcom.py` ကို ခေါ်) | **အကြံပြုသည့် deploy** — git repo မလိုဘဲ server history ကို ဆွဲ၍ ဤ folder ရဲ့ ဖိုင်များ တင် |
 | `deploy/deploy-zcom.py` | Windows | ✔ **SFTP + SSH** | history bundle → overlay → commit → bundle → upload → `update.sh` → verify |
-| `deploy/update-zcom.bat` · `update-zcom1.bat` | Windows (double-click) | ✔ (`update-zcom.py` ကို ခေါ်) | local git commit မှ bundle ဆောက်ပြီး တင် (client test အောင်‌ရမည်) |
+| `deploy/update-zcom.bat` | Windows (double-click) | ✔ (`update-zcom.py` ကို ခေါ်) | local git commit မှ bundle ဆောက်ပြီး တင် (client test အောင်‌ရမည်) |
 | `deploy/update-zcom.py` | Windows | ✔ **SFTP + SSH** | `--commit` ဖြင့် local commit → test → bundle → upload → verify + ကျရှုံးလျှင် rollback မေး |
 | `deploy/rollback-zcom.bat` · `rollback-zcom.py` | Windows | ✔ SSH (ကုဒ် တင် မဟုတ်၊ **ပြန်တင်**) | restore point စာရင်း → ရွေး → `rollback.sh` run |
 | `deploy/provision-zcom.bat` · `provision-zcom.py` | Windows (double-click) | ✔ **SFTP + SSH** | **ဗလာ server အတွက်** — full bundle → `setup.sh` → DB/Node/PM2/nginx/SSL · password ကို တစ်ကြိမ်သာ ပြ |
@@ -136,10 +136,6 @@ python deploy/deploy-zcom.py --local-test C:/path/to/fake-server-repo
 | `deploy/setup.sh` | server (provision က တင်ပေးသည်) | ✘ — **bundle မှ `git clone`** (GITHUB_TOKEN / prompt လမ်းလည်း ရှိ) | PostgreSQL/Node/Chromium/PM2/nginx + random DB pass + JWT_SECRET စုံ install |
 | `deploy/nginx-realestate.conf` · `install-chrome-deps.sh` | server | ✘ | config / Chrome libs |
 | `app-update.bundle` (root) | — | ✘ | deploy တစ်ခါ run ခဲ့သည့် ကျန်ဖိုင် (gitignored) — ဖျက်နိုင် |
-
-**`...zcom1.bat` ဆိုတာ ဘာလဲ** — `deploy-zcom1.bat` သည် `deploy-zcom.bat` ၏ **မိတ္တူ တိတိကျကျ** (MD5 တူညီ)၊
-`update-zcom1.bat` သည်လည်း `update-zcom.bat` ၏ မိတ္တူ ဖြစ်သည် — ကွာခြားချက် လုံးဝ မရှိပါ။
-မည်သည့် တစ်ခုကို နှိပ်လည်း ရသည်။
 
 **ဘာကြောင့် `update-zcom` က "မတင်" ဖြစ်တတ်သလဲ** — ၎င်းသည် ① local git repo ရှိရမည်
 ② uncommitted ရှိလျှင် `--commit` မပါဘဲ ရပ် ③ `client` တွင် `npm test` ကျလျှင် မတင်။

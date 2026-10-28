@@ -28,7 +28,7 @@
 #   --with-uploads      uploads/ ဖိုင်များကိုပါ ပြန်တင် (rsync --delete)
 #   --yes               အတည်ပြုချက် မေးခြင်း ကျော် (non-interactive/Windows wrapper)
 #   --no-snapshot       ⚠️ run မတိုင်မီ safety snapshot မယူ (မထောက်ပံ့ — emergency သာ)
-#   --keep N            safety snapshot သိမ်းမည့် အရေအတွက် (default 5)
+#   --keep N            safety snapshot သိမ်းမည့် အရေအတွက် (default 2)
 #   --allow-non-root    root မဟုတ်ဘဲ run (sandbox စမ်းသပ်ရန်သာ)
 #
 # Env override: APP_DIR · BACKUP_ROOT · PM2_NAME ('' = pm2 ကျော်) · HEALTH_URL
@@ -42,7 +42,7 @@ DEPLOY_DIR="${DEPLOY_DIR:-$BACKUP_ROOT/deploy}"
 PM2_NAME="${PM2_NAME-re-app}"                       # '' ပေးထားလျှင် pm2 လုံးဝ မထိ
 # `-` (colon မ ပါ) — HEALTH_URL='' ပေးလျှင် ကျော်သည် (default သို့ မ ပြန်ရောက်)
 HEALTH_URL="${HEALTH_URL-http://localhost:3001/api/health}"
-KEEP="${KEEP:-5}"
+KEEP="${KEEP:-2}"
 TMP_BASE="${TMPDIR:-/tmp}"
 
 ORIG_ARGS=("$@")   # arg parsing က shift လုပ်သဖြင့် — staging မှ ပြန် run ရန် မူရင်း args ကို သိမ်းသည်
