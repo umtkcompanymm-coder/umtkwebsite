@@ -121,7 +121,13 @@ export function cleanGeometry(geo, digits = COORD_DIGITS) {
   return null;
 }
 
-const bboxOf = (features) => {
+/**
+ * feature စာရင်း → `[south, west, north, east]` (ချုံ့ပြီး coordinate မှ တွက်သည်)
+ *
+ * Export လုပ်သည် — maintenance script (scripts/qgis-plots-requantize.mjs) က
+ * ပြန်ချုံ့ပြီးနောက် bbox ကို ဒေတာနှင့် ကိုက်ညီအောင် ပြန်တွက်ရန် သုံးသည်။
+ */
+export const bboxOf = (features) => {
   let s = Infinity, w = Infinity, n = -Infinity, e = -Infinity;
   for (const f of features) {
     const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
