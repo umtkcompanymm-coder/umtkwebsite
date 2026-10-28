@@ -34,8 +34,22 @@ export const RES_Z0 = 156543.03392804097; // Web Mercator — zoom 0 တွင�
 export const PLOT_KEY_RE = /^(plot_?no|plot|lot_?no|lot|parcel_?no|parcel|ကွက်)$/i;
 /** တစ်ကြိမ် zip တွင် လက်ခံသည့် ဖိုင် အရေအတွက် အများဆုံး (zip bomb / ဖိုင် ထောင်ပေါင်းများစွာ ကာရန်) */
 export const MAX_ENTRIES = 3000;
-/** layer တစ်ခုချင်းစီ၏ polygon အများဆုံး (ဧရိယာ ထောင်ပေါင်းများစွာ ပါသော export ကို ငြင်း) */
-export const MAX_FEATURES = 100000;
+/**
+ * 🪶 layer တစ်ခုချင်းစီ၏ polygon အများဆုံး (ဧရိယာ ထောင်ပေါင်းများစွာ ပါသော export ကို ငြင်း)
+ *
+ * 2026-10-28 — 100,000 → **20,000** သို့ ချုံ့။ တိုင်းတာချက်: feature 2,373 ပါ layer တစ်ခုသည်
+ * 517 KB (gzip 58 KB) ဖြစ်သဖြင့် 100,000 ဆိုလျှင် ~21 MB payload ဖြစ်မည် — ဖုန်း data ဖြင့်
+ * မဖွင့်နိုင်တော့ပါ။ ကန့်သတ်ချက် ကျော်လျှင် layer ကို **ချန်လှပ်** (တိတ်တဆိတ် ဖြတ်မချ) ပြီး
+ * ရပ်ကွက်/ဇုန် အလိုက် ခွဲတင်ရန် သတိပေးသည်။
+ */
+export const MAX_FEATURES = 20000;
+/**
+ * 🪶 coordinate ကို ချုံ့မည့် ဒဿမ နေရာ — 5 = ~1.1 m အမှား (မြေကွက် နယ်နိမိတ်အတွက် လုံလောက်)
+ *
+ * QGIS export သည် 7–9 ဒသမ (mm အဆင့်) ဖြင့် လာတတ်သည် — ထိုအတိုင်း သိမ်းလျှင် payload/DB
+ * အလကား ကြီးသည် (ဒေတာ တိတိကျကျ တိုင်းထားသည်: 5dp → gzip −12% · 4dp → −29%)။
+ */
+export const COORD_DIGITS = 5;
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
 
@@ -73,7 +87,7 @@ export function readGeoJsonLike(text) {
 const roundCoord = (v, digits) => Number(Number(v).toFixed(digits));
 
 /** တူညီသော အစက်များ ဖယ် + ring ပိတ်ကြောင်း သေချာစေသည် (coordinate ချုံ့လျှင် ဖြစ်တတ်သည်) */
-export function cleanRing(ring, digits = 6) {
+export function cleanRing(ring, digits = COORD_DIGITS) {
   const out = [];
   for (const pt of Array.isArray(ring) ? ring : []) {
     if (!Array.isArray(pt) || pt.length < 2) continue;
@@ -92,7 +106,7 @@ export function cleanRing(ring, digits = 6) {
 }
 
 /** Polygon/MultiPolygon သာ လက်ခံ (point/line layer များ ချန်လှပ်) */
-export function cleanGeometry(geo, digits = 6) {
+export function cleanGeometry(geo, digits = COORD_DIGITS) {
   if (!geo) return null;
   if (geo.type === 'Polygon') {
     const rings = (geo.coordinates || []).map((r) => cleanRing(r, digits)).filter((r) => r.length >= 4);
@@ -326,7 +340,7 @@ export function readIndexHtml(text) {
  *   အစားထိုးသည် (မြန်မာ ဖိုင်​နာမည်များအတွက်) · `label` က ပြသမည့် နာမည်
  * @returns {{ sets: Array<object>, warnings: string[] }}
  */
-export function parseQgisExport(entries, { name, label, digits = 6 } = {}) {
+export function parseQgisExport(entries, { name, label, digits = COORD_DIGITS } = {}) {
   const warnings = [];
   const list = Array.isArray(entries) ? entries : [];
   const textAt = (p) => {
@@ -383,7 +397,7 @@ export function parseQgisExport(entries, { name, label, digits = 6 } = {}) {
     }
     const feats = Array.isArray(gj?.features) ? gj.features : [];
     if (feats.length > MAX_FEATURES) {
-      warnings.push(`${lname} — feature ${feats.length} ခု (အများဆုံး ${MAX_FEATURES}) — ချန်လှပ်`);
+      warnings.push(`${lname} — feature ${feats.length} ခု (အများဆုံး ${MAX_FEATURES}) — ချန်လှပ် · ရပ်ကွက်/ဇုန် အလိုက် ခွဲ၍ တင်ပါ`);
       continue;
     }
 

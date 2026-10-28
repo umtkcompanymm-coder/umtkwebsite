@@ -29,6 +29,7 @@ import {
   toIndexPayload,
   MAX_ENTRIES,
   MAX_FEATURES,
+  COORD_DIGITS,
 } from '../src/lib/qgisExport.js';
 
 // qgis2web export အားလုံးကို ထည့်ထားသည့် zip ဖိုင် (အရင်ပြင်ဘက်မှာ ရှိသည်) —
@@ -179,8 +180,13 @@ describe('cleanRing / cleanGeometry', () => {
     const ring = cleanRing([[1, 2], [1, 2], [3, 4], [1, 2]]);
     assert.deepEqual(ring, [[1, 2], [3, 4], [1, 2]]);
   });
-  it('6 ဒသမ ချုံ့', () => {
-    const ring = cleanRing([[96.123456789, 16.123456789], [96.123456789, 16.123456789], [96.2, 16.2], [96.123456789, 16.123456789]]);
+  it('ပုံသေအားဖြင့် 5 ဒသမ ချုံ့ (~1.1 m — payload ပေါ့ရန်)', () => {
+    const ring = cleanRing([[96.123456789, 16.123456789], [96.2, 16.2], [96.123456789, 16.123456789]]);
+    assert.equal(ring[0][0], 96.12346);
+    assert.equal(ring[0][1], 16.12346);
+  });
+  it('digits ကို ကိုယ်တိုင် ပေးလျှင် ထိုအတိုင်း ချုံ့ (ဟောင်း 6dp လိုအပ်သူများအတွက်)', () => {
+    const ring = cleanRing([[96.123456789, 16.123456789], [96.2, 16.2], [96.123456789, 16.123456789]], 6);
     assert.equal(ring[0][0], 96.123457);
   });
   it('Polygon/MultiPolygon သာ လက်ခံ — Point/LineString → null', () => {
@@ -223,7 +229,8 @@ describe('parseQgisExport — qgis2web export တစ်ခုလုံး', () =
   it('feature data — lot normalize + bbox + hash + geojson', () => {
     const plot = sets.find((s) => s.kind === 'plot');
     assert.equal(plot.count, 1);
-    assert.deepEqual(plot.bbox, [16.839554, 96.253913, 16.839805, 96.254096]);
+    // bbox သည် ချုံ့ပြီး coordinate (5dp) မှ တွက်သည် — သိမ်းထားသည့် ဒေတာနှင့် တူညီရမည်
+    assert.deepEqual(plot.bbox, [16.83955, 96.25391, 16.8398, 96.2541]);
     assert.ok(plot.hash.length === 10);
     const gj = JSON.parse(plot.geojson);
     assert.equal(gj.features[0].properties.lot, '773');
@@ -265,8 +272,36 @@ describe('parseQgisExport — qgis2web export တစ်ခုလုံး', () =
     assert.ok(r.warnings.length);
   });
 
-  it('MAX_FEATURES export ရှိသည် (feature cap — zip bomb ကာ)', () => {
-    assert.ok(MAX_FEATURES > 0);
+  it('MAX_FEATURES — layer တစ်ခုလျှင် 20,000 (payload အလေးချိန် ကာ)', () => {
+    assert.equal(MAX_FEATURES, 20000);
+    assert.equal(COORD_DIGITS, 5);
+  });
+
+  it('feature cap ကျော်လျှင် layer ကို ချန်လှပ် (တိတ်တဆိတ် ဖြတ်မချပါ)', () => {
+    const many = Array.from({ length: MAX_FEATURES + 1 }, (_, i) => ({
+      type: 'Feature',
+      properties: { Plot_No: i },
+      geometry: { type: 'Polygon', coordinates: [[[96.25, 16.83], [96.2501, 16.83], [96.2501, 16.8301], [96.25, 16.83]]] },
+    }));
+    const r = parseQgisExport([{ path: 'x/layers/Big_9.js', text: js('Big_9', { features: many }) }]);
+    assert.deepEqual(r.sets, []);
+    assert.ok(r.warnings.some((w) => w.includes('Big_9') && w.includes(String(MAX_FEATURES))));
+  });
+
+  it('import ချိန်တွင် coordinate ကို 5 ဒသမသို့ ချုံ့ပြီး သိမ်းသည်', () => {
+    const precise = {
+      type: 'Feature',
+      properties: { Plot_No: 1 },
+      geometry: { type: 'Polygon', coordinates: [[[96.253913123, 16.839554987], [96.254096111, 16.839554222], [96.254096333, 16.839805444], [96.253913123, 16.839554987]]] },
+    };
+    const { sets: s2 } = parseQgisExport([{ path: 'x/layers/Precise_1.js', text: js('Precise_1', { features: [precise] }) }]);
+    const gj = JSON.parse(s2[0].geojson);
+    assert.deepEqual(gj.features[0].geometry.coordinates[0][0], [96.25391, 16.83955]);
+    const decimals = (n) => (String(n).split('.')[1] || '').length;
+    for (const [lng, lat] of gj.features[0].geometry.coordinates[0]) {
+      assert.ok(decimals(lng) <= COORD_DIGITS, `lng ${lng} 5dp ထက် ပိုတိတိကျကျ`);
+      assert.ok(decimals(lat) <= COORD_DIGITS, `lat ${lat} 5dp ထက် ပိုတိတိကျကျ`);
+    }
   });
 
   it('MAX_ENTRIES export ရှိသည် (route မှ သုံးသည်)', () => {
