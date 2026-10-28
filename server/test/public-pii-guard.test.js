@@ -36,7 +36,9 @@ const ROUTES_DIR = path.join(__dirname, '../src/routes');
 // auth ကို ကာရံပေးသော middleware (chain ထဲ ပါလျှင် route သည် public မဟုတ်)
 // 🆕 `requireSuperAdmin` — ဆူပါ အက်ဒမင် သီးသန့် (routes/security.js · lib/permissions.js)။
 //    auth ကာသည် (requireAuth ပြီးမှ ခေါ်သည် · မဝင်ထားလျှင် 401) — ထို့ကြောင့် AUTH_MW ထဲ
-const AUTH_MW = new Set(['requireAuth', 'requirePerm', 'requireAgent', 'requireAdmin', 'requireSuperAdmin']);
+const AUTH_MW = new Set(['requireAuth', 'requirePerm', 'requireAgent', 'requireAdmin', 'requireSuperAdmin',
+  // 🔐 2026-10-23 ownership — requirePerm ပြီးမှ ခေါ်သည် · req.user မရှိလျှင် 403/404 ဖြင့် ပိတ်သည်
+  'requireOwnedProperty']);
 // route chain ထဲ တွေ့နိုင်သော်လည်း auth မဟုတ်သည့် `require*` — တွေ့လျှင် ဤစာရင်းထဲ ထည့်ရမည်
 const NON_AUTH_REQUIRE = new Set(['requireStrongSecret']);
 // session မလိုသော်လည်း HMAC signature ဖြင့် ကာထားသည် — ဤ guard အတွက် public မဟုတ် (M-2 တွင် ခြေရာခံ)
