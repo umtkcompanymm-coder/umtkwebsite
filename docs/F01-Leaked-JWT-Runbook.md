@@ -1,7 +1,13 @@
 # 🔐 F-01 RUNBOOK — Leaked Admin JWT (Git History) ကို ရှင်းလင်းရန်
 
 **Date:** 2026-09-28 · **Severity:** High · **Owner:** Admin
-**Phase 1 (Untrack) = ✅ ပြီး · Phase 2 (Rotate) = ⬜ ကိုယ်တိုင်လုပ် · Phase 3 (History purge) = ⬜ ဆုံးဖြတ်၍ လုပ်**
+**Phase 1 (Untrack) = ✅ ပြီး · Phase 2 (Rotate) = ⬜ ကိုယ်တိုင်လုပ် · Phase 3 (History purge) = ✅ 2026-10-28 ပြီး**
+
+> **2026-10-28 — Phase 3 ပြီးစီး (အသုံးပြုသူ ခိုင်းသည့်အတိုင်း)** — `git filter-repo` ဖြင့် `lighthouse/` report ဖိုင်များကို
+> history တစ်ခုလုံးမှ ဖျက်ပြီး master ကို force-push (`9aef723 → b0887ed`) · ကျန် Dependabot branch ၅ ခု ဖျက် · local report ဖိုင်များ ဖျက်။
+> စစ်ဆေးချက် — JWT header prefix ဖြင့် history ရှာလျှင် output မရှိ · `lighthouse/` history တွင် README.md သာ · `secret-leak-guard` 3/3 ✔
+> · backup bundle `../umtk-history-backup-20261028.bundle`။ **ကျန် — Phase 2 (JWT_SECRET rotate + admin password) နှင့် GitHub Support GC request (§4.4)။**
+> ⚠️ အခြား clone / deploy server ရှိလျှင် `git fetch && git reset --hard origin/master` ပြန်လုပ်ရမည် (hash အားလုံး ပြောင်းပြီ)။
 
 ---
 
