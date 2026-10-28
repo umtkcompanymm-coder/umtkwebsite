@@ -67,3 +67,9 @@ mobile-preview/
 
 # Watermark spacing preview generator output (server/scripts/wm-preview.mjs — not tracked)
 wm-preview/
+
+# Dev server PID files (local dev scripts write these — never source)
+*.pid
+
+# Throw-away screenshots dropped into client/public for quick visual checks
+client/public/tmp-*
