@@ -16,6 +16,7 @@ import { SEMANTIC_TYPES, SEMANTIC_STATUS, hashColor } from '../../lib/chartColor
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Cell } from 'recharts';
 import TableMoreHint from '../../components/TableMoreHint.jsx';
 import RevenueMonthSummary from '../../components/RevenueMonthSummary.jsx';
+import ServerHealthCard from '../../components/ServerHealthCard.jsx';
 // 📈 ငွေကြေးစီးဆင်းမှု chart + လအလိုက် ဇယားကို "အစီရင်ခံစာ" (Reports) တွင်သာ ထားထားသည် —
 // Dashboard တွင် ထပ်မံမဖွဲ့စည်းရ (တစ်နေရာတည်းသာ ရှိရမည် · 2026-10-03)။
 // Dashboard မှာ "ဒီလ ငွေကြေးအခြေအနေ" ကတ်သာ (နောက်ဆုံးလ + MoM % + spark bar) ကျန်ရှိနေသည်။
@@ -29,6 +30,8 @@ export default function Dashboard() {
   const canClients = can(perms, 'clients.view');
   const canProperties = can(perms, 'properties.view');
   const canInquiries = can(perms, 'inquiries.manage');
+  // 🖥️ ဆာဗာ အခြေအနေ ကတ် — ဆူပါ အက်ဒမင် သီးသန့် (`/api/system` က 403 ပြန်မည်)
+  const isSuperAdmin = user?.role === 'superadmin';
 
   const [data, setData] = useState(null);
   const [timeline, setTimeline] = useState([]);   // "ဒီလ ငွေကြေးအခြေအနေ" ကတ်အတွက် (Reports ဇယားနှင့် တူညီသော data)
@@ -184,6 +187,8 @@ export default function Dashboard() {
           </>
         )}
       </div>
+
+      {isSuperAdmin && <ServerHealthCard />}
 
       {canClients && crm && (
         <div className="chart-card mb-4">

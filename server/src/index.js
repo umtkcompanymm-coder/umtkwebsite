@@ -383,6 +383,7 @@ import reportRoutes from './routes/reports.js';
 import adminRoutes from './routes/admin.js';
 import settingsRoutes from './routes/settings.js';
 import securityRoutes from './routes/security.js';
+import systemRoutes from './routes/system.js';
 import { ipBanGuard } from './lib/ipBans.js';
 import backupRoutes, { startCloudAutoBackup } from './routes/backup.js';
 import { startTempSweeper } from './lib/tempArtifacts.js';
@@ -441,6 +442,8 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/settings', settingsRoutes);
 // 🔐 Security (IP Ban · alert email/threshold) — ဆူပါ အက်ဒမင် သီးသန့်
 app.use('/api/security', securityRoutes);
+// 🖥️ ဆာဗာ အခြေအနေ (disk · RAM · uptime · project path) — ဆူပါ အက်ဒမင် သီးသန့်
+app.use('/api/system', systemRoutes);
 app.use('/api/locations', locationRoutes);
 app.use('/api/agents', agentRoutes);
 app.use('/api/agent', agentPortalRoutes);

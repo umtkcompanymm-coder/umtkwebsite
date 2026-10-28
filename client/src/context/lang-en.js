@@ -3702,5 +3702,13 @@ const EN = {
   'လုံခြုံရေး — ဆူပါ အက်ဒမင်': 'Security — Super Admin',
   'IP Ban · Security alert (API/Email) · လုံခြုံရေး အဖြစ်အပျက်များ — ဆူပါ အက်ဒမင် သီးသန့်': 'IP Ban · Security alerts (API/Email) · security events — Super Admin only',
   'About စာသားနှင့် "ဘာကြောင့် ရွေးချယ်သင့်သလဲ" အချက်များကို မူလအတိုင်း ပြန်ထားမည် — သင် ပြင်ထားသော အကြောင်းအရာများ ပျက်သွားမည် ("သိမ်းမည်" မနှိပ်မချင်း Website တွင် မပြောင်းသေး)': 'Reset the About text and "Why choose us" items to factory defaults — your edits will be lost (the website stays unchanged until you press "Save")',
+  '🖥️ ဆာဗာ အခြေအနေ': '🖥️ Server health',
+  'ဒစ်ခ် သုံးမှု': 'Disk usage',
+  'RAM သုံးမှု': 'RAM usage',
+  'အက်ပ် run time': 'App uptime',
+  'ဆာဗာ run time': 'Server uptime',
+  'Project တည်နေရာ': 'Project location',
+  'နောက်ဆုံး စစ်ချိန်': 'Last checked',
+  'ဆာဗာ အခြေအနေ ဖတ်၍ မရပါ': 'Unable to read server status',
 };
 export default EN;
