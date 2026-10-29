@@ -231,15 +231,19 @@ ufw delete allow 49152:65534/tcp; ufw delete allow 8433:8443/tcp
 | M-6 | Production တွင် **GUI (lightdm)** run နေ | `systemctl is-active lightdm` → active | `systemctl disable --now lightdm` (server တွင် မလိုအပ်) |
 | M-7 | Journal ၄၉၃MB · `.env` backup မရှိ | `journalctl --disk-usage` | `journalctl --vacuum-size=200M` + `.env` ကို လုံခြုံသော နေရာ backup |
 
-**npm audit (server — 6 high / 2 moderate)**
+**npm audit (server) — ✅ 0 vulnerability (2026-10-29 · M-7 ပိတ်ပြီ)**
 ```
-high     body-parser  <=1.20.8      → DoS via trailing bytes (express မှတဆင့်)
-high     nodemailer   <=10.1.3      → SMTP credential cross-tenant leak (major bump 10.2.1)
-high     puppeteer / puppeteer-core → chromium-bidi (major)
-high     zod          <4.6.6        → memory exhaustion on oversized collections (major 4.x)
-moderate express 4.22.2 · qs 6.16.0 → DoS
+မတိုင်မီ → 6 high / 2 moderate      ယခု → 0
+  body-parser <=1.20.8   → 1.20.9      (express 4.22.3 ဖြင့်)
+  express 4.22.2         → 4.22.3
+  qs 6.16.0 (override)   → 6.17.1
+  puppeteer 25.5         → 25.16.0     (chromium-bidi)
+  nodemailer 9.1         → 10.3.0      (major)
+  zod 3.25               → 4.6.7       (major · root + server)
 ```
-`body-parser`/`express`/`qs`/`puppeteer` ကို patch version ဖြင့် ချက်ချင်း တင်၍ ရသည်။ `zod`/`nodemailer` ကို major upgrade အဖြစ် သီးသန့် စမ်းရမည်။
+စစ်ဆေးချက် — non-DB server test suite **404/404 ✔** · zod 4 ဖြင့် `shared/schemas.js` (မြန်မာ error message · `.catch` fallback) ✔ ·
+`nodemailer` jsonTransport sendMail ✔ · deploy ပြီးနောက် boot `/api/health` **200** · live site **200** ·
+PDF export **20,160 bytes · 1.4s · Chrome 156.0.8078.47** (sandbox ဖွင့် · re-app user) ✔ · live API validation `POST /api/public/inquiries` (မမှန်သော payload) → **400 + မြန်မာ error** ✔
 
 ---
 
@@ -313,7 +317,7 @@ package ကို မဖျက်ထား — လိုအပ်လာလျှ
 
 **ဒီလ**
 9. ~~`JWT_SECRET` rotate (F-01 Phase 2)~~ — ✅ ပြီး (2026-10-29) · ကျန် — admin password မပြောင်းရသေး
-10. npm dependency patch (body-parser/express/qs/puppeteer → ပြီး zod/nodemailer သီးသန့်) — M-7
+10. ~~npm dependency patch (high ၆ ခု)~~ — ✅ ပြီး (2026-10-29 · `npm audit` = 0)
 11. Redis ချိတ်၍ rate-limit ကို မျှဝေ — M-1 · `/api/ai/*` throttle — M-2
 
 ---
