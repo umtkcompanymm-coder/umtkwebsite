@@ -5,6 +5,6 @@
   "description": "UMTK Real Estate monorepo root — hosts the shared/ modules used by the server (Express) and client (Vite) packages.",
   "workspaces": [],
   "dependencies": {
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   }
 }
