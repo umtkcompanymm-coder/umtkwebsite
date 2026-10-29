@@ -12,7 +12,7 @@
 |---|---|---|
 | 🔴 Critical | 2 → **0** | Root SSH password login · `.env` လူတိုင်း ဖတ်နိုင်ခြင်း — **နှစ်ခုလုံး ၂၀၂၆-၁၀-၂၉ တွင် ပိတ်ပြီး ✔** |
 | 🟠 High | 6 → **1** | ✅ ပိတ်ပြီး — NODE_ENV · plaintext secrets · ufw · app root · patch ၁၉၆/auto-upgrade · **ကျန် — 2FA (H-5)** |
-| 🟡 Medium | 7 | memory rate-limit · AI route throttle မရှိ · fail2ban jail ၁ ခုသာ · SPA soft-404 · JWT rotate မပြီး |
+| 🟡 Medium | 7 → **6** | memory rate-limit · AI route throttle မရှိ · fail2ban jail ၁ ခုသာ · SPA soft-404 — ✅ **M-5 JWT rotate ပြီး (2026-10-29)** |
 | 🟢 ကောင်းမွန် (သက်သေပါ) | 14 | CSP/HSTS · authz · ownership · upload · signed URL · SQL param · prompt guard |
 
 **အရေးအကြီးဆုံး နှစ်ချက် — ပြင်ပြီး ✔** (1) root ကို password ဖြင့် SSH ဝင်ခြင်း (၂၄ နာရီ ၂,၄၆၆ ကြိမ် ကြိုးစားခံရ) → **key-only** ဖြစ်ပြီး password ငြင်းပယ် ✔၊ (2) `.env` (`JWT_SECRET` + DB password + encryption key) ကို local အကောင့်တိုင်း ဖတ်နိုင်ခြင်း → **600 root:root** ✔။ ကျန် High ၆ ခုကို အောက်တွင် ဆက်ဖတ်ပါ။
@@ -227,7 +227,7 @@ ufw delete allow 49152:65534/tcp; ufw delete allow 8433:8443/tcp
 | M-2 | Auth ရပြီးသား API တွင် global throttle မရှိ (`/api/auth`, `/api/public` သာ ရှိ) | `grep -l "rateLimit(" routes/` → ၂ ဖိုင် | `/api/ai/*` (LLM cost) နှင့် `/api/reports/*` အတွက် per-user limit |
 | M-3 | မသိသော path အားလုံး **index.html + 200** | `/.env`, `/.git/config`, `/package.json` → 200 `text/html` 157KB (ဖိုင်တကယ် မပေါက် ✔) | API 404 ကို JSON ဖြင့် ပြန် · SPA fallback ကို `/app/*` သာ ကန့်သတ် (soft-404 လျော့) |
 | M-4 | fail2ban jail **sshd တစ်ခုတည်း** | `jail.d/` → `[sshd]` သာ | app login fail ၄၂၉ များအတွက် `nginx` / log-based jail ထည့် (defense-in-depth) |
-| M-5 | F-01 `JWT_SECRET` **rotate မပြီး** | runbook: Phase 1 ✅ · Phase 3 ✅ · **Phase 2 ⬜** (history မှ token ဖယ်ပြီး) | ယခု rotate လုပ်ပါ — ပြီးလျှင် session အားလုံး ပြန် login |
+| M-5 | **F-01 `JWT_SECRET` rotate — ✅ ပြီး (2026-10-29)** | `server/.env` တွင် 48-byte hex အသစ် · `user_sessions` = 0 · အဟောင်း cookie/token → `user=null` ✔ · login အသစ် 200 ✔ · `.env` 600 re-app:re-app | runbook — [F01-Leaked-JWT-Runbook.md](F01-Leaked-JWT-Runbook.md) Phase 2 ✅ · **admin password `admin123` ဖြစ်နေသေးလား စစ်ရန် ကျန်** |
 | M-6 | Production တွင် **GUI (lightdm)** run နေ | `systemctl is-active lightdm` → active | `systemctl disable --now lightdm` (server တွင် မလိုအပ်) |
 | M-7 | Journal ၄၉၃MB · `.env` backup မရှိ | `journalctl --disk-usage` | `journalctl --vacuum-size=200M` + `.env` ကို လုံခြုံသော နေရာ backup |
 
@@ -312,7 +312,7 @@ package ကို မဖျက်ထား — လိုအပ်လာလျှ
 3. ~~Puppeteer `--no-sandbox` ဖယ်၍ PDF export ပြန်စမ်း~~ — ✅ H-7 ပြီး
 
 **ဒီလ**
-9. `JWT_SECRET` rotate (F-01 Phase 2) — M-5
+9. ~~`JWT_SECRET` rotate (F-01 Phase 2)~~ — ✅ ပြီး (2026-10-29) · ကျန် — admin password မပြောင်းရသေး
 10. npm dependency patch (body-parser/express/qs/puppeteer → ပြီး zod/nodemailer သီးသန့်) — M-7
 11. Redis ချိတ်၍ rate-limit ကို မျှဝေ — M-1 · `/api/ai/*` throttle — M-2
 

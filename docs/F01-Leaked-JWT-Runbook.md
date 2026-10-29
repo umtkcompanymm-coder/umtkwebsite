@@ -1,7 +1,14 @@
 # 🔐 F-01 RUNBOOK — Leaked Admin JWT (Git History) ကို ရှင်းလင်းရန်
 
 **Date:** 2026-09-28 · **Severity:** High · **Owner:** Admin
-**Phase 1 (Untrack) = ✅ ပြီး · Phase 2 (Rotate) = ⬜ ကိုယ်တိုင်လုပ် · Phase 3 (History purge) = ✅ 2026-10-28 ပြီး**
+**Phase 1 (Untrack) = ✅ ပြီး · Phase 2 (Rotate) = ✅ 2026-10-29 ပြီး · Phase 3 (History purge) = ✅ 2026-10-28 ပြီး**
+
+> **2026-10-29 — Phase 2 ပြီးစီး (အသုံးပြုသူ ခိုင်းသည့်အတိုင်း)** — `server/.env` ၏ `JWT_SECRET` ကို 48-byte hex အသစ်ဖြင့်
+> အစားထိုးပြီး `systemctl restart re-app` · `user_sessions` အားလုံး ဖျက် (ကိရိယာအားလုံး login ပြန်ရမည်)။
+> စစ်ဆေးချက် — ① rotate မတိုင်ီ login 200 ✔ ② အဟောင်း cookie → `user=null` ✔ ③ အဟောင်း secret ဖြင့် လက်မှတ်ထိုး token (cookie+bearer) → `user=null` ✔
+> ④ rotate ပြီးနောက် login 200 + `/api/auth/me` → user ✔ ⑤ `user_sessions` = 0 (requireAuth က session row မရှိလျှင် `SESSION_REVOKED` 401) ✔
+> ⑥ `.env` mode 600 · re-app:re-app · `JWT_SECRET` ၁ လိုင်းသာ · old-secret backup ဖိုင်များ ဖျက်ပြီ ✔ · site `/` 200 · `/api/health` 200
+> · ကျန် — admin password မပြောင်းရသေး (**`admin123` default ဖြစ်နေလျှင် အရေးကြီး**) · GitHub Support GC request (§4.4)။
 
 > **2026-10-28 — Phase 3 ပြီးစီး (အသုံးပြုသူ ခိုင်းသည့်အတိုင်း)** — `git filter-repo` ဖြင့် `lighthouse/` report ဖိုင်များကို
 > history တစ်ခုလုံးမှ ဖျက်ပြီး master ကို force-push (`9aef723 → b0887ed`) · ကျန် Dependabot branch ၅ ခု ဖျက် · local report ဖိုင်များ ဖျက်။
@@ -48,7 +55,7 @@ git push origin master
 
 ---
 
-## 3) Phase 2 — JWT_SECRET Rotation (⬜ လုပ်ရမည်)
+## 3) Phase 2 — JWT_SECRET Rotation (✅ 2026-10-29 ပြီး — အောက်တွင် မှတ်တမ်း)
 
 **ဘာကြောင့် လို** — token ၂ ခု သက်တမ်းကုန်ပြီးဖြစ်သော်လည်း signing secret ကို မပြောင်းလျှင် (၁) ယိုစိသည့် payload ၏ အရေးကြီးသည့် အချက်အလက် (user id/role structure) ဆက်မှန်နေမည်၊ (၂) အခြားနေရာမှ secret ထပ်ယိုပါက အဟောင်း စာရင်းများ ပြန်အလုပ်လုပ်မည်၊ (၃) repo ဖတ်ရသူက ထို secret ဖြင့် **ကိုယ်ပိုင် token အသစ် ဖန်တီး၍ မရနိုင်** ကြောင်း အာမခံချက် မရှိ။
 
