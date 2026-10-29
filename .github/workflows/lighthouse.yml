@@ -45,8 +45,9 @@ jobs:
       # အောက်ရောက်လျှင် lh:ci က exit 1 → job ကျ။
       LH_CI_PRESETS: desktop,mobile
       LH_CI_ADMIN: '1'
-      # CI DB သည် throwaway — AUTO_SETUP က admin/admin123 ကို must_change_password=true ဖြင့်
-      # ဆောက်သည်။ မဖျက်လျှင် admin စာမျက်နှာ တိုင်းတွင် ForcePasswordChange ဖန်သားပြင်သာ ပေါ်မည်။
+      # CI DB သည် throwaway — AUTO_SETUP က admin အကောင့်ကို must_change_password=true ဖြင့် ဆောက်သည်။
+      # မဖျက်လျှင် admin စာမျက်နှာ တိုင်းတွင် ForcePasswordChange ဖန်သားပြင်သာ ပေါ်မည်။
+      LH_CI_LOGIN: 'admin:admin123'
       LH_CI_UNLOCK_ADMIN: '1'
       # public စာမျက်နှာ — desktop 0.90 (မူလ gate) · mobile 0.70 (2026-09-23 တိုင်းတာချက် 0.82–0.89 ·
       # machine အားလျော့ချိန်တွင် median 0.96 — dev box ၏ noise ကို ခံနိုင်ရန် 0.70 ထားသည်)

@@ -16,7 +16,7 @@
 //    LH_CI_ADMIN          '1' → admin စာမျက်နှာများ စစ် (login လိုသည်)
 //    LH_CI_ADMIN_PAGES    admin paths (non-mobile)    (default /app,/app/properties)
 //    LH_CI_ADMIN_PAGES_MOBILE admin paths (mobile)    (default /app)
-//    LH_CI_LOGIN          "user:pass"                 (default admin:admin123)
+//    LH_CI_LOGIN          "user:pass"                 (required; no defaults)
 //    LH_CI_UNLOCK_ADMIN   '1' → audit user ၏ must_change_password ကို ဖျက်
 //                                (⚠️ throwaway CI DB အတွက်သာ — CI workflow သာ သတ်မှတ်သည်)
 //    LH_<CAT>_MIN[_<GROUP>][_<PRESET>]  thresholds — ဥပမာ LH_PERF_MIN_ADMIN=0.55
@@ -76,8 +76,15 @@ function cookieHeaderFrom(res) {
  * @returns {Promise<{cookieSession:string, user:object}>}
  */
 async function loginSession() {
-  const [username, ...rest] = String(process.env.LH_CI_LOGIN || 'admin:admin123').split(':');
-  const password = rest.join(':') || 'admin123';
+  const login = process.env.LH_CI_LOGIN;
+  if (!login || !login.includes(':')) {
+    throw new Error('LH_CI_LOGIN must be set as "user:pass" (no default credentials in CI script)');
+  }
+  const [username, ...rest] = String(login).split(':');
+  const password = rest.join(':');
+  if (!username || !password) {
+    throw new Error('LH_CI_LOGIN must include both username and password');
+  }
   const post = (url, body, cookie) =>
     fetch(`${BASE}${url}`, {
       method: 'POST',
