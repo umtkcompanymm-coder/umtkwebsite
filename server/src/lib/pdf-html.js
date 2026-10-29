@@ -59,7 +59,7 @@ export function __getSharedBrowser() {
   return getBrowser();
 }
 
-// 🔐 H-6 — Chrome sandbox ကို **မပိတ်တော့ပါ** (`--no-sandbox`/`--disable-setuid-sandbox` ဖယ်ထားသည်)။
+// 🔐 H-7 — Chrome sandbox ကို **မပိတ်တော့ပါ** (`--no-sandbox`/`--disable-setuid-sandbox` ဖယ်ထားသည်)။
 // ပိတ်ထားလျှင် export လုပ်သော HTML (property data, admin input) သည် OS-level isolation မပါဘဲ
 // render ဖြစ်သည် — sandbox ပြန်ဖွင့်ရန် server ဘက်က လိုအပ်ချက် ၂ ခု:
 //   ① Chrome ကို **root မဟုတ်သော** user (ဥပမာ `re-app`) ဖြင့် run ရမည်
@@ -188,7 +188,7 @@ async function launchOnce() {
     try {
       return await puppeteer.launch({ headless: true, args: LAUNCH_ARGS });
     } catch (e2) {
-      // 🔐 H-6 — sandbox မရနိုင်လျှင် အကြောင်းရင်းကို တိုက်ရိုက် ညွှန်ပြသည်
+      // 🔐 H-7 — sandbox မရနိုင်လျှင် အကြောင်းရင်းကို တိုက်ရိုက် ညွှန်ပြသည်
       // (server တွင် Chrome ကို root ဖြင့် run နေလျှင် / AppArmor userns profile မရှိလျှင် ဖြစ်တတ်သည်)
       if (/no usable sandbox|suid sandbox|namespace sandbox/i.test(e2.message || '')) {
         throw new Error(
