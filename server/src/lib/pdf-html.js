@@ -59,9 +59,15 @@ export function __getSharedBrowser() {
   return getBrowser();
 }
 
+// 🔐 H-6 — Chrome sandbox ကို **မပိတ်တော့ပါ** (`--no-sandbox`/`--disable-setuid-sandbox` ဖယ်ထားသည်)။
+// ပိတ်ထားလျှင် export လုပ်သော HTML (property data, admin input) သည် OS-level isolation မပါဘဲ
+// render ဖြစ်သည် — sandbox ပြန်ဖွင့်ရန် server ဘက်က လိုအပ်ချက် ၂ ခု:
+//   ① Chrome ကို **root မဟုတ်သော** user (ဥပမာ `re-app`) ဖြင့် run ရမည်
+//   ② Ubuntu 23.10+ တွင် `kernel.apparmor_restrict_unprivileged_userns=1` ဖြစ်နေသဖြင့်
+//      Puppeteer Chrome အတွက် AppArmor `userns` profile ရှိရမည် — `/etc/apparmor.d/chrome-puppeteer`
+//      (deploy/install-chrome-deps.sh က အလိုအလျောက် ဖန်တီးပေးသည်)။
+//      မရှိလျှင် export က `No usable sandbox!` error ဖြင့် ရှင်းရှင်းလင်းလင်း ကျဆင်းမည် (fail-closed)။
 const LAUNCH_ARGS = [
-  '--no-sandbox',
-  '--disable-setuid-sandbox',
   '--disable-dev-shm-usage',
   '--font-render-hinting=none',
 ];
@@ -182,6 +188,16 @@ async function launchOnce() {
     try {
       return await puppeteer.launch({ headless: true, args: LAUNCH_ARGS });
     } catch (e2) {
+      // 🔐 H-6 — sandbox မရနိုင်လျှင် အကြောင်းရင်းကို တိုက်ရိုက် ညွှန်ပြသည်
+      // (server တွင် Chrome ကို root ဖြင့် run နေလျှင် / AppArmor userns profile မရှိလျှင် ဖြစ်တတ်သည်)
+      if (/no usable sandbox|suid sandbox|namespace sandbox/i.test(e2.message || '')) {
+        throw new Error(
+          'PDF ထုတ်ရန် Chrome ၏ sandbox မရနိုင်ပါ — Chrome ကို root မဟုတ်သော user ဖြင့် run ပါ၊ ' +
+          'ပြီးလျှင် root ဖြင့် `bash deploy/install-chrome-deps.sh` ကို run (Ubuntu 23.10+ အတွက် ' +
+          'AppArmor userns profile ကို ဖန်တီးပေးသည်)။\n' +
+          `(detail: ${e2.message})`
+        );
+      }
       // ရှင်းလင်းသော မြန်မာ error — server admin က လိုအပ်သော command ကို ချက်ချင်း သိစေရန်
       // (မူလ error ၏ အသေးစိတ်ကို အောက်တွင် ပါဝင်သည်)
       throw new Error(

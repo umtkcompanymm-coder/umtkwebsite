@@ -49,3 +49,46 @@ if [[ -n "$CHROME_BIN" ]]; then
 else
   echo "ℹ️  chrome binary မတွေ့သေး (npx puppeteer browsers install chrome ပြီးမှ စစ်မည်)"
 fi
+
+# ---------- 🔐 Chrome sandbox (H-6) ----------
+# PDF export သည် `--no-sandbox` ကို မသုံးတော့ပါ — Chrome ၏ sandbox ကို အသုံးပြုရန်
+# ① chrome_sandbox helper → root:root 4755
+# ② Ubuntu 23.10+ (`kernel.apparmor_restrict_unprivileged_userns=1`) တွင်
+#    Puppeteer Chrome အတွက် AppArmor `userns` profile (မရှိလျှင် "No usable sandbox!")
+CHROME_ROOT=""
+for d in /opt/puppeteer-cache/chrome /opt/realestate/.cache/puppeteer/chrome \
+         /opt/realestate/server/.cache/puppeteer/chrome /root/.cache/puppeteer/chrome; do
+  [[ -d "$d" ]] && { CHROME_ROOT="$d"; break; }
+done
+
+if [[ -n "$CHROME_ROOT" ]]; then
+  for sb in "$CHROME_ROOT"/*/chrome-linux64/chrome_sandbox; do
+    [[ -f "$sb" ]] || continue
+    chown root:root "$sb"
+    chmod 4755 "$sb"
+    echo "✅ chrome_sandbox → root:root 4755 ($sb)"
+  done
+
+  if [[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" == "1" ]]; then
+    if command -v apparmor_parser >/dev/null 2>&1; then
+      cat > /etc/apparmor.d/chrome-puppeteer <<PROFILE
+# Freebuff/UMTK — Puppeteer Chrome ကို userns sandbox ဖွင့်ခွင့်ပြုရန် (install-chrome-deps.sh မှ ဖန်တီး)
+abi <abi/4.0>,
+include <tunables/global>
+
+profile chrome-puppeteer ${CHROME_ROOT}/*/chrome-linux64/chrome flags=(unconfined) {
+  userns,
+
+  include if exists <local/chrome-puppeteer>
+}
+PROFILE
+      if apparmor_parser -r -W /etc/apparmor.d/chrome-puppeteer 2>/dev/null; then
+        echo "✅ AppArmor userns profile loaded (chrome-puppeteer)"
+      else
+        echo "⚠️  AppArmor profile load မအောင် — PDF export တွင် 'No usable sandbox!' ဖြစ်နိုင်သည်"
+      fi
+    else
+      echo "⚠️  apparmor_parser မရှိ — Chrome sandbox အတွက် AppArmor profile မထည့်နိုင်"
+    fi
+  fi
+fi
