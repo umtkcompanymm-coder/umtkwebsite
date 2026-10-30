@@ -6,6 +6,7 @@ import { buildBrandedPdfFile, pdfPageOptions } from '../lib/pdf.js';
 import { safeUnlink, streamFileAndDelete } from '../lib/tempArtifacts.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
 import { XLSX_MIME, xlsxFile } from '../lib/excel.js';
+import { rateLimit } from '../lib/rateLimit.js';
 // 📐 ဧရိယာ ပြသမှု — စာရင်းသွင်းတုန်း တန်ဖိုးအတိုင်း (40×60 ပေ / 2,400 စတုရန်းပေ · ယူနစ် မပြောင်း) — lib/areaDisplay.js
 import { areaDisplay } from '../lib/areaDisplay.js';
 import { FIELD_LABELS, formatChangeValue } from '../lib/history.js';
@@ -616,7 +617,7 @@ router.get('/property-timeline', async (req, res) => {
 });
 
 // ---------------- TRANSACTION LOG (JSON for tab) ----------------
-router.get('/export-data', async (req, res) => {
+router.get('/export-data', rateLimit({ windowMs: 60 * 1000, max: 10 }), async (req, res) => {
   const { from, to, kind } = req.query;
   const rows = await fetchReportRows(from, to, kind);
   res.json({ items: rows.map((r) => ({
@@ -910,7 +911,7 @@ async function buildReportPdf(req, from, to, kind, tab = 'transactions', pageSrc
   return { path: pdfPath, rows, period };
 }
 
-router.get('/export/pdf', async (req, res) => {
+router.get('/export/pdf', rateLimit({ windowMs: 60 * 1000, max: 5 }), async (req, res) => {
   const { from, to, kind, tab = 'transactions' } = req.query;
   const { path: pdfPath } = await buildReportPdf(req, from, to, kind, tab, req.query);
   // disk မှ stream ပို့ပြီး ပို့ပြီးချင်း ဖျက်သည် (client ကြားဖြတ်ရပ်လည်း ဖျက်သည်)
@@ -918,7 +919,7 @@ router.get('/export/pdf', async (req, res) => {
 });
 
 // ---------------- REPORT EMAIL (monthly report → email) ----------------
-router.post('/email', async (req, res) => {
+router.post('/email', rateLimit({ windowMs: 60 * 1000, max: 5 }), async (req, res) => {
   const { from, to: toParam, kind, recipient, tab = 'transactions' } = req.body || {};
   const cfg = await getSmtpConfig();
   if (!cfg) return res.status(400).json({ error: 'SMTP မဖွင့်ရသေးပါ — Administration → ဆက်တင်မှ အီးမေးလ် ဖွင့်ပါ' });

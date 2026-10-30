@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api.js';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import { areaText } from '../../components/Labels.jsx';
@@ -487,6 +488,10 @@ function HealthTab({ t }) {
   const [intg, setIntg] = useState(null); // 🛡️ ဒေတာ ခိုင်မာမှု (integrity) စစ်ဆေးချက်
   const [intBusy, setIntBusy] = useState(false);
   const [repairBusy, setRepairBusy] = useState(false);
+  const { user } = useAuth();
+  // 🔐 H-5 — Self-Healing ခလုတ်ကို ဆူပါ အက်ဒမင်သာ မြင်ရ (server က ပိတ်ထားသည့်အတိုင်း
+  //    403 ကျမခင် ခလုတ် မပေါ်စေရ) — ခွင့်ပြုချက် မရှိသူ နှိပ်လျှင် error မတက်စေရန်
+  const isSuperAdmin = user?.role === 'superadmin';
   const [issueList, setIssueList] = useState(null); // { key, label, count, rows } — item နှိပ်လျှင် ပြရန်
   const [listBusy, setListBusy] = useState(false);
   const confirm = useConfirm();
@@ -568,7 +573,7 @@ function HealthTab({ t }) {
             <button type="button" className="btn btn-outline btn-sm" onClick={runAudit} disabled={intBusy}>
               {intBusy ? 'စစ်နေသည်…' : (intg ? '🔁 ပြန်စစ်မည်' : '🔎 စစ်ဆေးမည်')}
             </button>
-            {fixable.length > 0 && (
+            {isSuperAdmin && fixable.length > 0 && (
               <button type="button" className="btn btn-accent btn-sm" onClick={repair} disabled={repairBusy}>
                 {repairBusy ? 'ပြုပြင်နေသည်…' : `🛠 Self-Healing ပြုပြင်မည် (${fixable.reduce((s, i) => s + Number(i.count || 0), 0)})`}
               </button>

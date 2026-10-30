@@ -533,7 +533,29 @@ router.post('/leads/:id/unlock', async (req, res) => {
     const bal = await q1('SELECT credit_balance FROM users WHERE id = $1', [req.user.id]);
     return res.json({ ok: true, already: true, credit_balance: bal?.credit_balance ?? 0 });
   }
-  const cost = await leadCost();
+  let cost = await leadCost();
+  try {
+    const mcfg = await getMonetizationConfig();
+    if (mcfg.free_plan_skip_lead_unlock) {
+      const me = await q1('SELECT * FROM users WHERE id = $1', [req.user.id]);
+      // skip for free plan users (no explicit paid plan)
+      if (me) {
+        if (me.plan_tier === 'paid') {
+          // keep cost
+        } else if (me.plan_id) {
+          try {
+            const p = await q1('SELECT key FROM plans WHERE id = $1', [me.plan_id]);
+            if (p?.key !== 'paid' && p?.key !== 'pro') cost = 0;
+            else { /* keep cost */ }
+          } catch { cost = 0; }
+        } else {
+          cost = 0;
+        }
+      } else {
+        cost = 0;
+      }
+    }
+  } catch {}
   if (cost > 0) {
     // 💳 atomic deduct — balance လုံလောက်မှသာ (ပြိုင်နက် unlock မှာ အနှုတ် မသွားစေရ)
     const upd = await q1(

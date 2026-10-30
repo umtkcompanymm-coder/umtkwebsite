@@ -223,6 +223,11 @@ fi
 STOPPED=0
 restart_app() {
   if [[ -z "$PM2_NAME" ]]; then return 0; fi
+  # 🔐 2026-10-29 — app သည် systemd (`re-app.service` · user `re-app`) အောက်တွင် run သည်
+  if systemctl list-unit-files 2>/dev/null | grep -q '^re-app\.service'; then
+    systemctl restart re-app >/dev/null 2>&1 || systemctl start re-app >/dev/null 2>&1 || true
+    return 0
+  fi
   if command -v pm2 >/dev/null 2>&1; then pm2 restart "$PM2_NAME" >/dev/null 2>&1 || pm2 start "$PM2_NAME" >/dev/null 2>&1 || true; fi
 }
 
@@ -240,8 +245,10 @@ trap on_error ERR
 
 # ---------- 4) app ရပ် (DB/uploads မပြောင်းနိုင်ရန်) ----------
 if [[ -n "$PM2_NAME" ]]; then
-  echo "==> 2/7 app ရပ် (pm2 stop $PM2_NAME)"
-  if command -v pm2 >/dev/null 2>&1; then pm2 stop "$PM2_NAME" >/dev/null 2>&1 || true; STOPPED=1; else warn "pm2 မရှိ — ကျော်"; fi
+  echo "==> 2/7 app ရပ် (systemd/pm2)"
+  if systemctl list-unit-files 2>/dev/null | grep -q '^re-app\.service'; then
+    if systemctl stop re-app >/dev/null 2>&1; then STOPPED=1; else warn "systemd stop မအောင်"; fi
+  elif command -v pm2 >/dev/null 2>&1; then pm2 stop "$PM2_NAME" >/dev/null 2>&1 || true; STOPPED=1; else warn "pm2 မရှိ — ကျော်"; fi
 else
   echo "==> 2/7 app ရပ် — PM2_NAME='' (ကျော် · sandbox/test mode)"
 fi
@@ -335,14 +342,19 @@ else
   warn "SKIP_BUILD=1 — client build ကျော်"
 fi
 
-echo "==> 7/7 app ပြန်ဖွင့် (pm2)"
-if [[ -n "$PM2_NAME" ]] && command -v pm2 >/dev/null 2>&1; then
+echo "==> 7/7 app ပြန်ဖွင့်"
+if [[ -n "$PM2_NAME" ]] && systemctl list-unit-files 2>/dev/null | grep -q '^re-app\.service'; then
+  systemctl restart re-app >/dev/null 2>&1 || systemctl start re-app >/dev/null 2>&1 \
+    || die "systemd ဖွင့် မရ — ကိုယ်တိုင် စစ်ပါ: journalctl -u re-app -n 40 --no-pager"
+  STOPPED=0
+  echo "    ✓ re-app.service ပြန်ဖွင့်ပြီး (user: re-app)"
+elif [[ -n "$PM2_NAME" ]] && command -v pm2 >/dev/null 2>&1; then
   pm2 restart "$PM2_NAME" >/dev/null 2>&1 || pm2 start "$PM2_NAME" >/dev/null 2>&1 || die "pm2 ဖွင့် မရ — ကိုယ်တိုင် စစ်ပါ: pm2 logs $PM2_NAME"
   pm2 save >/dev/null 2>&1 || true
   STOPPED=0
   echo "    ✓ pm2 $PM2_NAME ပြန်ဖွင့်ပြီး"
 else
-  warn "pm2 ကျော် (PM2_NAME='' / pm2 မရှိ)"
+  warn "pm2/systemd ကျော် (PM2_NAME='' / မရှိ)"
 fi
 
 # ---------- 8) health check ----------
@@ -356,7 +368,7 @@ if [[ "${SKIP_HEALTH:-0}" != "1" && -n "$HEALTH_URL" ]]; then
     done
     if [[ "$HEALTH" != "ok" ]]; then
       if [[ -n "$PM2_NAME" ]]; then
-        warn "health check မအောင် ($HEALTH_URL) — pm2 logs $PM2_NAME --lines 60 --nostream"
+        warn "health check မအောင် ($HEALTH_URL) — journalctl -u re-app -n 60 --no-pager (သို့) pm2 logs $PM2_NAME --lines 60 --nostream"
       else
         warn "health check မအောင် ($HEALTH_URL)"
       fi

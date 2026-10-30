@@ -1,11 +1,13 @@
 import { Router } from 'express';
 import { query, q1 } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
-import { requirePerm } from '../lib/permissions.js';
+import { requirePerm, requireSuperAdmin } from '../lib/permissions.js';
+import { logActivity } from '../lib/audit.js';
 import { geminiEnabled, geminiText } from '../lib/gemini.js';
 import { parseAiQuery, bestNameMatch } from '../lib/aiParse.js';
 import { cloudConfig, hasCloudDestination } from '../lib/cloudBackup.js';
 import { sendServerError } from '../lib/httpError.js';
+import { rateLimit } from '../lib/rateLimit.js';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -163,7 +165,7 @@ router.get('/township-stats', requirePerm('reports.view'), async (req, res) => {
 //     မြန်မာလို ရိုက်ရုံဖြင့် filter များကို ခွဲထုတ်၍ သင့်လျော်သော အိမ်ခြံမြေများ ပြန်
 //     (rule-based parser + Gemini ရှိလျှင် ပိုမိုတိကျ)
 // ============================================================
-router.post('/search', requirePerm('properties.view'), async (req, res) => {
+router.post('/search', requirePerm('properties.view'), rateLimit({ windowMs: 60 * 1000, max: 30 }), async (req, res) => {
   try {
     const raw = String(req.body.query || '').trim();
     const { q, filters } = parseAiQuery(raw);
@@ -246,7 +248,7 @@ router.post('/search', requirePerm('properties.view'), async (req, res) => {
 //  4) ဖော်ပြချက် auto-generate — POST /api/ai/describe
 //     property အကွက်များ ထည့်၍ မြန်မာလို ကြော်ငြာစာသား ပြန်
 // ============================================================
-router.post('/describe', requirePerm('properties.edit'), async (req, res) => {
+router.post('/describe', requirePerm('properties.edit'), rateLimit({ windowMs: 60 * 1000, max: 10 }), async (req, res) => {
   try {
     const f = req.body || {};
     const type = TYPE_LABELS[f.type] || f.type || 'အိမ်ခြံမြေ';
@@ -572,7 +574,7 @@ function buildStudioTemplates(d) {
   return { title, hook, narration, hashtags, shots, cta };
 }
 
-router.post('/script-studio', requirePerm('properties.view'), async (req, res) => {
+router.post('/script-studio', requirePerm('properties.view'), rateLimit({ windowMs: 60 * 1000, max: 10 }), async (req, res) => {
   try {
     const d = { ...req.body };
     // validation — မသိသော တန်ဖိုးများကို default ပြန်
@@ -815,7 +817,13 @@ router.get('/integrity', requirePerm('reports.view'), async (req, res) => {
 //  ဒေတာ Self-Healing — POST /api/ai/integrity/repair
 //  ဘေးကင်းသော အလိုအလျောက် ပြုပြင်ချက်များသာ (ဒေတာ ဖျက်မှု မပြုလုပ်ပါ —
 //  orphan မီဒီယာ (ပိုင်ရှင်မရှိ) နှင့် ဖိုင်ပျောက်နေသော စာရင်းကလွဲ၍)
-router.post('/integrity/repair', requirePerm('reports.view'), async (req, res) => {
+//
+// 🔐 H-5 — **ဆူပါ အက်ဒမင် သီးသန့်** (ယခင် `reports.view` = ဖတ်ခွင့် ဖြင့်သာ ကာထားခဲ့သည် —
+//    ဤ endpoint က UPDATE + DELETE (write op) လုပ်သဖြင့် ဖတ်ခွင့်ထက် ပိုလွတ်ဟု
+//    ခွင့်ပြုချက် မမျှခဲ့ပါ: `properties.edit` ဖြင့် ပုံမှန် media delete လုပ်နိုင်သော်လည်း
+//    ဤ endpoint က DB-wide (property အားလုံး) ဖျက်/ပြင်နိုင်သည်။ superadmin သီးသန့် +
+//    audit log ထည့်သည် — ဘယ်သူ ပြင်ခဲ့သည်ကို ခြေရာခံနိုင်ရန်)။
+router.post('/integrity/repair', requireSuperAdmin, async (req, res) => {
   try {
     const fixed = {};
     // 1) မူလပုံ မရှိသော စာရင်း — ပထမဆုံး ဓာတ်ပုံကို မူလပုံ သတ်မှတ်ပေး
@@ -873,6 +881,9 @@ router.post('/integrity/repair', requirePerm('reports.view'), async (req, res) =
       await query(`DELETE FROM property_media WHERE id = ANY($1)`, [orphRows.map((r) => r.id)]);
     }
     fixed.orphan_media = orphRows.length;
+
+    // 🔐 ပြင်ဆင်မှု အကုန်ကို audit log တွင် မှတ် (ဘယ်သူ · ဘာပြင်ခဲ့သည်)
+    await logActivity(req.user, 'ai.integrity.repair', 'system', null, { fixed });
 
     res.json({ ok: true, fixed });
   } catch (e) {

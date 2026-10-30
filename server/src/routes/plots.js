@@ -404,12 +404,17 @@ async function saveRows(sets, req, opts = {}) {
       ]
     );
   }
-  // ဤ export မှ မပါတော့သည့် layer များကို ရှင်း (အခြား export မှ layer များကို မထိ)
-  if (root) {
+  // အသစ် import လုပ်သော layer များမှ မဟုတ်သော အဟောင်း layer အားလုံးကို ဖျက် (export root ကွဲပြားလျှင်လည်း ထပ်မကုန်စေရ)
+  if (keepIds.length) {
+    await query(
+      `DELETE FROM plot_layers WHERE NOT (set_id = ANY($1::text[]))`,
+      [keepIds]
+    );
+  } else if (root) {
     await query(
       `DELETE FROM plot_layers
-       WHERE source->>'export' = $1 AND NOT (set_id = ANY($2::text[]))`,
-      [root, keepIds]
+       WHERE source->>'export' = $1`,
+      [root]
     );
   }
 }

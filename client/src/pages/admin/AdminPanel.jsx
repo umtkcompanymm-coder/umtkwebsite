@@ -1676,6 +1676,29 @@ export function SettingsTab() {
               </div>
             )}
           </div>
+          <div className="card card-pad" style={{ marginTop: 14, background: 'var(--surface-2, #f8fafc)' }}>
+            <div className="section-title" style={{ marginBottom: 10 }}><span className="s-icon">🎛️</span> {t('Free Plan Override Settings')}
+              <span className="section-sub">{t('Free Plan အသုံးပြုသူများအတွက် ကန့်သတ်ချက်များ ဖွင့်ပေးရန်')}</span>
+            </div>
+            <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
+              <label className="row" style={{ gap: 8, alignItems: 'center', padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--card)' }}>
+                <input type="checkbox" checked={String(form.free_plan_unlimited_listings) === '1'} onChange={(e) => set('free_plan_unlimited_listings', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
+                <span>📜 {t('စာရင်းအရေအတွက် ကန့်သတ်မဲ့ (Unlimited Listings)')}</span>
+              </label>
+              <label className="row" style={{ gap: 8, alignItems: 'center', padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--card)' }}>
+                <input type="checkbox" checked={String(form.free_plan_direct_contact) === '1'} onChange={(e) => set('free_plan_direct_contact', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
+                <span>📞 {t('တိုက်ရိုက် ဆက်သွယ်ခွင့် (Direct Contact)')}</span>
+              </label>
+              <label className="row" style={{ gap: 8, alignItems: 'center', padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--card)' }}>
+                <input type="checkbox" checked={String(form.free_plan_featured) === '1'} onChange={(e) => set('free_plan_featured', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
+                <span>⭐ {t('Feature Listing ခွင့်ပြုရန်')}</span>
+              </label>
+              <label className="row" style={{ gap: 8, alignItems: 'center', padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--card)' }}>
+                <input type="checkbox" checked={String(form.free_plan_skip_lead_unlock) === '1'} onChange={(e) => set('free_plan_skip_lead_unlock', e.target.checked ? '1' : '0')} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
+                <span>🔓 {t('Lead Unlock ကို bypass လုပ်ရန် (Credit မလိုအပ်)')}</span>
+              </label>
+            </div>
+          </div>
           <div className="hint" style={{ marginTop: 10, padding: '10px 12px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface-2, #f8fafc)' }}>
             {String(form.monetization_mode || 'free') === 'paid'
               ? <span>💡 {t('အကောင့်တစ်ခုချင်းစီ၏ Plan ကို — Portal အကောင့်များ → 💳 Plan ခလုတ်မှ သတ်မှတ်ပါ · Free = စာရင်း ၃ ခုအထိ + Company မှတဆင့်သာ · ⭐ Paid = အကန့်အသတ်မဲ့ + တိုက်ရိုက် ဆက်သွယ်နိုင်')}</span>

@@ -142,7 +142,7 @@ app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 // ⚡ Performance — HTTP response အကုန်လုံးကို gzip ချုံ့သည် (API JSON + static JS/CSS)
 // payload 60-80% ကျသည် (Accept-Encoding: gzip ပို့သော browser/နောက်ကွယ်အားလုံး)
 // ပုံ/ဗီဒီယို (အရင်က ချုံ့ပြီးသား format) များကို compression က ကိုယ်တိုင် ကျော်သည်
-app.use(compression());
+app.use(compression({ threshold: 1024, level: 6 }));
 
 // CSRF double-submit ကာကွယ်မှု — state ပြောင်းလဲသော request များတွင်
 // X-CSRF-Token header လိုအပ်သည် (re_csrf cookie နှင့် ကိုက်ညီရမည်)
@@ -490,6 +490,14 @@ app.get('/api/health', (req, res) => res.json({
   // Access-Control-Allow-Origin ပြန်လာ/မလာ ကြည့်ပါ (browser behavior အတိုင်း)။
   corsOrigins: ALLOWED_ORIGINS.length,
 }));
+
+// ---------------- Unknown API path → JSON 404 ----------------
+// ⚠️ ဤနေရာသည် **API route အားလုံး မှတ်ပုံတင်ပြီးနောက်** ဖြစ်ရမည် —
+// အပေါ်တွင် ထားမိလျှင် အောက်က route များ (public · ai · plots …) ကို ဖုံးပြီး
+// အားလုံး 404 ဖြစ်သွားမည်။ SPA fallback က HTML 200 ပြန်ခြင်းမှ ကာကွယ်သည်။
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'Not found' });
+});
 
 // ---------------- Brand (ကုမ္ပဏီ) HTML ထည့်သွင်းခြင်း ----------------
 // index.html ထဲတွင် hardcode ထားသော ခေါင်းစဉ် (အိမ်ခြံမြေစီမံခန့်ခွဲမှုစနစ်) ကို DB မှ company_name ဖြင့်

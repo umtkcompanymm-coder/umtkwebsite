@@ -71,5 +71,8 @@ wm-preview/
 # Dev server PID files (local dev scripts write these — never source)
 *.pid
 
+# Local runtime logs (dev/preview servers write here — never tracked)
+logs/
+
 # Throw-away screenshots dropped into client/public for quick visual checks
 client/public/tmp-*

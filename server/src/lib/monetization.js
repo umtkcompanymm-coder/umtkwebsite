@@ -25,7 +25,7 @@
 
 import { query } from '../db.js';
 
-const MONETIZATION_KEYS = ['monetization_mode', 'monetization_free_until', 'plan_price_monthly'];
+const MONETIZATION_KEYS = ['monetization_mode', 'monetization_free_until', 'plan_price_monthly', 'free_plan_unlimited_listings', 'free_plan_direct_contact', 'free_plan_featured', 'free_plan_skip_lead_unlock'];
 
 // ============================================================
 //  🎯 Fallback plans (PLAN_DEFS) — plans table မရှိသေးသော live DB အတွက်
@@ -70,6 +70,10 @@ export async function getMonetizationConfig() {
     mode,
     free_until: map.monetization_free_until || '',
     price_monthly: map.plan_price_monthly || '',
+    free_plan_unlimited_listings: String(map.free_plan_unlimited_listings) === '1',
+    free_plan_direct_contact: String(map.free_plan_direct_contact) === '1',
+    free_plan_featured: String(map.free_plan_featured) === '1',
+    free_plan_skip_lead_unlock: String(map.free_plan_skip_lead_unlock) === '1',
   };
 }
 
@@ -151,6 +155,12 @@ export async function getPlanFeatures(user, cfg) {
     feats.direct_contact = true;
     feats.listing_limit = Infinity;
     feats.featured_limit = Infinity;
+  }
+  // 🆓 Free Plan Override (Admin toggle) — Global override for free-plan users
+  if (!isExplicitlyPaid(plan)) {
+    if (cfg.free_plan_direct_contact) feats.direct_contact = true;
+    if (cfg.free_plan_unlimited_listings) feats.listing_limit = Infinity;
+    if (cfg.free_plan_featured) feats.featured_limit = Infinity;
   }
   // 💳 Per-account override — အကောင့်တစ်ခုချင်းစီအတွက် listing_limit · featured_limit ·
   //    direct_contact · plan_price_monthly ကို Admin က ကိုယ်တိုင် သတ်မှတ်နိုင်သည်
