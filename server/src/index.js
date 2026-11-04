@@ -12,6 +12,7 @@ import { fileURLToPath } from 'url';
 import { loadServerEnv, ENV_PATH } from './lib/loadEnv.js';
 import { query, q1 } from './db.js';
 import { prerenderHomeShell } from './home-shell-parts.js';
+import { themeCssDecls, themeVarMap, DEFAULT_BRAND, DEFAULT_ACCENT } from '../../shared/themeShades.js';
 // ⚡ Homepage API preload (home route သီးသန့်) — စည်းမျဉ်းများ/URL များ: ./home-preloads.js
 import { homeApiPreloadTags } from './home-preloads.js';
 import { ensureSetup } from './lib/ensureSetup.js';
@@ -610,30 +611,40 @@ function renderIndexHtml(brand, isHome = false) {
   const darkFirstPaint = String(brand?.extra?.dark_mode) !== '0';
   // 🎨 Theme first-paint — CSS variables ကို server-side မှ inject လုပ်၍ JS mount မတိုင်မီ အရောင် မှန်စေရန်
   // (refresh/reload လုပ်ချိန်တွင် millisecond အနည်းငယ် အရောင် ပြောင်းသွားခြင်းကို ကာကွယ်)
-  const primaryColor = brand?.theme || brand?.extra?.primary_color || '#107c2a';
-  const accentColor = brand?.extra?.accent_color || '#ef4444';
-  // inline CSS တည်း အပြီးမွာ CSS variables ကို ပြန်ညှိခြင်း (flash လျုံခြင်းကို မက်န်မသာ)
+  // DB မချိတ်မိလျှင် brand cache ဗလာ ဖြစ်သည် — မူလ အစိမ်းရင့် (shared DEFAULT_BRAND) သို့ ပြန်ကျသည်
+  const primaryColor = brand?.theme || brand?.extra?.primary_color || DEFAULT_BRAND;
+  const accentColor = brand?.extra?.accent_color || DEFAULT_ACCENT;
+  // 🎨 အရောင် **တစ်ခုတည်း** — `--brand` + လှေကား (`--brand-50…800` · `--brand-readable`) + accent လှေကားကို
+  // `shared/themeShades.js` (client နှင့် တူညီသော တွက်ချက်မှု) မှ တစ်ချက်တည်း ထည့်သည်။
+  // ⚠️ ယခင် `--brand`/`--accent` ၂ ခုသာ ထည့်ခဲ့သဖြင့် inlined CSS ၏ မူလ လှေကား (emerald) နှင့်
+  // ကွဲပြီး gradient/ခလုတ်များတွင် “အရောင် ၂ မျိုး ရော” ပေါ်ခဲ့သည် (DB မချိတ်မိလျှင် applyThemeVars မ run
+  // သဖြင့် ထို အနေအထား ဆက်ကျန်သည်)။
+  const themeCss = themeCssDecls(primaryColor, accentColor);
+  // inline CSS တည်း အပြီးမွာ အရောင် variable ဟောင်း များကို ဖယ်၍ တန်ဖိုးအသစ် ထည့်ခြင်း (flash ကာကွယ်ရန်)
   try {
     const rootRe = /:root\{([^}]+)\}/;
     if (rootRe.test(htmlWithInlineCss)) {
       htmlWithInlineCss = htmlWithInlineCss.replace(rootRe, (m, inner) => {
-        let updated = inner.replace(/--brand\s*:[^;]+;?/g, '');
-        updated = updated.replace(/--accent\s*:[^;]+;?/g, '');
-        updated = updated.trim();
+        let updated = inner
+          .replace(/--brand(-[a-z0-9]+)?\s*:[^;]+;?/g, '')
+          .replace(/--accent(-[1-8]00)?\s*:[^;]+;?/g, '')
+          .trim();
         const sep = updated && !updated.endsWith(';') ? ';' : '';
-        return `:root{--brand:${escHtml(primaryColor)};--accent:${escHtml(accentColor)};${updated ? sep + updated : ''}}`;
+        return `:root{${themeCss};${updated ? sep + updated : ''}}`;
       });
     }
   } catch { /* ignore */ }
-  const themeVarsStyle = `  <style>:root{--brand:${escHtml(primaryColor)};--accent:${escHtml(accentColor)}}</style>\n  <script>(function(){try{var r=document.documentElement;var b='${escHtml(primaryColor)}';var a='${escHtml(accentColor)}';if(b)r.style.setProperty('--brand',b);if(a)r.style.setProperty('--accent',a);}catch(e){}})();</script>\n`;
-  const brandFlashBlock = `  <style id="brand-flash-prevent">:root{--brand:${escHtml(primaryColor)};--accent:${escHtml(accentColor)}}</style>\n`;
+  // React mount မတိုင်မီ CSS ဟောင်း (cache) ကျန်နေလျှင်ပါ တူညီသော တန်ဖိုး ပြန်ရောက်ရန်
+  const themeVarsJson = JSON.stringify(themeVarMap(primaryColor, accentColor)).replace(/</g, '\\u003c');
+  const themeVarsStyle = `  <script>(function(){try{var r=document.documentElement;var m=${themeVarsJson};for(var k in m)r.style.setProperty(k,m[k]);}catch(e){}})();</script>\n`;
+  const brandFlashBlock = `  <style id="brand-flash-prevent">:root{${themeCss}}</style>\n`;
   return htmlWithInlineCss
     .replace(/<html([^>]*)>/, `<html$1${darkFirstPaint ? ' class="dark-mode"' : ''}>`)
     .replace('<head>', '<head>' + brandFlashBlock)
     .replace('</head>', themeVarsStyle + '  </head>')
     .replace(/<div id="root"><\/div>/, rootWithShell)
     .replace(/<title>[\s\S]*?<\/title>/, `<title>${escHtml(title)}</title>`)
-    .replace(/<meta name="theme-color" content="[^"]*"/, `<meta name="theme-color" content="${escHtml(brand?.theme || '#14532d')}"`)
+    .replace(/<meta name="theme-color" content="[^"]*"/, `<meta name="theme-color" content="${escHtml(brand?.theme || primaryColor)}"`)
     .replace(/<meta name="description" content="[^"]*"/, `<meta name="description" content="${escHtml(desc)}"`)
     .replace(/<meta property="og:site_name" content="[^"]*"/, `<meta property="og:site_name" content="${escHtml(brand?.name || 'အိမ်ခြံမြေစနစ်')}"`)
     .replace(/<meta property="og:title" content="[^"]*"/, `<meta property="og:title" content="${escHtml(title)}"`)

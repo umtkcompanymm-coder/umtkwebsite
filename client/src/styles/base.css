@@ -2,18 +2,21 @@
    Real Estate Management System — Base / Design Tokens
    ============================================================ */
 :root {
-  /* Company မူလအရောင် — modern green (real-estate trust) #007a2d ladder · accent = logo red */
-  --brand: #107c2a;
-  --brand-50: #ecfdf5;
-  --brand-100: #d1fae5;
-  --brand-200: #a7f3d0;
-  --brand-300: #6ee7b7;
-  --brand-400: #34d399;
-  --brand-500: #10b981;
-  --brand-600: #059669;
-  --brand-700: #047857;
-  --brand-800: #065f46;
-  --brand-readable: #059669; /* စာသား/လိုင်း အရောင် — dark mode တွင် ပေါ့သောအရောင် ပြောင်း (accent-readable အတိုင်း) */
+  /* Company မူလအရောင် — **အရောင် တစ်ခုတည်း** (deep green #007a2d) မှ ဆင်းသက်သည့် လှေကား · accent = logo red
+     ⚠️ ဤလှေကားသည် `shared/themeShades.js` ၏ `deriveShades('#007a2d')` နှင့် အတိအကျ တူရမည် —
+     server first paint က ဤတန်ဖိုးများကို DB အရောင်ဖြင့် အစားထိုးသည်။ မတူလျှင်
+     `--brand` နှင့် `--brand-50…800` ကွဲပြီး “အရောင် ၂ မျိုး ရော” ပေါ်သည် (DB မချိတ်မိချိန် ထင်ရှား) */
+  --brand: #007a2d;
+  --brand-50: #ebf4ee;
+  --brand-100: #cce4d5;
+  --brand-200: #9eccaf;
+  --brand-300: #70b589;
+  --brand-400: #3d9a5f;
+  --brand-500: #007a2d;
+  --brand-600: #006826;
+  --brand-700: #005520;
+  --brand-800: #004118;
+  --brand-readable: #007a2d; /* စာသား/လိုင်း အရောင် — brand နှင့် တူညီသော hue (dark mode တွင် ပေါ့သောအရောင် ပြောင်း) */
   --accent: #ef4444;
   --accent-50: #fef2f2;
   --accent-100: #fee2e2;

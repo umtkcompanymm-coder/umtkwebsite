@@ -541,6 +541,60 @@ provider အားလုံး ကျသွားလျှင် `null` → rule
 
 ---
 
+### ၅.၁၀ Website Live Chat — ဖောက်သည် widget ↔ ဝန်ထမ်း inbox (`/app/chat`)
+
+> **အတိုချုပ်** — Website ကို လာကြည့်သူက ဝန်ထမ်းနှင့် တိုက်ရိုက် စကားပြောနိုင်သည်။ Website/SSE dependency မရှိ —
+> နှစ်ဖက်လုံး **၃ စက္ကန့် polling** ဖြင့် သာ အလုပ်လုပ်သည် (tab မမြင်ရချိန် ရပ်)။
+
+**ဘယ်သူ ဘာမြင်ရသလဲ**
+
+| ဘက် | နေရာ | လိုအပ်ချက် |
+|---|---|---|
+| ဖောက်သည် | Website ညာဘက်အောက်ထောင့် 💬 → ခေါင်းစဉ်ရှိ `💬 ဝန်ထမ်းနှင့် စကားပြော` toggle | မလို — နာမည် + ဖုန်း ရိုက်ထည့်ရုံ (token ကို `localStorage` ထဲ သိမ်း → ပြန်ဝင်နိုင်) |
+| ဝန်ထမ် / အက်ဒမင် | `/app/chat` (Sidebar → **Website → Website Live Chat**) | permission **`chat.manage`** (မရှိသူဆို sidebar တွင် မပေါ် · URL တိုက်ရိုက် ရိုက်လျှင်လည်း ပိတ်) |
+
+**ဝန်ထမ်း inbox တွင် ဘာတွေ ရှိသလဲ**
+
+| အစိတ်အပိုင်း | အလုပ် |
+|---|---|
+| ဘယ်ဘက် စာရင်း | နာမည် · ဖုန်း · နောက်ဆုံးစာ · အချိန် · `🤝 လက်ခံထားသူ` · မဖတ်ရသေး **အနီ badge** · အောက်ခြေတွင် `1–2 / 2` စာမျက်နှာ |
+| ညာဘက် စကားပြော | စာ အားလုံး (ဖောက်သည် = ဘယ် · ဝန်ထမ်း = ညာ အစိမ်း) + ရိုက်ကွက် (Enter ပို့) |
+| 🔊 / 🖥️ | စာ အသစ် တိုးတိုင်း အသံ + Desktop notification (device အလိုက် မှတ် · tab title တွင် `(n)`) |
+| `လက်ခံမည်` / `လွှတ်မည်` | `POST /threads/:id/assign` — တစ်ခန်းတည်း နှစ်ဦး ဖြေမိခြင်း မဖြစ်စေရ (idempotent · activity log မှတ်) |
+| `ဖွင့်ထား / ပိတ်ထား` | status filter · `ပိတ်မည်` / `ဖွင့်မည်` / `ဖျက်မည်` |
+| `⚙️ စနစ်စာ` | အလုပ်ချိန်ပြင် အလိုအလျောက် ပြန်ကြားစာ (`sender='system'`) — လူစာနှင့် မတူအောင် အလယ်တည့်တည့် `.lc-system` |
+
+**“ဝန်ထမ်း အွန်လိုင်း / အော့ဖ်လိုင်း” ကို ဘယ်လို ဆုံးဖြတ်သလဲ** — `chat_presence` ဇယား (user_id · last_seen_at) +
+`/app/chat` ဖွင့်ထားသူက **၃၀ စက္ကန့်တစ်ချက်** heartbeat (`POST /api/live-chat/presence`)။ `last_seen_at` က **၉၀ စက္ကန့်** အတွင်း
+ဖြစ်နေလျှင် အွန်လိုင်း။ widget က ဤတန်ဖိုးကို `staff_online` အဖြစ် `GET /api/public/chat/:token/messages` နှင့် `POST /start` တွင် ရသည်။
+
+**အလုပ်ချိန်ပြင် အလိုအလျောက် ပြန်ကြားစာ** — ဝန်ထမ်း heartbeat မရှိချိန် ဖောက်သည် စာ ပို့တိုင်း `sender='system'` စာ တစ်စောင် ထည့်သည် ·
+`chat_threads.offline_reply_at` ဖြင့် **၁၈၀ မိနစ် cooldown** (တစ်ခန်းလျှင် ၃ နာရီ တစ်ကြိမ်) · ဝန်ထမ်း အွန်လိုင်း ရှိနေလျှင် လုံးဝ မပို့။
+
+**🔔 Telegram အကြောင်းကြားချက် ဖွင့်နည်း (အဆင့် ၃)**
+
+1. Telegram တွင် **@BotFather** → `/newbot` → token ရယူ → Admin → **API Keys → 💬 Telegram** card တွင် ထည့်/သိမ်း (`tg_token` — Super Admin သာ ပြောင်းနိုင် ·
+   သိမ်းပြီးနောက် plaintext ပြန်မပြ · mask + `•••••••• (သိမ်းပြီး)` badge)
+2. Bot ကို အဖွဲ့/chat ထဲ အဒမင်အဖြစ် ထည့် → chat id ကို `https://api.telegram.org/bot<token>/getUpdates` ဖြင့် ယူ → Admin → **ဆက်တင် → အကြောင်းကြားချက် Chat ID** (`notify_telegram_chat`)
+3. `notify_telegram_enabled` ကို ဖွင့် (tick) — ပိတ်ထားလျှင် မပို့
+
+- trigger — ဖောက်သည် စာ **ပထမဆုံး** ရောက်ချိန် (`staff_unread` ၁ ဖြစ်ချိန်) တစ်ခေါ်တစ်ကြိမ် (`sendChatTelegram()` · fire-and-forget — စာ သိမ်းမှုကို မထိခိုက်)
+- `notify_telegram_chat` မထည့်လျှင် env `TELEGRAM_NOTIFY_CHAT` ကို သုံးသည် · မေးမြန်းချက် အသိပေးချက်နှင့် **တူညီသော ဆက်တင်** (သီးသန့် key မရှိ)
+- Bot token မရှိ/chat id မရှိ/ပိတ်ထားလျှင် တိတ်တဆိတ် ကျော် — စကားပြောခြင်း ဘယ်တော့မှ မရပ်
+
+**ဒေတာ · API · စမ်းသပ်ချက်**
+
+| အမျိုးအစား | အသေးစိတ် |
+|---|---|
+| Migration | `037_live_chat` (`chat_threads` · `chat_messages`) · `038_live_chat_staff` (`assigned_to` · `assigned_at` · `offline_reply_at` · `chat_presence`) |
+| Public API | `POST /api/public/chat/start` · `GET`/`POST /api/public/chat/:token/messages` |
+| Staff API | `GET /api/live-chat/threads` · `…/:id/messages` · `POST …/:id/messages` (ပြန်ဖြေ) · `PATCH …/:id` (ပိတ်/ဖွင့်) · `POST …/:id/assign` · `DELETE …/:id` · `GET /unread-count` · `POST /presence` |
+| Rate limit | start 5/10m · send 20/m · poll 100/m · token = ၄၈ လုံး hex သာ |
+| Permission | `chat.manage` (shared/permissions-catalog.js) |
+| Tests | `server/test/live-chat.test.js` **8/8** · `client/src/components/LiveChatPanel.test.jsx` · guards `api-sync` · `schema-sync` · `public-pii-guard` · `permissions-sync` |
+
+---
+
 ## ၆။ နေ့စဉ် အလုပ်လုပ်ပုံ — Feature တစ်ခု ထည့်သည့် အဆင့်
 
 ### ၆.၁ API endpoint အသစ်
@@ -634,6 +688,34 @@ cd server && node -e "import('./src/middleware/upload.js').then(m=>console.log(O
 ```
 - Browser တွင် **hard reload** (sw.js v5 က navigation ကို cache မလုပ်တော့သော်လည်း page အဟောင်း ကျန်နိုင်သည်)
 - Deploy runbook: `docs/deploy-zcom.md` · `docs/Deploy-Runbook.md` · `DEPLOYMENT.md`
+
+### ၈.၅ `.bat` run ပေမယ့် Site မပြောင်း — ဘယ်အဆင့်မှာ ရပ်လဲ ရှာနည်း
+
+`deploy/update-zcom.bat` က `deploy/update-zcom.py` ကို ခေါ်ရုံသာ။ python က အဆင့် ၇ ဆင့်ဖြင့် run သည် — **ပထမ ကျသည့် အဆင့်တွင် ရပ်ပြီး
+server ကို လုံးဝ မထိ** (fail-closed)။ ဒါကြောင့် "bat run လိုက်တယ်၊ site မပြောင်း" ဆိုလျှင် အောက်က အစဉ်အတိုင်း စစ်ပါ။
+
+| အဆင့် | ဘာလုပ်သလဲ | ရပ်လျှင် လက္ခဏာ | ကိုယ်တိုင် စစ်နည်း |
+|---|---|---|---|
+| `[1/7]` | uncommitted changes စစ် (`.bat` က `--commit` ပေးထား) | `[STOP] Uncommitted changes exist` | `git status --porcelain` |
+| `[2/7]` | client tests (`npm test` — ≈၃ မိနစ်) | `[STOP] Client tests failed` | `cd client && npm test` |
+| `[3/7]`–`[4/7]` | HEAD မှတ် + `app-update.bundle` ဆောက် | repo root တွင် `app-update.bundle` အသစ် မပေါ် | `git bundle list-heads app-update.bundle` (HEAD နှင့် ကိုက်ရမည်) |
+| `[5/7]` | SFTP upload (bundle + server scripts) | `[FAIL] upload failed` (password/network) | root password မှန်/မမှန် · internet |
+| `[6/7]` | server တွင် `bash /root/update.sh` | update log တွင် `❌` တစ်ကြောင်း | အောက်က ဇယား |
+| `[7/7]` | server HEAD = local HEAD + `/api/health` | `Deployed commit does NOT match local` | `ssh root@<IP> 'git -C /opt/realestate log -1 --oneline'` |
+
+**`update.sh` ကိုယ်တိုင်၏ အဆင့် ၆ ဆင့်** — ① pre-deploy backup (DB dump မရလျှင် **ရပ်** — fail-closed) ② git fetch/reset (HEAD = bundle commit မဟုတ်လျှင် ရပ်)
+③ `npm install` (root · server · client) ④ `npm run setup` (schema = migration တင်ခြင်း) ⑤ `npm run build` (client) ⑥ restart (`systemctl restart re-app`၊ unit မရှိလျှင် pm2) + health စစ်။
+
+* **Backup ကြောင့် ရပ်** — disk ပြည့်/`pg_dump` ကျ → `❌ restore point မယူနိုင်ပါ`။ ကုဒ် မ ပြောင်းရသေး (ဒါက ကောင်းသည်)။ နေရာ ရှင်းပြီး ပြန် run ·
+  ရှားရှားသာ `SKIP_PRE_DEPLOY_BACKUP=1` (rollback လုပ်ရင် DB ပြန်တင် မရနိုင်)
+* **schema ကြောင့် ရပ်** — `npm run setup` ကျ → migration အသစ် (ဥပမာ 037/038 chat table) မတင်ရသေး။ server ကို လက်ဖြင့် `cd /opt/realestate/server && npm run migrate` ဖြင့် စစ်နိုင်
+* **build ကြောင့် ရပ်** — `npm run build` ကျ → `tail -30` ထဲက error အမှန်ကို ဖတ် (အဟောင်း client build ဆက်အလုပ်လုပ်နေသဖြင့် site က ဟောင်းပုံစံ ပြနေမည်)
+
+**"site က ဟောင်းကုဒ် လား အသစ်ကုဒ် လား" ကို အပြင်ကနေ ချက်ချင်း စစ်နည်း** — ရှိပြီးသား route နှင့် အသစ် route ကို နှိုင်းယှဉ်ပါ (401 = route ရှိ · 404 = route မရောက်သေး):
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" https://yourdomain.com/api/properties            # 401 → ကုဒ်ဟောင်း/အသစ် နှစ်ခုလုံး ရှိ
+curl -s -o /dev/null -w "%{http_code}\n" https://yourdomain.com/api/live-chat/unread-count # 401 = အသစ် ✔ · 404 = ဟောင်း
+```
 
 ---
 

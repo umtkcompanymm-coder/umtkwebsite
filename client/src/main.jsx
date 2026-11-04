@@ -9,6 +9,7 @@ import PasswordConfirm from './components/PasswordConfirm.jsx';
 import { ConfirmProvider } from './components/ConfirmDialog.jsx';
 import { FavoritesProvider } from './hooks/useFavorites.js';
 import { installLinkPrefetch } from './lib/routePrefetch.js';
+import { isHex, themeVarMap } from '../../shared/themeShades.js';
 // base + site — homepage အားလုံး (ကမ္ဘာလုံး) · admin.css ကို AdminLayout (lazy) မှ,
 // map.css ကို SiteMap/MapDrawer (lazy routes) မှ သီးခြား load — homepage တွင်
 // admin/map CSS (90KB+) မဆွဲတော့ဘဲ payload သေးစေရန်
@@ -54,12 +55,16 @@ import './styles/site.css';
         }
       }
       // Theme CSS variables ကို React မတင်မီ ချက်ချင်း apply (flash ကာကွယ်ရန်)
+      // ⚠️ `--brand` / `--accent` ၂ ခုသာ မဟုတ်ဘဲ လှေကား (`--brand-50…800` · `--brand-readable`) ပါ
+      // တစ်ချက်တည်း ထည့်ရသည် — မဟုတ်လျှင် base.css ရဲ့ မူလ လှေကား (emerald) နှင့်
+      // DB အရောင် ကွဲပြီး “အရောင် ၂ မျိုး ရော” ပေါ်သည် (အထူးသဖြင့် DB မချိတ်မိချိန်)
       try {
         const root = document.documentElement;
         const p = b.theme || b.extra?.primary_color;
         const a = b.extra?.accent_color;
-        if (p) root.style.setProperty('--brand', p);
-        if (a) root.style.setProperty('--accent', a);
+        if (isHex(p) || isHex(a)) {
+          for (const [k, v] of Object.entries(themeVarMap(p, a))) root.style.setProperty(k, v);
+        }
       } catch {}
     }
   } catch { /* silent */ }

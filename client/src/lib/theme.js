@@ -1,3 +1,10 @@
+import { themeVarMap, deriveShades, isHex } from '../../../shared/themeShades.js';
+
+// အရောင် တွက်ချက်မှု အားလုံး `shared/themeShades.js` မှ — server first paint နှင့်
+// ဤနေရာ မတူလျှင် `--brand` / `--brand-50…800` ကွဲပြီး အရောင် ၂ မျိုး ရော ပေါ်သည်
+// (ထို module ကို client+server နှစ်ဖက်လုံး import လုပ်သည် — မိတ္တူ မဖန်တီးရ)။
+export { deriveShades, isHex };
+
 // Extract dominant theme colors from a logo image (client-side, no deps).
 // Returns { primary, accent } hex colors, or null if extraction fails.
 export function extractColorsFromImage(img) {
@@ -71,9 +78,9 @@ export function loadImage(url) {
   });
 }
 
-// App ၏ မူလအရောင် (Default) — CSS base --brand နှင့် server DEFAULTS တို့နှင့် တသမတ်တည်း
-// "မူလအရောင် ပြန်ထားမည်" ခလုတ်အတွက် သုံးသည် (company logo နှင့် တိုက်ရိုက်လိုက်ဖက်ရန် — sky cyan + red swoosh)
-export const DEFAULT_THEME = { primary: '#14532d', accent: '#ef4444' };
+// App ၏ မူလအရောင် (Default) — CSS base --brand · shared/themeShades.js · server DEFAULTS တို့နှင့် တသမတ်တည်း
+// "မူလအရောင် ပြန်ထားမည်" ခလုတ်အတွက် သုံးသည် — အရောင် တစ်ခုတည်း (အစိမ်းရင့်) ဖြစ်ရမည်
+export const DEFAULT_THEME = { primary: '#007a2d', accent: '#ef4444' };
 
 // One-click theme presets
 export const PRESET_THEMES = [
@@ -89,76 +96,11 @@ export const PRESET_THEMES = [
   { name: 'သံလွင်', primary: '#3f6212', accent: '#f59e0b' },
 ];
 
-export function isHex(c) {
-  return /^#[0-9a-fA-F]{6}$/.test(c || '');
-}
-
-// Derive a shade ladder from a base hex color so every --brand-* / --accent-*
-// variable adapts when the user changes the theme color (previously only
-// --brand / --accent changed, leaving green shades like --brand-600 stuck).
-export function deriveShades(hex) {
-  const n = isHex(hex) ? parseInt(hex.slice(1), 16) : 0x14532d;
-  const r = (n >> 16) & 0xff, g = (n >> 8) & 0xff, b = n & 0xff;
-  const mix = (tr, tg, tb, amount) => {
-    const out = [
-      Math.round(r + (tr - r) * amount),
-      Math.round(g + (tg - g) * amount),
-      Math.round(b + (tb - b) * amount),
-    ];
-    return `#${out.map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('')}`;
-  };
-  return {
-    '50': mix(255, 255, 255, 0.92), // lightest tint (badge backgrounds)
-    '100': mix(255, 255, 255, 0.8),
-    '200': mix(255, 255, 255, 0.62), // borders of selected chips (was hardcoded green)
-    '300': mix(255, 255, 255, 0.44), // hover borders (was hardcoded green)
-    '400': mix(255, 255, 255, 0.24), // checked-chip borders (was hardcoded green)
-    '500': mix(0, 0, 0, 0), // base — progress bar (was hardcoded green)
-    '600': mix(0, 0, 0, 0.15), // hover / emphasis
-    '700': mix(0, 0, 0, 0.3),
-    '800': mix(0, 0, 0, 0.47), // deepest (gradients, sidebar)
-  };
-}
-
-// ပေါ့လွန်း (near-white) ကာလာကို hue မပျက်ဘဲ မြင်ရသည့်အထိ ရင့်အောင် လျှော့သည်။
-// Graph line / text လို အရေးကြီးနေရာများ (--accent-readable) မှာ သုံးရန်။
-function darkenForReadability(hex) {
-  if (!isHex(hex)) return hex;
-  let n = parseInt(hex.slice(1), 16);
-  let r = (n >> 16) & 0xff, g = (n >> 8) & 0xff, b = n & 0xff;
-  let steps = 0;
-  const lum = () => (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  while (lum() > 0.62 && steps < 14) {
-    r = Math.round(r * 0.8); g = Math.round(g * 0.8); b = Math.round(b * 0.8);
-    steps += 1;
-  }
-  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
-}
-
 // Apply a full theme (primary + accent + derived shades) to the document root.
+// တန်ဖိုးအားလုံး ရင်းမြစ် တစ်ခုတည်း (`shared/themeShades.js`) မှ — `--brand` နှင့်
+// `--brand-50…800` တူညီသော အရောင် အုပ်စုတည်း ဖြစ်ရမည် (`--brand-readable` ပါ)
 export function applyThemeVars(root, primary, accent) {
-  const p = deriveShades(primary);
-  const a = deriveShades(accent);
-  const accentSafe = darkenForReadability(isHex(accent) ? accent : '#ef4444');
-  root.style.setProperty('--brand', isHex(primary) ? primary : '#107c2a');
-  root.style.setProperty('--brand-50', p['50']);
-  root.style.setProperty('--brand-100', p['100']);
-  root.style.setProperty('--brand-200', p['200']);
-  root.style.setProperty('--brand-300', p['300']);
-  root.style.setProperty('--brand-400', p['400']);
-  root.style.setProperty('--brand-500', p['500']);
-  root.style.setProperty('--brand-600', p['600']);
-  root.style.setProperty('--brand-700', p['700']);
-  root.style.setProperty('--brand-800', p['800']);
-  root.style.setProperty('--accent', isHex(accent) ? accent : '#ef4444');
-  root.style.setProperty('--accent-readable', accentSafe);
-  root.style.setProperty('--accent-50', a['50']);
-  root.style.setProperty('--accent-100', a['100']);
-  root.style.setProperty('--accent-200', a['200']);
-  root.style.setProperty('--accent-300', a['300']);
-  root.style.setProperty('--accent-400', a['400']);
-  root.style.setProperty('--accent-500', a['500']);
-  root.style.setProperty('--accent-600', a['600']);
-  root.style.setProperty('--accent-700', a['700']);
-  root.style.setProperty('--accent-800', a['800']);
+  for (const [k, v] of Object.entries(themeVarMap(primary, accent))) {
+    root.style.setProperty(k, v);
+  }
 }
