@@ -2743,3 +2743,74 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.06),
     0 16px 40px -30px rgba(0, 0, 0, 0.6);
 }
+
+/* ============================================================
+   💬 Live Chat (ဝန်ထမ်းနှင့် တိုက်ရိုက် စကားပြော) — AI chat ခွက်ထဲ ကူးပြောင်း
+   · header toggle (.ai-chat-mode) · chip (.ai-chip-live) · ခွက် (.lc-*)
+   · polling ဖြင့် အလုပ်လုပ်သဖြင့် badge/typing indicator မလို — ရိုးရိုး bubble များသာ
+   ============================================================ */
+.ai-chat-mode {
+  font: inherit; font-size: 11px; font-weight: 700; cursor: pointer;
+  padding: 4px 10px; border-radius: 999px; white-space: nowrap;
+  background: rgba(255, 255, 255, .18); color: #fff;
+  border: 1px solid rgba(255, 255, 255, .38);
+  transition: background .16s ease, transform .16s ease;
+}
+.ai-chat-mode:hover { background: rgba(255, 255, 255, .3); }
+.ai-chat-mode:active { transform: scale(.96); }
+.ai-chip-live {
+  font-weight: 700;
+  background: color-mix(in srgb, var(--brand, #16a34a) 14%, var(--surface, #fff));
+  border-color: var(--brand, #16a34a);
+  color: var(--brand-readable, var(--brand, #16a34a));
+}
+.lc-body {
+  flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 14px;
+  overflow-y: auto; background: var(--card-2, #f8fafc);
+}
+.lc-body-chat { padding: 0; gap: 0; overflow: hidden; }
+.lc-intro { font-size: 12.5px; line-height: 1.55; color: var(--text-2, #64748b); }
+.lc-list {
+  flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px;
+  background: var(--card-2, #f8fafc);
+}
+.lc-meta { font-size: 10.5px; color: var(--text-2, #64748b); margin-top: 3px; }
+.ai-msg.user .lc-meta { text-align: right; }
+.lc-empty { margin: auto; font-size: 12px; color: var(--text-2, #64748b); text-align: center; padding: 18px 6px; }
+.lc-err {
+  font-size: 12px; color: #b91c1c; background: rgba(220, 38, 38, .08);
+  border: 1px solid rgba(220, 38, 38, .28); border-radius: 8px; padding: 7px 10px; margin: 0 14px 6px;
+}
+.lc-closed {
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px;
+  color: var(--text-2, #64748b); border-top: 1px solid var(--border, #e2e8f0);
+  background: var(--surface, #fff);
+}
+.lc-foot { display: flex; justify-content: space-between; gap: 8px; padding: 8px 14px 12px; }
+.lc-link {
+  background: none; border: none; padding: 0; font: inherit; font-size: 11.5px; cursor: pointer;
+  color: var(--brand-readable, var(--brand, #16a34a)); text-decoration: underline;
+}
+.dark-mode .lc-body, .dark-mode .lc-list { background: #152139; }
+.dark-mode .lc-closed { background: #152139; border-color: #2b3d63; }
+/* 🟢 ဝန်ထမ်း အွန်လိုင်း အခြေအနေ — server ၏ heartbeat အချက်အလက်အပေါ် အခြေခံသည် (အမြဲ အွန်လိုင်း မပြရ) */
+.lc-status {
+  display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600;
+  padding: 6px 10px; border-radius: 999px; align-self: flex-start; margin: 10px 14px 0;
+  border: 1px solid var(--border, #e2e8f0);
+}
+.lc-body-chat .lc-status { margin: 10px 14px 0; }
+.lc-status.online { color: #15803d; background: rgba(22, 163, 74, .10); border-color: rgba(22, 163, 74, .35); }
+.lc-status.offline { color: #b45309; background: rgba(245, 158, 11, .10); border-color: rgba(245, 158, 11, .35); }
+.lc-status .lc-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.lc-status.online .lc-dot { animation: lc-pulse 1.8s ease-in-out infinite; }
+@keyframes lc-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .lc-status.online .lc-dot { animation: none; } }
+/* ⚙️ စနစ် စာ — လူတစ်ဦး၏ စာ မဟုတ်ကြောင်း ခွဲပြရန် (အလယ်တည့်တည့် · ကွက်လွတ်) */
+.lc-system {
+  align-self: center; max-width: 92%; text-align: center; font-size: 11.5px; line-height: 1.5;
+  color: var(--text-2, #64748b); background: color-mix(in srgb, var(--line, #e2e8f0) 45%, transparent);
+  border-radius: 10px; padding: 7px 10px;
+}
+.dark-mode .lc-system { color: #a9b7d0; background: #1b2a46; }
+.dark-mode .lc-err { color: #fca5a5; background: rgba(220, 38, 38, .16); border-color: rgba(248, 113, 113, .4); }

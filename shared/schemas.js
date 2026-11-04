@@ -55,6 +55,19 @@ export const inquirySchema = z
     path: ['phone'],
   });
 
+// ---- Live Chat (Website — ဝန်ထမ်းနှင့် တိုက်ရိုက် စကားပြော) --------
+// ဖောက်သည် စကားပြောခန်း စတင်ရန် — နာမည် + ဖုန်း လိုအပ် (ဝန်ထမ်း ပြန်ဆက်သွယ်နိုင်ရန်)
+export const chatStartSchema = z.object({
+  name: reqStr(120, 'အမည် ထည့်ရပါမည်'),
+  phone: reqStr(40, 'ဖုန်းနံပါတ် ထည့်ရပါမည်'),
+  message: maybeStr(2000, 'မက်ဆေ့ချ် ရှည်လွန်းပါသည်'),
+});
+
+// စကားပြောခန်း အတွင်း စာတစ်စောင်
+export const chatMessageSchema = z.object({
+  body: reqStr(2000, 'မက်ဆေ့ချ် ထည့်ရပါမည်'),
+});
+
 // ---- Wanted (ဝယ်လိုသူ စာရင်း) ------------------------------------
 export const wantedSchema = z
   .object({

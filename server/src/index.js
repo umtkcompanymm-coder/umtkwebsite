@@ -404,6 +404,8 @@ import testimonialRoutes from './routes/testimonials.js';
 import sessionsRoutes from './routes/sessions.js';
 import salesStatsRoutes from './routes/salesstats.js';
 import publicRoutes from './routes/public.js';
+// 💬 Website Live Chat — ဖောက်သည် (public, token) + ဝန်ထမ်း (admin inbox)
+import liveChatRoutes, { publicChatRoutes } from './routes/liveChat.js';
 import favoriteRoutes from './routes/favorites.js';
 import savedSearchRoutes from './routes/savedSearches.js';
 import customerRoutes from './routes/customer.js';
@@ -456,6 +458,9 @@ app.use('/api/testimonials', testimonialRoutes);
 app.use('/api/sessions', sessionsRoutes);
 app.use('/api/sales-stats', salesStatsRoutes);
 app.use('/api/backup', backupRoutes);
+// 💬 Live Chat — token ဖြင့် ဖောက်သည် ဘက် (login မလို) · ဝန်ထမ်း ဘက် (requireAuth + chat.manage)
+app.use('/api/public/chat', publicChatRoutes);
+app.use('/api/live-chat', liveChatRoutes);
 app.use('/api/public', publicRoutes);
 app.use('/api/help', helpRoutes);
 app.use('/api/maps', mapRoutes);

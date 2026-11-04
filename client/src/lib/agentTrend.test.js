@@ -88,7 +88,10 @@ describe('agentMonthRows — window ဖြည့်ခြင်း + MoM %', () 
 describe('wiring — Portal chart ကို ချိတ်ထားမှု', () => {
   const charts = src('components/portal/PortalCharts.jsx');
   const dashboard = src('pages/portal/PortalDashboard.jsx');
-  const agentRoute = readFileSync(path.resolve(SRC, '..', '..', 'server', 'src', 'routes', 'agent.js'), 'utf8');
+  // ⚠️ ဖိုင်သည် CRLF — အောက်က assertion များသည် `\n` ဖြင့် ရေးထားသဖြင့် အရင် normalize လုပ်ရသည်
+  //    (မလုပ်လျှင် Windows တွင် test ကျသည် — route မှာ owner_user_id ရှိပါလျက်)
+  const agentRoute = readFileSync(path.resolve(SRC, '..', '..', 'server', 'src', 'routes', 'agent.js'), 'utf8')
+    .replace(/\r\n/g, '\n');
 
   it('PortalCharts က pure helper ကို သုံးသည်', () => {
     expect(charts).toContain("from '../../lib/agentTrend.js'");
@@ -107,6 +110,7 @@ describe('wiring — Portal chart ကို ချိတ်ထားမှု', 
     // လအလိုက်အလိုက် query အားလုံးက owner_user_id = $1 ဖြင့် ကန့်သတ်ထားရ
     expect(agentRoute).toContain('WITH own AS (SELECT id, created_at FROM properties WHERE owner_user_id = $1)');
     expect(agentRoute).toContain('SELECT status, COUNT(*)::int AS n FROM properties WHERE owner_user_id = $1 GROUP BY status');
-    expect(agentRoute).toContain('FROM properties WHERE owner_user_id = $1\n      GROUP BY 1');
+    expect(agentRoute).toContain('FROM properties WHERE owner_user_id = $1');
+    expect(agentRoute).toMatch(/FROM properties WHERE owner_user_id = \$1\s+GROUP BY 1/);
   });
 });

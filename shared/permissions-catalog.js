@@ -70,6 +70,7 @@ export const PERMISSION_GROUPS = [
       { key: 'inquiries.manage', label: 'Website မေးမြန်းချက်များ စီမံရန်' },
       { key: 'wanted.manage', label: 'ဝယ်လိုသူ စာရင်းများ (Wanted) စီမံရန်' },
       { key: 'chatbot.manage', label: 'AI Chatbot FAQ များ စီမံရန်' },
+      { key: 'chat.manage', label: 'Website Live Chat (ဝန်ထမ်းနှင့် စကားပြော) စီမံရန်' },
       { key: 'backup.manage', label: 'Backup & Restore' },
     ],
   },

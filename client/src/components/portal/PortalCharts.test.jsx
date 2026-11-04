@@ -30,10 +30,17 @@ function mount(props) {
   );
 }
 
+// 🗓️ "ဒီလ / ယခင်လ" ကို ယခုရက်စွဲမှ တွက်၍ ဒေတာ တည်ဆောက်သည် — ယခင် လ တိတိကျကျ (2026-09/10)
+// ရေးထားသဖြင့် နောက်လ ရောက်တိုင်း "ဒီလ" တန်ဖိုး ၀ ဖြစ်ပြီး test ကျခဲ့သည် (ရက်စွဲ မှီခို အမှား)
+const monthKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+const NOW = new Date();
+const THIS_MONTH = monthKey(NOW);
+const LAST_MONTH = monthKey(new Date(NOW.getFullYear(), NOW.getMonth() - 1, 1));
+
 const analytics = {
   items: [
-    { period: '2026-09', views: 100, inquiries: 4, listings: 2, deals: 1 },
-    { period: '2026-10', views: 150, inquiries: 6, listings: 1, deals: 2 },
+    { period: LAST_MONTH, views: 100, inquiries: 4, listings: 2, deals: 1 },
+    { period: THIS_MONTH, views: 150, inquiries: 6, listings: 1, deals: 2 },
   ],
   by_status: [{ status: 'available', n: 3 }, { status: 'sold', n: 1 }],
   by_township: [{ label: 'ရန်ကုန်', n: 3 }, { label: 'မြို့လယ်', n: 1 }],

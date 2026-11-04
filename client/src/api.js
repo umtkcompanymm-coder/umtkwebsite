@@ -265,6 +265,7 @@ async function request(path, options = {}) {
     if (!res.ok) {
       const e = new Error(isServerError(res.status) ? SERVER_ERROR_MSG : (data.error || 'Request failed'));
       e.data = data; // attempts_left / locked / retry_after_seconds တို့ကို UI မှ ဖတ်နိုင်ရန်
+      e.status = res.status; // HTTP status — UI က 404/409 ကဲ့သို့ အခြေအနေ ခွဲခြားနိုင်ရန် (XHR လမ်းကြောင်းနှင့် တူညီ)
       throw e;
     }
     return data;

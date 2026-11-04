@@ -45,6 +45,8 @@ const SettingsPage = lazy(() => import('./pages/admin/SettingsPage.jsx'));
 const AboutPageAdmin = lazy(() => import('./pages/admin/AboutPageAdmin.jsx'));
 const BackupPage = lazy(() => import('./pages/admin/BackupPage.jsx'));
 const InquiriesPage = lazy(() => import('./pages/admin/InquiriesPage.jsx'));
+// 💬 Website Live Chat — ဖောက်သည်နှင့် တိုက်ရိုက် စကားပြော inbox (polling)
+const ChatInbox = lazy(() => import('./pages/admin/ChatInbox.jsx'));
 const InquiryDetail = lazy(() => import('./pages/admin/InquiryDetail.jsx'));
 const AccountSettings = lazy(() => import('./pages/admin/AccountSettings.jsx'));
 const HelpPage = lazy(() => import('./pages/admin/HelpPage.jsx'));
@@ -249,6 +251,7 @@ export default function App() {
         <Route path="admin" element={<RequirePerm perm={['users.manage', 'groups.manage', 'locations.manage', 'settings.manage', 'announcements.manage', 'inquiries.manage']}><Page variant="form"><AdminPanel /></Page></RequirePerm>} />
         {/* 🛡️ ဆူပါ အက်ဒမင် — Security (IP Ban · alert email/threshold) */}
         <Route path="security" element={<RequirePerm perm="settings.manage"><Page variant="form"><SuperAdminSecurity /></Page></RequirePerm>} />
+        <Route path="chat" element={<RequirePerm perm="chat.manage"><Page variant="table"><ChatInbox /></Page></RequirePerm>} />
         <Route path="inquiries" element={<RequirePerm perm="inquiries.manage"><Page variant="table"><InquiriesPage /></Page></RequirePerm>} />
         <Route path="inquiries/:id" element={<RequirePerm perm="inquiries.manage"><Page variant="detail"><InquiryDetail /></Page></RequirePerm>} />
         <Route path="settings" element={<RequirePerm perm="settings.manage"><Page variant="form"><SettingsPage /></Page></RequirePerm>} />

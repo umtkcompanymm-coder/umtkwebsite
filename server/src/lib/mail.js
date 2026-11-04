@@ -267,3 +267,26 @@ export async function sendInquiryTelegram(inquiry, property) {
   if (property) lines.push(`🏠 ${escapeHtml(property.title || '')}${property.code ? ` (${escapeHtml(property.code)})` : ''}`);
   return sendMessage(chatId, lines.join('\n'));
 }
+
+// 💬 Live Chat — ဖောက်သည်က ဝန်ထမ်းနှင့် စကားပြောခန်း စတင်/စာပို့သည့်အခါ ပိုင်ရှင် ဖုန်းထဲသို့
+// အကြောင်းကြားသည် (sendInquiryTelegram နှင့် တူညီသော ဆက်တင် — notify_telegram_enabled / notify_telegram_chat)။
+// ⚠️ fire-and-forget သာ — စာပို့မှု (DB write) ကို မထိခိုက်ရ။
+export async function sendChatTelegram(thread, message) {
+  if (!(await isTelegramEnabled())) return false;
+  const tgRows = await query(`SELECT key, value FROM settings WHERE key = 'notify_telegram_enabled'`);
+  if (tgRows.rows[0] && String(tgRows.rows[0].value ?? '1').trim() === '0') return false;
+  const rows = await query(`SELECT key, value FROM settings WHERE key = 'notify_telegram_chat' OR key = 'company_name'`);
+  const s = {};
+  for (const r of rows.rows) s[r.key] = r.value;
+  const chatId = (s.notify_telegram_chat || '').trim() || (process.env.TELEGRAM_NOTIFY_CHAT || '').trim();
+  if (!chatId) return false;
+  const company = escapeHtml(s.company_name || 'အိမ်ခြံမြေစနစ်');
+  const lines = [
+    `💬 <b>${company} — Live Chat အသစ်</b>`,
+    '',
+    `👤 <b>${escapeHtml(thread.visitor_name || 'ဖောက်သည်')}</b>`,
+    thread.visitor_phone ? `📞 ${escapeHtml(thread.visitor_phone)}` : '',
+    message && message.body ? `💬 ${escapeHtml(message.body)}` : '',
+  ].filter(Boolean);
+  return sendMessage(chatId, lines.join('\n'));
+}

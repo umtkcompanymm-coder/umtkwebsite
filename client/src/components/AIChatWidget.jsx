@@ -7,6 +7,8 @@ import { useLocationLabels, nameLabel } from '../lib/locationNames.js';
 import { T } from '../lib/i18nRuntime.js';
 import { linkifyTags } from '../lib/chatTags.js';
 import ImgFallback from './ImgFallback.jsx';
+// 💬 ဝန်ထမ်းနှင့် တိုက်ရိုက် စကားပြော — AI မဖြေနိုင်လျှင်/လူနှင့် ပြောလိုလျှင် တူညီသော ခွက်ထဲ ကူးပြောင်း
+import LiveChatPanel from './LiveChatPanel.jsx';
 
 const TYPE_L = { house: 'အိမ်', condo: 'တိုက်ခန်း/ကွန်ဒို', land: 'မြေကွက်', farm: 'ခြံ/လယ်မြေ', shop: 'ဆိုင်', office: 'ရုံး' };
 // "📞 ဆက်သွယ်ရန်" chip က အမြဲ ပထမဆုံး ပြသည် (Admin ဖျက်၍ မရ) — ကျန် chips များကို Admin (Chatbot FAQ page) မှ စီမံနိုင်သည်
@@ -34,6 +36,8 @@ export default function AIChatWidget() {
   const locNames = useLocationLabels(); // 🌐 တိုင်း/မြို့နယ် ဘာသာပြန်
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  // 'ai' = AI လက်ထောက် · 'live' = ဝန်ထမ်းနှင့် တိုက်ရိုက် စကားပြော (polling)
+  const [mode, setMode] = useState('ai');
   const [busy, setBusy] = useState(false);
   const [input, setInput] = useState('');
   const [cf, setCf] = useState(null); // ဆက်သွယ်ရန် ပုံစံ — { propId, title } သို့မဟုတ် null
@@ -248,10 +252,23 @@ export default function AIChatWidget() {
       {open && (
         <div className="ai-chat-panel" role="dialog" aria-label="AI Chat Bot">
           <div className="ai-chat-head">
-            <span className="ai-chat-avatar">🤖</span>
-            <span className="ai-chat-title">AI Chat Bot</span>
-            <span className="ai-chat-live"><i className="ai-live-dot" />{t('အွန်လိုင်း')}</span>
+            <span className="ai-chat-avatar">{mode === 'live' ? '💬' : '🤖'}</span>
+            <span className="ai-chat-title">{mode === 'live' ? t('ဝန်ထမ်းနှင့် စကားပြော') : 'AI Chat Bot'}</span>
+            <button
+              type="button"
+              className="ai-chat-mode"
+              onClick={() => setMode((m) => (m === 'ai' ? 'live' : 'ai'))}
+              title={mode === 'live' ? t('AI လက်ထောက်သို့ ပြန်') : t('ဝန်ထမ်းနှင့် စကားပြော')}
+            >
+              {mode === 'live' ? '🤖 AI' : `💬 ${t('ဝန်ထမ်း')}`}
+            </button>
+            {/* 🟢 AI mode တွင်သာ — live mode တွင် LiveChatPanel က တကယ့် ဝန်ထမ်း အွန်လိုင်းအခြေအနေ ပြသည် */}
+            {mode !== 'live' && <span className="ai-chat-live"><i className="ai-live-dot" />{t('အွန်လိုင်း')}</span>}
           </div>
+          {mode === 'live' ? (
+            <LiveChatPanel onBack={() => setMode('ai')} />
+          ) : (
+          <>
           <div className="ai-chat-list" ref={listRef}>
             {msgs.map((m, i) => (
               <div key={i} className={`ai-msg ${m.role}`}>
@@ -351,6 +368,10 @@ export default function AIChatWidget() {
           )}
           {/* 🌐 chip စာသား — fixed contact chip ကိုသာ ဘာသာပြန် (send() သို့ မူရင်းမြန်မာ စာသား ပို့သည်) */}
           <div className="ai-chat-chips">
+            {/* 💬 ဝန်ထမ်းနှင့် တိုက်ရိုက် စကားပြော — AI မှ မဟုတ်ဘဲ လူက ဖြေရန် */}
+            <button type="button" className="ai-chip ai-chip-live" onClick={() => setMode('live')}>
+              💬 {t('ဝန်ထမ်းနှင့် စကားပြော')}
+            </button>
             {[CONTACT_CHIP, ...adminChips, ...tagChips.map((tg) => `🏷️ ${tg}`), ...faqChips].map((c, i) => (
               <button key={`${i}-${c}`} type="button" className="ai-chip" onClick={() => send(c.replace(/^🏷️\s*/, ''))} disabled={busy}>{c === CONTACT_CHIP ? t(c) : c}</button>
             ))}
@@ -368,6 +389,8 @@ export default function AIChatWidget() {
               <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" /></svg>
             </button>
           </div>
+          </>
+          )}
         </div>
       )}
       </div>

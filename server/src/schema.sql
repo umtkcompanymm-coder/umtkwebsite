@@ -994,3 +994,49 @@ CREATE INDEX IF NOT EXISTS idx_plot_layers_backup_log ON plot_layers_backup (log
 --     (object-fit: cover + object-position: cover_pos + scale(cover_zoom))
 -- ============================================================
 ALTER TABLE property_media ADD COLUMN IF NOT EXISTS cover_zoom NUMERIC(4,2) NOT NULL DEFAULT 1;
+
+-- ============================================================
+-- 037 — 💬 Website Live Chat (ဖောက်သည် ↔ ဝန်ထမ်း)
+-- (migration 037_live_chat — အသေးစိတ် ရှင်းလင်းချက်ကို up.sql တွင်)
+--   · token — ဖောက်သည်ဘက်တွင်သာ ရှိသော လျှို့ဝှက် key (စကားပြောခန်း ပြန်ဝင်ရန်)
+--   · staff_unread / visitor_unread — မဖတ်ရသေးသည့် စာ အရေအတွက်
+-- ============================================================
+CREATE TABLE IF NOT EXISTS chat_threads (
+  id SERIAL PRIMARY KEY,
+  token TEXT NOT NULL UNIQUE,
+  visitor_name TEXT NOT NULL DEFAULT '',
+  visitor_phone TEXT NOT NULL DEFAULT '',
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  staff_unread INTEGER NOT NULL DEFAULT 0,
+  visitor_unread INTEGER NOT NULL DEFAULT 0,
+  last_message_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_visitor_seen_at TIMESTAMPTZ,
+  last_staff_seen_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_chat_threads_last_message ON chat_threads (last_message_at DESC);
+CREATE INDEX IF NOT EXISTS idx_chat_threads_staff_unread ON chat_threads (status, staff_unread);
+-- 038 — လက်ခံထားသူ + အလုပ်ချိန်ပြင် ပြန်ကြားစာ ပို့ခဲ့ချိန် (idempotent)
+ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS assigned_to INTEGER REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS assigned_at TIMESTAMPTZ;
+ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS offline_reply_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_chat_threads_assigned ON chat_threads (assigned_to, status);
+
+-- 038 — ဝန်ထမ်း အွန်လိုင်း အခြေအနေ (inbox ဖွင့်ထားချိန် ၃၀ စက္ကန့်တစ်ချက် heartbeat · ၉၀ စက္ကန့် အတွင်း = အွန်လိုင်း)
+CREATE TABLE IF NOT EXISTS chat_presence (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_chat_presence_seen ON chat_presence (last_seen_at DESC);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id SERIAL PRIMARY KEY,
+  thread_id INTEGER NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE,
+  sender TEXT NOT NULL DEFAULT 'visitor',
+  sender_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  sender_name TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_thread ON chat_messages (thread_id, id);

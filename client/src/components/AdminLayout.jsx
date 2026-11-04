@@ -15,7 +15,7 @@ import {
   IconDashboard, IconHome, IconMap, IconChart, IconUsers, IconHistory, IconShield,
   IconBackup, IconMenu, IconLogout, IconSettings, IconDoc, IconHelp, IconGlobe, IconMail, IconAgent, IconTag, IconTrend, IconPie, IconTrendUp, IconBulb,
   IconWanted, IconFlag, IconDownload, IconChevronDown, IconBuilding, IconSparkle, IconUser, IconSend,
-  IconStar, IconBell,
+  IconStar, IconBell, IconChat,
 } from './Icons.jsx';
 import { api } from '../api.js';
 import { prefetchOnIdle } from '../lib/routePrefetch.js';
@@ -71,6 +71,7 @@ const NAV = [
   {
     id: 'com', icon: <IconMail />, label: 'ဆက်သွယ်ရေး',
     items: [
+      { to: '/app/chat', icon: <IconChat />, label: 'Website Live Chat', perm: 'chat.manage', badge: 'chat' },
       { to: '/app/inquiries', icon: <IconMail />, label: 'Website မေးမြန်းချက်များ', perm: 'inquiries.manage', badge: 'inquiries' },
       { to: '/app/broadcasts', icon: <IconSend />, label: 'ဝယ်သူ အသိပေးချက်များ', perm: 'announcements.manage' },
       { to: '/app/alert-subscribers', icon: <IconBell />, label: 'စာရင်းအသစ် အကြောင်းကြားချက်', perm: 'settings.manage' },
@@ -122,6 +123,7 @@ function helpKeyForPath(pathname) {
   if (p.startsWith('/history')) return 'history';
   if (p.startsWith('/settings')) return 'settings';
   if (p.startsWith('/admin')) return 'admin';
+  if (p.startsWith('/chat')) return 'chat';
   if (p.startsWith('/inquiries')) return 'inquiries';
   if (p.startsWith('/backup')) return 'backup';
   if (p.startsWith('/account')) return 'account';
@@ -170,7 +172,7 @@ function useVisibleViewportHeight(maxWidth = 1024) {
 // - followups  : due follow-up အရေအတွက်
 // Property စုစုပေါင်း ကဲ့သို့ passive count မပါ — sidebar သန့်စေရန်
 function useNavCounts(perms) {
-  const [counts, setCounts] = useState({ inquiries: 0, followups: 0, wanted: 0 });
+  const [counts, setCounts] = useState({ inquiries: 0, followups: 0, wanted: 0, chat: 0 });
   useEffect(() => {
     let alive = true;
     const load = () => {
@@ -185,12 +187,17 @@ function useNavCounts(perms) {
         any = true;
         tasks.push(api.get('/api/admin/wanted/new-count').then((r) => { ready.wanted = r.count || 0; }).catch(() => { ready.wanted = 0; }));
       }
+      // 💬 Website Live Chat — မဖတ်ရသေး စကားပြောခန်း အရေအတွက်
+      if (can(perms, 'chat.manage')) {
+        any = true;
+        tasks.push(api.get('/api/live-chat/unread-count').then((r) => { ready.chat = r.count || 0; }).catch(() => { ready.chat = 0; }));
+      }
       if (can(perms, 'clients.view')) {
         any = true;
         tasks.push(api.get('/api/clients/follow-ups/due?limit=50').then((r) => { ready.followups = (r.items || []).length; }).catch(() => { ready.followups = 0; }));
       }
       if (!any) return;
-      Promise.all(tasks).then(() => { if (alive) setCounts({ inquiries: 0, followups: 0, wanted: 0, ...ready }); });
+      Promise.all(tasks).then(() => { if (alive) setCounts({ inquiries: 0, followups: 0, wanted: 0, chat: 0, ...ready }); });
     };
     load();
     const t = setInterval(load, 30000); // ၃၀ စက္ကန့်တိုင်း refresh
