@@ -157,7 +157,7 @@ npm run dev       # sync:docs → vite → http://localhost:5173  (API ကို
 2. **CSRF** — `re_csrf` cookie ကို `X-CSRF-Token` header ဖြင့် ပြန်ပို့ရမည်; `Bearer` header ဖြင့် လာသော API client များ ကျော်ခွင့်ရသည် (cross-site မှ header ထည့်၍ မရ)
 3. **Idle timeout** — ၁၂ နာရီ (`SESSION_IDLE_MS`) · DB write ကို ၅ မိနစ်တစ်ကြိမ်သာ (`SESSION_TOUCH_MS`)
 4. **Permission** — `shared/permissions-catalog.js` (single source) · server: `requirePerm('properties.edit')` · client: `<RequirePerm perm="…">` (route တိုင်း ကာထားသည်)
-5. **2FA/OTP** — Email/SMS/Telegram/Authenticator · role `agent`/`customer` သာ OTP မမေး (website အကောင့် — log တွင် `login_otp_skipped`) · ⚠️ **၂၀၂၆-၁၀-၀၄ မှ** Admin/Manager/Staff/Viewer ကို code ပို့နိုင်သော လမ်း (Email · SMS · Telegram · Authenticator) မရှိလျှင် **၄၀၃ `otp_no_channel` ဖြင့် ဝင်ခွင့် မပေး** (log တွင် `login_otp_blocked`) — စကားဝှက်ဖြင့်သာလည်း မဝင် · admin endpoint `/api/admin/otp-channel-audit` (Admin → ဆက်တင် → 🔐 လုံခြုံရေး · OTP) က ထိုအကောင့်များကို စာရင်းပြသည် · `npm run otp:on|off|otp:status` ဖြင့် ထိန်း
+5. **2FA/OTP** — Email/SMS/Telegram/Authenticator · role `agent`/`customer` သာ OTP မမေး (website အကောင့် — log တွင် `login_otp_skipped`) · ⚠️ **၂၀၂၆-၁၀-၀၄ မှ** Admin/Manager/Staff/Viewer ကို code ပို့နိုင်သော လမ်း (Email · SMS · Telegram · Authenticator) မရှိလျှင် **၄၀၃ `otp_no_channel` ဖြင့် ဝင်ခွင့် မပေး** (log တွင် `login_otp_blocked`) — စကားဝှက်ဖြင့်သာလည်း မဝင် · admin endpoint `/api/admin/otp-channel-audit` (Admin → ဆက်တင် → 🔐 လုံခြုံရေး · OTP) က ထိုအကောင့်များကို စာရင်းပြသည် · `npm run otp:on|off|otp:status` ဖြင့် ထိန်း· 🔐 **code တစ်ခုလျှင် ၃ ကြိမ်သာ** (2026-11-12) — မှားယွင်းမှု ၃ ကြိမ် ပြည့်လျှင် `users.otp_attempts` ပြည့်၍ **ကုဒ်ကို ဖျက်** (DB မှ `otp_code/otp_code_expires = NULL`, `code_reset:true` ပြန်သည်) · client က “ကုဒ် ပြန်ပို့” ကို ချက်ချင်း ဖွင့်ပေးသည် · IP+username lock (၅ ကြိမ် → ၁၅ မိနစ်) နှင့် သီးခြား အလုပ်လုပ်သည်
 
 **အားနည်းသော `JWT_SECRET`** (32 လုံးအောက်) ဖြစ်လျှင် server က **မတက်ဘဲ ရပ်သည်** — ရည်ရွယ်ချက်ရှိရှိ (fake token မထုတ်နိုင်ရန်)။
 
@@ -368,8 +368,8 @@ QGIS → Export → Export to web map (qgis2web) ထုတ်
 | အချက် | အသေးစိတ် |
 |---|---|
 | **လိုအပ်သည့် ဖိုင်** | OpenLayers — `layers/<name>.js` + `layers/layers.js` + `styles/<name>_style.js` · Leaflet — `data/<name>.js` + `index.html` (QGIS က ထုတ်ပေးပြီးသား) — `images/`·webfont/vendored `js/` များ မလို (zip ထဲ ပါလာလျှင်လည်း ကျော်သည်) |
-| **ဖိုဒါ တိုက်ရိုက်** | zip မလုပ်ဘဲ "QGIS export ဖိုဒါ ရွေးရန်" ဖြင့်လည်း ရ။ **Chrome/Edge** တွင် File System Access API (`showDirectoryPicker` — `filesFromDirectoryHandle` ဖြင့် recursive ဖတ်) ကို သုံးသဖြင့် browser ၏ **"Upload N files to this site?" (file ၅၄ ခု → "upload ၅၄ ခု")** dialog မပေါ်တော့ပါ (2026-10-06 အသုံးပြုသူ တိုင်ချက် — `<input webkitdirectory>` က ထို dialog ကို ဖြစ်စေသည်၊ JS ဖြင့် ဖျောက်၍ မရ)။ API မရသော browser (Safari/Firefox) သို့ API က SecurityError ဖြင့် ကျလျှင် မူလ hidden input သို့ ပြန်ကျ — ထိုအခါ browser ကိုယ်တိုင် မေးနိုင်။ **dialog လုံးဝ မလိုလျှင်** — `zip တင်ခြင်း` သို့မဟုတ် **ဖိုဒါ/zip ကို drop zone ပေါ် ဆွဲထည့်ခြင်း** (webkitGetAsEntry traversal · dialog မရှိ) |
-| **ဖိုဒါ folder ၅၄ ဖိုင် → upload ၅၄ ခု?** | မူလ `<input type="file" webkitdirectory>` ၏ ခွင့်ပြုချက် — browser security၊ code ဖြင့် ဖျောက်၍ မရ။ ဖြေရှင်း — ① zip (ဖိုင် တစ်ခုတည်း → dialog မရှိ) ② drag & drop (dialog မရှိ) ③ ဖိုဒါ ခလုတ်တွင် `showDirectoryPicker` (form upload မဟုတ် → dialog မရှိ) |
+| **ဖိုဒါ တိုက်ရိုက်** | zip မလုပ်ဘဲ ဖိုဒါကို အက်ပ် popup ထဲ **ဆွဲထည့်** နိုင်သည် (recursive traversal · dialog မရှိ)။ browser ၏ ဖိုဒါ ရွေးချယ်မှု dialog ကို **လုံးဝ မထည့်ထားပါ** — `showDirectoryPicker` က “Allow this site to view and copy files?”၊ `<input webkitdirectory>` က “Upload N files to this site?” မေးသဖြင့် (2026-11-12 အပြီးသတ် ဖယ်)။ Keyboard အတွက် **zip ဖိုင် တင်ရန်** ခလုတ် ရှိသည် (ဖိုင် တစ်ခုသာ — ခွင့်ပြုချက် dialog မ ပေါ်)။ popup တွင် **အဆင့် ၃ ဆင့် လမ်းညွှန်** (ဖိုဒါ ဆွဲချ → အကြိုပြ → တင်) ကို ကတ်ပုံစံ ဖြင့် ပြထားသည် (2026-11-12) |
+| **ဖိုဒါ ရွေးလျှင် browser dialog ပေါ်တယ်** | ① **"Allow this site to view and copy files?"** — ယခင် `showDirectoryPicker` (FSA) ကြောင့်။ 2026-11-12 မှစ၍ ထို API ကို မသုံးတော့ပါ (hidden `webkitdirectory` input) — ဤ ခွင့်ပြုချက် မ ပေါ်တော့။ ② **"Upload N files to this site?"** — Chromium ၏ ဗားရှင်း အလိုက် folder input တွင် မေးနိုင် (browser security)။ dialog လုံးဝ မလိုလျှင် drag & drop သို့မဟုတ် zip |
 | **သိမ်းရာ** | server DB `plot_layers` ဇယား (migration 025 · label ကော်လံ ရွေးချယ်မှုက 026) — ဆာဗာ restart လည် မပျောက် |
 | **ကျွေးသည့် route** | `GET /plots/index.json` + `/plots/<id>.geojson` — **DB တွင် ရှိလျှင် ဦးစားပေး** · မရှိလျှင် build-time bundle ဆက်ကျွေး (backward compatible) |
 | **🔄 Auto-update** | Admin တင်ပြီး/ချိန်ညှိပြီးလျှင် မြေပုံ ဖွင့်ထားသော စာမျက်နှာများက **၆၀ စက္ကန့်အတွင်း အလိုအလျောက် ပြန်ဆွဲသည်** (refresh မလုပ်ရ — PlotsLayer က index fingerprint တွင် အရောင် · ဖျော့မှု · label ကော်လံ · zoom များကိုပါ ထည့်စစ်၍ layer များကို ပြန်ဆွဲသည်) · ခလုတ် ပြန်နှိပ်လျှင်လည်း ချက်ချင်း အသစ် ဆွဲသည် |
@@ -434,6 +434,19 @@ npm run qgis:plots -- inspect --src=C:/path/to/export             # export folde
 | **လုံခြုံရေး** | default dry-run · `--apply` ဖြင့်သာ ရေး · `--overwrite` မပေးလျှင် polygon ရှိပြီးသား row ကို မထိ · backup `data/qgis-plot-apply-<ts>.json` → `--restore=` |
 
 ⚠️ **ဧရိယာ bug (2026-09-23)** — `area.js` သည် x/y လွဲ၍ တွက်ခဲ့သဖြင့် `polygon_area_acres/sqft/sqm` **~၉ ဆ သေး** ခဲ့သည် (မြေပုံ popup က client turf ဖြစ်၍ မှန် — စာရင်း/MarketWatch/PDF က မှား)။ ပြင်ပြီး — `test/area.test.js` ဖြင့် ကာ။ **ဟောင်း row များ ပြန်တွက်ရန်** `cd server && npm run polygon:areas` (dry-run) → `-- --apply` (backup/restore ရှိ)။
+
+#### (ဂ) 🚀 အမြန် ဆွဲခြင်း — snapping · auto-increment · CSV · bulk (2026-11-11)
+
+`ParcelDrawEditor` (Admin → မြေပုံ → "ဧရိယာထည့်ရန်" tab အောက်) တွင် —
+
+| လုပ်ဆောင်ချက် | အသေးစိတ် |
+|---|---|
+| **📌 ကပ်မှု (snap)** | ရှိပြီးသား ကွက်၏ ထောင့်နှင့် **12px** အတွင်း ဆိုလျှင် click အမှတ်သည် ထိုထောင့်သို့ အလိုအလျောက် ကပ် (`nearestWithin`) · mouse ရွှေ့စဉ် အပြာစက်ဝိုင်းဖြင့် ပြ · checkbox ဖြင့် ပိတ်နိုင် |
+| **🔢 နံပါတ် တိုး** | ရှိပြီးသား ဂဏန်း နံပါတ်၏ နောက်တစ်လုံး (`nextAutoLotFrom` — 773 → 774) · တစ်ကွက် ဆွဲပြီး ရပ်မသွားဘဲ ဆက်ဆွဲနိုင် (`repeatMode`) |
+| **📥 CSV တင်** | `lot,ward,wkt` (QGIS "Save Features As → CSV" ၏ WKT) သို့မဟုတ် `geojson` ကော်လံ → ကွက် **အစုလိုက်** မြေပုံပေါ် ထည့် · polygon မပါဘဲ `lot,ward` သာ ပါလျှင် **နံပါတ် တန်းစီ** ဖြစ်၍ ဆွဲသည့်အတိုင်း အစဉ်လိုက် ဖြည့် |
+| **✅ အစုလိုက်** | ကွက်များ ရွေး (checkbox / အားလုံး) → **နံပါတ် ပြန်စဉ်** (စမည့် နံပါတ် ပေး) · **Ward သတ်မှတ်** · **ဖျက်** |
+| **⚠️ ကာကွယ်ချက်** | နံပါတ် ထပ်နေလျှင် သတိပေး၍ သိမ်း ခလုတ် ပိတ် · အကွက် အများဆုံး ၅၀၀၀ · CSV မမှန်သော လိုင်းများ (၃ ခုအထိ) ပြ |
+| **စမ်းသပ်ချက်** | `client/src/lib/parcelCsv.test.js` (၉ — header alias · quote · WKT/GeoJSON · CRLF/BOM · error) · `client/src/lib/parcelDraw.test.js` (`nextAutoLotFrom` · `renumberParcels` · `nearestWithin`) |
 
 ### ၅.၇ မြေပုံ ရှာဖွေရေး box (`MapSearchBox`) — ဖုန်း layout + CSP (2026-09-24)
 
@@ -562,11 +575,18 @@ provider အားလုံး ကျသွားလျှင် `null` → rule
 | 🔊 / 🖥️ | စာ အသစ် တိုးတိုင်း အသံ + Desktop notification (device အလိုက် မှတ် · tab title တွင် `(n)`) |
 | `လက်ခံမည်` / `လွှတ်မည်` | `POST /threads/:id/assign` — တစ်ခန်းတည်း နှစ်ဦး ဖြေမိခြင်း မဖြစ်စေရ (idempotent · activity log မှတ်) |
 | `ဖွင့်ထား / ပိတ်ထား` | status filter · `ပိတ်မည်` / `ဖွင့်မည်` / `ဖျက်မည်` |
+| `တာဝန်` dropdown | `အားလုံး` / **`ကျွန်ုပ်၏ ခန်းများ`** / `မလက်ခံရသေး` — `GET /threads?assigned=me\|unassigned` |
+| 🔒 lock bar | ခန်းကို **အခြားသူ** လက်ခံထားလျှင် ရိုက်ကွက် ပိတ် + `X လက်ခံထားသည်` · `POST messages` ကလည်း **409 `ASSIGNED_TO_OTHER`** ပြန် (UI က `takeover: true` ပါမှ ခေါ်ယူပြီး ပို့) |
 | `⚙️ စနစ်စာ` | အလုပ်ချိန်ပြင် အလိုအလျောက် ပြန်ကြားစာ (`sender='system'`) — လူစာနှင့် မတူအောင် အလယ်တည့်တည့် `.lc-system` |
 
 **“ဝန်ထမ်း အွန်လိုင်း / အော့ဖ်လိုင်း” ကို ဘယ်လို ဆုံးဖြတ်သလဲ** — `chat_presence` ဇယား (user_id · last_seen_at) +
 `/app/chat` ဖွင့်ထားသူက **၃၀ စက္ကန့်တစ်ချက်** heartbeat (`POST /api/live-chat/presence`)။ `last_seen_at` က **၉၀ စက္ကန့်** အတွင်း
 ဖြစ်နေလျှင် အွန်လိုင်း။ widget က ဤတန်ဖိုးကို `staff_online` အဖြစ် `GET /api/public/chat/:token/messages` နှင့် `POST /start` တွင် ရသည်။
+
+**🤖 အလိုအလျောက် တာဝန်ခွဲ (auto-assign)** — ခန်းအသစ် ဖွင့်ချိန် (`POST /api/public/chat/start`) အွန်လိုင်း (presence ၉၀ စက္ကန့်)
+ဝန်ထမ်း — `role IN ('superadmin','admin')` သို့ `chat.manage` perm ရှိသူ — ထဲမှ **နောက်ဆုံး တာဝန်ရခဲ့သည့် အချိန် အနည်းဆုံးသူ** ကို ရွေးသည် (လှည့်ပတ် ·
+round-robin · `chat_threads.assigned_at` နှိုင်းယှဉ်)။ မည်သူမျှ အွန်လိုင်း မရှိလျှင် မ ခွဲ (inbox တွင် «မလက်ခံရသေး» အဖြစ် ကျန်)။ activity log = `chat_auto_assign` (actor = system)။
+ဝန်ထမ်းများ အွန်လိုင်း ဖြစ်ရန် `/app/chat` ကို ဖွင့်ထားရမည် (heartbeat က presence ရေးသည်)။
 
 **အလုပ်ချိန်ပြင် အလိုအလျောက် ပြန်ကြားစာ** — ဝန်ထမ်း heartbeat မရှိချိန် ဖောက်သည် စာ ပို့တိုင်း `sender='system'` စာ တစ်စောင် ထည့်သည် ·
 `chat_threads.offline_reply_at` ဖြင့် **၁၈၀ မိနစ် cooldown** (တစ်ခန်းလျှင် ၃ နာရီ တစ်ကြိမ်) · ဝန်ထမ်း အွန်လိုင်း ရှိနေလျှင် လုံးဝ မပို့။
@@ -592,6 +612,187 @@ provider အားလုံး ကျသွားလျှင် `null` → rule
 | Rate limit | start 5/10m · send 20/m · poll 100/m · token = ၄၈ လုံး hex သာ |
 | Permission | `chat.manage` (shared/permissions-catalog.js) |
 | Tests | `server/test/live-chat.test.js` **8/8** · `client/src/components/LiveChatPanel.test.jsx` · guards `api-sync` · `schema-sync` · `public-pii-guard` · `permissions-sync` |
+
+---
+
+### ၅.၁၁ DB index — စာရင်း/inbox မြန်စေရန် (2026-11-11)
+
+**ထည့်ပြီးသား index ၂ ခု** (`server/src/schema.sql` — boot တွင် `IF NOT EXISTS` ဖြင့် အလိုအလျောက် ရှိလာ)
+
+| index | သုံးသည့် နေရာ | 100k row bench (မရှိ → ရှိ) |
+|---|---|---|
+| `idx_inquiries_status_created (status, created_at DESC)` | inquiry inbox / badge filter | **27.77 → 0.065 ms** |
+| `idx_properties_list (is_active, status, created_at DESC)` | properties စာရင်း (ORDER BY expression မပါလျှင်) | **55.87 → 0.115 ms** |
+| `idx_properties_facets (is_active, status, township, region, ward_village) WHERE is_active` | count + facet ၄ ခု (township/region/ward/region×township) | **count 43.7 → 8.6 · township 53.1 → 9.2 · region 60.9 → 13.2 · ward 84.0 → 19.5 · rt 82.5 → 34.5 ms** (အားလုံး Index Only Scan) |
+
+**သတိထားရန်** — `public.js` ၏ `ORDER BY (p.featured_until IS NOT NULL AND p.featured_until > now()) DESC, p.created_at DESC`
+သည် **volatile expression** ဖြစ်သဖြင့် index ကို sort အတွက် မ သုံးနိုင်ပါ (58 ms → 58 ms၊ မပြောင်း)။
+ထို expression ကို ဖြုတ်ပြီး `ORDER BY p.created_at DESC, p.id DESC` သုံးလျှင် index က **~၄၈၅ ဆ** အကျိုးရှိမည်။
+`inquiries` badge `COUNT(*) WHERE status='new'` သည် selectivity ၃၃% မို့ index ဖြင့်လည်း seq scan ပဲ ရွေးသည် (အကျိုးမ ရှိ)။
+
+**index အသုံးပြုမှု စစ်ဆေးရန် (2026-11-11)** — ဒေတာ များလာချိန် (သို့) index ဖျက်ခင် ခြေရာခံရန် —
+
+```bash
+cd server
+npm run db:index-usage                    # ဇယားအလိုက် scan/အရွယ်/[dup]/[scan 0]
+npm run db:index-usage -- --json          # စက်ဖတ်ရ
+npm run db:index-usage -- --fail-on-unused  # row ≥1000 တွင် scan 0 ပါလျှင် exit 1
+```
+
+**⏱ ဒေတာ များလာချိန် ပြန်စစ်ရန် — မှတ်တမ်း (history) (2026-11-12)** — `npm run db:index-watch` က
+ယခု တိုင်းတာမှုကို **deploy က မ ဖျက်သည့်** `~/.local/state/umtk/index-usage-history.jsonl`
+(`UMTK_INDEX_HISTORY` / `--history <file>` ဖြင့် ပြောင်းနိုင်) ထဲ ထည့်ပြီး
+**ယခင် snapshot နှင့် နှိုင်းယှဉ်** သည် — row တိုးလာသော်လည်း scan 0 ဖြစ်နေသည့် index များ (ဖျက်ရန် စဉ်းစားရန်)
+ကို တိုက်ရိုက် ပြသည်။
+
+```bash
+cd server
+npm run db:index-watch                        # တိုင်းတာ + မှတ်တမ်းထဲ သိမ်း + ယခင်နှင့် နှိုင်းယှဉ်
+npm run db:index-usage -- --save --min-growth 500   # row တိုးမှု ၅၀၀ မှ စ၍ flag
+npm run db:index-usage -- --json              # trend ပါ JSON (စောင့်ကြည့်မှု tool များအတွက်)
+```
+
+**⏰ အပတ်စဉ် အလိုအလျောက် + [dup] သတိပေးချက် (2026-11-12)** — ဆာဗာပေါ် တစ်ကြိမ်
+
+```bash
+bash /opt/realestate/deploy/install-index-cron.sh      # /etc/cron.d/realestate-index-usage (တနင်္လာ 03:20)
+cd /opt/realestate/server && node scripts/index-usage.mjs --alert-test   # သတိပေး လမ်းကြောင်း စမ်း
+```
+
+cron က `--save --alert` ဖြင့် ပြေးသည် — **[dup] သို့ row တိုးလာသော်လည်း scan 0** တွေ့လျှင် settings ၏
+`notify_email` သို့ email ပို့သည် (email မ ရလျှင် `/root/.local/state/umtk/index-usage-alerts.log` နှင့်
+`/var/log/realestate-index-usage.log` ထဲ ကျန်)။ [dup] ပါလျှင် exit 1 ဖြစ်သဖြင့် cron/CI က မိနိုင်သည်။
+အချိန် ပြောင်းလိုလျှင် `SCHEDULE='30 4 * * 5' bash deploy/install-index-cron.sh` ဖြင့် ပြန်တပ်ပါ။
+
+ရက်သတ္တပတ် တစ်ကြိမ် (သို့) ဒေတာ အသိသာ တိုးပြီးတိုင်း ပြေးပါ။ `pg_stat_user_indexes` သည်
+**ဆာဗာ restart တွင် ပြန်စ** သဖြင့် counter အနုတ်ဖြစ်လျှင် ထို ကာလကို နှိုင်းယှဉ်မှု မ လုပ်ဘဲ `reset` ဟု မှတ်သည်။
+
+`[dup → X]` ဆိုသည်မှာ ထို index ၏ ကော်လံများကို `X` ၏ **ရှေ့ဆုံးကော်လံများ** က ဖုံးထားခြင်း
+⇒ ဖျက်ရန် ပထမဆုံး ကိုယ်လောင်း။ `[scan 0]` သည် row < 1000 တွင် ပုံမှန် ဖြစ်သည်။
+
+**2026-11-11 [dup] ၆ ခု ဖျက်ပြီးနောက်** — `idx_plan_expiry_user` · `idx_security_alerts_sent_ip` ·
+`idx_customer_favorites_user` · `idx_locations_region` · `idx_sales_stats_period` · `idx_users_phone` များ ဖျက်ပြီး
+(ဖုံးထားသည့် unique/pkey index များသာ ကျန်)။ `idx_users_email_unique` (`lower(email)` WHERE email<>'') ကို
+**မ ဖျက်ရ** — expression index ဖြစ်၍ ကော်လံ prefix စစ်ဆေးမှုတွင် false positive ဖြစ်သည်။
+
+**QGIS ပြန်တင်လျှင် APP အရောင် ဆက်ထိန်း (2026-11-12)** — `plot_layers.set_id` သည် qgis2web ဖိုင်
+အမည်မှ `_<layer index>` ပါလာသဖြင့် layer အစီအစဉ် ပြောင်းတိုင်း ပြောင်းသည်။ ထို့ကြောင့်
+`styleFrom=app` ၏ ယခင် style ကို **id → layer နာမည် အခြေခံ → အခြေခံ id** အစဉ်အတိုင်း ရှာသည်
+(`prevStyleOf`/`prevZoomOf` · `loadPrevStyles` က label cache ဖြည့်သည်)။ layer နာမည် မပြောင်းသရွေ့
+အရောင်/zoom မ ပျောက်ပါ။
+
+**Wanted စာရင်း Excel export (2026-11-13)** — `GET /api/admin/wanted/export` သည် **filter နှင့် ကိုက်ညီသူ အားလုံး** (စာမျက်နှာ ကန့်သတ်ချက် မ ပါ · အများဆုံး ၂၀,၀၀၀ တန်း) ကို
+xlsx အဖြစ် ထုတ်သည် — query: `status` · `q` (နာမည်/ဖုန်း/email)။ စာမျက်နှာ၏ **Excel** ခလုတ်က လက်ရှိ filter အတိုင်း ခေါ်သည်။
+⚠️ route အစီအစဉ် — `/wanted/export` ကို `/wanted/:id` အပေါ်တွင် ထားရမည်။
+
+**schema ↔ migration column guard (2026-11-13)** — `server/test/schema-sync.test.js` သည် `src/schema.sql` ရှိ column **အားလုံး**
+(CREATE TABLE body + `ALTER TABLE … ADD COLUMN`) ကို `src/migrations/*/up.sql` chain နှင့် ဇယားအလိုက် တိုက်စစ်သည်။
+column အသစ် ထည့်တိုင်း **migration ဖိုင်လည်း ထည့်ရမည်** — schema.sql တစ်ခုတည်း ပြင်လျှင် test ကျမည် (`cd server && npm run test:guards`)။
+
+**OTP code reset မှတ်တမ်း (2026-11-13)** — ကြိုးစားမှု ရေတွက်ခြင်းသည် DB ထဲတွင် **atomic** (`UPDATE … RETURNING` — parallel မှားချက် အားလုံး ရေတွက်ခံရ၊
+`AND otp_code = $2` ဖြင့် ပြိုင်တိုက် resend ကုဒ်အသစ်ကို မ ဖျက်)။ ကုဒ် မရှိ/သက်တမ်းကုန်လျှင် ကြိုးစားမှု မ ရေတွက် — “ပြန်ပို့” ရုံသာ လိုသည်။
+code တစ်ခုကို ၃ ကြိမ် မှား၍ ပျက်သွားတိုင်း `security event: otp_code_reset`
+(IP/UA · username · method · attempts) နှင့် `activity log: login_otp_code_reset` ကို `activity_logs` သို့ ရေးသည်။
+Admin က **Security** (`/app/security`) တွင် အဖြစ်အပျက် အမည် “OTP ကုဒ် ပျက် (၃ ကြိမ် မှား)” ဖြင့်၊ **History** တွင်
+ထို သုံးစွဲသူ၏ လုပ်ဆောင်ချက် အဖြစ် တွေ့နိုင်သည် — ဖောက်သည် “ကုဒ် မရတော့ဘူး” ဟု ဆိုလျှင် ဤ နေရာများမှ စစ်ပါ။
+
+**OTP ကျန် ကြိုးစားခွင့် UI (2026-11-13)** — server က code ထုတ်တိုင်း `otp_attempts_left`/`otp_max_attempts` (၃/၃)
+ပြန်ပေးသည်။ Login က code ကွက် အောက်တွင် `🔑 ကျန် ကြိုးစားခွင့်: n/3` ပြ · မှား ၁ ကြိမ် ကျန်လျှင် အနီ · ၀ ဖြစ်လျှင်
+“ကုဒ် ပျက်သွားပြီ — ကုဒ် အသစ် တောင်းပါ” + အတည်ပြု ခလုတ် ပိတ် (ကုဒ် ပြန်ပို့လျှင် ၃/၃ ပြန်ပြည့်)။ Authenticator (TOTP)
+တွင် per-code limit မ ရှိသဖြင့် ဤ စာသား မ ပြပါ။
+
+**Dark/Light ခလုတ် contrast တိုင်းတာ (2026-11-13)** — မြေပုံ popup · admin modal · form · ဇယား ခလုတ်များကို
+`getComputedStyle` ဖြင့် တကယ် တိုင်း၍ WCAG AA (စာသား 4.5:1 · ကြီး 3:1) စစ်သည်။ ⚠️ တိုင်းတာရာတွင် transition ကို
+ပိတ်ရမည် — မြင်ကွင်း မလှုပ်ရှားသည့် tab တွင် transition သည် ရပ်နေသဖြင့် တန်ဖိုး အဟောင်း ဖတ်မိတတ်သည်။
+ပြင်ခဲ့သည့် ၂ ခု — popup ✕ (3.89 → 5.25) · attribution လင့် (4.49 → 6.26)။
+
+**Layer အမည် ပြောင်းခြင်း (2026-11-13)** — QGIS မှ ပါလာသည့် layer အမည် (`DagonSeikkan_2` ကဲ့သို့) ကို
+Admin → QGIS သွင်းရန် → “တင်ထားသည့် QGIS layer များ” ဇယားတွင် **ချိန်ညှိရန်** နှိပ်၍ ဖောင် ထိပ်ရှိ
+**Layer အမည်** ကွက်တွင် ပြောင်းနိုင်သည် (`PATCH /api/plots/:id/style` ၏ `label`)။ အမည် သာ ပြောင်း —
+`set_id` · geojson · အကွက် ဒေတာ လုံးဝ မ ထိ။ ၈၀ စာလုံး အထိ · ဗလာ မ ရ (400)။ ပြောင်းပြီးလျှင် မြေပုံ legend ·
+layer စာရင်း · ရှာဖွေမှု အားလုံးတွင် အမည် အသစ် ပေါ်သည် (မြေပုံ ဖွင့်ထားသူများ ၁ မိနစ်အတွင်း အလိုအလျောက်)
+
+**Import မှတ်တမ်း တစ်ခုချင်း ဖျက်ခြင်း (2026-11-12)** — admin ၏ “Import မှတ်တမ်း” ဇယားတွင် မှတ်တမ်း တစ်ခုချင်း
+“🗑 ဖျက်” နိုင်သည် (`DELETE /api/plots/import-log/:id`)။ ဖျက်လျှင် ထို snapshot ၏ backup rows ပါ ပျက်သွားသဖြင့်
+ထို အချိန်သို့ rollback လုပ်၍ မရတော့ပါ — မြေပုံပေါ်ရှိ layer (`plot_layers`) ကို မူ မ ထိပါ။
+
+**မှတ်တိုင် အနီး အိမ်ခြံမြေ (2026-11-12)** — မြေပုံတွင် ထိုးထားသည့် မှတ်တိုင် (📍) popup က “အနီးအနား ရှာမည်”
+ဖြင့် ထို နေရာ **၃ km** အတွင်း ရှိ အိမ်ခြံမြေ (ကိုဩဒိနိတ် ပါသူများ) ကို အနီးဆုံး အစဉ်အတိုင်း ပြသည်။
+တွက်ချက်မှုသည် client-side (`lib/nearby.js` · Haversine) ဖြစ်သဖြင့် server/API မ လို — မြေပုံပေါ် တင်ပြီးသား
+စာရင်းကိုသာ သုံးသည် (ကိုဩဒိနိတ် မ ပါသည့် ကြော်ငြာများ မ ပါဝင်ပါ)။
+
+**မှတ်တိုင် အနီး အိမ်ခြံမြေ (2026-11-12)** — မြေပုံတွင် ထိုးထားသည့် မှတ်တိုင် (📍) popup က “အနီးအနား ရှာမည်”
+ဖြင့် ထို နေရာ **၃ km** အတွင်း ရှိ အိမ်ခြံမြေ (ကိုဩဒိနိတ် ပါသူများ) ကို အနီးဆုံး အစဉ်အတိုင်း (အများဆုံး ၈ ခု) ပြသည်။
+တွက်ချက်မှုသည် client-side (`client/src/lib/nearby.js` · Haversine) ဖြစ်သဖြင့် server/API မ လိုပါ။
+
+**📊 Index trend စာမျက်နှာ — admin panel (2026-11-12)** — `စနစ် ▸ Index အသုံးပြုမှု` (`/app/index-usage`, perm `settings.manage`).
+ဆာဗာပေါ်တွင် `db:index-watch` မ ပြေးဘဲ လက်ရှိ `pg_stat_user_indexes` ကို **တိုက်ရိုက်** ဖတ်၍ cron က သိမ်းထားသည့်
+snapshot နှင့် နှိုင်းယှဉ်ပြသည် — scan တိုးမှု အများဆုံး index များ · **row တိုးလာသော်လည်း scan 0** (သတိပေး) ·
+[dup] · `row ≥ 1000 တွင် မ သုံးရသေး` · ဇယား အလိုက် index အားလုံး၏ scan/row/အရွယ်။ API — `GET /api/admin/index-usage?minGrowth=100`
+(ဖတ်ရုံ · `no-store`)။ history ဖိုင်ကို app (re-app user) က ဖတ်နိုင်ရန် `/var/lib/umtk/index-usage-history.jsonl`
+(root:re-app 664 · dir 775) တွင် သိမ်းသည် — `deploy/install-index-cron.sh` က လွှဲပေးသည်။
+
+**📊 index အပတ်စဉ် စစ်ဆေးမှု (cron · 2026-11-12)** — ဆာဗာပေါ်တွင် `/etc/cron.d/realestate-index-usage` က
+တနင်္လာ **03:20** တွင် `index-usage.mjs --save --alert` (= `npm run db:index-watch -- --alert`) ကို root အဖြစ် ပြေးသည်။
+ရလဒ် — `/var/log/realestate-index-usage.log` · snapshot မှတ်တမ်း — `/root/.local/state/umtk/index-usage-history.jsonl`
+(4 ခု သိမ်းထား) · သတိပေးချက် မှတ်တမ်း — `/root/.local/state/umtk/index-usage-alerts.log`။
+စစ်ဆေးမှု တိုင်း `[ALERT] at=… dup=… growing-unused=… keys=…` လိုင်း ရေးသဖြင့် **row တိုးလာသော်လည်း scan 0** ဖြစ်နေသည့် index များကို
+`grep '[ALERT]' /var/log/realestate-index-usage.log` ဖြင့် ရှာနိုင်သည် (`keys=` တွင် `idx(row +N)` ပါ)။
+တပ်ဆင်ရန်/ပြန်တပ်ရန် — `bash deploy/install-index-cron.sh` (idempotent)။
+
+**QGIS import — export နှစ်ခု အရောင် နှိုင်းယှဉ်ချက် (2026-11-12)** — အကြိုပြ (သွင်းမည့် export) နှင့် လက်ရှိ
+တင်ထားသည့် export တို့ကို layer id အလိုက် တွဲ၍ အရောင် သတိမှတ်ချက် (အဖြည့် အရောင် · ဖျော့မှု · ပုံစံ · ဘောင် အရောင်/အထူ ·
+စာသား အရောင်) ကို နှိုင်းယှဉ်ပြသည် — ``client/src/lib/exportDiff.js`` (pure · `exportDiff.test.js`) နှင့် အကြိုပြ ကဒ် အတွင်း
+ဇယား (ပြောင်းလဲ/အသစ်/မပါတော့ + အနှစ်ချုပ်)။ သွင်းမီ “ဘာ ပြောင်းလဲမည်” ကို ကြိုတင် စစ်နိုင်သည်။
+
+**QGIS အကြိုပြ — ရွေးချယ်မှု ပြောင်းတိုင်း ဇယား ပြန်တွက် (2026-11-12)** — အကြိုပြ ဇယား ပေါ်ရှိ “APP/QGIS အရောင်”
+နှင့် “zoom” ခလုတ် နှိပ်တိုင်း ဖိုင် ပြန်မတင်ဘဲ session ၏ dry preview ကို ပြန်ခေါ်၍ အရောင်/zoom ကို ချက်ချင်း
+ပြန်တွက်ပြသည် (`previewKeyRef` ဖြင့် ထပ်တူ ရွေးချယ်မှုကို ကျော်)။ session သက်တမ်းကုန်လျှင် ဖိုင် ပြန်တင် လမ်းသို့ ကျသည်။
+
+**QGIS ဖိုဒါ ရွေးချယ်မှု popup (2026-11-12)** — Admin ▸ မြေပုံ ▸ QGIS တင်သွင်းရန် တွင်
+"📂 ဖိုဒါ ရွေးရန်" နှိပ်လျှင် (မူလက browser ၏ File System Access ခွင့်ပြုချက် dialog ချက်ချင်း ပေါ်သည်)
+ယခု **အက်ပ်၏ ကိုယ်ပိုင် popup** (`QgisFolderModal.jsx`) ပွင့်သည် — ဆွဲထည့်ရန် နေရာ (browser ခွင့်ပြုချက်
+လုံးဝ မလို) ကို အဓိက ထား၍၊ OS picker/zip လမ်းများကို အရန်အဖြစ် ထားသည်။
+**2026-11-12 ပြင်ဆင်ချက်** — popup ထဲက “OS ဖိုဒါ ရွေးချယ်မှု” သည် ယခင် `showDirectoryPicker` (File System
+Access API) ကို ခေါ်သဖြင့် ဖိုဒါ ရွေးပြီးသည်နှင့် **“Allow this site to view and copy files?”** ခွင့်ပြုချက် dialog
+ပေါ်သည်။ ယခု ထို API ကို လုံးဝ မသုံးတော့ဘဲ hidden `<input webkitdirectory>` ကို ဖွင့်သဖြင့် ထို permission
+dialog မ ပေါ်တော့ပါ (ဖိုင် တင်ခြင်း = form upload)။
+
+**မြေပုံ မှတ်တိုင် ထိုးခြင်း (2026-11-11)** — `/properties` မြေပုံတွင် အသုံးပြုသူက ကိုယ်တိုင် pin ထိုးနိုင်သည်။
+ဒေတာကို **browser ထဲသာ** (`localStorage` key `umtk:map-pins`, အများဆုံး ၅၀) သိမ်းသည် — ဆာဗာ/အကောင့် မ လို၊
+`client/src/lib/mapPins.js` (pure · `mapPins.test.js` ဖြင့် စမ်း) နှင့် `client/src/components/MapPinTool.jsx`
+(leaflet layer + popup) တို့ ဖြစ်သည်။ ဖောက်သည်ကို ပြသသည့် စာသား အားလုံး `t()` ဖြင့် ဖြစ်သဖြင့်
+`lang-en.js`/`lang-zh.js`/`EN_SITE`/`ZH_SITE` တွင် ဘာသာပြန် ထည့်ထားသည်။
+
+**schema.sql ↔ migration chain (2026-11-11)** — `schema.sql` သို့ index အသစ် ထည့်တိုင်း
+`server/src/migrations/NNN_<name>/up.sql` ထဲကိုပါ ထည့်ရမည် (မထည့်လျှင် migration path ဖြင့် တည်ဆောက်သော DB တွင်
+index ပျောက်မည်)။ `node --test server/test/schema-sync.test.js` က ဖမ်းပေးသည်။ ဥပမာ — `039_properties_query_indexes`။
+
+**index ဖျက်ခြင်း စည်းမျဉ်း (2026-11-11)** — `pg_stat_user_indexes.idx_scan = 0` ဆိုတာ
+"မလို" ဟု တိုက်ရိုက် မ ဆိုနိုင်ပါ (row နည်းလျှင် seq scan က အမြဲ ပိုမြန်)။ ဖျက်ခင် ၂ ချက် စစ်ပါ —
+(က) index ကို အခြား index တစ်ခု၏ **ရှေ့ဆုံး ကော်လံများ** က ဖုံးထားသလား (ဥပမာ `(is_active)` ⊂ `(is_active, status, created_at)`)
+(ခ) ကုဒ်ထဲ **filter/ORDER BY** တွင် တကယ် သုံးသလား (`grep "ORDER BY p.updated_at"` စသည်)။
+ဖျက်ရန် — `DROP INDEX CONCURRENTLY <name>;` ပြီးလျှင် `schema.sql` ထဲက လိုင်းကိုပါ ဖျက်ပါ (မဖျက်လျှင် deploy တွင် ပြန်ပေါ်မည်)။
+
+**2026-11-11 index စစ်ဆေးမှု ရလဒ် (ဇယား ၄ ခု)** — `inquiries` ၆ ခု · `property_media` ၃ ခု · `activity_logs` ၂ ခု ·
+`clients` ၂ ခု ကျန်သည်။ ဖျက်ခဲ့သည်က `idx_clients_active` တစ်ခုသာ (boolean · 16 kB)။
+`inquiries` index များသည် **မထပ်ပါ** — `routed_to`, `assigned_to`, `status`, `user_id`, `created_at` ဆိုသည့်
+ရှေ့ဆုံးကော်လံ မတူညီသောကြောင့် လမ်းကြောင်း တစ်ခုစီအတွက် သီးခြား အသုံးဝင်သည်။
+
+**listing query ကို featured/ကျန် ခွဲထားသည် (2026-11-11)** — `public.js` ၏ `pageRows()`
+helper သည် featured (`featured_until > now()`) နှင့် ကျန် အုပ်စုကို query ၂ ခု ပြိုင်ဆွဲပြီး
+`[...featured, ...rest].slice(offset, offset+limit)` ဖြင့် ပေါင်းသည် — **ရလဒ် အစဉ် လုံးဝ မ ပြောင်း**။
+ထို့ကြောင့် `idx_properties_list` ကို `Incremental Sort · Presorted Key: created_at` ဖြင့်
+သုံးနိုင်ပြီး row များလာလျှင် sort မလိုတော့ပါ။ `featured=1` / `exclude_featured=1` တောင်းလျှင်
+အုပ်စု တစ်ခုတည်း ဖြစ်သဖြင့် query တစ်ခုတည်း ပြန်သုံးသည်။
+
+**index အသစ် ထည့်နည်း (production)**
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS <name> ON <table> (<cols>);   -- lock မ ဖြစ်
+```
+ပြီးလျှင် `server/src/schema.sql` ထဲ အလားတူ လိုင်း ထည့်ပါ (deploy တွင် ပြန်တည်ဆောက်ရန်)။
+`pg_stat_statements` မ ရနိုင်သဖြင့် (superuser လို) တိုင်းတာရန် `EXPLAIN (ANALYZE, BUFFERS)` ကို
+ဇယား အတုဖြင့် run ပါ — ပြီးလျှင် `DROP SCHEMA bench CASCADE` ဖြင့် ရှင်းပါ။
 
 ---
 
@@ -703,12 +904,21 @@ server ကို လုံးဝ မထိ** (fail-closed)။ ဒါကြော
 | `[6/7]` | server တွင် `bash /root/update.sh` | update log တွင် `❌` တစ်ကြောင်း | အောက်က ဇယား |
 | `[7/7]` | server HEAD = local HEAD + `/api/health` | `Deployed commit does NOT match local` | `ssh root@<IP> 'git -C /opt/realestate log -1 --oneline'` |
 
-**`update.sh` ကိုယ်တိုင်၏ အဆင့် ၆ ဆင့်** — ① pre-deploy backup (DB dump မရလျှင် **ရပ်** — fail-closed) ② git fetch/reset (HEAD = bundle commit မဟုတ်လျှင် ရပ်)
-③ `npm install` (root · server · client) ④ `npm run setup` (schema = migration တင်ခြင်း) ⑤ `npm run build` (client) ⑥ restart (`systemctl restart re-app`၊ unit မရှိလျှင် pm2) + health စစ်။
+**`[FAIL] SSH authentication failed … check the root password` ဆိုလျှင် password ကို အပြစ်မတင်ပါနှင့် (၂၀၂၆-၁၁-၀၉ မှစ)** — server က root အတွက် password login ကို **ပိတ်ထားခဲ့သည်** (`sshd` → `PermitRootLogin prohibit-password`; `ssh -v` တွင် `allowed types: ['publickey']` ပြခဲ့သည်) — **၂၀၂၆-၁၁-၀၉ မှစ၍ ပြန်ဖွင့်ပြီး** (`/etc/ssh/sshd_config.d/00-umtk-root-password.conf` ⇒ `sshd -T` တွင် `permitrootlogin yes`; key login လည်း ဆက်ရ)။ ထို့ကြောင့် password မှန်လျှင်လဲ paramiko က “Authentication failed” ပြန်သည်။ ယခု script က **SSH key/agent ကို အရင်စမ်း**ပြီး မ ရမှ password ကို သုံးသည် — `.bat` ၏ password prompt တွင် **Enter နှိပ်လိုက်ရုံ**ဖြင့် key ဖြင့် deploy လုပ်သည် (`--key-auth`)။
+* **port 22 တစ်ခုလုံး timeout ဖြစ်နေလျှင် (443/80 က ပွင့်နေ)** — network မဟုတ်၊ server firewall (fail2ban) က သင့် IP ကို ပိတ်ထားတာ ဖြစ်သည် (password မှားကြိမ်ဖန်များလျှင် ဖြစ်တတ်သည် · default ban ၁၀ မိနစ်–၁ နာရီ)။ provider console (VNC) မှ `fail2ban-client status sshd` → `fail2ban-client set sshd unbanip <your-ip>` ဖြင့် ပြန်ဖွင့်ပါ။
+
+**`update.sh` ကိုယ်တိုင်၏ အဆင့် ၇ ဆင့်** — ① pre-deploy backup (DB dump မရလျှင် **ရပ်** — fail-closed) ② git fetch/reset (HEAD = bundle commit မဟုတ်လျှင် ရပ်)
+③ `npm install` (root · server · client) ④ `npm run setup` (ဇယား မရှိသေးလျှင် အခြေခံ schema) ⑤ `npm run build` (client)
+⑥ **`npm run migrate`** (2026-11-13 မှ — pending migration အားလုံး · ကျလျှင် restart မ လုပ်) ⑦ restart (`systemctl restart re-app`၊ unit မရှိလျှင် pm2) + health စစ်။
+
+> ⚠️ `npm run setup` သည် schema.sql ကို **DB ဗလာချိန်**သာ အသုံးချသည် — လက်ရှိ DB သို့ column အသစ်
+> (ဥပမာ `users.otp_attempts`) ရောက်ရန် **migration** လိုသည်။ ထို့ကြောင့် ⑥ ကို ထည့်ထားသည် (မဟုတ်လျှင် OTP ပို့ချိန် 500)။
 
 * **Backup ကြောင့် ရပ်** — disk ပြည့်/`pg_dump` ကျ → `❌ restore point မယူနိုင်ပါ`။ ကုဒ် မ ပြောင်းရသေး (ဒါက ကောင်းသည်)။ နေရာ ရှင်းပြီး ပြန် run ·
   ရှားရှားသာ `SKIP_PRE_DEPLOY_BACKUP=1` (rollback လုပ်ရင် DB ပြန်တင် မရနိုင်)
-* **schema ကြောင့် ရပ်** — `npm run setup` ကျ → migration အသစ် (ဥပမာ 037/038 chat table) မတင်ရသေး။ server ကို လက်ဖြင့် `cd /opt/realestate/server && npm run migrate` ဖြင့် စစ်နိုင်
+* **schema ကြောင့် ရပ်** — `npm run setup` ကျ → အခြေခံ schema မတင်ရသေး။ `cd /opt/realestate/server && npm run setup` ဖြင့် ပြန် run
+* **migration ကြောင့် ရပ်** — `==> 6/7 database migrations` တွင် ကျ → ကုဒ်အသစ် **restart မ လုပ်ရသေး** (site က ကုဒ်ဟောင်းအတိုင်း ဆက် အလုပ်လုပ်)။
+  အကြောင်းရင်း: SQL အမှား · DB ချိတ်ဆက်မှု · lock။ စစ်ရန် `cd /opt/realestate/server && npm run migrate:status` · ပြင်ပြီး `deploy/deploy-zcom.bat` ပြန် run
 * **build ကြောင့် ရပ်** — `npm run build` ကျ → `tail -30` ထဲက error အမှန်ကို ဖတ် (အဟောင်း client build ဆက်အလုပ်လုပ်နေသဖြင့် site က ဟောင်းပုံစံ ပြနေမည်)
 
 **"site က ဟောင်းကုဒ် လား အသစ်ကုဒ် လား" ကို အပြင်ကနေ ချက်ချင်း စစ်နည်း** — ရှိပြီးသား route နှင့် အသစ် route ကို နှိုင်းယှဉ်ပါ (401 = route ရှိ · 404 = route မရောက်သေး):

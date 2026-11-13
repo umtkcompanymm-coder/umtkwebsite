@@ -7,6 +7,7 @@ import LocateButton from './LocateButton.jsx';
 import MapSearchBox, { pointInGeoJSON, geoJSONBounds } from './MapSearchBox.jsx';
 import MapBoundaryToggle from './MapBoundaryToggle.jsx';
 import PlotsLayer from './PlotsLayer.jsx';
+import MapPinTool from './MapPinTool.jsx';
 import { createGuardedMap, createBaseLayers, swapBaseLayer } from '../lib/mapLayers.js';
 import { priceText } from './Labels.jsx';
 import { IconExpand, IconShrink } from './Icons.jsx';
@@ -130,6 +131,9 @@ export default function SiteMap({ items, height = 420 }) {
         ? `<img src="${thumbUrl(realPhoto)}" alt="" loading="lazy" style="${coverCss(p.cover_pos, p.cover_zoom)}"/>`
         : `<div class="mm-ph-ph">🏠</div>`;
       const badge = `<span class="mm-badge" style="background:${pColor}">${purpose === 'rent' ? t('ငှားရန်') : purpose === 'both' ? t('ရောင်း/ငှား') : t('ရောင်းရန်')}</span>`;
+      // 🧭 လမ်းကြောင်းပြ — စာသား အတို (၂၀၂၆-၁၀-၀၈ တောင်းဆိုချက် — “စာအရမ်းရှည်တယ် · လမ်းကြောင်းပြ လောက်ဆိုရပြီ”)
+      // ⚠️ ဤ မှတ်ချက်ကို **template literal အပြင်ဘက်** (JS comment အဖြစ်) ထားရမည် —
+      //    အတွင်းထည့်မိလျှင် JSX comment စာသားသည် popup တွင် အကြောင်းအရာအဖြစ် ပေါ်လာသည် (2026-11-12 တိုင်ချက်)
       marker.bindPopup(
         `<div class="map-marker-popup">
           <div class="mm-photo">${photo}${badge}</div>
@@ -138,7 +142,6 @@ export default function SiteMap({ items, height = 420 }) {
             <div class="mm-sub">${[nameLabel(locNames, p.region), nameLabel(locNames, p.township)].filter(Boolean).join(t('၊ ')) || ''}</div>
             <div class="mm-price">${priceText(p)}</div>
           </div>
-          {/* 🧭 လမ်းကြောင်းပြ — စာသား အတို (၂၀၂၆-၁၀-၀၈ တောင်းဆိုချက် — “စာအရမ်းရှည်တယ် · လမ်းကြောင်းပြ လောက်ဆိုရပြီ”) */}
           ${p.latitude && p.longitude ? `<a class="mm-nav" href="https://www.google.com/maps/dir/?api=1&destination=${Number(p.latitude)},${Number(p.longitude)}" target="_blank" rel="noreferrer">🧭 ${t('လမ်းကြောင်းပြ')}</a>` : ''}
           <a href="/properties/${p.id}" class="mm-link">${t('အသေးစိတ်ကြည့်ရန် →')}</a>
         </div>`,
@@ -203,6 +206,8 @@ export default function SiteMap({ items, height = 420 }) {
             <MapBoundaryToggle mapRef={mapRef} />
             {/* QGIS မှ သွင်းထားသော အကွက် (plot) များ — မရှိလျှင် ခလုတ် မပေါ်ပါ */}
             <PlotsLayer mapRef={mapRef} />
+            {/* 🧷 အသုံးပြုသူ ကိုယ်တိုင် မှတ်တိုင် ထိုးခြင်း (localStorage) */}
+            <MapPinTool mapRef={mapRef} mapReady={mapReady} items={items} />
           </div>
           {/* 🖥 မျက်နှာပြင် အပြည့် ကြည့်ရန် — မြေပုံကို viewport တစ်ခုလုံး ဖုံးပြသည် (Esc / ခလုတ်ဖြင့် ပိတ်) */}
           <button

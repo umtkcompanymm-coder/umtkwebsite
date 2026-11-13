@@ -1,9 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet-draw';
 import { api } from '../api.js';
 import { useLang } from '../context/LangContext.jsx';
-import { MAX_PARCELS, fromLayerSet, nextAutoLot, toApiParcels } from '../lib/parcelDraw.js';
+import {
+  MAX_PARCELS,
+  nearestWithin,
+  nextAutoLotFrom,
+  renumberParcels,
+  toApiParcels,
+} from '../lib/parcelDraw.js';
+import { parseParcelCsv } from '../lib/parcelCsv.js';
 
 // ============================================================
 //  ✍️ ParcelDrawEditor — ကွက်တစ်ကွက်ချင်း ကိုယ့်ဘာသာ ဆွဲ/ရွှေ့/ညှိ၍ နံပါတ် ထည့်သည်
@@ -14,38 +21,84 @@ import { MAX_PARCELS, fromLayerSet, nextAutoLot, toApiParcels } from '../lib/par
 //  နံပါတ် (Plot_No) ကို input ဖြင့် တည်းဖြတ်သည် · ရွှေ့/ထောင့်ညှိလည်း ရသည်။
 //  သိမ်းလျှင် POST /api/plots/manual — QGIS layer တူတူ (plot_layers ဇယား) ဖြစ်သွား၍
 //  "အကွက်" ခလုတ် · ချိန်ညှိရန် ဇယားတွင် ချက်ချင်း ပေါ်လာသည်။
+//
+//  🚀 2026-11-11 — အမြန် ဆွဲခြင်း (အသုံးပြုသူ တောင်းဆိုချက်):
+//   ① snapping — ရှိပြီးသား ကွက်၏ ထောင့်နှင့် 12px အတွင်း ဆိုလျှင် အလိုအလျောက် ကပ်
+//      (mouse ရွှေ့စဉ် ကောင်းကင် အပြာစက်ဝိုင်းဖြင့် ပြ) — lib/parcelDraw.nearestWithin
+//   ② နံပါတ် အလိုအလျောက် တိုး — ရှိပြီးသား ဂဏန်း၏ နောက်တစ်လုံး (773 → 774 · nextAutoLotFrom)
+//   ③ CSV တင် (lib/parcelCsv) — WKT/GeoJSON polygon ပါလျှင် ကွက် အစုလိုက် ထည့် ·
+//      lot/ward စာရင်းသက်သက် ဆိုလျှင် "နံပါတ် တန်းစီ" အဖြစ် ဆွဲသည့်အတိုင်း အစဉ်လိုက် ဖြည့်
+//   ④ အစုလိုက် ပြင်ဆင်မှု — ရွေးထားသည့် အကွက်များကို နံပါတ် ပြန်စဉ် · Ward သတ်မှတ် · ဖျက်
+//  ⚠️ snapping သည် leaflet-draw ၏ `_addVertex` ကို ခြုံ၍ (wrap) လုပ်သည် — ထို method
+//     မရှိလျှင် တိတ်တဆိတ် ကျော်သည် (ကွက် ဆွဲခြင်း မပျက် · snapping သာ မ လုပ်)။
 // ============================================================
 
 const STYLE = { color: '#c2410c', weight: 1.5, fillColor: '#f97316', fillOpacity: 0.25, opacity: 1 };
 const STYLE_ACTIVE = { ...STYLE, fillOpacity: 0.4, weight: 2.5 };
+/** 📌 snapping အကွာအဝေး (pixel) */
+const SNAP_PX = 12;
 
 export default function ParcelDrawEditor({ map }) {
   const { t } = useLang();
-  const [parcels, setParcels] = useState([]); // { id, lot, ring: [[lat,lng]…] } (Leaflet lat/lng)
+  const [parcels, setParcels] = useState([]); // { id, lot, ward, ring: [[lat,lng]…] }
   const [drawing, setDrawing] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState(null); // { kind, text }
   const [name, setName] = useState('');
   const [ward, setWard] = useState('');
+  const [snapOn, setSnapOn] = useState(true);
+  const [snapped, setSnapped] = useState(false);
+  const [queue, setQueue] = useState([]); // CSV မှ ကွက်နံပါတ် တန်းစီ ({ lot, ward })
+  const [csvInfo, setCsvInfo] = useState(null);
+  const [sel, setSel] = useState([]); // ရွေးထားသော parcel id
+  const [bulkStart, setBulkStart] = useState('1');
 
   const groupRef = useRef(null); // L.FeatureGroup — parcel polygons
   const handlerRef = useRef(null); // L.Draw.Polygon
   const idRef = useRef(1);
-  const seqRef = useRef(new Set()); // နံပါတ် အသုံးပြုပြီးသား — nextAutoLot အတွက်
-
   const parcelsRef = useRef(parcels);
+  const drawingRef = useRef(false);
+  const snapOnRef = useRef(snapOn);
+  const snappedRef = useRef(false);
+  const queueRef = useRef([]);
+
   useEffect(() => { parcelsRef.current = parcels; }, [parcels]);
+  useEffect(() => { drawingRef.current = drawing; }, [drawing]);
+  useEffect(() => { snapOnRef.current = snapOn; }, [snapOn]);
 
-  /** parcel state → Leaflet polygon (ring မမှန်လျှင် null) */
-  const toLayer = useCallback((p) => {
-    if (!map || !p?.ring || p.ring.length < 3) return null;
-    try {
-      return L.polygon(p.ring.map(([lat, lng]) => [lat, lng]), STYLE);
-    } catch { return null; }
-  }, [map]);
+  const setSnappedSafe = useCallback((v) => {
+    if (snappedRef.current !== v) { snappedRef.current = v; setSnapped(v); }
+  }, []);
 
-  // ---- မြေပုံ setup — feature group + draw handler (map instance တစ်ခုအတွက် တစ်ကြိမ်) ----
+  /** 🚀 နောက်ကွက်၏ နံပါတ် — CSV တန်းစီ ရှိလျှင် ထိုမှ · မရှိလျှင် အလိုအလျောက် တိုး */
+  const takeNextNumber = useCallback(() => {
+    const q = queueRef.current;
+    if (q.length) {
+      const [first, ...rest] = q;
+      queueRef.current = rest;
+      setQueue(rest);
+      return { lot: String(first.lot || '').trim(), ward: String(first.ward || '').trim() };
+    }
+    return { lot: nextAutoLotFrom(parcelsRef.current), ward: '' };
+  }, []);
+
+  /** parcel state → Leaflet polygon (popup နှင့် တွဲ) — CSV မှ ထည့်သည့်အခါ သုံးသည် */
+  const attachParcel = useCallback((parcel) => {
+    const group = groupRef.current;
+    if (!group) return null;
+    let layer = null;
+    try { layer = L.polygon(parcel.ring.map(([lat, lng]) => [lat, lng]), STYLE); } catch { return null; }
+    layer.__parcelId = parcel.id;
+    layer.bindPopup(numberPopupHtml(parcel.lot), { className: 'parcel-number-popup', closeButton: false, maxWidth: 220 });
+    layer.on('popupopen', () => bindNumberInputs(layer, parcel, ({ lot }) => {
+      setParcels((prev) => prev.map((p) => (p.id === parcel.id ? { ...p, lot } : p)));
+    }));
+    group.addLayer(layer);
+    return layer;
+  }, []);
+
+  // ---- မြေပုံ setup — feature group + draw handler + snapping (map instance တစ်ခုအတွက် တစ်ကြိမ်) ----
   useEffect(() => {
     if (!map) return undefined;
     const group = new L.FeatureGroup().addTo(map);
@@ -55,36 +108,74 @@ export default function ParcelDrawEditor({ map }) {
       showArea: true,
       showLength: true,
       shapeOptions: STYLE,
-      repeatMode: false,
+      repeatMode: true, // 🚀 ဆွဲပြီးတိုင်း ရပ်မသွား — ဆက်ဆွဲနိုင် (အမြန် ဆွဲရန်)
     });
     handlerRef.current = handler;
 
+    // 📌 snapping အမှတ်ပြ စက်ဝိုင်း
+    const snapLayer = L.layerGroup().addTo(map);
+    const snapDot = L.circleMarker([0, 0], {
+      radius: 6, color: '#0369a1', weight: 2, fillColor: '#38bdf8', fillOpacity: 0.9, interactive: false,
+    });
+    let snapShown = false;
+    const hideSnap = () => {
+      if (snapShown) { try { snapLayer.removeLayer(snapDot); } catch { /* already */ } snapShown = false; }
+      setSnappedSafe(false);
+    };
+    const snapPoints = () => {
+      const pts = [];
+      group.eachLayer((l) => {
+        const lls = l.getLatLngs?.();
+        if (!Array.isArray(lls) || !lls.length) return;
+        const ring = Array.isArray(lls[0]) ? lls[0] : lls;
+        for (const ll of ring) if (ll && typeof ll.lat === 'number') pts.push(ll);
+      });
+      for (const m of handler._markers || []) {
+        const ll = m?.getLatLng?.();
+        if (ll) pts.push(ll);
+      }
+      return pts;
+    };
+    const findSnap = (latlng) => {
+      if (!snapOnRef.current || !latlng) return null;
+      const pt = map.latLngToContainerPoint(latlng);
+      const cands = snapPoints().map((ll) => ({ latLng: ll, p: map.latLngToContainerPoint(ll) }));
+      return nearestWithin({ x: pt.x, y: pt.y }, cands, SNAP_PX);
+    };
+    const onSnapMove = (e) => {
+      if (!drawingRef.current) { hideSnap(); return; }
+      const target = findSnap(e.latlng);
+      if (!target) { hideSnap(); return; }
+      snapDot.setLatLng(target);
+      if (!snapShown) { snapDot.addTo(snapLayer); snapShown = true; }
+      setSnappedSafe(true);
+    };
+    map.on('mousemove', onSnapMove);
+    map.on('mouseout', hideSnap);
+
+    // click အမှတ် ထည့်သည့်အခါ အလိုအလျောက် ကပ်ရန် — leaflet-draw ၏ vertex hook ကို ခြုံသည်
+    if (typeof handler._addVertex === 'function') {
+      const orig = handler._addVertex;
+      handler._addVertex = function (latlng, ...rest) {
+        const target = findSnap(latlng);
+        return orig.call(this, target || latlng, ...rest);
+      };
+    }
+
     const onCreated = (e) => {
+      hideSnap();
       const ring = (e.layer.getLatLngs()[0] || []).map((ll) => [ll.lat, ll.lng]);
-      // ⚠️ parcel ကို **local const** ဖြင့် ကိုင်ထားရမည် — ယခင် ကုဒ်က `parcelRef.current` (ref) ကို
-      // `setParcels(updater)` အတွင်းမှ ဖတ်ခဲ့သည်။ React သည် updater ကို **render အချိန်မှ** ပြန်ခေါ်သဖြင့်
-      // ထိုအချိန်တွင် ဤ event ၏ အဆုံးတွင် null လုပ်ထားသည့် `parcelRef.current` သည် null ဖြစ်နေပြီး
-      // "Cannot read properties of null (reading 'id')" error (ErrorBoundary — 'စာမျက်နှာ ဖွင့်၍မရပါ')
-      // ဖြင့် ဆွဲပြီးသည်နှင့် စာမျက်နှာ တစ်ခုလုံး ပြိုကျသည်။
-      const parcel = { id: idRef.current++, lot: '', ring };
-      // ဖျက်/နံပါတ်ပြင်/ရွှေ့ညှိ လုပ်တိုင်း layer ကို ဤ id ဖြင့် ပြန်ချိတ်သည် (မထည့်လျှင် စာရင်းမှ × နှိပ်လည်း မြေပုံပေါ် မပျောက်)
+      const next = takeNextNumber();
+      const parcel = { id: idRef.current++, lot: next.lot, ward: next.ward, ring };
+      // ဖျက်/နံပါတ်ပြင်/ရွှေ့ညှိ လုပ်တိုင်း layer ကို ဤ id ဖြင့် ပြန်ချိတ်သည်
       e.layer.__parcelId = parcel.id;
-      // ဆွဲပြီးသည်နှင့် ချက်ချင်း နံပါတ် မေးရန် popup ဖွင့်သည် (save မလုပ်မီ နံပါတ် အားလုံး ညှိနိုင်)
       e.layer.setStyle(STYLE_ACTIVE);
-      e.layer.bindPopup(numberPopupHtml(''), { className: 'parcel-number-popup', closeButton: false, maxWidth: 220 });
+      e.layer.bindPopup(numberPopupHtml(parcel.lot), { className: 'parcel-number-popup', closeButton: false, maxWidth: 220 });
       e.layer.on('popupopen', () => bindNumberInputs(e.layer, parcel, ({ lot }) => {
-        // popup input ဖြင့် ရိုက်တိုင်း စာရင်းထဲ ချက်ချင်း လိုက်ပြောင်း (state အတိအကျ id ဖြင့် ချိတ်)
         setParcels((prev) => prev.map((p) => (p.id === parcel.id ? { ...p, lot } : p)));
       }));
-      e.layer.openPopup(e.layer.getBounds().getCenter());
       group.addLayer(e.layer);
-      setParcels((prev) => [...prev, parcel]);
-      const auto = nextAutoLot([...parcelsRef.current.filter((x) => x !== parcel), parcel]);
-      parcel.lot = auto;
-      // popup input ကိုလည်း ဖြည့်
-      const input = e.layer.getPopup()?.getElement()?.querySelector('input');
-      if (input) input.value = auto;
-      setParcels((prev) => prev.map((p) => (p.id === parcel.id ? { ...p, lot: auto } : p)));
+      setParcels((prev) => (prev.some((p) => p.id === parcel.id) ? prev : [...prev, parcel]));
     };
     map.on(L.Draw.Event.CREATED, onCreated);
 
@@ -102,7 +193,7 @@ export default function ParcelDrawEditor({ map }) {
           seen.add(pid);
           const ring = (l.getLatLngs()[0] || []).map((ll) => [ll.lat, ll.lng]);
           const old = byId.get(pid);
-          next.push(old ? { ...old, ring } : { id: pid, lot: '', ring });
+          next.push(old ? { ...old, ring } : { id: pid, lot: '', ward: '', ring });
         });
         return next;
       });
@@ -110,7 +201,7 @@ export default function ParcelDrawEditor({ map }) {
     map.on(L.Draw.Event.EDITED, syncFromLayers);
     map.on(L.Draw.Event.EDITVERTEX, syncFromLayers);
     map.on(L.Draw.Event.DELETED, () => {
-      // leaflet-draw delete သုံး၍ ဖျက်လျှင် — parcel စာရင်းမှလည်း ဖျက် (group ထဲ ကျန်များအတိုင်း)
+      // leaflet-draw delete သုံး၍ ဖျက်လျှင် — parcel စာရင်းမှလည်း ဖျက်
       const group2 = groupRef.current;
       if (!group2) return;
       const alive = new Set(group2.getLayers().map((l) => l.__parcelId).filter(Boolean));
@@ -118,19 +209,19 @@ export default function ParcelDrawEditor({ map }) {
     });
 
     return () => {
+      map.off('mousemove', onSnapMove);
+      map.off('mouseout', hideSnap);
       map.off(L.Draw.Event.CREATED, onCreated);
       map.off(L.Draw.Event.EDITED, syncFromLayers);
       map.off(L.Draw.Event.EDITVERTEX, syncFromLayers);
       map.off(L.Draw.Event.DELETED);
       if (drawingRef.current) { try { handler.disable(); } catch { /* already off */ } }
+      try { map.removeLayer(snapLayer); } catch { /* already removed */ }
       try { map.removeLayer(group); } catch { /* already removed */ }
       groupRef.current = null;
       handlerRef.current = null;
     };
-  }, [map]);
-
-  const drawingRef = useRef(false);
-  useEffect(() => { drawingRef.current = drawing; }, [drawing]);
+  }, [map, setSnappedSafe, takeNextNumber]);
 
   /** ဆွဲခြင်း စ/ရပ် — panel ခလုတ်မှ */
   const toggleDraw = () => {
@@ -147,6 +238,7 @@ export default function ParcelDrawEditor({ map }) {
     const layer = group?.getLayers().find((l) => l.__parcelId === id);
     if (layer && map) { try { group.removeLayer(layer); } catch { /* already */ } }
     setParcels((prev) => prev.filter((p) => p.id !== id));
+    setSel((prev) => prev.filter((x) => x !== id));
   };
 
   /** နံပါတ် ပြင် (စာရင်း input) — layer popup ထဲ တန်း ပြန်ဖြည့် */
@@ -158,11 +250,12 @@ export default function ParcelDrawEditor({ map }) {
   };
 
   /** edit mode — အကွက်အားလုံး ထောင့်ဆွဲရွှေ့နိုင်ရန် ဖွင့်/ပိတ် */
+  const tempIdRef = useRef(1000);
+  const nextTempId = () => tempIdRef.current++;
   const toggleEdit = () => {
     const group = groupRef.current;
     if (!map || !group) return;
     if (group.editing) { try { group.editing.disable(); } catch { /* already */ } group.editing = null; setEditing(false); return; }
-    // အကွက်တိုင်း __parcelId မှတ် (syncFromLayers က ဤ id ဖြင့် ပြန်ချိတ်သည်)
     for (const l of group.getLayers()) {
       if (l.__parcelId == null) l.__parcelId = nextTempId();
     }
@@ -170,9 +263,103 @@ export default function ParcelDrawEditor({ map }) {
     group.editing.enable();
     setEditing(true);
   };
-  const [editing, setEditing] = useState(false);
-  const tempIdRef = useRef(1000);
-  const nextTempId = () => tempIdRef.current++;
+
+  // ---- 🚀 အစုလိုက် ပြင်ဆင်မှု ----
+  const toggleSel = (id) => setSel((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggleAll = () => setSel((prev) => (prev.length === parcels.length ? [] : parcels.map((p) => p.id)));
+
+  /** layer popup input များကို အသစ် နံပါတ်နှင့် ညှိ */
+  const syncLotInputs = (byId) => {
+    groupRef.current?.eachLayer((l) => {
+      const v = byId.get(l.__parcelId);
+      if (v == null) return;
+      const input = l.getPopup()?.getElement()?.querySelector('input');
+      if (input) input.value = v;
+    });
+  };
+
+  const applyRenumber = () => {
+    const next = renumberParcels(parcelsRef.current, bulkStart, sel);
+    parcelsRef.current = next;
+    setParcels(next);
+    syncLotInputs(new Map(next.map((p) => [p.id, p.lot])));
+    setMsg({ kind: 'ok', text: `${t('နံပါတ် ပြန်စဉ်ပြီး')} — ${sel.length || next.length}` });
+  };
+
+  const applyWard = () => {
+    const v = String(ward || '').trim();
+    if (!v) return;
+    const ids = new Set(sel.map(Number));
+    const next = parcelsRef.current.map((p) => (!ids.size || ids.has(Number(p.id)) ? { ...p, ward: v } : p));
+    parcelsRef.current = next;
+    setParcels(next);
+    setMsg({ kind: 'ok', text: `${t('Ward သတ်မှတ်ပြီး')} — ${v}` });
+  };
+
+  const deleteSelected = () => {
+    if (!sel.length) return;
+    const ids = new Set(sel.map(Number));
+    const group = groupRef.current;
+    if (group) {
+      for (const l of [...group.getLayers()]) if (ids.has(Number(l.__parcelId))) group.removeLayer(l);
+    }
+    const next = parcelsRef.current.filter((p) => !ids.has(Number(p.id)));
+    parcelsRef.current = next;
+    setParcels(next);
+    setSel([]);
+  };
+
+  /** 📥 CSV တင် — polygon ပါလျှင် အစုလိုက် ထည့် · နံပါတ် စာရင်းသက်သက် ဆိုလျှင် တန်းစီ */
+  const importCsv = async (file) => {
+    if (!file) return;
+    setMsg(null);
+    setCsvInfo(null);
+    try {
+      const text = await file.text();
+      const res = parseParcelCsv(text, { maxParcels: MAX_PARCELS });
+      const notes = [];
+      if (res.parcels.length) {
+        const room = Math.max(0, MAX_PARCELS - parcelsRef.current.length);
+        const added = [];
+        for (const p of res.parcels.slice(0, room)) {
+          const parcel = { id: idRef.current++, lot: p.lot || '', ward: p.ward || '', ring: p.ring };
+          if (attachParcel(parcel)) added.push(parcel);
+        }
+        if (added.length) {
+          const next = [...parcelsRef.current, ...added];
+          parcelsRef.current = next;
+          setParcels(next);
+          notes.push(`${t('ကွက်')} ${added.length} ${t('ထည့်ပြီး')}`);
+        }
+        if (res.parcels.length > added.length) notes.push(t('အကွက် အများဆုံး ပြည့်နေသည်'));
+      }
+      if (res.queue.length) {
+        queueRef.current = [...queueRef.current, ...res.queue];
+        setQueue(queueRef.current);
+        notes.push(`${t('နံပါတ် တန်းစီ')} ${queueRef.current.length}`);
+      }
+      setCsvInfo({ rows: res.rows, errors: res.errors.slice(0, 3) });
+      if (!notes.length) setMsg({ kind: 'err', text: res.errors[0] || t('CSV ထဲ ကွက် မ တွေ့ပါ') });
+      else setMsg({ kind: 'ok', text: notes.join(' · ') });
+    } catch (e) {
+      setMsg({ kind: 'err', text: e.message });
+    }
+  };
+
+  const clearQueue = () => { queueRef.current = []; setQueue([]); };
+
+  /** နံပါတ် ထပ်နေမှု (server က ငြင်းမည် — မတိုင်မီ သတိပေး) */
+  const dupLots = useMemo(() => {
+    const seen = new Set();
+    const dup = new Set();
+    for (const p of parcels) {
+      const k = String(p.lot || '').trim().toLowerCase();
+      if (!k) continue;
+      if (seen.has(k)) dup.add(String(p.lot).trim());
+      else seen.add(k);
+    }
+    return [...dup];
+  }, [parcels]);
 
   /** သိမ်း — POST /api/plots/manual (dry မလို — မြေပုံပေါ် မြင်နေပြီးဖြစ်သဖြင့်) */
   const save = async () => {
@@ -190,7 +377,6 @@ export default function ParcelDrawEditor({ map }) {
       setMsg({ kind: 'ok', text: `${t('သိမ်းပြီး')} — ${res.set?.label || ''} (${res.set?.count ?? 0})` });
       // မြေပုံပေါ် "အကွက်" layer ကို ချက်ချင်း ပြန်ဆွဲရန် (၆၀ စက္ကန့် poll မစောင့်ရ)
       if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('plots:refresh'));
-      // panel ရှင်း — အသစ် ဆက်ဆွဲနိုင်ရန်
       clearLocal();
     } catch (e) {
       setMsg({ kind: 'err', text: e.message });
@@ -206,11 +392,9 @@ export default function ParcelDrawEditor({ map }) {
     if (group) { try { group.clearLayers(); } catch { /* already */ } }
     if (drawing) { try { handlerRef.current?.disable(); } catch { /* already */ } setDrawing(false); }
     setParcels([]);
+    setSel([]);
     setMsg(null);
   };
-
-  // ---- server မှ layer ပြန်ဖွင့် (ပြင်ရန်) — မသုံးသေး (v2) · ParcelDrawEditor သည် အသစ်ဆွဲသည် ----
-  // (ပြင်ချင်လျှင် — QGIS import ဇယားက geojson download ပြီး export အသစ် တင်နိုင်သည်)
 
   if (!map) {
     return (
@@ -235,6 +419,11 @@ export default function ParcelDrawEditor({ map }) {
         <button type="button" className={`btn btn-sm ${editing ? 'btn-primary' : 'btn-outline'}`} onClick={toggleEdit} disabled={!parcels.length}>
           {editing ? t('ညှိနေသည်… ပိတ်ရန် နှိပ်ပါ') : t('ရွှေ့/ထောင့်ညှိရန်')}
         </button>
+        <label className="text-sm" title={t('ရှိပြီးသား ကွက်၏ ထောင့်နှင့် ၁၂px အတွင်း ဆိုလျှင် အလိုအလျောက် ကပ်သည်')}>
+          <input type="checkbox" checked={snapOn} onChange={(e) => setSnapOn(e.target.checked)} style={{ marginRight: 4 }} />
+          📌 {t('ကပ်မှု (snap)')}
+          {snapOn && snapped && <span className="text-xs" style={{ color: '#0284c7', marginLeft: 4 }}>●</span>}
+        </label>
         <button type="button" className="btn btn-sm btn-outline" onClick={clearLocal} disabled={!parcels.length && !msg}>
           {t('ရှင်းမည်')}
         </button>
@@ -245,16 +434,66 @@ export default function ParcelDrawEditor({ map }) {
           <input className="input" type="text" maxLength={40} value={ward} onChange={(e) => setWard(e.target.value)} style={{ width: 150, marginLeft: 6 }} />
         </label>
         <div className="spacer" />
-        <button type="button" className="btn btn-primary" onClick={save} disabled={!parcels.length || saving}>
+        <button type="button" className="btn btn-primary" onClick={save} disabled={!parcels.length || saving || dupLots.length > 0}>
           {saving ? t('သိမ်းနေသည်…') : `${t('သိမ်းမည်')} (${parcels.length})`}
         </button>
       </div>
+
+      {/* 📥 CSV + နံပါတ် တန်းစီ */}
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
+        <label className="btn btn-sm btn-outline" style={{ cursor: 'pointer', margin: 0 }}>
+          📥 {t('CSV တင်')}
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            style={{ display: 'none' }}
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; importCsv(f); }}
+          />
+        </label>
+        <span className="text-xs muted">{t('ကော်လံ')}: lot · ward · wkt (သို့) geojson</span>
+        {queue.length > 0 && (
+          <>
+            <span className="text-xs">🔢 {t('နံပါတ် တန်းစီ')}: <b>{queue.length}</b> · {t('နောက်')} «{queue[0].lot}»</span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={clearQueue}>{t('တန်းစီ ရှင်း')}</button>
+          </>
+        )}
+        {csvInfo && <span className="text-xs muted">{t('လိုင်း')} {csvInfo.rows}</span>}
+      </div>
+
+      {/* 🚀 အစုလိုက် ပြင်ဆင်မှု */}
+      {parcels.length > 0 && (
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={toggleAll}>
+            {sel.length === parcels.length ? t('ရွေးမှု ရှင်း') : t('အားလုံး ရွေး')}
+          </button>
+          <span className="text-xs muted">{t('ရွေးထားသည်')}: {sel.length}</span>
+          <label className="text-sm">{t('စမည့် နံပါတ်')}
+            <input className="input" type="text" value={bulkStart} onChange={(e) => setBulkStart(e.target.value)} style={{ width: 70, marginLeft: 6 }} />
+          </label>
+          <button type="button" className="btn btn-sm btn-outline" onClick={applyRenumber}>
+            🔢 {sel.length ? t('ရွေးထားသများ') : t('အားလုံး')} {t('ပြန်စဉ်')}
+          </button>
+          <button type="button" className="btn btn-sm btn-outline" onClick={applyWard} disabled={!ward.trim()}>
+            🏷 {sel.length ? t('ရွေးထားသများ') : t('အားလုံး')} Ward
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline"
+            onClick={deleteSelected}
+            disabled={!sel.length}
+            style={{ color: 'var(--danger, #dc2626)' }}
+          >
+            ✕ {t('ရွေးထားသများ ဖျက်')}
+          </button>
+        </div>
+      )}
 
       {/* ကွက် စာရင်း — နံပါတ် တည်းဖြတ်ရန် */}
       {parcels.length > 0 && (
         <div className="parcel-list" style={{ maxHeight: 220, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8, padding: '6px 10px', marginBottom: 10 }}>
           {parcels.map((p, i) => (
             <div key={p.id} className="row-between" style={{ gap: 8, padding: '4px 0', borderBottom: i < parcels.length - 1 ? '1px solid var(--border)' : 'none' }}>
+              <input type="checkbox" checked={sel.includes(p.id)} onChange={() => toggleSel(p.id)} aria-label={t('ရွေးမည်')} />
               <span className="text-xs muted" style={{ width: 26 }}>#{i + 1}</span>
               <input
                 className="input"
@@ -264,12 +503,24 @@ export default function ParcelDrawEditor({ map }) {
                 placeholder={t('အကွက်အမှတ်')}
                 onChange={(e) => rename(p.id, e.target.value)}
               />
+              {p.ward ? <span className="text-xs muted">{p.ward}</span> : null}
               <span className="text-xs muted" style={{ flex: 1, textAlign: 'right' }}>
                 {p.ring.length} {t('အမှတ် အရေအတွက်')}
               </span>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => removeParcel(p.id)} title={t('ဖျက်မည်')}>✕</button>
             </div>
           ))}
+        </div>
+      )}
+
+      {dupLots.length > 0 && (
+        <div className="text-sm" role="alert" style={{ color: 'var(--danger, #dc2626)', marginBottom: 6 }}>
+          ⚠️ {t('နံပါတ် ထပ်နေသည်')}: {dupLots.slice(0, 8).join(', ')} — {t('ပြင်ပြီးမှ သိမ်းပါ')}
+        </div>
+      )}
+      {csvInfo?.errors?.length > 0 && (
+        <div className="text-xs" role="status" style={{ color: 'var(--danger, #dc2626)', marginBottom: 6 }}>
+          {csvInfo.errors.map((e, i) => <div key={i}>⚠️ {e}</div>)}
         </div>
       )}
 
@@ -301,7 +552,7 @@ function numberPopupHtml(lot) {
     </div>`;
 }
 
-/** popup input/button → state (onCreated တွင် ချိတ်သည်) */
+/** popup input/button → state (ဆွဲသည့်ကွက် · CSV ကွက် နှစ်မျိုးလုံးတွင် ချိတ်သည်) */
 function bindNumberInputs(layer, parcel, onChange) {
   const el = layer.getPopup()?.getElement();
   if (!el) return;

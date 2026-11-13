@@ -36,6 +36,7 @@ const EVENT_LABELS = {
   login_otp_delivery_failed: 'OTP ပို့မှု မအောင်မြင်',
   login_otp_bypass_trusted_ip: 'OTP ကျော် (Trusted IP)',
   login_otp_blocked: 'OTP မပို့နိုင်သဖြင့် ပိတ်',
+  otp_code_reset: 'OTP ကုဒ် ပျက် (၃ ကြိမ် မှား)',
 };
 
 export default function SuperAdminSecurity({ embedded = false }) {

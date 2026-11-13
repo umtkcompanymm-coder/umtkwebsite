@@ -104,9 +104,14 @@ def sftp_put_text(host, password, local_path, remote_path):
     with open(local_path, "rb") as f:
         data = f.read().replace(b"\r\n", b"\n")
     paramiko = ensure_paramiko()
-    t = paramiko.Transport((host, 22))
+    # ⚠️ bare Transport က channel ဖွင့်ရာတွင် timeout ဖြစ်တတ်သည် — SSHClient မှ ရယူ
+    client = paramiko.SSHClient()
+    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    client.connect(host, username=USER, password=password, timeout=20,
+                   look_for_keys=True, allow_agent=True)
+    t = client.get_transport()
+    t._umtk_client = client
     try:
-        t.connect(username=USER, password=password)
         sftp = paramiko.SFTPClient.from_transport(t)
         try:
             with sftp.open(remote_path, "wb") as fo:
@@ -124,7 +129,7 @@ def ssh_run(host, password, cmd, timeout=1800):
     client = paramiko.SSHClient()
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     client.connect(host, username=USER, password=password, timeout=20,
-                   look_for_keys=False, allow_agent=False)
+                   look_for_keys=True, allow_agent=True)
     try:
         _, out, err = client.exec_command(cmd, timeout=timeout)
         o = out.read().decode("utf-8", "replace")
@@ -422,11 +427,10 @@ def main():
     print(f"  server : {USER}@{host}")
     print("=" * 60)
 
-    password = os.environ.get("RE_ROOT_PASSWORD")
-    if not password:
-        password = getpass.getpass(f"{USER}@{host} password: ")
-    if not password:
-        sys.exit("[FAIL] root password မရှိ")
+    password = os.environ.get("RE_ROOT_PASSWORD") or None
+    if not password and "--key-auth" not in sys.argv:
+        password = getpass.getpass(
+            f"{USER}@{host} password (Enter = use the SSH key): ") or None
 
     if "--refresh-scripts" in args:
         print("\n  server script refresh (rollback.sh · deploy-snapshot.sh · update.sh)...")

@@ -44,6 +44,7 @@ const SuperAdminSecurity = lazy(() => import('./pages/admin/SuperAdminSecurity.j
 const SettingsPage = lazy(() => import('./pages/admin/SettingsPage.jsx'));
 const AboutPageAdmin = lazy(() => import('./pages/admin/AboutPageAdmin.jsx'));
 const BackupPage = lazy(() => import('./pages/admin/BackupPage.jsx'));
+const IndexUsagePage = lazy(() => import('./pages/admin/IndexUsagePage.jsx'));
 const InquiriesPage = lazy(() => import('./pages/admin/InquiriesPage.jsx'));
 // 💬 Website Live Chat — ဖောက်သည်နှင့် တိုက်ရိုက် စကားပြော inbox (polling)
 const ChatInbox = lazy(() => import('./pages/admin/ChatInbox.jsx'));
@@ -257,6 +258,8 @@ export default function App() {
         <Route path="settings" element={<RequirePerm perm="settings.manage"><Page variant="form"><SettingsPage /></Page></RequirePerm>} />
         <Route path="about-page" element={<RequirePerm perm="settings.manage"><Page variant="form"><AboutPageAdmin /></Page></RequirePerm>} />
         <Route path="backup" element={<RequirePerm perm="backup.manage"><Page><BackupPage /></Page></RequirePerm>} />
+        {/* 📊 index အသုံးပြုမှု trend — server script မ ပြေးဘဲ ကြည့်ရန် */}
+        <Route path="index-usage" element={<RequirePerm perm="settings.manage"><Page variant="table"><IndexUsagePage /></Page></RequirePerm>} />
         <Route path="account" element={<Page variant="form"><AccountSettings /></Page>} />
         <Route path="help" element={<Page><HelpPage /></Page>} />
         <Route path="knowledge" element={<RequirePerm perm="knowledge.manage"><Page variant="table"><Knowledge /></Page></RequirePerm>} />

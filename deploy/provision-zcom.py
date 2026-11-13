@@ -113,9 +113,15 @@ def ssh_connect(host, password, tries=3):
         client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         try:
             client.connect(host, username=SSH_USER, password=password, timeout=25,
-                           look_for_keys=False, allow_agent=False)
+                           look_for_keys=True, allow_agent=True)
             return client
-        except paramiko.ssh_exception.AuthenticationException:
+        except paramiko.ssh_exception.AuthenticationException as e:
+            # paramiko 5.x: when the server allows only publickey, password auth is
+            # rejected at transport level.  Our VPS allows password login, so the
+            # real cause is almost always a locked/expired root account or a policy
+            # that only permits publickey.  Show that clearly instead of a wrong
+            # password hint.
+            print(f"       ⚠️  SSH auth rejected by server: {e}")
             sys.exit(f"[FAIL] SSH authentication failed for {SSH_USER}@{host} - check the root password")
         except Exception as e:  # network hiccup / server still booting
             last = e
@@ -140,8 +146,10 @@ def sftp_put(host, password, local_path, remote_path, tries=3):
     last = None
     for attempt in range(1, tries + 1):
         try:
-            t = paramiko.Transport((host, 22))
-            t.connect(username=SSH_USER, password=password)
+            # ⚠️ bare Transport က channel ဖွင့်ရာတွင် timeout ဖြစ်တတ်သည် — SSHClient မှ ရယူ
+            _client = ssh_connect(host, password)
+            t = _client.get_transport()
+            t._umtk_client = _client
             sftp = paramiko.SFTPClient.from_transport(t)
             try:
                 sftp.put(local_path, remote_path)
@@ -167,8 +175,10 @@ def sftp_put_text(host, password, local_path, remote_path, tries=3):
     last = None
     for attempt in range(1, tries + 1):
         try:
-            t = paramiko.Transport((host, 22))
-            t.connect(username=SSH_USER, password=password)
+            # ⚠️ bare Transport က channel ဖွင့်ရာတွင် timeout ဖြစ်တတ်သည် — SSHClient မှ ရယူ
+            _client = ssh_connect(host, password)
+            t = _client.get_transport()
+            t._umtk_client = _client
             sftp = paramiko.SFTPClient.from_transport(t)
             try:
                 with sftp.open(remote_path, "wb") as fo:
@@ -258,11 +268,10 @@ def main():
     args = ap.parse_args()
 
     host = (args.server or "").strip() or HOST_DEFAULT
-    password = os.environ.get("RE_ROOT_PASSWORD")
-    if not password:
-        password = getpass.getpass(f"{SSH_USER}@{host} password: ")
-    if not password:
-        sys.exit("[FAIL] no password given")
+    password = os.environ.get("RE_ROOT_PASSWORD") or None
+    if not password and "--key-auth" not in sys.argv:
+        password = getpass.getpass(
+            f"{SSH_USER}@{host} password (Enter = use the SSH key): ") or None
 
     print("=" * 62)
     print("  UMTK Real Estate — z.com Provision (empty server → running app)")

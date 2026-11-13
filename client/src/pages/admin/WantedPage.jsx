@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, fmtDateTime, fmtMoney } from '../../api.js';
+import { api, downloadWithAuth, fmtDateTime, fmtMoney } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
@@ -7,7 +7,7 @@ import Pagination from '../../components/Pagination.jsx';
 import Modal from '../../components/Modal.jsx';
 import { TYPE_LABELS } from '../../components/Labels.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
-import { IconWanted, IconTrash, IconEye } from '../../components/Icons.jsx';
+import { IconWanted, IconTrash, IconEye, IconDownload } from '../../components/Icons.jsx';
 import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 const STATUS_OPTS = [
@@ -63,6 +63,17 @@ export default function WantedPage() {
     } catch (e) { toast(e.message, 'error'); }
   };
 
+  // 📊 Report — စာမျက်နှာ တစ်မျက်နှာ (၂၀) သာ မ ဟုတ်ဘဲ **လက်ရှိ filter နှင့် ကိုက်ညီသူ အားလုံး** ကို Excel ထုတ်သည်
+  const exportExcel = async () => {
+    try {
+      const params = new URLSearchParams();
+      if (status) params.set('status', status);
+      const day = new Date().toISOString().slice(0, 10);
+      await downloadWithAuth(`/api/admin/wanted/export?${params.toString()}`, `wanted_${day}.xlsx`);
+      toast(t('Excel ထုတ်ယူပြီးပါပြီ'));
+    } catch (e) { toast(e.message, 'error'); }
+  };
+
   const budgetText = (w) => {
     if (w.budget_min == null && w.budget_max == null) return '—';
     const cur = w.currency || 'MMK';
@@ -83,6 +94,7 @@ export default function WantedPage() {
         <div className="muted text-sm">{t('အသစ်ဝင်လျှင် sidebar 🔔 badge ဖြင့် မြင်ရသည်')}</div>
         <div className="spacer" />
         <SearchableSelect options={STATUS_OPTS.map((o) => ({ value: o.v, label: t(o.l) }))} value={status} onChange={(v) => { setStatus(v); setPage(1); }} emptyLabel={t('အားလုံး')} placeholder={t('အခြေအနေ')} />
+        <button className="btn btn-outline" onClick={exportExcel} title={t('Wanted စာရင်း Excel ထုတ်ရန် (filter အတိုင်း အားလုံး)')}><IconDownload /> Excel</button>
       </div>
 
       <div className="table-wrap">

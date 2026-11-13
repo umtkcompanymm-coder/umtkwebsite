@@ -92,6 +92,7 @@ const NAV = [
       { to: '/app/admin', icon: <IconShield />, label: 'စနစ် စီမံခန့်ခွဲမှု', perm: ['users.manage', 'groups.manage', 'locations.manage', 'agents.manage', 'settings.manage', 'announcements.manage', 'inquiries.manage'] },
       { to: '/app/history', icon: <IconHistory />, label: 'မှတ်တမ်းများ', perm: ['history.view', 'activity.view'] },
       { to: '/app/backup', icon: <IconBackup />, label: 'Backup & ပြန်သွင်း', perm: 'backup.manage' },
+      { to: '/app/index-usage', icon: <IconTrend />, label: 'Index အသုံးပြုမှု', perm: 'settings.manage' },
     ],
   },
 ];
@@ -126,6 +127,7 @@ function helpKeyForPath(pathname) {
   if (p.startsWith('/chat')) return 'chat';
   if (p.startsWith('/inquiries')) return 'inquiries';
   if (p.startsWith('/backup')) return 'backup';
+  if (p.startsWith('/index-usage')) return 'settings'; // Help အပိုင်း — ဆက်တင်/စနစ် အောက်တွင်
   if (p.startsWith('/account')) return 'account';
   if (p.startsWith('/help')) return null; // Help စာမျက်နှာပေါ်တွင် "?" ခလုတ် မလို
   return 'dashboard';

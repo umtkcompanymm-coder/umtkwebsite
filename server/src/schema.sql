@@ -39,7 +39,6 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS group_id INTEGER REFERENCES user_grou
 ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions TEXT[] DEFAULT '{}';
 -- phone OTP / phone registration groundwork — ဖုန်း အတည်ပြုမှု flag + login lookup index (docs/PHONE-OTP-PLAN.md)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_verified_at TIMESTAMPTZ;
-CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone) WHERE phone <> '';
 -- OTP ပို့ခဲ့သော နောက်ဆုံး channel ('sms' | 'email' | 'telegram' | '') — verify-otp မှ phone_verified_at အမှတ်ရန်
 ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_last_channel TEXT DEFAULT '';
 -- ဖုန်းဖြင့် အကောင့်ဖွင့်ခြင်း — ဖုန်းနံပါတ် ထပ်နေခွင့်မရှိ (register မှ dup check ဖြင့် အရင်ကာဆီးပြီးသား)
@@ -49,6 +48,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token_expires TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_code TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_code_expires TIMESTAMPTZ;
+-- 🔐 OTP code တစ်ခုအတွက် မှားယွင်း ကြိုးစားမှု အရေအတွက် (၃ ကြိမ်ပြည့်လျှင် ကုဒ် ပျက် — per-code limit)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_attempts INTEGER NOT NULL DEFAULT 0;
 -- Authenticator App (TOTP) 2FA — per-user
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT false;
@@ -126,7 +127,6 @@ CREATE TABLE IF NOT EXISTS plan_expiry_notifications (
   sent_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (user_id, days)
 );
-CREATE INDEX IF NOT EXISTS idx_plan_expiry_user ON plan_expiry_notifications(user_id);
 
 -- Activity log (user actions)
 CREATE TABLE IF NOT EXISTS activity_logs (
@@ -152,7 +152,6 @@ CREATE TABLE IF NOT EXISTS security_alerts_sent (
   details JSONB,
   UNIQUE (ip, action)
 );
-CREATE INDEX IF NOT EXISTS idx_security_alerts_sent_ip ON security_alerts_sent (ip);
 CREATE INDEX IF NOT EXISTS idx_security_alerts_sent_action ON security_alerts_sent (action);
 
 -- 🚫 IP Ban — ဆူပါ အက်ဒမင် (role='superadmin') က Admin Panel မှ ပိတ်သည့် IP/CIDR (migration 035)
@@ -263,6 +262,16 @@ ALTER TABLE properties ADD COLUMN IF NOT EXISTS instagram_url TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS linkedin_url TEXT DEFAULT '';
 ALTER TABLE properties ADD COLUMN IF NOT EXISTS x_url TEXT DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_properties_updated_at ON properties (updated_at DESC);
+-- ⚡ 2026-11-11 — public listing (is_active + status + created_at DESC)
+-- index ကို ORDER BY expression မ ပါသော စာရင်းများ (ဥပမာ အသစ်ဆုံး အစဉ်) အတွက် သုံးသည်
+-- ⚡ 2026-11-11 — ထပ်နေသော index များ ဖျက်ပြီ (ဖုံးထားသည့် unique/pkey index ရှိပြီးသား:
+--   idx_plan_expiry_user ⊂ (user_id, days) · idx_security_alerts_sent_ip ⊂ (ip, action)
+--   idx_customer_favorites_user ⊂ (user_id, property_id) · idx_locations_region ⊂ (region, township, ward)
+--   idx_sales_stats_period ⊂ (year, month, region, township) · idx_users_phone ⊂ idx_users_phone_unique
+CREATE INDEX IF NOT EXISTS idx_properties_list ON properties (is_active, status, created_at DESC) WHERE is_active;
+-- ⚡ count + facet ၄ ခု (township/region/ward/region×township) ကို Index Only Scan ဖြင့်
+-- ဖြေရန် covering index (100k row: count 43.7→8.6 ms · township 53.1→9.2 ms)
+CREATE INDEX IF NOT EXISTS idx_properties_facets ON properties (is_active, status, township, region, ward_village) WHERE is_active;
 CREATE INDEX IF NOT EXISTS idx_properties_type ON properties (type);
 CREATE INDEX IF NOT EXISTS idx_properties_status ON properties (status);
 CREATE INDEX IF NOT EXISTS idx_properties_township ON properties (township);
@@ -317,7 +326,6 @@ CREATE TABLE IF NOT EXISTS customer_favorites (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, property_id)
 );
-CREATE INDEX IF NOT EXISTS idx_customer_favorites_user ON customer_favorites (user_id);
 
 -- Customer saved searches — filter state (URL query string) ကို သိမ်း · /account တွင် ပြန်ဖွင့်နိုင် (Track C1)
 CREATE TABLE IF NOT EXISTS customer_saved_searches (
@@ -429,7 +437,8 @@ CREATE TABLE IF NOT EXISTS follow_ups (
 CREATE INDEX IF NOT EXISTS idx_followups_due ON follow_ups (due_date);
 CREATE INDEX IF NOT EXISTS idx_followups_assigned ON follow_ups (assigned_to, status);
 CREATE INDEX IF NOT EXISTS idx_followups_status ON follow_ups (status);
-CREATE INDEX IF NOT EXISTS idx_clients_active ON clients (is_active);
+-- ⚡ 2026-11-11 — `idx_clients_active (is_active)` ဖျက်ပြီ (boolean တစ်ကော်လံ · selectivity မ ရှိ ·
+-- clients သည် row နည်းသေးသည် · filter များက clients_pkey/agent_name ဖြင့် ရသည်)
 -- idempotent for databases created before this column existed
 ALTER TABLE follow_ups ADD COLUMN IF NOT EXISTS assigned_to INTEGER REFERENCES users(id) ON DELETE SET NULL;
 -- Follow-up အလိုအလျောက် သတိပေးချက် — နောက်ဆုံး သတိပေးခဲ့သော အချိန် (တစ်နေ့ တစ်ကြိမ်သာ ပို့ရန်)
@@ -462,7 +471,8 @@ CREATE INDEX IF NOT EXISTS idx_transactions_dealdate ON transactions (deal_date)
 CREATE INDEX IF NOT EXISTS idx_transactions_status_deal ON transactions (status, deal_date);
 CREATE INDEX IF NOT EXISTS idx_transactions_kind ON transactions (kind);
 -- Properties active-filter aggregates
-CREATE INDEX IF NOT EXISTS idx_properties_active ON properties (is_active);
+-- ⚡ 2026-11-11 — `idx_properties_active (is_active)` ဖျက်ပြီ (boolean တစ်ကော်လံသာ ·
+-- selectivity မ ရှိ · `idx_properties_list`/`idx_properties_facets` က is_active ဖြင့် စပြီးသား)
 CREATE INDEX IF NOT EXISTS idx_properties_region ON properties (region);
 CREATE INDEX IF NOT EXISTS idx_properties_ward ON properties (ward_village);
 CREATE INDEX IF NOT EXISTS idx_properties_street ON properties (street);
@@ -505,6 +515,8 @@ CREATE TABLE IF NOT EXISTS inquiries (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_inquiries_created ON inquiries (created_at DESC);
+-- ⚡ 2026-11-11 — inquiry inbox / status filter + created_at အစဉ် (100k row bench: 27.8ms → 0.07ms)
+CREATE INDEX IF NOT EXISTS idx_inquiries_status_created ON inquiries (status, created_at DESC);
 -- 027 — တာဝန်ခံအလိုက် စစ်ထုတ်/စာရင်းယူရန် (assigned_to · NULL = မခွဲရသေး)
 ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS assigned_to INTEGER REFERENCES users(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_inquiries_assigned ON inquiries (assigned_to, status);
@@ -555,7 +567,6 @@ CREATE TABLE IF NOT EXISTS locations (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (region, township, ward)
 );
-CREATE INDEX IF NOT EXISTS idx_locations_region ON locations (region);
 CREATE INDEX IF NOT EXISTS idx_locations_township ON locations (township);
 
 -- Website ကြော်ငြာ / သတင်းများ (banner slider + news section)
@@ -627,7 +638,6 @@ CREATE TABLE IF NOT EXISTS sales_stats (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS idx_sales_stats_period ON sales_stats (year, month);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_stats_uniq ON sales_stats (year, month, region, township);
 -- idempotent — ငွေကြေး ကော်လံ (အရင်က မရှိသော database များအတွက်)
 ALTER TABLE sales_stats ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'MMK';

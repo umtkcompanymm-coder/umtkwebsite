@@ -8,6 +8,18 @@ const LangContext = createContext(null);
 // (English ပြောင်းမှသာ လိုအပ် — မြန်မာ default အတွက် critical JS ~200KB သက်သာသည်)
 // ကျန် 1600+ admin strings များကို lang-en.js (lazy chunk) မှ English ဖွင့်လျှင် ဆွဲသည်
 const EN_SITE = {
+  "မှတ်တိုင်အနီး အိမ်ခြံမြေ": "Properties near your pin",
+  "အနီးအနား ရှာမည်": "Find nearby",
+  "အကွာအဝေး": "Within",
+  "တွေ့သည်": "found",
+  "အနီးအနားတွင် အိမ်ခြံမြေ မ တွေ့ပါ — ကိုဩဒိနိတ် ရှိသည့် ကြော်ငြာများသာ ပါသည်": "No properties nearby — only listings with map coordinates are included",
+  'မြေပုံပေါ် မှတ်တိုင် ထိုးရန်': 'Drop a pin on the map',
+  'မှတ်တိုင် ထိုးခြင်း ပိတ်ရန်': 'Stop adding pins',
+  'မှတ်တိုင်အားလုံး ဖျက်ရန်': 'Clear all pins',
+  'မှတ်တိုင်': 'Pin',
+  'မှတ်တိုင် နာမည်': 'Pin name',
+  'သိမ်းရန်': 'Save',
+  'ဖျက်ရန်': 'Delete',
   'သင်လိုချင်သော အိမ်၊ ခြံ၊ မြေ — ဤနေရာတွင် ရှာဖွေပါ': 'Find the home, compound & land you want — right here',
   'မြို့နယ်၊ ခေါင်းစဉ် ရှာရန်…': 'Search township, title…',
   'အိမ်': 'House',
@@ -465,6 +477,11 @@ const EN_SITE = {
 // ကျန် admin + website strings များကို lang-zh.js (lazy chunk) မှ 中文 ပြောင်းလျှင် ဆွဲသည်။
 // 中文 မရှိသေးသော key များအတွက် fallback အစီအစဉ်: ZH_SITE/lang-zh.js → lang-en.js → မြန်မာ (မူရင်း)
 const ZH_SITE = {
+  "မှတ်တိုင်အနီး အိမ်ခြံမြေ": "标记附近的房产",
+  "အနီးအနား ရှာမည်": "查找附近",
+  "အကွာအဝေး": "范围",
+  "တွေ့သည်": "找到",
+  "အနီးအနားတွင် အိမ်ခြံမြေ မ တွေ့ပါ — ကိုဩဒိနိတ် ရှိသည့် ကြော်ငြာများသာ ပါသည်": "附近没有房产 — 仅包含带地图坐标的房源",
   'သင်လိုချင်သော အိမ်၊ ခြံ၊ မြေ — ဤနေရာတွင် ရှာဖွေပါ': '想找的房子、庭院、土地 —— 就在这里搜索',
   'မြို့နယ်၊ ခေါင်းစဉ် ရှာရန်…': '搜索镇区、标题…',
   'အိမ်': '房屋',

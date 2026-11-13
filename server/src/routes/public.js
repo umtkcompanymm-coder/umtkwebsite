@@ -219,38 +219,47 @@ router.get('/properties', cacheMapViewOnly, shortCache(30 * 1000, 'properties'),
 
   // 🗺 `view=map` — marker ဆွဲရန် လိုသော ကော်လံများသာ · **query တစ်ခုတည်း**
   // (COUNT နှင့် facet ၄ ခု မလုပ် — SiteMap သည် `items` ကိုသာ သုံးသည်)
-  if (req.query.view === 'map') {
-    const mapRows = await query(
-      `SELECT ${MAP_COLS} FROM properties p WHERE ${where.join(' AND ')}
-       ORDER BY (p.featured_until IS NOT NULL AND p.featured_until > now()) DESC,
-                p.${sort === 'price' ? 'price' : 'created_at'} ${dir === 'asc' ? 'ASC' : 'DESC'},
-                p.id DESC
-       LIMIT $${params.length+1} OFFSET $${params.length+2}`,
-      [...params, lim, off]
-    );
-    return res.json({ total: mapRows.rows.length, items: localizeRows(mapRows.rows, langOf(req), 'properties') });
-  }
-
-  // round-trip နှေးခြင်းကို လျှော့ရန် — query ၅ ခုလုံး parallel (Promise.all) ပြေးသည်
-  // (အရင်က count → rows → townships → regions → wardRows ဆင့်ပြေးလို့ listing တစ်ခုတည်းက 5× ကြာခဲ့သည်)
-  const [count, rows, townships, regions, wardRows, regionTownshipRows] = await Promise.all([
-    q1(`SELECT COUNT(*)::int AS n FROM properties p WHERE ${where.join(' AND ')}`, params),
-    query(
-      `SELECT p.id, p.code, p.title, p.type, p.status, p.purpose, p.price, p.rent_price, p.currency,
+  // ⚡ featured (featured_until > now()) အစုကို ရှေးဦး၊ ကျန်ကို created_at/price အစဉ် — query ၂ ခု ခွဲသည်
+  // ယခင် `ORDER BY (featured_until IS NOT NULL AND featured_until > now()) DESC` သည် volatile
+  // expression ဖြစ်သဖြင့် index ကို sort အတွက် သုံးခွင့် မပြုခဲ့ ⇒ row များလာလျှင် တန်းတိုင်း sort
+  // (100k row bench: 57 ms)။ ယခု — အစုနှစ်ခုကို သီးခြား ဆွဲပြီး **ရလဒ် အစဉ် မ ပြောင်းဘဲ** ပေါင်း
+  // သဖြင့် `idx_properties_list (is_active, status, created_at DESC)` ကို planner သုံးနိုင်သည်။
+  const orderCol = sort === 'price' ? 'p.price' : 'p.created_at';
+  const orderDir = dir === 'asc' ? 'ASC' : 'DESC';
+  const splitFeatured = featured !== '1' && exclude_featured !== '1';
+  const FEAT = ' AND p.featured_until IS NOT NULL AND p.featured_until > now()';
+  const NON_FEAT = ' AND (p.featured_until IS NULL OR p.featured_until <= now())';
+  const LIST_COLS = `p.id, p.code, p.title, p.type, p.status, p.purpose, p.price, p.rent_price, p.currency,
          p.land_type, p.doc_type,
          p.area_value, p.area_unit, p.dim_length, p.dim_width, p.area_computed, p.area_computed_unit, p.township, p.region, p.address, p.ward_village,
          p.description, p.bedrooms, p.bathrooms, p.floors, p.facing, p.latitude, p.longitude, p.polygon,
          p.polygon_area_acres, p.polygon_area_sqft,         p.tags, p.views, p.updated_at, p.created_at, p.project_status, p.payment_plan,
          p.featured_until, p.i18n,
          (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
-         ${COVER_POS_COL()} AS cover_pos, ${COVER_ZOOM_COL()} AS cover_zoom
-       FROM properties p WHERE ${where.join(' AND ')}
-       ORDER BY (p.featured_until IS NOT NULL AND p.featured_until > now()) DESC,
-                p.${sort === 'price' ? 'price' : 'created_at'} ${dir === 'asc' ? 'ASC' : 'DESC'},
-                p.id DESC
-       LIMIT $${params.length+1} OFFSET $${params.length+2}`,
-      [...params, lim, off]
-    ),
+         ${COVER_POS_COL()} AS cover_pos, ${COVER_ZOOM_COL()} AS cover_zoom`;
+  const pageRows = async (cols, limit, offset) => {
+    const sql = (extra, l, o) => `SELECT ${cols} FROM properties p WHERE ${where.join(' AND ')}${extra}
+       ORDER BY ${orderCol} ${orderDir}, p.id DESC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
+    if (!splitFeatured) return (await query(sql('', limit, offset), [...params, limit, offset])).rows;
+    const need = offset + limit;
+    const [feat, rest] = await Promise.all([
+      query(sql(FEAT, need, 0), [...params, need, 0]),
+      query(sql(NON_FEAT, need, 0), [...params, need, 0]),
+    ]);
+    return [...feat.rows, ...rest.rows].slice(offset, offset + limit);
+  };
+
+  if (req.query.view === 'map') {
+    const mapRows = await pageRows(MAP_COLS, lim, off);
+    return res.json({ total: mapRows.length, items: localizeRows(mapRows, langOf(req), 'properties') });
+  }
+
+  // round-trip နှေးခြင်းကို လျှော့ရန် — query ၅ ခုလုံး parallel (Promise.all) ပြေးသည်
+  // (အရင်က count → rows → townships → regions → wardRows ဆင့်ပြေးလို့ listing တစ်ခုတည်းက 5× ကြာခဲ့သည်)
+  const [count, rows, townships, regions, wardRows, regionTownshipRows] = await Promise.all([
+    q1(`SELECT COUNT(*)::int AS n FROM properties p WHERE ${where.join(' AND ')}`, params),
+    pageRows(LIST_COLS, lim, off).then((r) => ({ rows: r })),
     // ရှိပြီးသား အိမ်ခြံမြေဒေတာ + Administration မှ စီမံထားသော စာရင်း နှစ်မျိုးလုံး (ကြိုထည့်ထားသော မြို့နယ်များ မပေါ်ဘဲ မနေစေရန်)
     memoQuery('facets:townships', FACET_TTL_MS, () => query(
       `SELECT DISTINCT township FROM (

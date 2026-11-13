@@ -151,13 +151,67 @@ def ensure_paramiko():
         return paramiko
 
 
-def ssh_connect(host, password):
+def ssh_connect(host, password=None):
+    """SSH connect — **SSH key/agent ကို အရင်စမ်း**၊ မ ရမှ password ကို သုံးသည်။
+
+    ဒီ server က root အတွက် password login ကို ပိတ်ထားသည်
+    (sshd: PermitRootLogin prohibit-password)။ ထို့ကြောင့် password မှန်/မမှန်
+    မ ဆိုင်ဘဲ password ဖြင့် ဝင်မရပါ — SSH key ဖြင့်သာ ဝင်ရသည်။
+    key ကို အရင်စမ်းခြင်းဖြင့် password မ လိုဘဲ deploy အလုပ်လုပ်သည်။"""
     paramiko = ensure_paramiko()
+    reasons = []
+
+    # 1) SSH key / ssh-agent (~/.ssh/id_ed25519 ...)
     client = paramiko.SSHClient()
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    client.connect(host, username=SSH_USER, password=password, timeout=20,
-                   look_for_keys=False, allow_agent=False)
-    return client
+    try:
+        client.connect(host, username=SSH_USER, timeout=20,
+                       look_for_keys=True, allow_agent=True)
+        return client
+    except paramiko.ssh_exception.NoValidConnectionsError:
+        raise
+    except paramiko.ssh_exception.SSHException as e:
+        reasons.append(f"key/agent: {e}")
+        client.close()
+
+    # 2) password (ပေးထားလျှင်)
+    if password:
+        client = paramiko.SSHClient()
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        try:
+            client.connect(host, username=SSH_USER, password=password, timeout=20,
+                           look_for_keys=False, allow_agent=False)
+            return client
+        except paramiko.ssh_exception.NoValidConnectionsError:
+            raise
+        except paramiko.ssh_exception.SSHException as e:
+            reasons.append(f"password: {e}")
+            client.close()
+
+    raise paramiko.ssh_exception.AuthenticationException(
+        " | ".join(reasons) or "no SSH key found and no password given")
+
+
+def ssh_transport(host, password=None):
+    """SFTP အတွက် authenticated Transport — SSHClient မှ ရယူသည်။
+
+    ⚠️ bare `paramiko.Transport((host, 22))` ကို တိုက်ရိုက် သုံးလျှင် ဤ server တွင်
+    channel ဖွင့်ခြင်း timeout ဖြစ်ပြီး SFTP ကျသည် (exec channel များသာ ရသည်) —
+    ထို့ကြောင့် SSHClient (key/agent အရင်၊ မ ရမှ password) ဖြင့် ချိတ်ပြီး
+    ၎င်း၏ transport ကို ပြန်ပေးသည်။"""
+    client = ssh_connect(host, password)
+    t = client.get_transport()
+    if t is None:
+        client.close()
+        raise paramiko_ssh_exception("SSH transport is not available")
+    # transport ပိတ်သည့်အခါ client ကိုပါ ပိတ်နိုင်ရန် ချိတ်ထားသည်
+    t._umtk_client = client
+    return t
+
+
+def paramiko_ssh_exception(msg):
+    paramiko = ensure_paramiko()
+    return paramiko.ssh_exception.SSHException(msg)
 
 
 def ssh_exec(client, cmd, timeout=1200):
@@ -173,6 +227,8 @@ def main():
     ap.add_argument("--server", default=HOST_DEFAULT, help=f"SSH server (default {HOST_DEFAULT})")
     ap.add_argument("--local-test", metavar="DIR",
                     help="Test mode: use a local git repo as the server (no SSH)")
+    ap.add_argument("--key-auth", action="store_true",
+                    help="SSH key/agent ဖြင့် ဝင်မည် — password မ မေးပါ")
     args = ap.parse_args()
 
     host = args.server.strip() or HOST_DEFAULT
@@ -184,10 +240,12 @@ def main():
     print(f"  server       : {SSH_USER}@{host}" + ("  (LOCAL TEST MODE)" if args.local_test else ""))
     print("=" * 60)
 
-    if not args.local_test and not password:
-        password = getpass.getpass(f"{SSH_USER}@{host} password: ")
-    if not args.local_test and not password:
-        sys.exit("[FAIL] no password given")
+    # password မ ရှိလဲ ရသည် — SSH key ဖြင့် ဝင်မည် (Enter = key)
+    if args.key_auth:
+        password = None
+    elif not args.local_test and not password:
+        password = getpass.getpass(
+            f"{SSH_USER}@{host} password (Enter = use the SSH key): ") or None
 
     tmp = tempfile.mkdtemp(prefix="umtk-deploy-")
     print(f"\n  temp work    : {tmp}")
@@ -208,8 +266,21 @@ def main():
             paramiko = ensure_paramiko()
             try:
                 client = ssh_connect(host, password)
-            except paramiko.ssh_exception.AuthenticationException:
-                sys.exit(f"[FAIL] SSH authentication failed for {SSH_USER}@{host} - check the root password")
+            except paramiko.ssh_exception.AuthenticationException as e:
+                sys.exit(
+                    f"[FAIL] SSH login failed for {SSH_USER}@{host}\n"
+                    f"       reason : {e}\n"
+                    f"       • server က root password login ကို ပိတ်ထားလျှင် password မှန်လဲ ဝင်မရပါ\n"
+                    f"       • SSH key ဖြင့် ဝင်ရန်: ssh root@{host}   (key ရှိပြီးသား ဖြစ်ရမည်)\n"
+                    f"       • key မ ရှိလျှင်: ssh-keygen -t ed25519"
+                )
+            except paramiko.ssh_exception.NoValidConnectionsError as e:
+                sys.exit(
+                    f"[FAIL] port 22 is not reachable on {host}\n"
+                    f"       · server firewall (fail2ban) က ဒီ IP ကို ပိတ်ထားနိုင်သည်\n"
+                    f"       · ပြန်ဖွင့်ရန် (provider console မှ): fail2ban-client set sshd unbanip <your-ip>\n"
+                    f"       · website (443) ပွင့်နေလျှင် server က အလုပ်လုပ်နေသည် — SSH သာ ပိတ်ခံရခြင်း"
+                )
             except paramiko.SSHException as e:
                 sys.exit(f"[FAIL] could not connect to {SSH_USER}@{host}: {e}")
             try:
@@ -218,8 +289,7 @@ def main():
                     print("    [server out]", out[-1500:])
                     print("    [server err]", err[-1500:])
                     sys.exit("[FAIL] could not create history bundle on server")
-                t = paramiko.Transport((host, 22))
-                t.connect(username=SSH_USER, password=password)
+                t = ssh_transport(host, password)
                 sftp = paramiko.SFTPClient.from_transport(t)
                 try:
                     sftp.get(REMOTE_BUNDLE, history_bundle)
@@ -295,8 +365,7 @@ def main():
             last = None
             for attempt in range(1, tries + 1):
                 try:
-                    t = paramiko.Transport((host, 22))
-                    t.connect(username=SSH_USER, password=password)
+                    t = ssh_transport(host, password)
                     sftp = paramiko.SFTPClient.from_transport(t)
                     try:
                         sftp.put(local_path, remote_path)
@@ -329,8 +398,7 @@ def main():
             last = None
             for attempt in range(1, tries + 1):
                 try:
-                    t = paramiko.Transport((host, 22))
-                    t.connect(username=SSH_USER, password=password)
+                    t = ssh_transport(host, password)
                     sftp = paramiko.SFTPClient.from_transport(t)
                     try:
                         with sftp.open(remote_path, "wb") as fo:
@@ -385,6 +453,21 @@ def main():
             server_commit = out.strip()
         finally:
             client.close()
+
+        # 🗄 Migration စစ်ဆေးချက် — update.sh ၏ [6/7] က `npm run migrate` ကို restart မတိုင်မီ run ပြီးသား
+        #    ဖြစ်ရမည်။ pending ကျန်နေလျှင် ကုဒ်အသစ်က column အသစ်ကို မ တွေ့ဘဲ 500 ဖြစ်နိုင်သဖြင့်
+        #    deploy ကို ကျရှုံးစေသည် (fail-closed — "site up but broken" ထက် ပိုကောင်း)။
+        client = ssh_connect(host, password)
+        try:
+            _, mout, merr = ssh_exec(client, f"cd {APP_DIR}/server && npm run migrate:status", timeout=180)
+            status_text = (mout or "") + (merr or "")
+            for line in [l for l in status_text.strip().splitlines() if l.strip()][-3:]:
+                print(f"       {line.strip()}")
+        finally:
+            client.close()
+        if "0 pending" not in status_text:
+            sys.exit("[FAIL] migration pending ကျန်နေသည် — DB အသစ်မရသေးဘဲ ကုဒ်အသစ် run နေနိုင်သည် "
+                     "(server: cd /opt/realestate/server && npm run migrate)")
         ok = server_commit == local_commit
         print(f"       local  = {local_commit}")
         print(f"       server = {server_commit or '(none)'}")

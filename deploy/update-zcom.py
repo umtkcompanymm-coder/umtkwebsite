@@ -85,11 +85,33 @@ def ensure_paramiko():
         return paramiko
 
 
+def _transport(host, password=None):
+    """key/agent အရင်၊ မ ရမှ password — server က root password login ကို ပိတ်ထားနိုင်သည်။
+
+    ⚠️ bare `paramiko.Transport((host, 22))` ကို တိုက်ရိုက် သုံးလျှင် channel ဖွင့်ခြင်း
+    timeout ဖြစ်ပြီး SFTP ကျတတ်သည် — ထို့ကြောင့် SSHClient မှ transport ကို ရယူသည်။"""
+    paramiko = ensure_paramiko()
+    client = paramiko.SSHClient()
+    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    try:
+        client.connect(host, username=USER, timeout=20, look_for_keys=True, allow_agent=True)
+    except paramiko.ssh_exception.SSHException:
+        client.close()
+        if not password:
+            raise
+        client = paramiko.SSHClient()
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        client.connect(host, username=USER, password=password, timeout=20,
+                       look_for_keys=False, allow_agent=False)
+    t = client.get_transport()
+    t._umtk_client = client  # transport ပိတ်လျှင် client ကိုပါ ပိတ်နိုင်ရန်
+    return t
+
+
 def sftp_put(host, password, local_path, remote_path):
     paramiko = ensure_paramiko()
-    t = paramiko.Transport((host, 22))
+    t = _transport(host, password)
     try:
-        t.connect(username=USER, password=password)
         sftp = paramiko.SFTPClient.from_transport(t)
         try:
             sftp.put(local_path, remote_path)
@@ -111,9 +133,8 @@ def sftp_put_text(host, password, local_path, remote_path):
     (Linux bash က CRLF ကို မ နားလည် — "$'\r': command not found")"""
     data = _lf_bytes(local_path)
     paramiko = ensure_paramiko()
-    t = paramiko.Transport((host, 22))
+    t = _transport(host, password)
     try:
-        t.connect(username=USER, password=password)
         sftp = paramiko.SFTPClient.from_transport(t)
         try:
             with sftp.open(remote_path, "wb") as fo:
@@ -131,7 +152,7 @@ def ssh_run(host, password, cmd, timeout=1200):
     client = paramiko.SSHClient()
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     client.connect(host, username=USER, password=password, timeout=20,
-                   look_for_keys=False, allow_agent=False)
+                   look_for_keys=True, allow_agent=True)
     try:
         _, out, err = client.exec_command(cmd, timeout=timeout)
         o = out.read().decode("utf-8", "replace")
@@ -240,7 +261,12 @@ def main():
         subprocess.check_call([sys.executable, '-m', 'pip', 'install', 'paramiko'])
         import paramiko
 
-    password = os.environ.get("RE_ROOT_PASSWORD") or getpass.getpass(f"{USER}@{host} password: ")
+    password = os.environ.get("RE_ROOT_PASSWORD") or None
+    if "--key-auth" in sys.argv:
+        password = None
+    elif not password:
+        password = getpass.getpass(
+            f"{USER}@{host} password (Enter = use the SSH key): ") or None
 
     print("=" * 60)
     print("  UMTK Real Estate - z.com Live Update")

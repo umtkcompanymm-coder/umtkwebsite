@@ -907,4 +907,46 @@ describe('🗺 /api/plots — QGIS export import', () => {
     const after = (await request(port, '/api/plots', { cookie: admin })).body.sets.find((s) => s.id === plot.id);
     assert.equal(after.labelFields, null);
   });
+
+  // ============================================================
+  //  🏷 PATCH /api/plots/:id/style — `label` (layer အမည်) ပြောင်းခြင်း
+  //     (QGIS မှ ပါလာသည့် "DagonSeikkan_2" ကဲ့သို့ အမည်ကို Admin က လိုသလို ပြောင်းနိုင်ရန်)
+  // ============================================================
+  it('🏷 layer rename — အမည် ပြောင်း၍ index.json/စာရင်း တွင် ပြ · set_id/အကွက် ဒေတာ မ ပျက် · ဗလာ/ရှည် → 400', async () => {
+    // DB ဗလာ ဖြစ်နိုင်သဖြင့် ပြန်သွင်း (အပေါ် test များက ဖျက်ခဲ့သည်)
+    const imp = await request(port, '/api/plots/import', {
+      method: 'POST', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, form: zipForm(await leafletZip()),
+    });
+    assert.equal(imp.status, 200);
+    const list = await request(port, '/api/plots', { cookie: admin });
+    const plot = list.body.sets.find((s) => s.kind === 'plot');
+    assert.ok(plot, 'plot layer must exist');
+    const patch = (body) => request(port, `/api/plots/${encodeURIComponent(plot.id)}/style`, {
+      method: 'PATCH', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body,
+    });
+
+    // ပတ်လည် နေရာလွတ် · ထပ်နေသော နေရာလွတ် → ချုံ့ပြီး သိမ်း
+    const r = await patch({ label: '  မြောက်ဒဂုံ  အကွက် (၃၈၆)  ' });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.set.label, 'မြောက်ဒဂုံ အကွက် (၃၈၆)');
+
+    // မြေပုံ ဖတ်သည့် index.json — အမည် အသစ် ရောက်ရမည် (legend/စာရင်း)
+    const idx = await request(port, '/plots/index.json');
+    assert.equal(idx.body.sets.find((s) => s.id === plot.id).label, 'မြောက်ဒဂုံ အကွက် (၃၈၆)');
+    // Admin စာရင်း — အမည် အသစ် · set_id/အရေအတွက် မူလအတိုင်း
+    const after = (await request(port, '/api/plots', { cookie: admin })).body.sets.find((s) => s.id === plot.id);
+    assert.equal(after.label, 'မြောက်ဒဂုံ အကွက် (၃၈၆)');
+    assert.equal(after.id, plot.id);
+    assert.equal(after.count, plot.count);
+
+    // အမှား — ဗလာ · နေရာလွတ်သာ · ၈၀ စာလုံး ကျော်
+    assert.equal((await patch({ label: '' })).status, 400);
+    assert.equal((await patch({ label: '   ' })).status, 400);
+    assert.equal((await patch({ label: 'x'.repeat(81) })).status, 400);
+    // အမှား ပြီးလျှင်လည်း အမည် မူလ (အသစ်) အတိုင်း ရှိရမည် — တစ်ဝက် တစ်ပြတ် မ ဖြစ်ရ
+    assert.equal((await request(port, '/api/plots', { cookie: admin })).body.sets.find((s) => s.id === plot.id).label, 'မြောက်ဒဂုံ အကွက် (၃၈၆)');
+
+    // နောက် test များ မထိရ — အမည် မူလအတိုင်း ပြန်ထား
+    assert.equal((await patch({ label: plot.label })).status, 200);
+  });
 });

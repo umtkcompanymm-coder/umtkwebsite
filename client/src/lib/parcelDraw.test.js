@@ -4,9 +4,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   fromLayerSet,
+  nearestWithin,
   nextAutoLot,
+  nextAutoLotFrom,
   nextParcelId,
   parcelPolygon,
+  renumberParcels,
   ringCenter,
   toApiParcels,
 } from './parcelDraw.js';
@@ -53,6 +56,31 @@ describe('parcelDraw — ပုံစံ ပြောင်းခြင်း', 
     expect(nextAutoLot([{ lot: '1' }, { lot: '2' }, { lot: 'M-9' }])).toBe('3');
     expect(nextAutoLot([])).toBe('1');
     expect(nextAutoLot([{ lot: 'A' }])).toBe('1');
+  });
+
+  it('nextAutoLotFrom — နောက်ဆုံး ဂဏန်း၏ နောက်တစ်လုံး (fallback ပါ)', () => {
+    expect(nextAutoLotFrom([{ lot: '773' }, { lot: '774' }, { lot: 'A-9' }])).toBe('775');
+    expect(nextAutoLotFrom([{ lot: '9' }, { lot: '3' }])).toBe('10');
+    expect(nextAutoLotFrom([{ lot: 'A' }], '500')).toBe('500');
+    expect(nextAutoLotFrom([], null)).toBe('1');
+  });
+
+  it('renumberParcels — ရွေးထားသများ (သို့) အားလုံးကို အစဉ်လိုက်', () => {
+    const list = [{ id: 1, lot: 'a' }, { id: 2, lot: 'b' }, { id: 3, lot: 'c' }];
+    expect(renumberParcels(list, 10).map((p) => p.lot)).toEqual(['10', '11', '12']);
+    const sel = renumberParcels(list, 5, [3, 1]);
+    expect(sel.map((p) => p.lot)).toEqual(['5', 'b', '6']);
+    expect(renumberParcels(list, 'x').map((p) => p.lot)).toEqual(['1', '2', '3']);
+  });
+
+  it('nearestWithin — tolPx အတွင်း အနီးဆုံး အမှတ်သာ', () => {
+    const cands = [
+      { latLng: 'A', p: { x: 10, y: 10 } },
+      { latLng: 'B', p: { x: 30, y: 10 } },
+    ];
+    expect(nearestWithin({ x: 12, y: 12 }, cands, 12)).toBe('A');
+    expect(nearestWithin({ x: 22, y: 22 }, cands, 12)).toBeNull(); // အနီးဆုံး 14px+ — မကျ
+    expect(nearestWithin({ x: 0, y: 0 }, [], 12)).toBeNull();
   });
 
   it('nextParcelId / ringCenter', () => {

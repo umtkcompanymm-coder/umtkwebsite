@@ -104,6 +104,33 @@ async function offlineAutoReply(threadId) {
   }
 }
 
+// 🤖 အလိုအလျောက် တာဝန်ခွဲ (auto-assign) — အွန်လိုင်း ဝန်ထမ်းများထဲမှ "နောက်ဆုံး တာဝန်ရခဲ့သည့် အချိန်
+// အနည်းဆုံးသူ" ကို ရွေးသည် (လှည့်ပတ် · round-robin)။ မည်သူမျှ အွန်လိုင်း မရှိလျှင် မ ခွဲ (inbox တွင်
+// "မလက်ခံရသေး" အဖြစ် ကျန်မည်)။ လုပ်ပိုင်ခွင့် — admin role သို့ 'chat.manage' perm ရှိသူသာ
+async function pickAutoAssignee() {
+  try {
+    const row = await q1(
+      `SELECT u.id, COALESCE(NULLIF(u.full_name, ''), u.username) AS name
+       FROM chat_presence p
+       JOIN users u ON u.id = p.user_id
+       LEFT JOIN LATERAL (
+         SELECT MAX(t.assigned_at) AS last_at FROM chat_threads t WHERE t.assigned_to = u.id
+       ) a ON true
+       WHERE u.active
+         AND (u.role IN ('superadmin', 'admin') OR 'chat.manage' = ANY(u.permissions))
+         AND p.last_seen_at > now() - ($1 || ' seconds')::interval
+       ORDER BY a.last_at ASC NULLS FIRST, p.last_seen_at ASC
+       LIMIT 1`,
+      [String(PRESENCE_SECONDS)]
+    );
+    return row || null;
+  } catch (e) {
+    // ခွဲမရလျှင် ဖောက်သည် စတင်မှုကို မပျက်စေရ — log သာ (မလက်ခံရသေး အဖြစ် ကျန်)
+    console.error('chat auto-assign failed:', e.message);
+    return null;
+  }
+}
+
 // စကားပြောခန်း စတင် — နာမည် + ဖုန်း (ဝန်ထမ်း ပြန်ဆက်သွယ်နိုင်ရန်) + ပထမ စာ (မဖြစ်မနေ မဟုတ်)
 publicChatRoutes.post('/start', chatStartLimit, optionalUser, async (req, res) => {
   const parsed = parseOr400(chatStartSchema, req.body);
@@ -127,13 +154,31 @@ publicChatRoutes.post('/start', chatStartLimit, optionalUser, async (req, res) =
     );
   }
 
+  // 🤖 အွန်လိုင်း ဝန်ထမ်း ရှိလျှင် အလိုအလျောက် တာဝန်ခွဲ (လှည့်ပတ်) — activity log တွင် ကျန်
+  const auto = await pickAutoAssignee();
+  if (auto) {
+    await q1(
+      `UPDATE chat_threads SET assigned_to = $1, assigned_at = now() WHERE id = $2`,
+      [auto.id, thread.id]
+    );
+    // လုပ်သူ = စနစ် (system) · ခွဲခံရသူ ကို details တွင် မှတ်
+    await logActivity(null, 'chat_auto_assign', 'chat_thread', thread.id, { assigned_to: auto.id, name: auto.name });
+    thread.assigned_to = auto.id;
+    thread.assignee_name = auto.name;
+  }
+
   // ဝန်ထမ်း အွန်လိုင်း မရှိလျှင် အလုပ်ချိန်ပြင် ပြန်ကြားစာ (ပထမ စာ ပါလာမှ)
   if (b.message) await offlineAutoReply(thread.id);
 
   res.status(201).json({
     ok: true,
     token: thread.token,
-    thread: { visitor_name: thread.visitor_name, status: thread.status },
+    thread: {
+      visitor_name: thread.visitor_name,
+      status: thread.status,
+      assigned_to: thread.assigned_to ?? null,
+      assignee_name: thread.assignee_name ?? null,
+    },
     staff_online: await staffOnline(),
     message,
   });
@@ -248,10 +293,23 @@ router.post('/presence', async (req, res) => {
 // စကားပြောခန်း စာရင်း — နောက်ဆုံး စာ (preview) ပါ
 router.get('/threads', async (req, res) => {
   const status = String(req.query.status || '').trim();
+  // 🤝 တာဝန် အလိုက် စစ်ထုတ်ခြင်း — all (default) | me (ကျွန်ုပ် လက်ခံထားသော) | unassigned (မလက်ခံရသေး)
+  const assigned = String(req.query.assigned || '').trim();
   const page = Math.max(1, Number(req.query.page) || 1);
   const perPage = Math.min(50, Math.max(5, Number(req.query.per_page) || 20));
-  const where = status === 'open' || status === 'closed' ? `WHERE t.status = $1` : '';
-  const params = where ? [status] : [];
+  const conds = [];
+  const params = [];
+  if (status === 'open' || status === 'closed') {
+    params.push(status);
+    conds.push(`t.status = $${params.length}`);
+  }
+  if (assigned === 'me') {
+    params.push(req.user.id);
+    conds.push(`t.assigned_to = $${params.length}`);
+  } else if (assigned === 'unassigned') {
+    conds.push('t.assigned_to IS NULL');
+  }
+  const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
 
   const total = await q1(
     `SELECT COUNT(*)::int AS count FROM chat_threads t ${where}`,
@@ -314,10 +372,33 @@ router.post('/threads/:id/messages', async (req, res) => {
   const parsed = parseOr400(chatMessageSchema, req.body);
   if (parsed.error) return res.status(400).json({ error: parsed.error });
 
-  const thread = await q1(`SELECT id, status FROM chat_threads WHERE id = $1`, [id]);
+  const thread = await q1(`SELECT id, status, assigned_to FROM chat_threads WHERE id = $1`, [id]);
   if (!thread) return res.status(404).json({ error: 'စကားပြောခန်း မတွေ့ပါ' });
   if (thread.status !== 'open') {
     return res.status(409).json({ error: 'ပိတ်ထားသော စကားပြောခန်းဖြစ်သည် — ပြန်ဖွင့်မှ ဖြေနိုင်မည်' });
+  }
+
+  // 🔒 Reply guard — အခြားသူ လက်ခံထားသော ခန်းကို တိုက်ရိုက် မ ပြန်နိုင်ရ (နှစ်ယောက် တစ်ချိန်တည်း
+  //    ဖြေမိခြင်း ကာကွယ်)။ `takeover: true` ဖြင့် သာ ခေါ်ယူပြီး ပြန်နိုင်သည် — Activity log ကျန်
+  const takeover = (req.body || {}).takeover === true;
+  if (thread.assigned_to && thread.assigned_to !== req.user.id) {
+    const holder = await q1(
+      `SELECT COALESCE(NULLIF(full_name, ''), username) AS name FROM users WHERE id = $1`,
+      [thread.assigned_to]
+    );
+    const holderName = (holder && holder.name) || 'အခြား ဝန်ထမ်း';
+    if (!takeover) {
+      return res.status(409).json({
+        error: `ဤစကားပြောခန်းကို ${holderName} လက်ခံထားသည် — ခေါ်ယူပြီးမှ ပြန်နိုင်ပါမည်`,
+        code: 'ASSIGNED_TO_OTHER',
+        assignee_name: holderName,
+      });
+    }
+    await q1(
+      `UPDATE chat_threads SET assigned_to = $1, assigned_at = now() WHERE id = $2`,
+      [req.user.id, id]
+    );
+    await logActivity(req.user, 'chat_assign', 'chat_thread', id, { takeover: true, from: thread.assigned_to });
   }
 
   const senderName = req.user.full_name || req.user.username || '';

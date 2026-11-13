@@ -11,6 +11,11 @@ import { normalizePlanFeatures } from '../lib/monetization.js';
 import { auditOtpChannels } from '../lib/otpChannels.js';
 // 🩺 DB health — 🚩 reports list က သုံးသည့် SQL ကိုပါ စစ်သည် (တူညီသော query)
 import { REPORT_LIST_SQL } from '../lib/propertyReports.js';
+// 📊 index အသုံးပြုမှု trend — script မ ပြေးဘဲ admin panel မှ ကြည့်ရန် (ဖတ်ရုံ)
+import { INDEX_STATS_SQL, buildIndexReport, readIndexHistory } from '../lib/indexTrend.js';
+// 📊 Wanted စာရင်း Excel export — ကြီးမားသော စာရင်းကို report အဖြစ် ထုတ်ရန်
+import { XLSX_MIME, xlsxFile } from '../lib/excel.js';
+import { streamFileAndDelete } from '../lib/tempArtifacts.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -1085,6 +1090,57 @@ router.get('/wanted', requirePerm('wanted.manage'), async (req, res) => {
   res.json({ total: count.n, items: rows.rows });
 });
 
+// 📊 Wanted စာရင်း → Excel — စာမျက်နှာ တစ်မျက်နှာ (30) သာ မ ဟုတ်ဘဲ **filter နှင့် ကိုက်ညီသူ အားလုံး**
+//    (ဖုန်းဖြင့် ဆက်သွယ်ရန်/အစည်းအဝေး အတွက် report ထုတ်သည့် အခါ အသုံးဝင်သည်)
+// ⚠️ ဤ route ကို `/wanted/:id` **အပေါ်တွင်** ထားရမည် — မဟုတ်လျှင် "export" ကို id အဖြစ် ဖတ်ပြီး 400 ပြန်မည်
+router.get('/wanted/export', requirePerm('wanted.manage'), async (req, res) => {
+  const { status, q } = req.query;
+  const where = ['1=1'];
+  const params = [];
+  if (status) { where.push(`w.status = $${params.length + 1}`); params.push(status); }
+  // q — နာမည်/ဖုန်း/အီးမေးလ် ဖြင့် ရှာ (စာမျက်နှာ၏ filter နှင့် တူညီသော အဓိပ္ပာယ်)
+  if (q) {
+    const p = params.length + 1;
+    where.push(`(w.name ILIKE $${p} OR w.phone ILIKE $${p} OR w.email ILIKE $${p})`);
+    params.push(`%${q}%`);
+  }
+  const rows = await query(
+    `SELECT w.*, mp.code AS matched_code, mp.title AS matched_title, c.name AS client_name
+     FROM wanted_listings w
+     LEFT JOIN properties mp ON mp.id = w.matched_property_id
+     LEFT JOIN clients c ON c.id = w.client_id
+     WHERE ${where.join(' AND ')} ORDER BY w.created_at DESC LIMIT 20000`,
+    params
+  );
+  const statusLabels = { new: 'အသစ်', contacted: 'ဆက်သွယ်ပြီး', matched: 'စာရင်းနှင့်တွဲပြီး', closed: 'ပိတ်ပြီး' };
+  const purposeLabels = { sale: 'ဝယ်ရန်', rent: 'ငှားရန်', both: 'နှစ်မျိုးလုံး' };
+  const data = rows.rows.map((r) => ({
+    created_at: r.created_at,
+    name: r.name,
+    phone: r.phone || '',
+    email: r.email || '',
+    property_type: r.property_type || '',
+    purpose: purposeLabels[r.purpose] || r.purpose || '',
+    region: r.region || '',
+    township: r.township || '',
+    budget_min: r.budget_min,
+    budget_max: r.budget_max,
+    currency: r.currency || 'MMK',
+    matched_code: r.matched_code || '',
+    matched_title: r.matched_title || '',
+    status: statusLabels[r.status] || r.status || '',
+    client_name: r.client_name || '',
+    notes: r.notes || '',
+  }));
+
+  await logActivity(req.user, 'wanted_export', 'wanted_listing', null, {
+    count: data.length, status: status || 'all', q: q || '',
+  });
+  // disk ပေါ် ရေးပြီး stream ပို့သည် — xlsx buffer ကို RAM ထဲ မ စု (ပို့ပြီးချင်း ဖျက်သည်)
+  const xlsxPath = await xlsxFile({ sheets: [{ name: 'Wanted', rows: data }] });
+  await streamFileAndDelete(res, xlsxPath, { filename: `wanted_export_${Date.now()}.xlsx`, contentType: XLSX_MIME });
+});
+
 router.get('/wanted/:id', requirePerm('wanted.manage'), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!id) return res.status(400).json({ error: 'id မမှန်ပါ' });
@@ -1191,6 +1247,24 @@ router.get('/db-health', requirePerm('settings.manage'), async (req, res) => {
   }
 
   res.json({ ok: checks.every((c) => c.ok), time: new Date().toISOString(), checks });
+});
+
+/**
+ * 📊 Index အသုံးပြုမှု trend — admin panel စာမျက်နှာကို ဖြည့်ရန် (ဖတ်ရုံ)။
+ *  · လက်ရှိ pg_stat_user_indexes (scan · row · အရွယ် · [dup]/[unused]) ကို တိုက်ရိုက် query
+ *  · cron/script က သိမ်းထားသည့် history (JSONL) နှင့် နှိုင်းယှဉ်၍ scan တိုးမှု · row တိုးလာသော်လည်း scan 0
+ *  · `?minGrowth=` ဖြင့် “row တိုး” သတ်မှတ်ချက် ချိန်နိုင် (ပုံသေ ၁၀၀)
+ */
+router.get('/index-usage', requirePerm('settings.manage'), async (req, res, next) => {
+  try {
+    const minRowGrowth = Math.max(1, Number(req.query.minGrowth) || 100);
+    const rows = (await query(INDEX_STATS_SQL)).rows || [];
+    const { snapshots, source } = readIndexHistory();
+    res.set('Cache-Control', 'no-store');
+    res.json(buildIndexReport(rows, { snapshots, source, minRowGrowth }));
+  } catch (e) {
+    next(e);
+  }
 });
 
 export default router;

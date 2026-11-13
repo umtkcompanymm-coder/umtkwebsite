@@ -547,3 +547,39 @@ describe('🔁 update.sh — restart ကို အာမခံပြီး healt
     assert.match(src, /pm2 logs re-app --lines/, 'update.sh — ကျလျှင် pm2 log ကို မ ပြပါ (အကြောင်းရင်း မ သိနိုင်)');
   });
 });
+
+// ============================================================
+//  🗄 Deploy အလိုအလျောက် migration (2026-11-13)
+// ------------------------------------------------------------
+//  ဖြစ်ခဲ့သည် — `users.otp_attempts` column ကို schema.sql + migration 040 တွင် ထည့်ခဲ့သော်လည်း
+//  deploy က `npm run setup` (src/setup.js) ကိုသာ run သဖြင့် လက်ရှိ production DB သို့ မ ရောက်ခဲ့ပါ။
+//  ကုဒ်အသစ်က ထို column ကို ရေးလျှင် OTP ပို့ချိန် 500 ဖြစ်နိုင်သည် (ကိုယ်တိုင် ALTER လုပ်ရခဲ့သည်)။
+//  → update.sh က restart မတိုင်မီ `npm run migrate` run ရမည် · deploy-zcom.py က pending စစ်ရမည်။
+// ============================================================
+describe('🗄 deploy — migration အလိုအလျောက် run ရမည် (column အသစ် DB သို့ ရောက်ရန်)', () => {
+  const read = (f) => fs.readFileSync(path.join(DEPLOY_DIR, f), 'utf8');
+
+  it('update.sh — server dir တွင် restart မတိုင်မီ `npm run migrate` run ရမည်', () => {
+    const sh = read('update.sh');
+    const m = /cd "\$APP_DIR\/server"\s*\nnpm run migrate/.exec(sh);
+    assert.ok(m, 'update.sh တွင် `cd "$APP_DIR/server"` ပြီး `npm run migrate` မ တွေ့ပါ — ' +
+      'schema.sql column အသစ်များ လက်ရှိ DB သို့ မ ရောက်ဘဲ ကုဒ်အသစ်က 500 ဖြစ်နိုင်သည်');
+    const migrateAt = sh.search(/npm run migrate/);
+    const restartAt = sh.search(/==> \d+\/\d+ restart app/);
+    assert.ok(restartAt > 0, 'update.sh တွင် restart အဆင့် မ တွေ့ပါ');
+    assert.ok(migrateAt < restartAt,
+      'migration သည် restart ပြီးမှ ဖြစ်နေသည် — ကုဒ်အသစ် စတင်ချိန်တွင် column အသစ် မ ရှိသေးသဖြင့် 500 ဖြစ်မည်');
+  });
+
+  it('update.sh — migration ကျလျှင် restart မ လုပ်ရ (set -e · fail-closed)', () => {
+    const sh = read('update.sh');
+    assert.match(sh, /^set -e/m, 'update.sh တွင် `set -e` မ ပါ — migration ကျလျှင်လည် ဆက် run ၍ ' +
+      'ကုဒ်အသစ်ကို DB အဟောင်းနှင့် တွဲမိနိုင်သည်');
+  });
+
+  it('deploy-zcom.py — deploy ပြီးနောက် migrate:status စစ်၍ pending ရှိလျှင် ကျရှုံးရမည်', () => {
+    const src = read('deploy-zcom.py');
+    assert.match(src, /migrate:status/, 'deploy-zcom.py တွင် `migrate:status` စစ်ဆေးချက် မ ပါပါ');
+    assert.match(src, /0 pending/, 'pending ကျန်နေလျှင် ကျရှုံးစေသည့် စစ်ဆေးချက် (`0 pending`) မ ပါပါ');
+  });
+});

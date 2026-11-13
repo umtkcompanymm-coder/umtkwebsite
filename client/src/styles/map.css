@@ -1005,7 +1005,8 @@
 .map-marker-popup-wrap.leaflet-popup a.leaflet-popup-close-button {
   position: absolute;   /* leaflet.css မပါသောကြောင့် မူလ position:absolute မရ — static ဖြစ်နေလျှင် top/right မသက်ရောက် */
   color: #fff !important;
-  background: rgba(15, 23, 42, 0.5);
+  /* 0.5 alpha က အဖြူ popup ပေါ်တွင် #7c828d (~3.89:1) ဖြစ်၍ AA မပြည့်ခဲ့ — 0.62 → ~5.5:1 (2026-11-13 တိုင်းတာ) */
+  background: rgba(15, 23, 42, 0.62);
   border-radius: 50%;
   width: 24px;
   height: 24px;
@@ -1018,7 +1019,7 @@
   font-size: 14px;
   transition: background-color 0.14s ease;
 }
-.map-marker-popup-wrap.leaflet-popup a.leaflet-popup-close-button:hover { background: rgba(15, 23, 42, 0.75); }
+.map-marker-popup-wrap.leaflet-popup a.leaflet-popup-close-button:hover { background: rgba(15, 23, 42, 0.82); }
 .map-marker-popup { width: 230px; max-width: 88vw; font-family: inherit; }
 /* ပုံသည် popup အနံတစ်ခုလုံးကို ဖုံးသည် (full-bleed) — wrapper က border-radius+overflow hidden ဖြစ်၍ ချောမွေ့စွာ clip */
 .map-marker-popup .mm-photo { position: relative; overflow: hidden; }
@@ -1309,6 +1310,9 @@
 .dark-mode .leaflet-control-zoom a:hover { color: var(--brand-readable) !important; }
 .dark-mode .leaflet-control-zoom a:active { background-color: var(--surface) !important; }
 .dark-mode .leaflet-control-attribution { background: rgba(15, 23, 42, 0.75); color: var(--text-3); }
+/* 📄 attribution လင့် — brand အစိမ်း (#107c2a) သည် attribution မီးခိုးနောက်ခံ (#e8ecef) ပေါ်တွင်
+   4.49:1 သာ ဖြစ်၍ AA (4.5) မပြည့်ခဲ့သည် → စာသားအရောင် (light/dark နှစ်မျိုးလုံး ဖတ်ရလွယ်) */
+.leaflet-container .leaflet-control-attribution a { color: var(--text-2); }
 /* Light mode — သန့်ရှင်းသော muted pastel tile
    CARTO Voyager ၏ အရောင်အသွေးကို အနည်းငယ် ဖျော့/မှိန်စေသည် (ပိုသန့် + ခေတ်မီ —
    modern SaaS မြေပုံပုံစံ) · dark mode တွင် အောက်က invert rule က
@@ -1482,3 +1486,202 @@
 .dark-mode .area-readout .ar { background: var(--surface-2); border-color: var(--border); }
 .dark-mode .area-readout .ar .k { color: var(--text-3); }
 .dark-mode .area-readout .ar .v { color: var(--text); }
+
+/* ============================================================
+   🧭 ဧရိယာ ကတ် ခေါင်းစဉ်ညာဘက် — "ယူနစ်" label + select + လမ်းကြောင်းပြ ကပ်မနေစေရ
+   (2026-11-11 · အသုံးပြုသူ တိုင်ချက် — ပုံတွင် ယူနစ် dropdown နှင့် Navigate ခလုတ် ထပ်နေ)
+   ယခင် `.ar-head-right` / `.ar-unit` တွင် CSS လုံးဝ မရှိသဖြင့် inline အတိုင်း ကပ်နေခဲ့သည်။
+   ============================================================ */
+.area-readout .ar-head-right {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  row-gap: 10px;
+  flex-wrap: wrap;
+  margin-left: auto;
+  min-width: 0;
+}
+.area-readout .ar-unit {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  white-space: nowrap;
+  font-size: calc(12px * var(--font-scale, 1));
+  font-weight: 600;
+  color: var(--text-3);
+}
+.area-readout .ar-unit select {
+  min-width: 170px;
+  max-width: 220px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: calc(12.5px * var(--font-scale, 1));
+  font-weight: 600;
+}
+.area-readout .ar-nav {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  height: 36px;
+}
+@media (max-width: 560px) {
+  .area-readout .ar-head-right { width: 100%; justify-content: space-between; }
+  .area-readout .ar-unit select { min-width: 0; max-width: none; }
+}
+
+/* 🧷 အသုံးပြုသူ ကိုယ်တိုင် မှတ်တိုင် ထိုးခြင်း (MapPinTool) */
+.map-pin-wrap { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+.map-pin-btn,
+.map-pin-clear {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  /* ⚠️ `#fff` ကို မသုံးရ — dark mode တွင် --text သည် ပေါ့သောအရောင် ဖြစ်သဖြင့်
+     အဖြူနောက်ခံပေါ် အဖြူစာသား ဖြစ်ကာ မမြင်ရ (2026-11-12 ခလုတ်အရောင် စစ်ဆေးမှု) */
+  background: var(--surface);
+  color: var(--text);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+.map-pin-btn:hover { background: color-mix(in srgb, var(--brand) 10%, var(--surface)); border-color: color-mix(in srgb, var(--brand) 40%, var(--border)); }
+.map-pin-btn:active { transform: scale(0.94); }
+.map-pin-btn.on { background: #e74c3c; border-color: #e74c3c; color: #fff; }
+.map-pin-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--brand-600, #0f766e);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+.map-pin-clear { font-size: 13px; color: var(--danger-readable, #b91c1c); }
+.dark-mode .map-pin-clear { color: #fca5a5; }
+/* မှတ်တိုင် marker — Leaflet divIcon (emoji) */
+.map-pin-icon { background: transparent; border: none; text-align: center; font-size: 20px; line-height: 24px; }
+/* popup — နာမည် ပြင်/ဖျက် */
+/* 📐 padding ညီညာစေရန် — Leaflet ၏ `.leaflet-popup-content` margin (12px 16px) ကို ဖျက်ပြီး
+   ကိုယ်တိုင် padding တစ်ခုတည်း (အပေါ်/အောက်/ဘေး အတူတူ) ထားသည် — ယခင် ဘေး 16px vs အပေါ် 12px
+   မညီခြင်း + input `width:100%` တွင် border-box မပါ၍ ညာဘက် ကျော်ထွက်ခြင်း ကို ဖြေရှင်းသည် */
+.map-pin-popup-wrap .leaflet-popup-content { margin: 0; }
+.map-pin-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 200px;
+  padding: 14px;
+}
+.map-pin-popup .mp-label { font-size: 11px; font-weight: 700; color: var(--text-2); }
+.map-pin-popup .mp-input {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-sizing: border-box;   /* width:100% + padding က ဘောင်ကို မ ကျော်စေရ */
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.map-pin-popup .mp-coords { font-size: 11px; color: var(--text-2); opacity: 0.85; font-variant-numeric: tabular-nums; }
+.map-pin-popup .mp-actions { display: flex; gap: 6px; }
+.map-pin-popup .mp-actions button {
+  flex: 1;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  /* theme နှင့် တွဲဖက် — light: အဖြူ/အနက် · dark: မဲနက်/အဖြူ (ခလုတ်စာသား အမြဲ မြင်ရ) */
+  background: var(--surface-2, #f1f5f9);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.2;
+  font-weight: 700;
+  min-height: 34px;   /* ညာဘက် ခလုတ် နှစ်ခု အမြင့် တူစေရ */
+  cursor: pointer;
+  transition: filter 0.15s ease, background-color 0.15s ease;
+}
+.map-pin-popup .mp-actions button:hover { filter: brightness(0.97); }
+/* ✅ သိမ်းရန် — brand အစိမ်း (အဖြူစာသား contrast ≈ 4.6:1) */
+.map-pin-popup .mp-actions .mp-save {
+  background: var(--brand);
+  border-color: var(--brand-600, var(--brand));
+  color: #fff;
+}
+.map-pin-popup .mp-actions .mp-save:hover { background: var(--brand-600, var(--brand)); filter: none; }
+/* 🗑 ဖျက်ရန် — အနီ outline (light: အနီရင့် · dark: အနီဖျော့) */
+.map-pin-popup .mp-actions .mp-del {
+  background: color-mix(in srgb, var(--danger, #dc2626) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--danger, #dc2626) 45%, var(--border));
+  color: var(--danger-readable, #b91c1c);
+}
+.dark-mode .map-pin-popup .mp-actions .mp-del { color: #fca5a5; border-color: color-mix(in srgb, #fca5a5 45%, var(--border)); }
+@media (max-width: 560px) {
+  .map-pin-btn,
+  .map-pin-clear { width: 40px; height: 40px; }
+}
+
+/* ---- 📍 မှတ်တိုင် အနီးရှိ အိမ်ခြံမြေ (2026-11-12) ---- */
+.map-pin-popup .mp-nearby {
+  padding: 8px 10px;
+  border: 1px solid var(--brand-600, var(--brand));
+  border-radius: 6px;
+  /* ပင်မ လုပ်ဆောင်ချက် — အစိမ်းပြည့် + အဖြူစာသား (dark/light နှစ်မျိုးလုံး မြင်ရ) */
+  background: var(--brand);
+  color: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.2;
+  font-weight: 700;
+  min-height: 34px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.map-pin-popup .mp-nearby:hover { background: var(--brand-600, var(--brand)); }
+.map-pin-popup .mp-nearby:active { transform: scale(0.99); }
+.nearby-meta { margin: 0 0 10px; font-size: 12.5px; opacity: 0.8; line-height: 1.6; }
+.nearby-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.nearby-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: 'title km' 'sub price';
+  gap: 2px 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.nearby-item:hover { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 6%, transparent); }
+.nearby-title { grid-area: title; font-weight: 650; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nearby-sub { grid-area: sub; font-size: 11.5px; opacity: 0.7; }
+.nearby-price { grid-area: price; font-size: 12.5px; font-weight: 700; text-align: right; }
+.nearby-km {
+  grid-area: km;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--brand-700, #0f766e);
+  white-space: nowrap;
+}
+.nearby-empty { margin: 0; padding: 14px; text-align: center; font-size: 13px; opacity: 0.75; }

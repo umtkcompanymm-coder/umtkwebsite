@@ -27,7 +27,14 @@ export function AuthProvider({ children }) {
 
   const login = async (username, password) => {
     const res = await api.post('/api/auth/login', { username, password });
-    if (res.otp_required) return { otp_required: true, username: res.username, method: res.method || 'email', alt_methods: res.alt_methods || [], dev_code: res.dev_code || '' };
+    if (res.otp_required) {
+      // 🔑 ကျန် ကြိုးစားခွင့် (3/3) ကို Login screen က ကြိုတင် ပြနိုင်ရန် server တန်ဖိုးများ ပါ ပို့
+      return {
+        otp_required: true, username: res.username, method: res.method || 'email',
+        alt_methods: res.alt_methods || [], dev_code: res.dev_code || '',
+        otp_attempts_left: res.otp_attempts_left, otp_max_attempts: res.otp_max_attempts,
+      };
+    }
     setUser(res.user);
     return res.user;
   };

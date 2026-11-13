@@ -3,6 +3,11 @@ node_modules/
 
 # environment & secrets
 server/.env
+# env backups (contain secrets — must never be committed/deployed)
+server/.env.bak-*
+
+# local deploy venv (paramiko<4 workaround)
+.venv-deploy/
 
 # runtime data
 server/uploads/
@@ -13,6 +18,8 @@ server/backups/
 # props:repair rollback snapshots (server/data/props-repair-backup-*.json — never commit):
 # regenerate/restore with `npm run props:repair -- --restore=data/<file>.json`
 server/data/props-repair-backup-*.json
+
+# 📊 index အသုံးပြုမှု မှတ်တမ်း — deploy က မ ဖျက်ရန် repo ပြင်ပ (~/.local/state/umtk/) သိမ်းသည်
 
 # build output
 client/dist/
@@ -76,3 +83,7 @@ logs/
 
 # Throw-away screenshots dropped into client/public for quick visual checks
 client/public/tmp-*
+
+# temporary scratch dirs/files (deploy မထည့်ရ)
+.tmp-*
+!.tmp-*.md

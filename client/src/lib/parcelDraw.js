@@ -66,3 +66,47 @@ export function nextAutoLot(parcels = []) {
   while (used.has(String(n))) n++;
   return String(n);
 }
+/**
+ * 🚀 အမြန် ဆွဲခြင်း — နောက်ဆုံး ဂဏန်း နံပါတ်၏ **နောက်တစ်လုံး** (773 → 774)
+ * ဂဏန်း နံပါတ် မရှိလျှင် `fallback` → မရှိလျှင် nextAutoLot (၁ မှ စ)
+ */
+export function nextAutoLotFrom(parcels = [], fallback = null) {
+  let max = 0;
+  for (const p of parcels) {
+    const s = String(p?.lot ?? '').trim();
+    if (/^\d+$/.test(s)) max = Math.max(max, Number(s));
+  }
+  if (max > 0) return String(max + 1);
+  const fb = String(fallback ?? '').trim();
+  if (fb) return fb;
+  return nextAutoLot(parcels);
+}
+
+/**
+ * 🔢 ရွေးထားသော အကွက်များကို အစဉ်လိုက် နံပါတ် ပြန်ပေး
+ * @param {Array} parcels @param {number|string} start @param {Array<number>|null} ids (null = အားလုံး)
+ */
+export function renumberParcels(parcels = [], start = 1, ids = null) {
+  const sel = ids && ids.length ? new Set(ids.map(Number)) : null;
+  let n = Math.max(0, Math.floor(Number(start) || 1) - 1);
+  return parcels.map((p) => {
+    if (sel && !sel.has(Number(p.id))) return p;
+    n += 1;
+    return { ...p, lot: String(n) };
+  });
+}
+
+/**
+ * 📌 Snapping — pixel အကွာအဝေး အတွင်း အနီးဆုံး အမှတ် (pure — projection ကို ပြင်ပမှ ပေးသည်)
+ * @param {{x:number,y:number}} pt @param {Array<{latLng:any,p:{x:number,y:number}}>} candidates
+ * @param {number} tolPx @returns {any|null}
+ */
+export function nearestWithin(pt, candidates = [], tolPx = 12) {
+  let best = null;
+  let bestD = tolPx;
+  for (const c of candidates) {
+    const d = Math.hypot(pt.x - c.p.x, pt.y - c.p.y);
+    if (d < bestD) { bestD = d; best = c; }
+  }
+  return best ? best.latLng : null;
+}

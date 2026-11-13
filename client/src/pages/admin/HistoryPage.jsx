@@ -60,6 +60,7 @@ const ACTION_LABELS = {
   // 🔐 security/OTP — breakdown တွင် အတိုကောက် မ ပြရ (SECURITY_LABELS နှင့် တွဲသုံး)
   login_otp: 'OTP ဖြင့် ဝင်ရောက်', login_otp_delivery_failed: 'OTP ပို့မှု မ အောင်မြင်',
   login_otp_blocked: 'OTP မ ပို့နိုင်သဖြင့် ပိတ်', login_otp_bypass_trusted_ip: 'OTP ကျော် (Trusted IP)',
+  login_otp_code_reset: 'OTP ကုဒ် ပျက် (၃ ကြိမ် မှား)',
   ip_ban_add: 'IP ပိတ်မှု ထည့်', ip_ban_remove: 'IP ပိတ်မှု ဖြုတ်', ip_ban_blocked: 'IP ပိတ်ခံရ',
 };
 
@@ -71,6 +72,7 @@ const SECURITY_LABELS = {
   brute_force_lock: 'Brute-force လော့ခ်',
   csrf_reject: 'CSRF တောင်းဆိုမှု ငြင်း',
   captcha_fail: 'CAPTCHA မအောင်မြင်',
+  otp_code_reset: 'OTP ကုဒ် ပျက် (၃ ကြိမ် မှား)',
 };
 
 export default function HistoryPage() {

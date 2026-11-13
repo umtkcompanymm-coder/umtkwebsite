@@ -62,7 +62,7 @@ echo "   bundle ${BUNDLE_REF#refs/heads/} → $BUNDLE_COMMIT"
 #    bash /root/rollback.sh --with-db        ဖြင့် ခလုတ်တစ်ချက် ပြန်တင်နိုင်သည်။
 #    DB dump မရလျှင် deploy ကို ရပ်သည် (fail-closed — backup မရှိဘဲ မ deploy)
 PREV_COMMIT="$(git -C "$APP_DIR" rev-parse HEAD 2>/dev/null || echo '')"
-echo "==> 1/6 restore point (pre-deploy backup)"
+echo "==> 1/7 restore point (pre-deploy backup)"
 if [[ "${SKIP_PRE_DEPLOY_BACKUP:-0}" == "1" ]]; then
   echo "   ⚠️  SKIP_PRE_DEPLOY_BACKUP=1 — backup မယူဘဲ ဆက်လုပ်သည် (rollback လုပ်ရင် DB ပြန်တင် မရနိုင်)"
 else
@@ -82,7 +82,7 @@ else
   echo "   → rollback လုပ်ရန်:  bash /root/rollback.sh --with-db --yes"
 fi
 
-echo "==> 2/6 pull updates from bundle"
+echo "==> 2/7 pull updates from bundle"
 # Server က deploy target သာဖြစ်သည် — ပေါ်မှာ ကိုယ်တိုင်ပြင်ထားသော local changes (ဥပမာ npm install က
 # ထုတ်ပေးသော package-lock.json အပြောင်းအလဲ) ရှိနေလျှင် merge က abort ဖြစ်တတ်သည် —
 # bundle ကို source of truth အဖြစ် အမြဲ ဆွဲရန် working tree ကို အရင် သန့်စင်သည်
@@ -118,7 +118,7 @@ if [[ "$(git rev-parse HEAD)" != "$BUNDLE_COMMIT" ]]; then
 fi
 echo "   ✓ server HEAD = $BUNDLE_COMMIT (bundle နှင့် ကိုက်ညီ)"
 
-echo "==> 3/6 server dependencies"
+echo "==> 3/7 server dependencies"
 # repo root — shared/ မှ import သုံးသော zod (client build rollup + server runtime ESM resolution နှစ်ခုလုံး)
 # shared/schemas.js → 'zod' ကို repo-root node_modules မှ ရှာသည် — မinstall လျှင် build ကျ + server boot ကျမည်
 cd "$APP_DIR"
@@ -129,19 +129,29 @@ npm install --no-audit --no-fund 2>&1 | tail -3
 # libavahi-common.so.3 ကဲ့သို့ library မရှိ၍ PDF export ပျက်ခြင်း မဖြစ်စေရန် (idempotent)
 bash "$APP_DIR/deploy/install-chrome-deps.sh" || echo "⚠️  Chrome deps install မအောင် — PDF export ကျရှုံးနိုင်သည်"
 
-echo "==> 4/6 database schema (idempotent — admin/settings မထိပါ)"
+echo "==> 4/7 database schema (idempotent — admin/settings မထိပါ)"
 npm run setup 2>&1 | tail -2
 
-echo "==> 5/6 client build"
+echo "==> 5/7 client build"
 cd "$APP_DIR/client"
 npm install --no-audit --no-fund 2>&1 | tail -2
 # build ကျပါက အကြောင်းရင်း (error message အပြည့်အစုံ) မြင်ရန် — tail -30 (tail -3 က stack trace အဆုံးပိုင်းသာ ပြသည်)
 npm run build 2>&1 | tail -30
 
-echo "==> 6/6 restart app"
+echo "==> 6/7 database migrations (pending only — idempotent)"
+# 🗄 **ကုဒ် အသစ်များ restart မတိုင်မီ** migration အားလုံး run ရမည် —
+#   schema.sql တွင် ထည့်ထားသော column အသစ် (ဥပမာ users.otp_attempts · 2026-11-13) သည်
+#   `npm run setup` (src/setup.js) ဖြင့် **လက်ရှိ DB သို့ မ ရောက်**သဖြင့် ကုဒ်အသစ်က ထို column ကို
+#   ဖတ်/ရေးလျှင် 500 ဖြစ်ခဲ့သည်။ migration (src/migrations/NNN_*) ကသာ တကယ့် အလုပ်လုပ်သော လမ်း။
+# ⚠️ set -e ရှိသဖြင့် migration ကျလျှင် **restart မ လုပ်** — ကုဒ်ဟောင်း + DB ဟောင်း အတိုင်း
+#    site ဆက် အလုပ်လုပ်နေမည် (တစ်ဝက် တစ်ပြတ် မ ဖြစ်စေရ)။
+cd "$APP_DIR/server"
+npm run migrate 2>&1 | tail -20
+
+echo "==> 7/7 restart app"
 # 🔁 Update တိုင်း app ကို **တကယ်** restart ဖြစ်ရမည် —
 #   · pm2 process မရှိတော့လျှင် (reboot / pm2 kill / လူကိုယ်တိုင် ဖျက်ခဲ့လျှင်) `pm2 restart` က ကျသည်
-#     → `set -e` ကြောင့် deploy တစ်ခုလုံး 6/6 တွင် abort ဖြစ်ပြီး site က ဟောင်းကုဒ်/မတက်ဘဲ ကျန်ခဲ့သည်
+#     → `set -e` ကြောင့် deploy တစ်ခုလုံး 7/7 တွင် abort ဖြစ်ပြီး site က ဟောင်းကုဒ်/မတက်ဘဲ ကျန်ခဲ့သည်
 #   · pm2 ကိုယ်တိုင် မရှိလျှင် (fresh restore / အခြား machine) ပြန်တပ်ပေးသည်
 # 🔐 2026-10-29 — app သည် root မဟုတ်ဘဲ dedicated user `re-app` အောက်တွင် **systemd**
 # (`re-app.service`) ဖြင့် run သည်။ ထို unit ရှိလျှင် systemctl ကို ဦးစားပေးသည် —

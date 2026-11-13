@@ -200,4 +200,48 @@ describe('Login page — integration', () => {
       expect(screen.getByText(/error|အမှား|ချိတ်ဆက်မှု/i)).toBeTruthy();
     });
   });
+
+  it('🔑 OTP — ကျန် ကြိုးစားခွင့် ၃/၃ ကို ကြိုတင် ပြ · မှားတိုင်း လျော့ · ၃ ကြိမ်ပြည့်လျှင် ကုဒ် ပျက်စာ ပြ + ခလုတ် ပိတ်', async () => {
+    let tries = 0;
+    server.use(
+      http.get('/api/auth/me', () => HttpResponse.json({ user: null })),
+      http.post('/api/auth/login', () => HttpResponse.json({
+        otp_required: true, method: 'email', username: 'otp.left@example.com',
+        otp_attempts_left: 3, otp_max_attempts: 3,
+      })),
+      http.post('/api/auth/verify-otp', () => {
+        tries += 1;
+        // ၃ ကြိမ်မြောက် — server က ကုဒ် ဖျက် (code_reset) + ကျန် 0
+        if (tries >= 3) {
+          return HttpResponse.json({ error: 'Code မမှန်ပါ — ပြန်စမ်းပါ', code_reset: true, otp_attempts_left: 0 }, { status: 401 });
+        }
+        return HttpResponse.json({ error: 'Code မမှန်ပါ — ပြန်စမ်းပါ', otp_attempts_left: 3 - tries }, { status: 401 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderLogin();
+
+    await waitFor(() => expect(screen.getByLabelText(/Email · ဖုန်းနံပါတ် · Username/i)).toBeTruthy());
+    await user.type(screen.getByLabelText(/Email · ဖုန်းနံပါတ် · Username/i), 'otp.left@example.com');
+    await user.type(screen.getByLabelText('စကားဝှက်'), 'otpleft123');
+    await user.click(screen.getByRole('button', { name: /ဝင်မည်/i }));
+
+    // OTP screen — ကြိုတင် ၃/၃ ပြ (မှားမှီကတည်းက သိစေ)
+    expect(await screen.findByText(/3\/3/)).toBeTruthy();
+
+    const otpInput = () => screen.getByLabelText(/Email သို့ ပို့ထားသော Code/i);
+    const typeCode = async () => { await user.type(otpInput(), '123456'); await user.click(screen.getByRole('button', { name: /အတည်ပြုမည်/i })); };
+
+    await typeCode();
+    expect(await screen.findByText(/2\/3/)).toBeTruthy(); // မှား ၁ → ကျန် ၂
+
+    await typeCode();
+    expect(await screen.findByText(/1\/3/)).toBeTruthy(); // မှား ၂ → ကျန် ၁
+
+    await typeCode();
+    // မှား ၃ → ကုဒ် ပျက် · “ကုဒ် အသစ် တောင်းပါ” ပြ · အတည်ပြု ခလုတ် ပိတ်
+    expect(await screen.findByText(/ကုဒ် ပျက်သွားပြီ/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /အတည်ပြုမည်/i }).disabled).toBe(true);
+    expect(screen.queryByText(/0\/3/)).toBeNull();
+  });
 });

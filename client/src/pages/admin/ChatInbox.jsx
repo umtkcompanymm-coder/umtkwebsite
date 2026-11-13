@@ -33,6 +33,8 @@ export default function ChatInbox() {
   const confirm = useConfirm();
 
   const [status, setStatus] = useState('open');
+  // 🤝 တာဝန် အလိုက် စစ်ထုတ်ခြင်း — '' = အားလုံး · 'me' = ကျွန်ုပ်၏ · 'unassigned' = မလက်ခံရသေး
+  const [assignScope, setAssignScope] = useState('');
   const [page, setPage] = useState(1);
   const [data, setData] = useState({ items: [], total: 0 });
   const [activeId, setActiveId] = useState(null);
@@ -57,13 +59,14 @@ export default function ChatInbox() {
   const loadThreads = useCallback(async () => {
     const params = new URLSearchParams({ page, per_page: 20 });
     if (status) params.set('status', status);
+    if (assignScope) params.set('assigned', assignScope);
     try {
       const res = await api.get(`/api/live-chat/threads?${params}`);
       setData(res);
     } catch (e) {
       setErr(e.message);
     }
-  }, [page, status]);
+  }, [page, status, assignScope]);
 
   const loadMessages = useCallback(async () => {
     const id = activeRef.current;
@@ -182,19 +185,48 @@ export default function ChatInbox() {
     toast(t('Desktop အသိပေးချက် ဖွင့်ပြီးပါပြီ'));
   };
 
+  // 🔒 ဤခန်းကို အခြားသူ လက်ခံထားသလား — ထိုသို့ဖြစ်လျှင် စာ မ ပို့နိုင်ရ (ခေါ်ယူမှ ပို့နိုင်)
+  const lockedByOther = !!(thread && thread.assigned_to && user && thread.assigned_to !== user.id);
+  const assigneeName = thread?.assignee_name || t('အခြား ဝန်ထမ်း');
+
+  const postMessage = async (body, takeover = false) => {
+    const j = await api.post(`/api/live-chat/threads/${activeId}/messages`, takeover ? { body, takeover: true } : { body });
+    setInput('');
+    if (j.message && j.message.id) {
+      lastIdRef.current = Math.max(lastIdRef.current, j.message.id);
+      setMsgs((prev) => (prev.some((m) => m.id === j.message.id) ? prev : [...prev, j.message]));
+    }
+    if (takeover) {
+      setThread((th) => (th ? { ...th, assigned_to: user?.id ?? null, assignee_name: user?.full_name || user?.username || null } : th));
+      toast(t('ခေါ်ယူပြီး ပြန်ပါပြီ — ဤခန်းကို သင်က ဆက်တာဝန်ယူထားသည်'));
+    }
+    loadThreads();
+  };
+
   const send = async () => {
     const body = input.trim();
     if (!body || busy || !activeId) return;
     setBusy(true);
     try {
-      const j = await api.post(`/api/live-chat/threads/${activeId}/messages`, { body });
-      setInput('');
-      if (j.message && j.message.id) {
-        lastIdRef.current = Math.max(lastIdRef.current, j.message.id);
-        setMsgs((prev) => (prev.some((m) => m.id === j.message.id) ? prev : [...prev, j.message]));
-      }
-      loadThreads();
+      await postMessage(body);
     } catch (e) {
+      // 409 — အခြားသူ လက်ခံထားသောကြောင့် ကျခြင်း ဖြစ်နိုင် → ခေါ်ယူမည်လား မေး
+      if (e.status === 409) {
+        loadMessages();
+        const ok = await confirm({
+          title: t('ခေါ်ယူပြီး ပြန်မည်လား?'),
+          message: t('ဤခန်းကို အခြားသူ လက်ခံထားသည်။ သင်က ခေါ်ယူပြီး ပြန်လျှင် တာဝန် သင့်ထံ ရောက်မည်။'),
+          okText: t('ခေါ်ယူပြီး ပို့မည်'),
+        });
+        if (ok) {
+          try {
+            await postMessage(body, true);
+          } catch (e2) {
+            toast(e2.message, 'error');
+          }
+        }
+        return;
+      }
       toast(e.message, 'error');
     } finally {
       setBusy(false);
@@ -275,6 +307,17 @@ export default function ChatInbox() {
             onChange={(v) => { setStatus(v); setPage(1); }}
             emptyLabel={t('အားလုံး')}
             placeholder={t('အခြေအနေ')}
+          />
+          {/* 🤝 တာဝန် အလိုက် — ကျွန်ုပ်၏ ခန်းများ / မလက်ခံရသေး */}
+          <SearchableSelect
+            options={[
+              { value: 'me', label: t('ကျွန်ုပ်၏ ခန်းများ') },
+              { value: 'unassigned', label: t('မလက်ခံရသေး') },
+            ]}
+            value={assignScope}
+            onChange={(v) => { setAssignScope(v === 'all' ? '' : v); setPage(1); }}
+            emptyLabel={t('တာဝန် အားလုံး')}
+            placeholder={t('တာဝန်')}
           />
         </div>
       </div>
@@ -367,19 +410,27 @@ export default function ChatInbox() {
               </div>
 
               {thread?.status === 'open' ? (
-                <div className="ai-chat-input-row">
-                  <input
-                    className="input ai-chat-input"
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') send(); }}
-                    placeholder={t('စာ ရိုက်ပါ…')}
-                    maxLength={2000}
-                  />
-                  <button type="button" className="ai-chat-send" onClick={send} disabled={busy || !input.trim()} aria-label={t('ပို့မည်')}>
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" /></svg>
-                  </button>
-                </div>
+                lockedByOther ? (
+                  // 🔒 အခြားသူ လက်ခံထားသည် — စာ မ ပို့နိုင်ရ (နှစ်ယောက် ဖြေမိခြင်း ကာကွယ်)
+                  <div className="ci-lock" role="status">
+                    <span>🔒 {t('ဤခန်းကို')} <b>{assigneeName}</b> {t('လက်ခံထားသည် — ပြန်လိုလျှင် ခေါ်ယူပါ')}</span>
+                    <button type="button" className="btn btn-sm" onClick={toggleAssign}>{t('ခေါ်ယူပြီး ပြန်မည်')}</button>
+                  </div>
+                ) : (
+                  <div className="ai-chat-input-row">
+                    <input
+                      className="input ai-chat-input"
+                      value={input}
+                      onChange={(e) => setInput(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') send(); }}
+                      placeholder={t('စာ ရိုက်ပါ…')}
+                      maxLength={2000}
+                    />
+                    <button type="button" className="ai-chat-send" onClick={send} disabled={busy || !input.trim()} aria-label={t('ပို့မည်')}>
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" /></svg>
+                    </button>
+                  </div>
+                )
               ) : (
                 <div className="ci-closed">{t('ပိတ်ထားသော စကားပြောခန်း — ပြန်ဖွင့်မှ ဖြေနိုင်မည်')}</div>
               )}

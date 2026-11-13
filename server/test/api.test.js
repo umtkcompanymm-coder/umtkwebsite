@@ -959,6 +959,36 @@ describe('Excel — export/import round-trip (exceljs)', () => {
     assert.ok(rows.some((row) => row.title && String(row.title).length > 0));
   });
 
+  it('📊 wanted/export — စာမျက်နှာ မ ဟုတ်ဘဲ filter နှင့် ကိုက်ညီသူ အားလုံး (xlsx · status filter · auth)', async () => {
+    for (const name of ['Wanted Export A', 'Wanted Export B']) {
+      const r = await request(port, '/api/public/wanted', {
+        method: 'POST',
+        body: { name, phone: '0999999999', property_type: 'house', purpose: 'sale' },
+      });
+      assert.equal(r.status, 201);
+    }
+    const all = await request(port, '/api/admin/wanted/export', { cookie: adminCookie, raw: true });
+    assert.equal(all.status, 200);
+    assert.equal(all.body[0], 0x50, 'xlsx (PK zip) ဖြစ်ရမည်');
+    const parsed = await readSheet(all.body);
+    assert.ok(parsed.headerRow.includes('name'));
+    assert.ok(parsed.headerRow.includes('budget_min'));
+    assert.ok(parsed.headerRow.includes('matched_code'));
+    const mine = parsed.rows.filter((r) => String(r.name).startsWith('Wanted Export'));
+    assert.ok(mine.length >= 2, 'တင်ထားသူ အားလုံး ပါရမည် (စာမျက်နှာ ကန့်သတ်ချက် မ ရှိ)');
+
+    // status filter — ကိုက်ညီသူသာ (အထက်က row များ status = new)
+    const closed = await request(port, '/api/admin/wanted/export?status=closed', { cookie: adminCookie, raw: true });
+    assert.equal(closed.status, 200);
+    const c2 = await readSheet(closed.body);
+    assert.ok(c2.rows.every((r) => r.status === 'ပိတ်ပြီး'), 'closed filter က အခြား status မ ပါရ');
+    assert.ok(!c2.rows.some((r) => String(r.name).startsWith('Wanted Export')), 'new row များ closed export တွင် မ ပါရ');
+
+    // auth — token မ ပါလျှင် 401
+    const anon = await request(port, '/api/admin/wanted/export', { raw: true });
+    assert.equal(anon.status, 401);
+  });
+
   it('xlsxBuffer builds an importable file — import/preview sees headers + rows', async () => {
     const xl = await xlsxBuffer({
       sheets: [{

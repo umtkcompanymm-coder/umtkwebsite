@@ -4,6 +4,8 @@
 //   · ခလုတ် ပေါ်သည် + နှိပ်လျှင် `.map-box.full` (viewport ဖုံး) ဖြစ်၍ နောက်ခံ scroll ပိတ်သည်
 //   · ထပ်နှိပ်/Esc ဖြင့် ပြန်ချုံ့သည် (body scroll ပြန်ရ)
 //   · full ဖြစ်ချိန် inline height ဖြုတ် (CSS က 100dvh ကို အနိုင်ယူရန်) + map.invalidateSize()
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { forwardRef } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
@@ -33,6 +35,7 @@ vi.mock('./MapSearchBox.jsx', () => ({ default: forwardRef(() => null), pointInG
 vi.mock('./MapBoundaryToggle.jsx', () => ({ default: () => null }));
 vi.mock('./MapLayerToggle.jsx', () => ({ default: () => null }));
 vi.mock('./PlotsLayer.jsx', () => ({ default: () => null }));
+vi.mock('./MapPinTool.jsx', () => ({ default: () => null }));
 vi.mock('./LocateButton.jsx', () => ({ default: () => null }));
 vi.mock('../lib/mapMarkers.jsx', () => ({
   getPurposeColors: () => ({ sale: '#22c55e', rent: '#3b82f6', both: '#a855f7' }),
@@ -107,5 +110,23 @@ describe('SiteMap — မျက်နှာပြင် အပြည့် (full
 
     unmount();
     expect(document.body.style.overflow).toBe(''); // unmount လျှင် scroll ပိတ်ထားမှု မကျန်ရ
+  });
+});
+
+// ⚠️ popup စာသား သန့်ရှင်းရေး — marker popup HTML ကို template literal ဖြင့် ဆောက်သဖြင့်
+// ထဲထည့်ထားသော JSX comment `{/* … */}` သည် HTML စာသား အဖြစ် popup တွင် ပေါ်လာသည်
+// (2026-11-12 တိုင်ချက် — `{/* 🧭 လမ်းကြောင်း… */}` ပေါ်နေသည်)
+describe('🧭 popup စာသား သန့်ရှင်းရေး (template literal ထဲ JSX comment မ ပါရ)', () => {
+  it('SiteMap.jsx ၏ template literal များထဲတွင် `{/*` မ ရှိရ', () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/components/SiteMap.jsx'), 'utf8');
+    const BS = String.fromCharCode(92);
+    let inTemplate = false;
+    const leaks = [];
+    for (let i = 0; i < src.length; i += 1) {
+      if (src[i] === BS) { i += 1; continue; }
+      if (src[i] === '`') inTemplate = !inTemplate;
+      else if (inTemplate && src.startsWith('{/*', i)) leaks.push(src.slice(i, i + 40));
+    }
+    expect(leaks).toEqual([]);
   });
 });
