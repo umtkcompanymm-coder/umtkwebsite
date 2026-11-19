@@ -381,3 +381,19 @@ Plan များ — `properties`/`sales_stats` သည် **Seq Scan + Sort** (
 အကြောင်းရင်း — `armIdle()` က `retire()` ကို တိုက်ရိုက်ခေါ်ပြီး `terminate()` လုပ်သဖြင့် **worker thread အတွင်းရှိ Chrome child process က orphan ဖြစ်ကျန်**သည် (shutdown လမ်းကြောင်းကသာ `askWorkerClose()` ဖြင့် ပိတ်ခဲ့သည်)။ ပြင်ဆင်ချက် — idle retire သည်လည်း `askWorkerClose(rec, 3000)` ပြီးမှ `retire()`; ရပ်ရန် ပြင်ဆင်နေသော worker ကို `freeWorker()` က မ ရွေး (`rec.retiring`)။ guard test ၁ ခု ထပ်ထည့် ⇒ 16/16 ✔
 
 **စစ်ဆေးချက် (fix ပြီး · `CPU_WORKER_IDLE_MS=60000` ဖြင့် ခေတ္တ စမ်း)** — burst ပြီးနောက် workers **2→1** ကျပြီး cgroup ထဲ Chrome browser **၁ ခုတည်း** (procs 12) ကို ရောက်; `anon` **274–351 MB** · `total` **~420 MB**။ ယခင် တူညီသော အခြေအနေတွင် Chrome browser **၃ ခု** + `anon` **742 MB** ကျန်ခဲ့သည် ⇒ orphan မ ကျန်တော့။ စမ်းပြီးနောက် drop-in ဖျက် · ၅ မိနစ် default ဖြင့် ပြန် restart (health 200 · listener = systemd MainPID · pm2 0 · `EADDRINUSE` 0 · idle `anon` 98 MB)
+
+## §18 — 2026-11-19 06:50–06:52 UTC · `/api/public/properties` HTTP load (c=5) — PG `effective_cache_size=2GB` ပြီးနောက် baseline နှိုင်းယှဉ်
+
+**ရည်ရွယ်** — PG restart + `effective_cache_size` 4GB→2GB ပြီးနောက် app ၏ စွမ်းဆောင်ရည် ကျသွားခြင်း ရှိ/မရှိ စစ်။
+**နည်းလမ်း** — production server ပေါ်တွင်ပင် `scripts/loadtest.mjs --raw` ဖြင့် loopback (keep-alive) · **concurrency 5 · 20s/run · ၃ ကြိမ်**
+`GET /api/public/properties?page=1&limit=24` (TTFB တိုင်း)။ PG: `shared_buffers=512MB · effective_cache_size=2GB` · uptime 266 မိနစ်။
+
+| run | RPS | p50 | p95 | p99 | max | codes |
+|---|---|---|---|---|---|---|
+| **baseline (§7 · 2026-11-18)** | **227** | **21.2 ms** | **31.15 ms** | 39.2 ms | — | 200 |
+| run 1 | 216 | 22.15 ms | 33.52 ms | 46.69 ms | 108.74 ms | 200×4,316 · err 0 |
+| run 2 | 237 | 20.34 ms | 29.59 ms | 35.90 ms | 72.88 ms | 200×4,752 · err 0 |
+| run 3 | 216 | 22.03 ms | 33.79 ms | 45.97 ms | 160.02 ms | 200×4,317 · err 0 |
+| **ပျမ်း (၃ run)** | **223** (−1.8%) | 21.5 ms (+1.5%) | **32.3 ms (+3.7%)** | 42.9 ms | — | err 0 |
+
+**ကောက်ချက်** — run ၃ ခုသည် **216 ↔ 237 rps** ကြား နှစ်ဖက် ခုန်သည် (baseline 227 သည် ထို အကွာအဝေး အတွင်း); p95 29.6–33.8ms။ ကွာခြားမှုသည် run-to-run noise (±5%) အတွင်းဖြစ်၍ **PG config ပြောင်းလဲမှုကြောင့် ကျဆင်းမှု မ တွေ့ရ** (error 0 · timeout 0)။
