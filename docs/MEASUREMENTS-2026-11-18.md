@@ -397,3 +397,31 @@ Plan များ — `properties`/`sales_stats` သည် **Seq Scan + Sort** (
 | **ပျမ်း (၃ run)** | **223** (−1.8%) | 21.5 ms (+1.5%) | **32.3 ms (+3.7%)** | 42.9 ms | — | err 0 |
 
 **ကောက်ချက်** — run ၃ ခုသည် **216 ↔ 237 rps** ကြား နှစ်ဖက် ခုန်သည် (baseline 227 သည် ထို အကွာအဝေး အတွင်း); p95 29.6–33.8ms။ ကွာခြားမှုသည် run-to-run noise (±5%) အတွင်းဖြစ်၍ **PG config ပြောင်းလဲမှုကြောင့် ကျဆင်းမှု မ တွေ့ရ** (error 0 · timeout 0)။
+
+## §19 — 2026-11-19 06:55–06:58 UTC · 4 GB VPS အောက်တွင် export အန္တရာယ် — swap/OOM တိုင်းတာ
+
+**စက်** — RAM **3,915 MB** · swap **2 GB** (`/home/.swap` file · သုံး 51 MB) · `vm.swappiness=60` · `overcommit_memory=0`
+**ကန့်သတ်ချက်** — `re-app`: `MemoryHigh` **1.2 GiB** · `MemoryMax` **1.5 GiB** · `MemorySwapMax` **256 MB** · `postgresql@16-main`: **ကန့်သတ်ချက် မ ရှိ (`infinity`)** · `shared_buffers=512MB` · `work_mem=4MB` · `max_connections=100` · DB အရွယ် ~20 MB
+
+### တိုင်းတာချက် — ၁၈ တောင်းဆိုချက် တပြိုင်နက် (PDF ၅ + xlsx ၁၀ + photo ၃)
+| အချက် | တန်ဖိုး |
+|---|---|
+| တောင်းဆိုချက် | **18/18 = 200** (error 0) |
+| system `used` အနိမ့်/အမြင့် | 788 MB → **1,606 MB** (peak) |
+| `MemAvailable` အနိမ့်ဆုံး | **2,309 MB** |
+| swap အသုံး | **51 MB တွင် မလှုပ်** (မတိုင်မီ = ပြီးနောက်) |
+| `pswpin` / `pswpout` | 1,061→1,062 / 15,398→**15,398** ⇒ **swap လုံးဝ မ ဖြစ်** |
+| `re-app` cgroup anon / total | 868 MB / **1,199 MB** (MemoryHigh အောက်) |
+| `postgres` RSS | **188 MB** (shared_buffers က shared memory) |
+| `memory.events` (re-app) | `high` 1,433 → **2,020** (+587) · **`max 0` · `oom 0` · `oom_kill 0`** |
+| memory PSI (re-app · system) | `some avg10 = 0.00` |
+| kernel OOM (၇ ရက်) | **0** |
+
+### အန္တရာယ် အကဲဖြတ်
+- **လက်ရှိ အခြေအနေတွင် OOM/swap အန္တရာယ် နည်း** — export peak အနေဖြင့် စက်တွင် **2.3 GB ကျန်**; swap လုံးဝ မ ထိ။ `MemoryMax` ထိတွေ့မှုလည်း မ ရှိ
+- **အဆိုးဆုံး ခန့်မှန်းချက်** — app က `MemoryMax 1.5 GiB` အထိ တက် + PG က `shared_buffers 512 MB` + connection ၁၀၀ × `work_mem 4 MB` (~400 MB) + nginx/redis/OS (~400 MB) ≈ **2.8–3.0 GB** ⇒ 3.9 GB ထဲ ကျန်သေးသည် (သို့သော် ခေါင်းကျန် ~1 GB သာ)
+- ⚠️ **အားနည်းချက် ၂ ချက်**
+  1. `postgresql` တွင် `MemoryMax` **မ ရှိ** — connection spike ဖြစ်လျှင် ပထမဆုံး ကြီးထွားနိုင်သူ (ကာကွယ်ချက် မ ရှိ)
+  2. swap သည် **`/home` ပေါ်ရှိ 2 GB file** — `/home` ပြည့်လျှင် သို့မဟုတ် ဖိုင် ပျက်လျှင် safety net ပျောက်မည်; disk-backed swap ဖြစ်သဖြင့် ထိလျှင် latency ဆိုးစွာ ကျမည်
+- `re-app` ၏ `MemorySwapMax 256 MB` က **ကောင်း** — app က swap 256 MB ထက် ကျော်လျှင် kernel က *app ကို* သတ်မည် (စက်တစ်ခုလုံး မ ထိခိုက်)
+- `memory.events high` (+587) က **page cache** ကြောင့် ဖြစ်သည် (kernel က ပြန်လွှတ်သည်) — throttling ဒဏ် မ ခံရကြောင်း PSI `0.00` က ပြသည်
