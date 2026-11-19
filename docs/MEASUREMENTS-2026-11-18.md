@@ -201,3 +201,121 @@ Plan များ — `properties`/`sales_stats` သည် **Seq Scan + Sort** (
 **အတည်ပြု** — `6310efc` deploy (ဤ deploy သည် update.sh အသစ်ကို တကယ် run သည်) ပြီးနောက် **daemon မ ပြန်တက်** (`daemon_procs=0`, `pm2.pid` မ ရှိ) · health **200** · `/` **200** · `/login` **200** · `/api/public/properties` **200** · `re-app.service` active ✔
 
 **ကန့်သတ်ချက်** — “used” ကျဆင်းမှု ~544 MB ထဲတွင် PM2 ၏ 62 MB အပြင် app restart (617 → 121 MB — cgroup v2 က page cache ကို ရေတွက်သဖြင့် reclaim ဖြစ်သွားခြင်း) ပါ ပါသည်။ reboot နောက် PM2 မ ပြန်တက်ကြောင်း မ စမ်းရသေးပါ (unit များ disabled ဖြစ်သဖြင့် မ တက်နိုင်ပါ)။
+
+## 11) 30 မိနစ် sustained load (soak) — memory leak / latency တိုးမှု စစ် ✅
+
+2026-11-19 02:57:24 → 03:27:24 UTC · production `umtkrealestate.com` · loopback HTTPS (Host/SNI) · path `/api/public/properties?page=1&limit=12` · **concurrency 5** · **1800s** · ၃၀ စက္ကန့်တစ်ခါ sample (`memory.current` + node RSS + ထို bucket ၏ p50/p95/p99).
+
+**စုစုပေါင်း** — request **511,683** · error **0** · bucket **59** · rps 274–295 (တည်ငြိမ်)
+
+| အချိန် | RPS | p50 | p95 | p99 | cgroup mem | node RSS |
+|---|---|---|---|---|---|---|
+| ပထမ ၂ မိနစ် (first 4 buckets) | 274.5 | 17.33 ms | **25.61 ms** | 34.76 ms | 573 MiB | 282 MiB |
+| အလယ် (t≈10min) | 289–296 | 16.1–16.5 ms | 22.9–23.7 ms | 31–33 ms | 573–575 MiB | 322–325 MiB |
+| နောက်ဆုံး ၂ မိနစ် (last 4 buckets) | **294.5** | **16.24 ms** | **23.52 ms** | 31.43 ms | 574 MiB | 324 MiB |
+
+**Memory**
+- cgroup: min **572** / max **577** MiB · ကွာဟမှု **5 MiB** (၃၀ မိနစ်လုံး)
+- node RSS: **274 → 327 MiB** — ပထမ ~၁၀ မိနစ်တွင် တက် (V8 heap/allocator warm-up) ပြီးနောက် **ပြားသွား** (နောက်ဆုံး ၇ မိနစ်တွင် ±2 MiB)
+- load ရပ်ပြီး ၆၀ စက္ကန့်အတွင်း **538–539 MiB** သို့ ပြန်ကျ (load မတိုင်မီ 543 MiB ထက် နိမ့်) ⇒ **leak မ ရှိ** · page cache ပြန်လွတ်
+- `memory.peak` 1,200 MiB (cgroup lifetime) · `memory.events` — `max 0 · oom 0 · oom_kill 0` ✔
+
+**သုံးသပ်ချက်** — sustained load အောက်တွင် **latency တိုးမလာ** (p95 25.6 → 23.5 ms၊ အနည်းငယ် ပိုမြန် — cache warm) · **memory တက်မနေ** (trend ~0 MiB) ⇒ ၁၀ စက္ကန့် test ဖြင့် မ တွေ့နိုင်ခဲ့သည့် leak ကို ၃၀ မိနစ်အတွင်း မ တွေ့ရ။
+
+**ကန့်သတ်ချက်** — ① public read path တစ်ခုတည်း (cache 30s ရှိသဖြင့် DB load သည် တကယ့် mixed traffic ထက် နည်း) ② authenticated export/PDF (worker + Chrome) မ ပါ ③ `memory.current` တွင် page cache ပါ ရော ④ raw data — `docs/SOAK-2026-11-19.jsonl` (59 bucket) · script `/tmp/soak.mjs` (VPS၊ ephemeral).
+
+## §12 — 2026-11-19 04:05 UTC · shutdown Chrome leak fix (deploy `41e64f0`) စစ်ဆေးချက်
+
+| အခြေအနေ | chrome procs | journal `left-over process` | systemd SIGKILL(chrome) | cgroup memory |
+|---|---|---|---|---|
+| restart မတိုင်မီ (photo ၃ ခု ခေါ်ပြီး) | 12 | — | — | 1,146 MB (ဟောင်း ကုဒ် · ယခင် leak စုပုံ) |
+| restart (ကုဒ် အဟောင်း — deploy က ရပ်လိုက်သည့် အချိန်) | — | **10** | 7 | 859 MB |
+| restart (ကုဒ် အသစ် · #2) | 12 → **0** | **0** | **0** | 101 MB |
+| restart (ကုဒ် အသစ် · #3) | **0** | **0** | **0** | **98 MB** (peak 114 MB) |
+| photo ၃ ခု ခေါ်ပြီး (+3s / +20s) | 12 / 9 (shared browser) | — | — | 379 / 309 MB |
+
+- `health.cpu`: boot `workers:0 → 1` (lazy spawn), `size:2`, `busy:0`, `queued:0`; ၅ မိနစ် idle ပြီး non-pinned worker ရပ် (`CPU_WORKER_IDLE_MS`)
+- `oom-kill` event **0** · MemoryMax 1,500 MB အောက် အမြဲ
+- **ကျန်ရှိ design**: shared browser ကို ပထမဆုံး Chrome အလုပ်ပြီးနောက် **ဖွင့်ထားသည်** (pinned worker က idle-retire မ ခံ) ⇒ photo/PDF မ ခေါ်ဘဲနေလျှင်လည်း ~200–300 MB ကိုင်ထားမည်; idle-close လိုလျှင် `CPU_WORKER_IDLE_MS` ကဲ့သို့ `PDF_IDLE_MS` ထည့်ရမည် (မလုပ်ရသေး)
+
+## §13 — 2026-11-19 04:25–04:32 UTC · xlsx export ကို **၆၀ စက္ကန့် load တစ်လျှောက် ဖြန့်** တိုင်းတာ (production `41e64f0`)
+
+**ပြဿနာ (ယခင် §7)** — export ၄၉ ခုကို တစ်ချိန်တည်း လွှတ်သဖြင့် ၂၀ စက္ကန့် window ၏ **ပထမ ~၇ စက္ကန့်** အတွင်း ကုန်သွားသည် ⇒ window တစ်လျှောက် latency ကို မ ပြနိုင်ခဲ့။
+
+**နည်းလမ်းအသစ်** — export ကို **၅ စက္ကန့်တစ်ခါ** ဖြန့်၍ (browser session မှ same-origin `fetch`, tab နှစ်မျိုး တလှည့်စီ) load ၇၀ စက္ကန့်နှင့် တွဲတိုင်း; load ကို server-side loopback (`/api/public/properties?page=1&limit=12` · c=5 · 10s buckets)။
+
+### Load (server-side, loopback)
+
+| run | window (UTC) | req | err | rps | p50 | p95 (10s buckets) | p99 |
+|---|---|---|---|---|---|---|---|
+| A | 04:25:08 → 04:26:18 | 23,224 | **0** | 317–344 | 14.0–14.9 | 22.8 / 20.9 / 20.0 / 20.4 / 20.9 / 21.0 / 21.1 | 24.8–30.2 |
+| B | 04:30:35 → 04:31:45 | 22,684 | **0** | 297–334 | 14.4–15.8 | 25.1 / 20.5 / 21.8 / 22.2 / 21.0 / 21.5 / 20.6 | 25.1–31.9 |
+
+⇒ load ကိုယ်တိုင် **ကျမသွား** (p95 20–25 ms · error 0) — export က load ကို မ ထိခိုက်။
+
+### xlsx export (client-observed, browser session · **အားလုံး 200**)
+
+| အခြေအနေ | export | transactions ms | properties ms |
+|---|---|---|---|
+| **Idle control** (04:29:05, load မ ရှိ) | 8 | 79 · 79 · 82 · 83 (**med 82**) | 151 · 160 · 161 · 167 (**med 161**) |
+| **Run A — load အောက်** (12 ခု · 0–60s တစ်လျှောက်) | 12 | 83 · 120 · 137 · 137 · 141 · 149 · 156 (**med 141**) | 151 · 212 · 217 · 227 · 227 · 240 · 259 (**med 227**) |
+| **Run B — load အောက်** (14 ခု · 5–70s တစ်လျှောက်) | 14 | 122 · 122 · 131 · 131 · 133 · 138 · 149 · 170 (**med ~131**) | 212 · 214 · 217 · 218 · 226 · 239 · 257 (**med 217**) |
+| **Run B — load ရပ်ပြီး ချက်ချင်း** (post) | 3 | 84 | 157 · 160 |
+
+- **trend မ ရှိ** — Run B transactions: ၁၀s 122 → ၂၀s 138 → ၃၀s 133 → ၄၀s 149 → ၅၀s 170 → ၆၀s 131 → ၇၀s 122 (အမြင့်ဆုံး အလယ်တွင်၊ အဆုံးတွင် ပြန်ကျ) · properties 212–257 ကြား လှည့်ပတ် (အပေါ်သို့ မ တက်)
+- **load ရပ်ပြီး ချက်ချင်း baseline ပြန်ရောက်** (84 / 157–160 ms) ⇒ ကျန်ခဲ့သည့် queue/backlog မ ရှိ
+- **အမြဲတမ်း ကွာခြားချက်** — load အောက်တွင် transactions **+45–60 ms** · properties **+56–66 ms** (≈1.4×) — ဤသည် **contention** (PG pool 10 · CPU pool 2 ကို c=5 load နှင့် မျှဝေ) ဖြစ်ပြီး **time-dependent degradation မ ဟုတ်**
+- size တူညီ (transactions 8,063–8,064 B · properties 14,929–14,931 B) · error/timeout **0/32** · route limit မ ထိ
+
+**ကန့်သတ်ချက်** — export ကို browser (client) မှ လွှတ်သဖြင့် WAN RTT ပါ ပါသည်; server-side route time သီးသန့် မ တိုင်းရ။ Idle control ကို တူညီသော နည်းလမ်းဖြင့် ယှဉ်သဖြင့် ကွာခြားချက်သည် load ၏ သက်ရောက်မှုကို ကိုယ်စားပြုသည်။
+
+## §14 — 2026-11-19 04:57–05:02 UTC · PDF `TYPE_LIMIT` A/B စမ်းတိုင်း (2 vCPU) → **1 ကို ဆက်ထား**
+
+**မေးခွန်း** — PDF export များ တစ်ခုချင်း serialize ဖြစ်နေသည် (၄.၅–၉.၂s); 2 vCPU ပေါ်တွင် `TYPE_LIMIT` ကို ၂ ထိ တင်သင့်သလား။
+**ကိရိယာ** — `CPU_PDF_PARALLEL` env အသစ် (default 1 · clamp 1…min(4, `CPU_POOL_SIZE`)) · `/api/health` တွင် `cpu.limits.pdf` ပြသည်။
+
+### A/B — ၅ PDF တပြိုင်နက် (`/api/properties/export/pdf` · 614 KB · Chrome warm)
+
+| config | wall | export တစ်ခုချင်း (ms) | ပျမ်း တစ်ခု |
+|---|---|---|---|
+| `pdf=1` | **5,897 ms** | 1,461 · 2,514 · 3,639 · 4,811 · 5,895 | ~1.12s |
+| `pdf=1` (ထပ်) | **6,228 ms** | 1,566 · 2,696 · 3,790 · 5,058 · 6,225 | ~1.17s |
+| `pdf=2` | **6,562 ms** | 1,617 · 2,799 · 4,202 · 5,281 · 6,561 | ~1.24s |
+| `pdf=2` (warm) | **6,278 ms** | 1,461 · 2,595 · 3,844 · 5,010 · 6,277 | ~1.19s |
+
+⇒ **limit 2 က အကျိုး မ ရှိ** (6.28–6.56s vs 5.90–6.23s) — အနည်းငယ် ပိုပင် နှေး။
+
+### ဘာကြောင့် — phase ခွဲတိုင်း (server-side · `runuser -u re-app`)
+
+| တိုင်းတာ | ရလဒ် | peak `running.pdf` |
+|---|---|---|
+| Chrome render သာ (HTML ကြိုဆောက်ပြီး) × ၂ တပြိုင်နက် | **632 ms** | **2** ⇒ render တကယ် parallel |
+| `buildPdfFile()` အပြည့် × ၂ တပြိုင်နက် | **3,530 ms** | 2 |
+
+⇒ PDF တစ်ခု၏ အချိန် အများစုသည် **`renderPdfHtml()` (main thread · synchronous HTML string build)** ≈ **1.4s/ခု** ဖြစ်ပြီး ၎င်းက တစ်ခုချင်း သာ လုပ်သည်။ Chrome render က ~0.3s သာ ဖြစ်သဖြင့် limit တင်လည်း မ ကူညီ။
+
+### သတ်မှတ်ချက်
+
+- **`TYPE_LIMIT` PDF = 1 ကို ဆက်ထား** (production တွင် override ဖျက်ပြီး · `health.cpu.limits.pdf = 1`) — 2 vCPU တွင် ၂ ခု ဖွင့်လျှင် Chrome ၂ ခု (~+250MB) နှင့် CPU ယှဉ်ပြိုင်မှု ရှိစေပြီး အကျိုး မ ရှိ။
+- `CPU_PDF_PARALLEL=2` ကို အနာဂတ် (vCPU ပိုသော server) တွင် စမ်းနိုင်ရန် env အဖြစ် ထားသည် — default 1 (ယခင် အပြုအမူ အတူတူ)။
+- **ကျန်ရှိ bottleneck** — `renderPdfHtml()` ကို worker ထဲ ရွှေ့ (သို့) string build ကို မြန်အောင် ပြင်လျှင် ထိုအခါမှ limit 2 က အကျိုး ရှိလာမည်; ယခု မ လုပ်ရသေး။
+
+## §15 — 2026-11-19 05:03–05:10 UTC · idle worker အလိုအလျောက် retire စစ်ဆေးချက် (`CPU_WORKER_IDLE_MS` = 5 မိနစ်)
+
+**မေးခွန်း** — worker ၂ ခု ကျန်နေသည်; ၅ မိနစ် idle ပြီး retire ဖြစ်သလား · memory ပြန်ကျသလား။
+**နည်းလမ်း** — ၁ စက္ကန့်တစ်ခါ `/api/health` + cgroup `memory.current` ကို ၇ မိနစ် နမူနာယူ (`/tmp/w.log` 420 မှတ်) · PDF ၁ + xlsx ၆ concurrently ဖြင့် worker ၂ ခု တကယ် ဖန်တီး (`running:{"pdf.file":1}` + `workers:2` အတည်ပြု)။
+
+| အချိန် (UTC) | workers | memory.current | မှတ်ချက် |
+|---|---|---|---|
+| 05:03:08 (restart ပြီး) | 0 | **145 MB** | worker ၀ · Chrome ၀ |
+| 05:04:35 (burst) | 2 | 418 MB | `running:{"pdf.file":1}` · worker ၂ ခု |
+| 05:04:43 (burst ပြီး) | 2 | 394 MB | idle |
+| 05:06:34 → 05:07:37 | 2 | 351 → **1,199 MB** | cloud auto-backup (boot+5min) page cache — `memory.stat file = 812 MB` |
+| 05:09:20 | **2** | 1,184 MB | retire မတိုင်မီ |
+| **05:09:35** | **1** | 1,162 MB | **retire ဖြစ်သည်** — နောက်ဆုံး job 05:04:38 → **၄ မိနစ် ၅၇ စက္ကန့်** |
+| 05:10:01 | 1 | **422 MB** | worker heap လွတ် + page cache reclaim |
+| 05:10:18 | 1 | **401 MB** | တည်ငြိမ် · node RSS 239 MB · chrome 11 proc (၁ instance) |
+
+- **အဖြေ** — ✅ ၅ မိနစ် idle တွင် non-pinned worker **retire ဖြစ်သည်** (2 → 1) · memory **1,195 → 401 MB** (~794 MB ပြန်လွတ်)။
+- **ကျန်သည့် 1 worker = pinned** — `spawnWorker()` တွင် `pinned: !workers.some(r => r.pinned)` ဖြစ်သဖြင့် **ပထမဆုံး worker** က warm Chrome ကို ကိုင်ထားပြီး အမြဲ မ ရပ် (`armIdle` က pinned ကို ကျော်)။ ဤသည် ရည်ရွယ်ချက်ရှိသော design — ပထမဆုံး PDF export ပြန် နှေးမ သွားစေရ။
+- memory 1,199 MB ဖြစ်ခဲ့သည်မှာ **cloud auto-backup** ဖတ်သည့် file page cache (812 MB) ဖြစ်ပြီး worker မ ဟုတ်; kernel က reclaim လုပ်သဖြင့် ပြန်ကျသည် (anon 328 MB သာ)။
