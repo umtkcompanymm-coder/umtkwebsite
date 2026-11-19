@@ -379,3 +379,5 @@ Plan များ — `properties`/`sales_stats` သည် **Seq Scan + Sort** (
 ### 🐘 တွေ့ရှိချက် — **idle retire က Chrome မ ပိတ်ဘဲ ကျန်ခဲ့သည်** (ဖြေရှင်းပြီး)
 ရပ်ပြီးနောက် workers 2→1 ကျသော်လည်း cgroup ထဲ Chrome browser root **၃ ခု** (RSS ~218 MB စီ) ကျန်နေသည်; `anon` က 401 MB အစား **742 MB** တွင် ရပ်နေသည်။
 အကြောင်းရင်း — `armIdle()` က `retire()` ကို တိုက်ရိုက်ခေါ်ပြီး `terminate()` လုပ်သဖြင့် **worker thread အတွင်းရှိ Chrome child process က orphan ဖြစ်ကျန်**သည် (shutdown လမ်းကြောင်းကသာ `askWorkerClose()` ဖြင့် ပိတ်ခဲ့သည်)။ ပြင်ဆင်ချက် — idle retire သည်လည်း `askWorkerClose(rec, 3000)` ပြီးမှ `retire()`; ရပ်ရန် ပြင်ဆင်နေသော worker ကို `freeWorker()` က မ ရွေး (`rec.retiring`)။ guard test ၁ ခု ထပ်ထည့် ⇒ 16/16 ✔
+
+**စစ်ဆေးချက် (fix ပြီး · `CPU_WORKER_IDLE_MS=60000` ဖြင့် ခေတ္တ စမ်း)** — burst ပြီးနောက် workers **2→1** ကျပြီး cgroup ထဲ Chrome browser **၁ ခုတည်း** (procs 12) ကို ရောက်; `anon` **274–351 MB** · `total` **~420 MB**။ ယခင် တူညီသော အခြေအနေတွင် Chrome browser **၃ ခု** + `anon` **742 MB** ကျန်ခဲ့သည် ⇒ orphan မ ကျန်တော့။ စမ်းပြီးနောက် drop-in ဖျက် · ၅ မိနစ် default ဖြင့် ပြန် restart (health 200 · listener = systemd MainPID · pm2 0 · `EADDRINUSE` 0 · idle `anon` 98 MB)
