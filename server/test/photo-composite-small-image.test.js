@@ -12,10 +12,12 @@
 // ============================================================
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
 import {
   buildPhotoDownloadComposites,
   buildPhotoWatermarkComposite,
+  compositePhotoSafely,
   fitCompositesToBase,
 } from '../src/lib/images.js';
 import { pool } from '../src/db.js';
@@ -78,6 +80,57 @@ describe('photo watermark composite — ပုံအသေး မပျက်စ
     const fitted = await fitCompositesToBase(raw, meta);
     await assertInside(fitted, meta);
     await sharp(await png(30, 20)).composite(fitted).toBuffer();
+  });
+
+  it('1×1 / 1×2 — logo + strip နှစ်ခုလုံး တပြိုင်နက် (route pipeline အတိုင်း) composite အောင်', async () => {
+    const info = { company: 'UMTK', phones: ['09 000 000 000'], email: 'a@b.c', website: 'umtk.com', address: '' };
+    const logo = await png(600, 300);
+    for (const [w, h] of [[1, 1], [1, 2], [2, 1]]) {
+      const meta = { width: w, height: h };
+      const mark = await buildPhotoWatermarkComposite(meta, logo, { opacity: 0.9 });
+      const strip = await buildPhotoDownloadComposites(meta, info, { wmOn: false, stripFont: 56, stripOpacity: 0.14 });
+      // route က ထုတ်မည့် အတိအကျ — fit ကို တစ်ခါ ဖြတ်ပြီး sharp ဖြင့် ပေါင်း
+      const all = await fitCompositesToBase([...mark, ...strip], meta);
+      await assertInside(all, meta);
+      assert.ok(all.length >= 2, `${w}×${h}: logo + strip နှစ်ခုလုံး ပါရမည်`);
+      const out = await sharp(await png(w, h)).composite(all).toBuffer();
+      assert.ok(out.length > 0, `${w}×${h}: composite အောင် ရမည်`);
+    }
+  });
+
+  it('အကျယ် ၁–၃px (strip SVG ကိုယ်တိုင် ကျဉ်းလွန်း) — ပုံပျက် မ ဖြစ် · composite အောင်', async () => {
+    const info = { company: 'UMTK', phones: ['09 000 000 000'], email: 'a@b.c', website: 'umtk.com', address: '' };
+    for (const w of [1, 2, 3]) {
+      const meta = { width: w, height: 60 };
+      const comps = await buildPhotoDownloadComposites(meta, info, { wmOn: false, stripFont: 56, stripOpacity: 0.14 });
+      await assertInside(comps, meta);
+      await sharp(await png(w, 60)).composite(comps).toBuffer();
+    }
+  });
+
+  it('compositePhotoSafely — fit မ လုပ်ရသေး · ကြီးလွန်းသော overlay များကိုပါ ဘယ်အရွယ်မဆို ပေါင်းနိုင်', async () => {
+    for (const [w, h] of [[1, 1], [1, 2], [3, 2], [64, 40]]) {
+      const meta = { width: w, height: h };
+      // တမင်ဖြင့် fit မ လုပ်ထားသော (base ထက် အဆ ၄၀၀ ကြီး) overlay
+      const raw = [
+        { input: await png(400, 200), left: 9999, top: 9999 },
+        { input: await png(300, 300), left: -50, top: 9999 },
+      ];
+      const out = await compositePhotoSafely(await png(w, h), raw, meta);
+      assert.ok(out.length > 0, `${w}×${h}: ရလဒ် buffer ရမည်`);
+      const om = await sharp(out).metadata();
+      assert.equal(om.width, w, `${w}×${h}: base အရွယ် အတိုင်း ရမည်`);
+      assert.equal(om.height, h);
+    }
+  });
+
+  it('route က compositePhotoSafely ကို သုံးရမည် (အမြဲ 200 · fail-closed မကျိုး)', () => {
+    const src = readFileSync(new URL('../src/routes/public.js', import.meta.url), 'utf8');
+    assert.match(src, /import \{[^}]*compositePhotoSafely[^}]*\} from '\.\.\/lib\/images\.js'/, 'route က compositePhotoSafely ကို import လုပ်ရမည်');
+    assert.match(src, /compositePhotoSafely\(filePath, composites, meta\)/, 'route က safe composite helper ကို ခေါ်ရမည်');
+    assert.ok(!/sharp\(filePath\)\.composite\(composites\)/.test(src), 'route တွင် raw composite() မ ကျန်ရ — overlay ကြီးလျှင် ပျက်မည်');
+    // F-02 — error path မှ မူရင်းကို မ ကျွေးရ (fail-closed ဆက်ရှိရမည်)
+    assert.ok(!/catch[\s\S]{0,400}?res\.sendFile\(filePath\)/.test(src), 'မူရင်းဖိုင်ကို fail-open မ ကျွေးရ');
   });
 
   it('ပုံကြီး 1200×800 — layout မူလအတိုင်း (ချုံ့ခြင်း မ ရှိ)', async () => {

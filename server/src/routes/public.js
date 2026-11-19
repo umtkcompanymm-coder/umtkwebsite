@@ -14,7 +14,7 @@ import { askBot } from '../lib/chatRag.js';
 import { tagsAnswerText } from '../lib/tagsAnswer.js';
 import { shortCache, memoQuery } from '../lib/publicCache.js';
 import { countPropertyView, countKnowledgeView } from '../lib/views.js';
-import { getContactInfo, buildPhotoDownloadComposites } from '../lib/images.js';
+import { getContactInfo, buildPhotoDownloadComposites, compositePhotoSafely } from '../lib/images.js';
 import { sendServerError } from '../lib/httpError.js';
 // 🔐 M-5 — settings ထဲ စာဝှက်ထားသော secrets ဖြည်ရန်
 import { decryptSecretsInPlace } from '../lib/secretCrypto.js';
@@ -1358,7 +1358,9 @@ router.get('/download-photo/:filename', downloadPhotoLimit, async (req, res) => 
     const [info, wm] = await Promise.all([getContactInfo(), readPhotoWmSettings()]);
     const composites = await buildPhotoDownloadComposites(meta, info, wm);
     if (!composites.length) return res.sendFile(filePath);
-    const result = await sharp(filePath).composite(composites).toBuffer();
+    // 🖼 ပုံအလွန်သေး (1×1 ကဲ့သို့) တွင်လည်း မ ကျစေရ — compositePhotoSafely() က overlay များကို
+    // base အတွင်း ချုံ့ပြီး၊ ပျက်လျှင် ထက်ဝက် ထပ်ချုံ့၍ ဆုံးသည်အထိ စမ်းသည် (ဘယ်အရွယ်မဆို 200)။
+    const result = await compositePhotoSafely(filePath, composites, meta);
     const mime = filename.endsWith('.webp') ? 'image/webp' : filename.endsWith('.png') ? 'image/png' : 'image/jpeg';
     res.set('Content-Type', mime);
     res.set('Content-Disposition', `attachment; filename="${filename}"`);
