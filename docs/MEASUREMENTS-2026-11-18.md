@@ -319,3 +319,30 @@ Plan များ — `properties`/`sales_stats` သည် **Seq Scan + Sort** (
 - **အဖြေ** — ✅ ၅ မိနစ် idle တွင် non-pinned worker **retire ဖြစ်သည်** (2 → 1) · memory **1,195 → 401 MB** (~794 MB ပြန်လွတ်)။
 - **ကျန်သည့် 1 worker = pinned** — `spawnWorker()` တွင် `pinned: !workers.some(r => r.pinned)` ဖြစ်သဖြင့် **ပထမဆုံး worker** က warm Chrome ကို ကိုင်ထားပြီး အမြဲ မ ရပ် (`armIdle` က pinned ကို ကျော်)။ ဤသည် ရည်ရွယ်ချက်ရှိသော design — ပထမဆုံး PDF export ပြန် နှေးမ သွားစေရ။
 - memory 1,199 MB ဖြစ်ခဲ့သည်မှာ **cloud auto-backup** ဖတ်သည့် file page cache (812 MB) ဖြစ်ပြီး worker မ ဟုတ်; kernel က reclaim လုပ်သဖြင့် ပြန်ကျသည် (anon 328 MB သာ)။
+
+## §16 — 2026-11-19 05:15–05:44 UTC · export ချိန် memory peak ကို MemoryHigh အောက် ထိန်း (production `711a5f0`)
+
+**ပြဿနာ** — PDF ၅ ခု တပြိုင်နက် လုပ်ချိန်တွင် memory က `MemoryHigh` (1,200 MB) ကို ထိနေသည်။
+
+**ပြင်ဆင်ချက် ၂ ဆင့်**
+1. **`pdf.js` pipeline semaphore** (`CPU_PDF_BUILD_LIMIT`, default **1**) — ယခင် `TYPE_LIMIT` က **render task** ကိုသာ ကန့်သတ်ခဲ့သည်။ `renderPdfHtml()` (HTML string ကြီး ဆောက်ခြင်း) ကတော့ တောင်းဆိုချက် တိုင်းတွင် တစ်ပြိုင်နက် လုပ်နေသဖြင့် PDF ၅ ခု = HTML string ၅ ခု + ဒေတာ ၅ စု memory တွင် ရှိနေသည်။ ယခု pipeline တစ်ခုလုံး (HTML build + Chrome render) ကို တစ်ချိန်တည်း ၁ ခုသာ။
+2. **memory-aware gate** (`CPU_MEMORY_HIGH_MB`, default **900** · `0` = ပိတ်) — Chrome အလုပ် (`pdf.file`/`pdf.buffer`/`render.png`) စတင်မည့်အခါ cgroup `memory.current` ကို ဖတ်ပြီး ကန့်သတ်တန်ဖိုး အောက် ရှိမှ စေသည်; ၂၅၀ms တစ်ခါ ပြန်စစ်; `CPU_MEMORY_MAX_WAIT_MS` (default ၅ မိနစ်) ကျော်လျှင် deadlock မ ဖြစ်စေရ ဆက်ခွင့်ပြု။ `/api/health` တွင် `cpu.memMb` · `cpu.memGateMb` · `cpu.memGateHits` ပြသည်။
+
+### တိုင်းတာချက် (production · 0.2s နမူနာ · `MemoryHigh` = 1,200 MB)
+
+| run | အခြေအနေ | requests | peak `memory.current` | wall | gate hits | `memory.events` |
+|---|---|---|---|---|---|---|
+| A | PDF ၅ (fix မတိုင်မီ · 05:16) | 5/5 = 200 | **792 MB** | 6.78s | — | high 0 |
+| B | ရောနှော (PDF ၅ + xlsx ၈ + photo ၃) · gate ပိတ် · semaphore မ ရှိ | 16/16 = 200 | **982 MB** | 10.8s | 0 | high 0 |
+| C | ရောနှော · gate 900 · semaphore မ ရှိ | 16/16 = 200 | **1,020 MB** | 13.4s | **128** | high 0 |
+| D | ရောနှော · gate 900 + **semaphore 1** | 16/16 = 200 | **1,000 MB** | 10.8s | **0** | high 0 |
+| E | PDF ၅ (fix ပြီး · 05:43) | 5/5 = 200 | **860 MB** | 6.18s | 0 | high 0 |
+
+- **ဘယ် run မှ 1,200 MB မ ထိပါ** (`high 0 · max 0 · oom 0`) — peak အမြင့်ဆုံး **1,020 MB** (15% ခေါင်းကျန်)
+- semaphore ဖြင့် gate မ လိုအပ် (hits 0) ⇒ **latency ပြစ်ဒဏ် မ ရှိ** (D = B နှင့် wall တူ: 10.8s)
+- gate တစ်ခုတည်း (C) က peak ကို မ လျှော့ဘဲ wall ကို ၁၃.၄s အထိ ဆွဲသည် ⇒ gate ကို **backstop** အဖြစ်သာ ထား
+- PDF ၅ ခု: 860 MB / 6.18s (fix မတိုင်မီ 792 MB / 6.78s) — latency မြန်လာ၊ peak ကား MemoryHigh အောက်
+
+### ဘေးထွက် တွေ့ရှိချက် — PM2 instance နှစ်ခု ပြိုင်ခြင်း (ဖြေရှင်းပြီး)
+
+`systemctl restart` နှင့် deploy တိုက်မိစဉ် `EADDRINUSE` များ ဖြစ်ခဲ့သည်။ အကြောင်းရင်း — **PM2 God Daemon** (`/root/.pm2`, ~2.7h) က ကုဒ်အဟောင်း instance တစ်ခုကို ပြန်ပြန်တင်ပေးနေပြီး port 3001 ကို ကိုင်ထားသည်။ ဖြေရှင်း: `pm2-root`/`pm2-re-app` **disable** · daemon ရပ် · `/root/.pm2/dump.pm2` ဖျက် · stray process သတ် ⇒ ယခု `listener pid == systemd MainPID`, strays 0, `EADDRINUSE` 0။
