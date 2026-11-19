@@ -346,3 +346,36 @@ Plan များ — `properties`/`sales_stats` သည် **Seq Scan + Sort** (
 ### ဘေးထွက် တွေ့ရှိချက် — PM2 instance နှစ်ခု ပြိုင်ခြင်း (ဖြေရှင်းပြီး)
 
 `systemctl restart` နှင့် deploy တိုက်မိစဉ် `EADDRINUSE` များ ဖြစ်ခဲ့သည်။ အကြောင်းရင်း — **PM2 God Daemon** (`/root/.pm2`, ~2.7h) က ကုဒ်အဟောင်း instance တစ်ခုကို ပြန်ပြန်တင်ပေးနေပြီး port 3001 ကို ကိုင်ထားသည်။ ဖြေရှင်း: `pm2-root`/`pm2-re-app` **disable** · daemon ရပ် · `/root/.pm2/dump.pm2` ဖျက် · stray process သတ် ⇒ ယခု `listener pid == systemd MainPID`, strays 0, `EADDRINUSE` 0။
+
+## §17 — 2026-11-19 05:53–06:35 UTC · ၃၀ မိနစ် ဆက်တိုက် export · steady-state (production `22092c9`)
+
+**စမ်းသပ်ပုံ** — browser (superadmin session, same-origin fetch) မှ ၃၀ မိနစ် ဆက်တိုက်
+**PDF ၁ ခု / ၁၅ စက္ကန့် (၄/မိနစ် — limit ၅/မိနစ် အတွင်း)** + **xlsx ၁ ခု / ၃ စက္ကန့် (~၂၀/မိနစ်)**။
+စက်ပေါ်တွင် ၅ စက္ကန့်တစ်ခါ cgroup memory (`mem`/`anon`/`file`) · node RSS · Chrome proc အရေအတွက် · workers · gate hits ကို မှတ်တမ်းတင်သည်။
+
+### ရလဒ် — throughput/latency (ကျရှုံး ၀)
+| အမျိုးအစား | အရေအတွက် | 200 | p50 | p95 | max | ပျမ်း |
+|---|---|---|---|---|---|---|
+| PDF | **119** | 119 | 1,477 ms | 1,912 ms | 3,158 ms | 1,554 ms |
+| xlsx | **530** | 530 | 119 ms | 190 ms | 1,016 ms | 129 ms |
+
+- **ယိုယွင်းမှု မ ရှိ** — ပထမ ပိုင်းဝက် PDF ပျမ်း 1,634 ms → ဒုတိယ ပိုင်းဝက် **1,513 ms** (ပိုမြန်)
+- gate hits **0** တစ်လျှောက်လုံး (semaphore က memory ကို ကြိုထိန်းထားသဖြင့် gate မ လိုအပ်) ⇒ latency ပြစ်ဒဏ် မ ရှိ
+
+### ရလဒ် — memory (MemoryHigh 1,200 MB · MemoryMax 1,500 MB)
+| အချိန် | anon | total | node RSS | Chrome procs | workers |
+|---|---|---|---|---|---|
+| 05:53:36 (restart ပြီး) | 73 | 139 | 125 | 0 | 0 |
+| 05:57 (၃ မိနစ်) | 418 | 536 | 245 | 13 | 1 |
+| 06:02 (၈ မိနစ်) | 703 | 845 | 352 | 24 | 2 |
+| 06:12 (၁၈ မိနစ်) | 880 | 1,061 | 381 | 35 | 2 |
+| 06:22 (၂၈ မိနစ်) | **935 (peak anon)** | 1,071 | 398 | 35 | 2 |
+| 06:25 (ရပ်ပြီး ၁ မိနစ်) | 740 | 911 | 357 | 33 | **1** |
+
+- **`memory.high` ထိတွေ့မှု**: 05:59 တွင် `memory.current` **1,199 MB** ထိ (anon 586 · **file/page-cache 579–662**) ⇒ `memory.events high` **8,051** တစ်ကြိမ် ကျော်၊ ထို့နောက် **ပြန်မ ကျော်တော့**; `max 0 · oom 0`
+  - ဆိုလိုသည်မှာ ယခင် "PDF ၅ ခု → 1,200 MB ထိ" ဖြစ်ရသည့် အကြောင်းရင်းတွင် **page cache** ပါ ပါသည် — process memory (anon) က 590 MB ခန့်သာ။ ထို့ကြောင့် gate ကို `memory.current` မှ **`memory.stat` ၏ `anon`** သို့ ပြောင်းပြီး (`memTotalMb` ကို သီးသန့် ပြထား)
+- `anon` သည် မိနစ် ၂၀ လွန်လျှင် **~880–935** တွင် တည်ငြိမ် (ဆက်တိုက် တက် မ နေ)
+
+### 🐘 တွေ့ရှိချက် — **idle retire က Chrome မ ပိတ်ဘဲ ကျန်ခဲ့သည်** (ဖြေရှင်းပြီး)
+ရပ်ပြီးနောက် workers 2→1 ကျသော်လည်း cgroup ထဲ Chrome browser root **၃ ခု** (RSS ~218 MB စီ) ကျန်နေသည်; `anon` က 401 MB အစား **742 MB** တွင် ရပ်နေသည်။
+အကြောင်းရင်း — `armIdle()` က `retire()` ကို တိုက်ရိုက်ခေါ်ပြီး `terminate()` လုပ်သဖြင့် **worker thread အတွင်းရှိ Chrome child process က orphan ဖြစ်ကျန်**သည် (shutdown လမ်းကြောင်းကသာ `askWorkerClose()` ဖြင့် ပိတ်ခဲ့သည်)။ ပြင်ဆင်ချက် — idle retire သည်လည်း `askWorkerClose(rec, 3000)` ပြီးမှ `retire()`; ရပ်ရန် ပြင်ဆင်နေသော worker ကို `freeWorker()` က မ ရွေး (`rec.retiring`)။ guard test ၁ ခု ထပ်ထည့် ⇒ 16/16 ✔

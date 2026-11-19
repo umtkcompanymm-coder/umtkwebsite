@@ -164,6 +164,20 @@ describe('cpu pool — dispatch wiring (source guard)', () => {
     assert.ok(/finally \{\s*releasePdfSlot\(\)/.test(src), 'semaphore release မ ရှိ (finally ထဲ)');
   });
 
+  it('idle retire — Chrome ပိတ်ပြီးမှ worker ရပ် (orphan Chrome ~220MB မ ကျန်ရ)', () => {
+    // 2026-11-19 တွင် တွေ့သည် — idle timer က terminate() ကို တိုက်ရိုက်ခေါ်သဖြင့် Chrome child process
+    // ကျန်ခဲ့ပြီး sustained export ၃၀ မိနစ်အတွင်း Chrome ၃ ခု (anon ~660MB) စုပုံခဲ့သည်။
+    const m = POOL_SRC.match(/rec\.idleTimer = setTimeout\(async \(\) => \{[\s\S]*?\}, IDLE_MS\)/);
+    assert.ok(m, 'idle timer ကို မ တွေ့');
+    const body = m[0];
+    const closeAt = body.indexOf('askWorkerClose');
+    const retireAt = body.indexOf('retire(rec)');
+    assert.ok(closeAt > -1, 'idle retire က askWorkerClose မ ခေါ်');
+    assert.ok(retireAt > closeAt, 'terminate သည် browser ပိတ်ပြီးမှ ဖြစ်ရမည်');
+    assert.ok(body.includes('rec.retiring = true'), 'retiring အမှတ်အသား မ ရှိ (အလုပ်အသစ် ဝင်နိုင်)');
+    assert.match(POOL_SRC, /!r\.job && !r\.retiring/, 'freeWorker က ရပ်မည့် worker ကို မ ရွေးရ');
+  });
+
   it('/api/health တွင် cpu pool stats ပြရမည် (ops စစ်ရန်)', () => {
     const idx = read('src/index.js');
     assert.ok(idx.includes('cpu: cpuPoolStats()'), 'health တွင် cpu stats မ ပါ');

@@ -45,6 +45,8 @@ const ENABLED = process.env.CPU_POOL !== '0';
 // အခြေအနေ (cgroup မဖတ်နိုင်) တွင် deadlock မ ဖြစ်စေရန် — ၅ မိနစ် စောင့်ပြီးနောက် ဆက်ခွင့်ပြုသည်။
 const MEM_CGROUP = process.env.CPU_MEM_CGROUP_PATH
   || '/sys/fs/cgroup/system.slice/re-app.service/memory.current';
+const MEM_STAT = process.env.CPU_MEM_STAT_PATH
+  || MEM_CGROUP.replace(/memory\.current$/, 'memory.stat');
 const MEM_GATE_MB = intEnv('CPU_MEMORY_HIGH_MB', 900);
 const MEM_GATE_MAX_WAIT_MS = intEnv('CPU_MEMORY_MAX_WAIT_MS', 5 * 60 * 1000);
 // test/ops အတွက် — gate ကို လက်ရှိ process ထဲတွင် ချိန်နိုင်သည် (default: env တန်ဖိုးများ)
@@ -56,14 +58,33 @@ const CHROME_TYPES = new Set(['pdf.file', 'pdf.buffer', 'render.png']);
 const memWaits = new Map(); // job.id → ပထမဆုံး စောင့်ခဲ့သည့် အချိန်
 let memGateHits = 0;
 
-/** cgroup ရဲ့ လက်ရှိ memory အသုံးပြုမှု (MB) — မဖတ်နိုင်လျှင် 0 (gate ကို ကျော်) */
+/**
+ * Gate အတွက် **anon** memory (MB) — process က တကယ် ကိုင်ထားသည့် memory။
+ * ⚠️ `memory.current` သည် **page cache** ပါ ပါသဖြင့် (backup/sweeper ဖတ်ခြင်း စသည်) kernel က reclaim
+ * လုပ်နိုင်သည့် cache ကြောင့် gate က အလကား ဆိုင်းတတ်သည်။ ထို့ကြောင့် `memory.stat` ၏ `anon` ကို သုံးသည်။
+ * မဖတ်နိုင်လျှင် `memory.current` သို့ ပြန်ကျသည်; နှစ်ခုလုံး မ ရလျှင် 0 (gate ကျော်)။
+ */
 function cgroupMemMb() {
   if (memReader) return memReader();
+  try {
+    if (MEM_STAT) {
+      const stat = fs.readFileSync(MEM_STAT, 'utf8');
+      const m = stat.match(/^anon\s+(\d+)/m);
+      if (m) return Math.round(Number(m[1]) / 1048576);
+    }
+  } catch { /* အောက်တွင် current ကို စမ်းမည် */ }
   try {
     return Math.round(Number(fs.readFileSync(MEM_CGROUP, 'utf8').trim()) / 1048576);
   } catch {
     return 0;
   }
+}
+
+/** cgroup တစ်ခုလုံး (page cache ပါ) — ops မြင်ရန် */
+function cgroupTotalMb() {
+  try {
+    return Math.round(Number(fs.readFileSync(MEM_CGROUP, 'utf8').trim()) / 1048576);
+  } catch { return 0; }
 }
 
 /** စမ်းသပ်ရန်/ops အတွက် gate ကို ချိန်သည် (production တွင် မ ခေါ်) */
@@ -175,14 +196,21 @@ function failWorker(rec, err) {
 function armIdle(rec) {
   clearTimeout(rec.idleTimer);
   if (rec.pinned || IDLE_MS === 0 || shuttingDown) return;
-  rec.idleTimer = setTimeout(() => {
-    if (!rec.job) retire(rec);
+  rec.idleTimer = setTimeout(async () => {
+    if (rec.job || rec.dead || rec.retiring) return;
+    // 🐘 Chrome က worker thread အတွင်းတွင် ရှိသည် — `terminate()` ချက်ချင်းလုပ်လျှင် Chrome child process
+    // က orphan ဖြစ်ကျန်ပြီး (~220MB/ခု) ရေရှည်တွင် memory စုပုံသည်။ shutdown လမ်းကြောင်းလိုပင်
+    // terminate မတိုင်မီ browser ကို ပိတ်စေသည်။
+    rec.retiring = true;
+    try { await askWorkerClose(rec, 3000); } catch { /* မ ဖြေလျှင် ဆက်သတ်မည် */ }
+    retire(rec);
   }, IDLE_MS);
   rec.idleTimer.unref?.();
 }
 
 function freeWorker() {
-  const idle = workers.find((r) => !r.dead && !r.job);
+  // ရပ်ရန် ပြင်ဆင်နေသော worker ကို အလုပ်အသစ် မ ပေးရ (browser ပိတ်နေစဉ် သတ်ခံရမည်)
+  const idle = workers.find((r) => !r.dead && !r.job && !r.retiring);
   if (idle) return idle;
   if (workers.length < SIZE) return spawnWorker();
   return null;
@@ -244,7 +272,8 @@ export function cpuPoolStats() {
     queued: queue.length,
     running: Object.fromEntries(running),
     limits: { pdf: PDF_PARALLEL }, // ops — PDF တစ်ချိန်တည်း ကန့်သတ်ချက် မြင်ရန်
-    memMb: cgroupMemMb(), // လက်ရှိ cgroup memory (MB) — မဖတ်နိုင်လျှင် 0
+    memMb: cgroupMemMb(), // gate အခြေခံ anon memory (MB) — မဖတ်နိုင်လျှင် 0
+    memTotalMb: cgroupTotalMb(), // cgroup တစ်ခုလုံး (page cache ပါ)
     memGateMb, // Chrome အလုပ် စတင်ခွင့်ပြုသည့် ကန့်သတ် (0 = ပိတ်)
     memGateHits, // gate ကြောင့် စောင့်ခဲ့သည့် အကြိမ်
   };
