@@ -4,7 +4,7 @@ node_modules/
 # environment & secrets
 server/.env
 # env backups (contain secrets — must never be committed/deployed)
-server/.env.bak-*
+server/.env.bak*
 
 # local deploy venv (paramiko<4 workaround)
 .venv-deploy/
