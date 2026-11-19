@@ -18,6 +18,8 @@ import { makePhotoThumb } from '../lib/images.js';
 import { PHOTOS_COL, COVER_POS_COL } from '../lib/media.js';
 import { notifySavedSearchMatches } from '../lib/propertyAlerts.js';
 import { insertPropertyRow } from '../lib/propertyInsert.js';
+// 🗑 ဖျက်ခြင်း ဘေးကင်းရေး — transaction ရှိလျှင် block · ကိုယ်ပိုင် စကားဝှက် · မီဒီယာ ဖိုင် ရှင်း
+import { getDeleteImpact, deletePropertyGuarded } from '../lib/propertyDeletion.js';
 import { upload, UPLOAD_DIR, fixMojibake, imageToDbPayload, MAX_DB_PROPERTY_PHOTO, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import {
   pickProperty, applyPolygonAreas, findDuplicateProperty, dupMsg,
@@ -378,12 +380,18 @@ router.post('/properties/:id/feature', async (req, res) => {
   res.json({ ok: true, featured_until: until });
 });
 
+// 🗑 ဖျက်ခင့် ကိန်းဂဏန်း — သတိပေးချက် ပြရန်
+router.get('/properties/:id/delete-impact', async (req, res) => {
+  const row = await ownProperty(req.params.id, req.user.id);
+  if (!row) return res.status(404).json({ error: 'Property not found' });
+  res.json(await getDeleteImpact(row.id));
+});
+
+// 🗑 ဖျက်ခြင်း — agent က သူ့ စကားဝှက် ဖြင့်သာ (စည်းမျဉ်း အားလုံး lib/propertyDeletion.js)
 router.delete('/properties/:id', async (req, res) => {
   const row = await ownProperty(req.params.id, req.user.id);
   if (!row) return res.status(404).json({ error: 'Property not found' });
-  await q1('DELETE FROM properties WHERE id = $1', [row.id]);
-  await logActivity(req.user, 'agent_delete_property', 'property', row.id, { code: row.code, title: row.title });
-  res.json({ ok: true });
+  return deletePropertyGuarded(req, res, row, { auditAction: 'agent_delete_property' });
 });
 
 // ---------------- Own media (photos/videos) ----------------

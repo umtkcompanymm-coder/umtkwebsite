@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import fs from 'fs';
 import { newTempPath, safeUnlink } from './tempArtifacts.js';
+import { runTask, cpuPoolEnabled } from './cpuPool.js';
 
 /** xlsx ဖိုင်၏ MIME type — route တိုင်းတွင် ထပ်မရေးရ */
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -70,7 +71,7 @@ function parseCsv(buffer) {
  * @param {Buffer} buffer
  * @returns {Promise<{headerRow: string[], rows: Object[]}>}
  */
-export async function readSheet(buffer) {
+export async function readSheetDirect(buffer) {
   let aoa = [];
   if (buffer && buffer.length >= 2 && buffer[0] === 0x50 && buffer[1] === 0x4b) {
     // xlsx (zip) — exceljs ဖြင့် ဖတ်သည်
@@ -168,18 +169,13 @@ function buildWorkbook({ sheets }) {
  * export (ဒေတာ အမြောက်အမြား) များအတွက် `xlsxFile()` ကို သုံးပါ။
  * @returns {Promise<Buffer>}
  */
-export async function xlsxBuffer({ sheets }) {
-  const buf = await buildWorkbook({ sheets }).xlsx.writeBuffer();
-  return Buffer.from(buf);
-}
-
 /**
  * Excel ကို **disk** ပေါ်သို့ တိုက်ရိုက် ရေးပြီး temp လမ်းကြောင်း ပြန်သည် —
  * serialized xlsx buffer ကို RAM ထဲ မစုပါ။
  * caller က `streamFileAndDelete(res, path, ...)` ဖြင့် ပို့ပြီး ဖျက်ရမည်။
  * @returns {Promise<string>} temp xlsx လမ်းကြောင်း
  */
-export async function xlsxFile({ sheets }) {
+export async function xlsxFileDirect({ sheets }) {
   const outPath = newTempPath('.xlsx', 'report');
   // mode 0600 — company/client အချက်အလက် ပါနိုင်သဖြင့် အခြားသူ မဖတ်နိုင်ရ
   const ws = fs.createWriteStream(outPath, { mode: 0o600 });
@@ -200,4 +196,40 @@ export async function xlsxFile({ sheets }) {
     safeUnlink(outPath); // ကျန်ခဲ့သော တစ်စိတ်တစ်ပိုင်း ဖိုင် — မကျန်စေရ
     throw e;
   }
+}
+
+// ============================================================
+//  ⚙️ Public API — CPU-bound အလုပ်များကို worker thread သို့ ပို့သည်
+// ------------------------------------------------------------
+//  ExcelJS သည် row ၁၀,ဝဝဝ+ ကို JS ဖြင့် serialize လုပ်သဖြင့် event loop ကို
+//  စက္ကန့်ပိုင်း ရပ်စေသည် (ထို အချိန်အတွင်း API တစ်ခုလုံး စောင့်နေရသည်)။
+//  ထို့ကြောင့် xlsx တည်ဆောက်ခြင်း/ဖတ်ခြင်းကို worker သို့ ပို့သည် —
+//  worker မ ရနိုင်လျှင် (dev · CPU_POOL=0) ယခင် အတိုင်း inline ဆက် လုပ်သည်။
+// ============================================================
+
+/**
+ * Excel (xlsx) buffer ထုတ်လုပ်သည် — **တိုက်ရိုက်** (worker ထဲတွင် ဤဟာကို ပြေးသည်)
+ * @returns {Promise<Buffer>}
+ */
+export const xlsxBufferDirect = async ({ sheets }) => {
+  const buf = await buildWorkbook({ sheets }).xlsx.writeBuffer();
+  return Buffer.from(buf);
+};
+
+/** Excel buffer ထုတ်လုပ်သည် (worker pool မှတဆင့် — loop မ ရပ်) — @see xlsxBufferDirect */
+export async function xlsxBuffer(opts) {
+  if (!cpuPoolEnabled()) return xlsxBufferDirect(opts);
+  return runTask('xlsx.buffer', { sheets: opts.sheets });
+}
+
+/** disk သို့ xlsx ရေးသည် (worker pool မှတဆင့်) */
+export async function xlsxFile(opts) {
+  if (!cpuPoolEnabled()) return xlsxFileDirect(opts);
+  return runTask('xlsx.file', { sheets: opts.sheets });
+}
+
+/** xlsx/csv ဖတ်သည် (worker pool မှတဆင့် — upload parse က loop မ ရပ်) */
+export async function readSheet(buffer) {
+  if (!cpuPoolEnabled()) return readSheetDirect(buffer);
+  return runTask('xlsx.read', { buffer });
 }

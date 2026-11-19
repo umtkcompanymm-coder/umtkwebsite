@@ -49,7 +49,9 @@ export default function PropertyReportsPage() {
     }))) return;
     try {
       const res = await api.del(`/api/properties/reports/${r.id}`);
-      toast(res.property_deleted ? t('စာရင်း ဖျက်ပြီး report ပိတ်ပြီးပါပြီ') : t('Report ပိတ်ပြီးပါပြီ'));
+      toast(res.property_deleted ? t('စာရင်း ဖျက်ပြီး report ပိတ်ပြီးပါပြီ')
+        : res.property_hidden ? t('အရောင်းအဝယ် မှတ်တမ်း ရှိသဖြင့် စာရင်းကို မ ဖျက်ဘဲ Website မှ ဖျောက်ထားပြီး report ပိတ်ပါပြီ')
+        : t('Report ပိတ်ပြီးပါပြီ'));
       load();
     } catch (e) { toast(e.message, 'error'); }
   };
@@ -89,13 +91,16 @@ export default function PropertyReportsPage() {
                   <td className="text-sm" style={{ maxWidth: 280 }}>{r.details || '—'}</td>
                   <td className="text-sm">{r.reporter_name || '—'}{r.reporter_name && r.reporter_phone ? ` · ${r.reporter_phone}` : r.reporter_phone || ''}</td>
                   <td className="text-sm">{r.property_code} {r.property_title ? `· ${r.property_title}` : ''}</td>
-                  <td className="row" style={{ gap: 6 }}>
-                    {status === 'open' && (
-                      <>
-                        <button className="btn btn-outline btn-sm" onClick={() => resolve(r)}>✅ {t('ဖြေရှင်းပြီး')}</button>
-                        <button className="btn btn-danger btn-sm" onClick={() => takedown(r)}><IconTrash /> {t('စာရင်း ဖျက်')}</button>
-                      </>
-                    )}
+                  {/* `.row` (display:flex) ကို td ပေါ် မတပ်ရ — table-cell မ ဖြစ်တော့ဘဲ အတန်း မျဉ်း ပြတ်မည် */}
+                  <td>
+                    <div className="row" style={{ gap: 6 }}>
+                      {status === 'open' && (
+                        <>
+                          <button className="btn btn-outline btn-sm" onClick={() => resolve(r)}>✅ {t('ဖြေရှင်းပြီး')}</button>
+                          <button className="btn btn-danger btn-sm" onClick={() => takedown(r)}><IconTrash /> {t('စာရင်း ဖျက်')}</button>
+                        </>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

@@ -6,6 +6,7 @@ import { PDFDocument, rgb, degrees, PDFName, PDFDict } from 'pdf-lib';
 import crypto from 'crypto';
 import { query } from '../db.js';
 import { UPLOAD_DIR } from '../middleware/upload.js';
+import { runTask, cpuPoolEnabled } from './cpuPool.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Built-in UMTK logo — Admin က logo မတင်ရသေးလျှင် ဒါကို fallback အဖြစ် သုံးသည်
@@ -27,7 +28,7 @@ export const THUMB_WEBP_QUALITY = 75;
  * @param {string} filename — multer ပေးသော မူရင်းဖိုင်နာမည် (thumb နာမည် ဆောက်ရန်)
  * @returns {Promise<string|null>} — thumbnail URL သို့မဟုတ် null (မအောင်လျှင် — မူရင်းပုံ ဆက်သုံးရန်)
  */
-export async function makePhotoThumb(input, filename) {
+export async function makePhotoThumbDirect(input, filename) {
   try {
     const thumbName = `thumb-${filename}.webp`;
     const thumbPath = path.join(UPLOAD_DIR, 'photo', thumbName);
@@ -42,6 +43,30 @@ export async function makePhotoThumb(input, filename) {
     console.error('[thumb] generation failed:', filename, e.message);
     return null; // graceful — client က မူရင်းပုံကို ဆက်သုံးမည်
   }
+}
+
+/**
+ * WebP thumbnail ထုတ်သည် — sharp ၏ decode/resize/encode ကို **worker thread** သို့ ပို့သည်
+ * (upload အပြီး route က မစောင့်ဘဲ ဆက်လုပ်နိုင်ရန် · main loop မ ရပ်)။
+ * worker မ ရနိုင်လျှင် inline — @see makePhotoThumbDirect
+ */
+/**
+ * worker သို့ ပို့၍ မ ရနိုင်လျှင် inline သို့ ဆင်းသည် (image လုပ်ငန်း ၂ ခုလုံး ဤတစ်နေရာတည်း)။
+ * pool ပိတ်ထားလျှင် (CPU_POOL=0 / dev) inline တိုက်ရိုက်။
+ */
+async function dispatchImageTask(type, payload, inline, label) {
+  if (!cpuPoolEnabled()) return inline();
+  try {
+    return await runTask(type, payload);
+  } catch (e) {
+    console.error(`${label} worker failed → inline:`, e.message);
+    return inline();
+  }
+}
+
+export async function makePhotoThumb(input, filename) {
+  return dispatchImageTask('image.thumb', { input, filename },
+    () => makePhotoThumbDirect(input, filename), '[thumb]');
 }
 
 // Logo upload optimization — resize if larger, always convert to WebP.
@@ -401,6 +426,47 @@ export async function buildPhotoWatermarkComposite(meta, logoBuf, opts = {}) {
 }
 
 /**
+ * Composite overlay များကို base ပုံ၏ အတိုင်းအတာ အတွင်း အံဝင်စေရန် ချိန်သည်။
+ * ⚠️ sharp ၏ `.composite()` က overlay ကို base ထက် ကြီးလျှင်
+ * "Image to composite must have same dimensions or smaller" ဖြင့် ပျက်သည် —
+ * ပုံအသေး (thumbnail/ပုံပျက်/၁×၁) များတွင် logo (အနိမ့်ဆုံး 64px) သို့မဟုတ် အောက်ခြေ strip
+ * (အနိမ့်ဆုံး 52px) က base ထက် ကြီးနေတတ်သည်။ ဤနေရာတွင် overlay ကို အချိုးကျ ချုံ့ပြီး
+ * left/top ကို base အတွင်း ချည့်သည် (ပုံအသေးတွင်လည်း watermark ပါသည့် ရလဒ် ရသည် — 500 မ ပေးတော့)။
+ * @param {Array} composites — [{ input: Buffer, left, top }]
+ * @param {object} meta — base ပုံ၏ sharp metadata { width, height }
+ * @returns {Promise<Array>} — base အတွင်း အံဝင်သော composites
+ */
+export async function fitCompositesToBase(composites, meta) {
+  const baseW = Math.round(Number(meta?.width) || 0);
+  const baseH = Math.round(Number(meta?.height) || 0);
+  if (!Array.isArray(composites) || !composites.length) return [];
+  if (baseW < 1 || baseH < 1) return [];
+  const out = [];
+  for (const c of composites) {
+    if (!c || !c.input) continue;
+    try {
+      const m = await sharp(c.input).metadata();
+      let w = Math.round(m.width || 0);
+      let h = Math.round(m.height || 0);
+      if (w < 1 || h < 1) continue;
+      let input = c.input;
+      if (w > baseW || h > baseH) {
+        const scale = Math.min(baseW / w, baseH / h);
+        w = Math.max(1, Math.floor(w * scale));
+        h = Math.max(1, Math.floor(h * scale));
+        input = await sharp(c.input).resize({ width: w, height: h, fit: 'fill' }).png().toBuffer();
+      }
+      const left = Math.max(0, Math.min(Math.round(Number(c.left) || 0), baseW - w));
+      const top = Math.max(0, Math.min(Math.round(Number(c.top) || 0), baseH - h));
+      out.push({ input, left, top });
+    } catch (e) {
+      console.error('[watermark-composite] fit failed:', e.message);
+    }
+  }
+  return out;
+}
+
+/**
  * Photo download အတွက် composites အားလုံး (ထောင့် logo + အောက်ခြေ strip) ကို ဆောက်သည် —
  * download route (/api/public/download-photo) ရော Settings ရဲ့ နမူနာ ကြိုကြည့်ရှုမှု
  * (/api/public/photo-watermark-preview) ရော ဤ function တစ်ခုတည်းကို သုံး၍ ရလဒ် အတူတူ
@@ -436,35 +502,19 @@ export async function buildPhotoDownloadComposites(meta, info, opts = {}) {
     if (!strip) strip = await sharp(Buffer.from(svg)).png().toBuffer(); // fallback — latin-only / Chrome fail
     composites.push({ input: strip, left: 0, top: Math.max(0, meta.height - stripH) });
   }
-  return composites;
+  // ပုံအသေးတွင် overlay က base ထက် ကြီးနိုင်သဖြင့် ဤနေရာတစ်ခုတည်းတွင် အံဝင်အောင် ချိန်သည်
+  // (download route + settings preview — နှစ်ခုလုံး ဤ function ကို ဖြတ်သည်)
+  return fitCompositesToBase(composites, meta);
 }
 
 // SVG → PNG — headless Chrome ဖြင့် (မြန်မာ @font-face support အတွက်)
 // pdf-html.js ၏ shared browser ကို ပြန်သုံးသဖြင့် memory ထပ်မစား — fail လျှင် null (sharp fallback)
 async function renderSvgPngViaChrome(svg) {
+  // ⚙️ Chrome က PDF worker thread ထဲတွင် ရှိသည် — renderHtmlPng က ထို thread သို့ ပို့သည်
+  // (main loop မ ရပ်) · worker/pool မ ရနိုင်လျှင် null → sharp fallback
   const mod = await import('./pdf-html.js');
-  if (!mod.__getSharedBrowser) return null;
-  const browser = await mod.__getSharedBrowser();
-  if (!browser) return null;
-  const page = await browser.newPage();
-  try {
-    await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>*{margin:0;padding:0}</style></head><body>${svg}</body></html>`, { waitUntil: 'load' });
-    await page.evaluate(() => document.fonts.ready);
-    await new Promise((r) => setTimeout(r, 60));
-    // SVG element ၏ bounding box တိုက်ရိုက် clip — screenshot မတိုင်မီ page collapse မဖြစ်အောင်
-    // viewport ကို svg အရွယ်ထက် မသေးစေရ (default 800px — ကျယ် svg ဖြတ်သွားမှု ကာကွယ်)
-    const el = await page.$('svg');
-    if (!el) return null;
-    const box = await el.boundingBox();
-    if (!box || !box.width || !box.height) return null;
-    await page.setViewport({ width: Math.ceil(box.width), height: Math.ceil(box.height) });
-    await new Promise((r) => setTimeout(r, 40));
-    // ⚠️ await မလုပ်ပဲ return လုပ်လျှင် finally က page ကို ချက်ချင်း ပိတ်သဖြင့် screenshot က "Target closed" ဖြင့် ကျသည်
-    const shot = await page.screenshot({ clip: { x: 0, y: 0, width: Math.ceil(box.width), height: Math.ceil(box.height) } });
-    return shot;
-  } finally {
-    await page.close().catch(() => {});
-  }
+  if (!mod.renderHtmlPng) return null;
+  return mod.renderHtmlPng(svg, 'svg');
 }
 
 /**
@@ -479,8 +529,9 @@ export async function applyPhotoWatermark(filePath, logoBuf) {
   try {
     const meta = await sharp(filePath).metadata();
     if (!meta.width || !meta.height) return false;
-    const composites = await buildPhotoWatermarkComposite(meta, logoBuf);
-    if (!composites) return false;
+    const fitted = await fitCompositesToBase(await buildPhotoWatermarkComposite(meta, logoBuf), meta);
+    if (!fitted.length) return false;
+    const composites = fitted;
     const tmp = filePath + '.wm';
     await sharp(filePath)
       .composite(composites)
@@ -513,7 +564,7 @@ const PDF_WM_DIAGONAL_SPACE = 140; // Diagonal watermark spacing — ပို�
  * @param {string} companyName — ကုမ္ပဏီအမည်
  * @returns {Promise<boolean>}
  */
-export async function applyPdfWatermark(filePath, logoBuf, companyName = '', opts = {}) {
+export async function applyPdfWatermarkDirect(filePath, logoBuf, companyName = '', opts = {}) {
   try {
     // watermark အား — Admin ဆက်တင်မှ ချိန်နိုင် (မထားလျှင် ပိုခိုင်မာသော default)
     const wmOpacity = Math.min(0.4, Math.max(0.05, opts.opacity || PDF_WM_OPACITY));
@@ -703,6 +754,18 @@ export async function applyPdfWatermark(filePath, logoBuf, companyName = '', opt
 // (test/api.test.js က 1 pixel PNG တင်သဖြင့် uploads/brand/ တွင် 1×1 webp ကျန်ခဲ့ဖူးသည် —
 //  ထိုဖိုင်ကို embed လုပ်မိလျှင် PDF ထဲ logo လုံးဝ မမြင်ရဘဲ blank ဖြစ်မည်)
 const MIN_LOGO_DIM = 8;
+
+/**
+ * PDF watermark (pdf-lib) ကို **worker thread** သို့ ပို့သည် — pdf-lib သည် page တိုင်း
+ * watermark/text/fingerprint ကို JS ဖြင့် ရေးသဖြင့် စာမျက်နှာ များလျှင် event loop ကို
+ * စက္ကန့်ပိုင်း ရပ်စေသည် (PDF upload တင်ချိန်တွင် API တစ်ခုလုံး စောင့်နေရသည်)။
+ * worker မ ရနိုင်လျှင် inline — @see applyPdfWatermarkDirect
+ */
+export async function applyPdfWatermark(filePath, logoBuf, companyName = '', opts = {}) {
+  return dispatchImageTask('pdf.watermark', { filePath, logoBuf, companyName, opts },
+    () => applyPdfWatermarkDirect(filePath, logoBuf, companyName, opts), '[pdf-watermark]');
+}
+
 async function pngFromLogo(input) {
   if (!input) return null;
   try {

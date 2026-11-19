@@ -195,8 +195,8 @@ export default function Transactions() {
                       >📜 {t('မှတ်တမ်း')}</button>
                       {/* ✏️/🗑 — ဤလိုင်းသည် အိမ်ခြံမြေ တစ်ခုလုံးကို ကိုယ်စားပြုသဖြင့်
                           **နောက်ဆုံး မှတ်တမ်း** ကိုသာ ရည်ညွှန်းသည် (title တွင် ရှင်းရှင်းလင်းလင်း ဆို) */}
-                      {canEdit && <button className="icon-btn" title={t('နောက်ဆုံး မှတ်တမ်းကို ပြင်ရန်')} onClick={() => openEdit(tx)}><IconEdit /></button>}
-                      {canDelete && <button className="icon-btn danger" title={t('နောက်ဆုံး မှတ်တမ်းကို ဖျက်ရန်')} onClick={() => del(tx)}><IconTrash /></button>}
+                      {canEdit && <button className="icon-btn" aria-label={t('နောက်ဆုံး မှတ်တမ်းကို ပြင်ရန်')} title={t('နောက်ဆုံး မှတ်တမ်းကို ပြင်ရန်')} onClick={() => openEdit(tx)}><IconEdit /></button>}
+                      {canDelete && <button className="icon-btn danger" aria-label={t('နောက်ဆုံး မှတ်တမ်းကို ဖျက်ရန်')} title={t('နောက်ဆုံး မှတ်တမ်းကို ဖျက်ရန်')} onClick={() => del(tx)}><IconTrash /></button>}
                     </div>
                   </td>
                 </tr>

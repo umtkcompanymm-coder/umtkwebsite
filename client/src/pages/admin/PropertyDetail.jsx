@@ -11,6 +11,7 @@ import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import ChatButtons from '../../components/ChatButtons.jsx';
 import PropertySocialLinks from '../../components/PropertySocialLinks.jsx';
 import SocialContentModal from '../../components/SocialContentModal.jsx';
+import DeletePropertyModal from '../../components/DeletePropertyModal.jsx';
 import { PageSkeleton, SkMap } from '../../components/Skeleton.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import Modal from '../../components/Modal.jsx';
@@ -183,14 +184,9 @@ export default function PropertyDetail() {
     return () => document.removeEventListener('mousedown', onClick);
   }, [showFeatMenu]);
 
-  const del = async () => {
-    if (!(await confirm({ title: t('အိမ်ခြံမြေ ဖျက်မည်'), message: t('ဤ အိမ်ခြံမြေကို ဖျက်မှာ သေချာပါသလား?\nမှတ်တမ်းအားလုံး ပါဖျက်မည်။'), danger: true, okText: t('ဖျက်မည်') }))) return;
-    try {
-      await api.del(`/api/properties/${id}`);
-      toast(t('ဖျက်ပြီးပါပြီ'));
-      window.location.href = '/app/properties';
-    } catch (e) { toast(e.message, 'error'); }
-  };
+  // 🗑 ဖျက်ခြင်း — ၂ ဆင့် အတည်ပြုချက် modal (အရောင်းအဝယ် မှတ်တမ်း ရှိလျှင် server က ပိတ်)
+  const [delOpen, setDelOpen] = useState(false);
+  const del = () => setDelOpen(true);
 
   // အရောင်း ဖွင့်/ပိတ် — is_active ကို toggle (Website တွင် ပြမပြ)
   const toggleActive = async () => {
@@ -424,6 +420,14 @@ export default function PropertyDetail() {
           )}
           <Link to={`/app/properties/${id}/edit`} className="btn btn-outline"><IconEdit /> {t('ပြင်ရန်')}</Link>
           <button className="btn btn-danger-outline" onClick={del}><IconTrash /> {t('ဖျက်ရန်')}</button>
+          <DeletePropertyModal
+            open={delOpen}
+            onClose={() => setDelOpen(false)}
+            onDeleted={() => { window.location.href = '/app/properties'; }}
+            property={{ id: Number(id), code: p.code, title: p.title }}
+            editHref={`/app/properties/${id}/edit`}
+            requireCode
+          />
         </div>
       </div>
 
@@ -478,11 +482,31 @@ export default function PropertyDetail() {
         <button className={`tab ${tab === 'history' ? 'active' : ''}`} onClick={() => setTab('history')}>{t('ပြောင်းလဲမှုမှတ်တမ်း')} ({data.history.length})</button>
         <button className={`tab ${tab === 'transactions' ? 'active' : ''}`} onClick={() => setTab('transactions')}>{t('ရောင်း/ငှားမှတ်တမ်း')} ({data.transactions.length})</button>
         <button className={`tab ${tab === 'ads' ? 'active' : ''}`} onClick={() => setTab('ads')}>{t('📣 ကြော်ငြာ / ဈေးနှုန်းသမိုင်း')} ({data.ads.length})</button>
-        <button className={`tab ${tab === 'views' ? 'active' : ''}`} onClick={() => { setTab('views'); if (!viewHistory.length) api.get(`/api/properties/${id}/view-history`).then((r) => setViewHistory(r.items || [])).catch(() => {}); }}>{t('📊 ကြည့်ရှုမှု')}</button>
+        {/* 📊 အစီရင်ခံစာ — **ဤအိမ်** တစ်လုံးတည်း၏ စွမ်းဆောင်ရည် (ကြည့်ရှုမှု · မေးမြန်းမှု · အရောင်းအဝယ်) ·
+            စနစ် အစီရင်ခံစာ (အားလုံး ချုပ်) နှင့် ရောနှော မ ထားရ — ထို စာမျက်နှာသို့ filter ဖြင့် link ချိတ်သည် */}
+        <button className={`tab ${tab === 'views' ? 'active' : ''}`} onClick={() => { setTab('views'); if (!viewHistory.length) api.get(`/api/properties/${id}/view-history`).then((r) => setViewHistory(r.items || [])).catch(() => {}); }}>
+          {t('📊 အစီရင်ခံစာ (ဤအိမ်)')}
+          {Number(p.open_report_count) > 0 && (
+            <span className="badge" style={{ marginLeft: 6, background: 'var(--danger-50, #fee2e2)', color: 'var(--danger-readable, #b91c1c)' }} title={t('ဤစာရင်းအပေါ် ဖြေရှင်းရန် ကျန် တိုင်ချက်')}>🚩 {p.open_report_count}</span>
+          )}
+        </button>
       </div>
 
       {tab === 'views' && (
         <div>
+          {/* 🔗 ကြည့်ရှုမှု/စွမ်းဆောင်ရည် ဇယား အပြင် — စနစ် အစီရင်ခံစာသို့ ဤအိမ် filter ဖြင့် ဆက်ကြည့်ရန် +
+              ဖောက်သည် တိုင်ချက် ရှိလျှင် ထို queue သို့ */}
+          <div className="card card-pad mb-4 row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            <Link className="btn btn-outline btn-sm" to={`/app/reports?tab=timeline&tl_id=${id}`}>
+              📈 {t('စနစ် အစီရင်ခံစာတွင် ဤအိမ် filter ဖြင့် ကြည့်ရန်')}
+            </Link>
+            {Number(p.open_report_count) > 0 && (
+              <Link className="btn btn-danger btn-sm" to="/app/property-reports">
+                🚩 {t('ဤစာရင်းအပေါ် တိုင်ချက်')} {p.open_report_count} {t('ခု — ဖြေရှင်းရန် ကျန်')}
+              </Link>
+            )}
+            <span className="text-xs muted">{t('ဤဇယားသည် ဤအိမ် တစ်လုံးတည်း၏ ဒေတာ — အားလုံး ချုပ် ကိန်းဂဏန်းများကို စနစ် အစီရင်ခံစာတွင် ကြည့်ပါ')}</span>
+          </div>
           <div className="card card-pad mb-4">
             <div className="card-title">{t('📊 ကြည့်ရှုမှု — နေ့စဉ် ကြည့်ရှုမှု အကြိမ်ရေ')} <span className="text-xs muted">({t('နောက်ဆုံး ၃၀ ရက်')})</span></div>
             {!viewHistory.length ? (
@@ -662,7 +686,7 @@ export default function PropertyDetail() {
                       </div>
                       <span className="g-zoom small" title={t('ကြည့်ရန်')}>👁</span>
                       <button className="doc-dl" title={t('ဒေါင်းလုဒ်')} onClick={(e) => { e.stopPropagation(); docDl(m); }}>⬇</button>
-                      <button className="icon-btn danger" title={t('ဖျက်ရန်')} onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button>
+                      <button className="icon-btn danger" aria-label={t('ဖျက်ရန်')} title={t('ဖျက်ရန်')} onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button>
                     </div>
                   );
                 })}
@@ -809,8 +833,8 @@ export default function PropertyDetail() {
                   <div className="row-between">
                     <div className="tl-user">{en.agent_name || '—'} {en.ad_website ? `· ${en.ad_website}` : ''} {en.ad_id ? `· ${en.ad_id}` : ''}</div>
                     <div className="row" style={{ gap: 6 }}>
-                      <button className="icon-btn" title={t('ပြင်ရန်')} onClick={() => startEditAd(en)}><IconEdit /></button>
-                      <button className="icon-btn danger" title={t('ဖျက်ရန်')} onClick={() => delAd(en)}><IconTrash /></button>
+                      <button className="icon-btn" aria-label={t('ပြင်ရန်')} title={t('ပြင်ရန်')} onClick={() => startEditAd(en)}><IconEdit /></button>
+                      <button className="icon-btn danger" aria-label={t('ဖျက်ရန်')} title={t('ဖျက်ရန်')} onClick={() => delAd(en)}><IconTrash /></button>
                     </div>
                   </div>
                 </div>

@@ -50,6 +50,29 @@ export function labelCenterSupported(win = typeof window === 'undefined' ? null 
 }
 
 /**
+ * 🖍 နံပါတ် အနားလိုက် (QGIS text buffer / halo) — `-webkit-text-stroke` တန်ဖိုး။
+ *
+ * ယခင် အကောင်အထည်ဖော်မှုသည် `text-shadow` (blur) ဖြစ်သဖြင့် QGIS ၏ buffer ကဲ့သို့ **ခဲတံဖြင့်
+ * ဆွဲထားသည့် အနားသတ်** မ ဖြစ်ဘဲ မှုန်ဝါးသည့် အလင်း (glow) သာ ဖြစ်ခဲ့သည် (တောင်းဆိုချက် ၂၀၂၆-၁၁-၁၆ —
+ * “နံပါတ် အနားလိုက်က stroke ထားချင်တာပါ”)။
+ *
+ * `-webkit-text-stroke` သည် မျဉ်းကို glyph အနား **အလယ်ချိန်** ဆွဲသဖြင့် အပြင် ဘက် `haloWidth` px ရရန်
+ * **၂×** ပေးရသည် (တစ်ဝက်က အတွင်းဘက် ကျ; `.plot-label` ၏ `paint-order: stroke fill` က stroke ကို
+ * စာ အောက်တွင်ထားသဖြင့် စာ မ ပါးစေရ — `map.css` / `plotLabelCss.test.js` က စစ်သည်)။
+ *
+ * `haloWidth` 0 / အရောင် ဗလာ → `''` (= အနားလိုက် မရှိ)။ ⚠️ ထို ဗလာ တန်ဖိုးကိုလည်း **အမြဲ ရေးရမည်** —
+ * style ပြောင်းချိန် အနားလိုက် အဟောင်း ကျန်ခဲ့မည် မဟုတ်စေရ။
+ *
+ * @param {string} haloColor
+ * @param {number|string} haloWidth — QGIS buffer အထူ (px)
+ * @returns {string} `-webkit-text-stroke` တန်ဖိုး (ဗလာ = ပိတ်)
+ */
+export function haloStrokeOf(haloColor, haloWidth) {
+  const w = Number(haloWidth);
+  return haloColor && w > 0 ? `${2 * w}px ${haloColor}` : '';
+}
+
+/**
  * tooltip (label) ၏ `_setPosition` ကို **layout မဖတ်**သည့် function ဖြင့် အစားထိုးသည် —
  * `DomUtil.setPosition` (transform/left-top ရေးရုံ) သာ ခေါ်သည်။
  *

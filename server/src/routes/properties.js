@@ -23,6 +23,8 @@ import { notifySavedSearchMatches } from '../lib/propertyAlerts.js';
 // 🚩 Listing reports (Website 🚩 Report) — admin list query (db-health နှင့် တူညီသော SQL)
 import { listPropertyReports } from '../lib/propertyReports.js';
 import { insertPropertyRow, codeAssignSql } from '../lib/propertyInsert.js';
+// 🗑 ဖျက်ခြင်း ဘေးကင်းရေး — transaction ရှိလျှင် block · စကားဝှက် အတည်ပြု · မီဒီယာ ဖိုင် ရှင်း
+import { getDeleteImpact, deletePropertyGuarded, deletePropertyRow } from '../lib/propertyDeletion.js';
 // 🌐 Data i18n — ဘာသာပြန် (title/description/address…) ကို i18n JSONB ထဲ သိမ်း (မြန်မာ မထိ)
 import { normalizeI18nInput } from '../lib/i18n.js';
 // 💰 Excel import — ဈေးနှုန်း (သိန်း/ကျပ်) နှင့် 1 စတုရန်းပေ ဈေး ဖြေရှင်းမှု (pure · test ရှိ)
@@ -995,16 +997,25 @@ router.patch('/reports/:id', requirePerm('properties.edit'), async (req, res) =>
 router.delete('/reports/:id', requirePerm('properties.edit'), async (req, res) => {
   const row = await q1(`SELECT * FROM property_reports WHERE id = $1`, [parseInt(req.params.id, 10)]);
   if (!row) return res.status(404).json({ error: 'Report not found' });
-  const prop = await q1(`SELECT code, title FROM properties WHERE id = $1`, [row.property_id]);
+  const prop = await q1(`SELECT id, code, title FROM properties WHERE id = $1`, [row.property_id]);
+  let deleted = false;
+  let hidden = false;
   if (prop) {
-    await q1(`DELETE FROM properties WHERE id = $1`, [row.property_id]);
+    // 🚩 အရောင်းအဝယ် မှတ်တမ်း ရှိလျှင် မ ဖျက် — Website မှ ဖျောက်သာ (ကော်မရှင်/ဒေတာ မ ပျောက်စေရ)
+    if ((await getDeleteImpact(prop.id)).can_delete) {
+      await deletePropertyRow(req, prop, 'property_report_takedown');
+      deleted = true;
+    } else {
+      await q1('UPDATE properties SET is_active = false, updated_at = now(), updated_by = $2 WHERE id = $1', [prop.id, req.user.id]);
+      hidden = true;
+    }
   }
   await q1(`UPDATE property_reports SET status = 'resolved', resolved_by = $1, resolved_at = now() WHERE id = $2`,
     [req.user.id, row.id]);
   await logActivity(req.user, 'property_report_takedown', 'property', row.property_id, {
-    report_id: row.id, code: prop?.code || '', title: prop?.title || '',
+    report_id: row.id, code: prop?.code || '', title: prop?.title || '', deleted, hidden,
   });
-  res.json({ ok: true, property_deleted: !!prop });
+  res.json({ ok: true, property_deleted: deleted, property_hidden: hidden });
 });
 
 // ---------------- GET ONE ----------------
@@ -1014,7 +1025,9 @@ router.get('/:id', requirePerm('properties.view'), async (req, res) => {
   const row = await q1(
     `SELECT p.*, u.full_name AS creator_name,
        COALESCE((SELECT full_name FROM users WHERE id = p.updated_by), (SELECT full_name FROM users WHERE id = p.created_by), '') AS last_editor_name,
-       (SELECT COUNT(*)::int FROM transactions t WHERE t.property_id = p.id) AS transaction_count
+       (SELECT COUNT(*)::int FROM transactions t WHERE t.property_id = p.id) AS transaction_count,
+       -- 🚩 ဤစာရင်းအပေါ် ဖောက်သည် တိုင်ချက် (ဖြေရှင်းရန် ကျန်) — PropertyDetail badge/link အတွက်
+       (SELECT COUNT(*)::int FROM property_reports r WHERE r.property_id = p.id AND r.status = 'open') AS open_report_count
      FROM properties p LEFT JOIN users u ON u.id = p.created_by WHERE p.id = $1`, [id]);
   if (!row) return res.status(404).json({ error: 'Property not found' });
 
@@ -1352,13 +1365,18 @@ router.patch('/:id/featured', requirePerm('properties.edit'), async (req, res) =
 });
 
 // ---------------- DELETE ----------------
-router.delete('/:id', requirePerm('properties.delete'), async (req, res) => {
+// 🗑 ဖျက်ခင့် ကိန်းဂဏန်း — သတိပေးချက် ပြရန် (transaction · inquiry · photo/video/document · can_delete)
+router.get('/:id/delete-impact', requirePerm('properties.delete'), async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  const row = await q1('SELECT * FROM properties WHERE id = $1', [id]);
+  if (!await q1('SELECT id FROM properties WHERE id = $1', [id])) return res.status(404).json({ error: 'Property not found' });
+  res.json(await getDeleteImpact(id));
+});
+
+// 🗑 ဖျက်ခြင်း — စည်းမျဉ်း အားလုံး `deletePropertyGuarded` (lib/propertyDeletion.js) တွင်
+router.delete('/:id', requirePerm('properties.delete'), async (req, res) => {
+  const row = await q1('SELECT * FROM properties WHERE id = $1', [parseInt(req.params.id, 10)]);
   if (!row) return res.status(404).json({ error: 'Property not found' });
-  await q1('DELETE FROM properties WHERE id = $1', [id]);
-  await logActivity(req.user, 'delete_property', 'property', id, { code: row.code, title: row.title });
-  res.json({ ok: true });
+  return deletePropertyGuarded(req, res, row, { requireCode: true });
 });
 
 // ---------------- MERGE (ထပ်နေသော စာရင်းများ ပေါင်းစည်းခြင်း) ----------------

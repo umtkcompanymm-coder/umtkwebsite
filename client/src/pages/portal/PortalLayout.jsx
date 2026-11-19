@@ -12,7 +12,10 @@ import { api } from '../../api.js';
 export default function PortalLayout() {
   const { user, logout } = useAuth();
   const { settings } = useSettings();
-  const { t } = useLang();
+  const { t, ensureAdminDict } = useLang();
+
+  // 🌐 portal စာမျက်နှာများ၏ English ဘာသာပြန် အပိုင်းကို ဆွဲ (website က မ ဆွဲပါ)
+  useEffect(() => { ensureAdminDict(); }, [ensureAdminDict]);
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [me, setMe] = useState(null);

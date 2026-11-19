@@ -74,6 +74,17 @@ export default function WantedPage() {
     } catch (e) { toast(e.message, 'error'); }
   };
 
+  // 📄 အစည်းအဝေး/ဖုန်းဖြင့် ဆက်သွယ်ရန် PDF report — filter အတိုင်း အားလုံး (ကုမ္ပဏီ branding ပါ)
+  const exportPdf = async () => {
+    try {
+      const params = new URLSearchParams();
+      if (status) params.set('status', status);
+      const day = new Date().toISOString().slice(0, 10);
+      await downloadWithAuth(`/api/admin/wanted/pdf?${params.toString()}`, `wanted_${day}.pdf`);
+      toast(t('PDF ထုတ်ယူပြီးပါပြီ'));
+    } catch (e) { toast(e.message, 'error'); }
+  };
+
   const budgetText = (w) => {
     if (w.budget_min == null && w.budget_max == null) return '—';
     const cur = w.currency || 'MMK';
@@ -95,6 +106,7 @@ export default function WantedPage() {
         <div className="spacer" />
         <SearchableSelect options={STATUS_OPTS.map((o) => ({ value: o.v, label: t(o.l) }))} value={status} onChange={(v) => { setStatus(v); setPage(1); }} emptyLabel={t('အားလုံး')} placeholder={t('အခြေအနေ')} />
         <button className="btn btn-outline" onClick={exportExcel} title={t('Wanted စာရင်း Excel ထုတ်ရန် (filter အတိုင်း အားလုံး)')}><IconDownload /> Excel</button>
+        <button className="btn btn-outline" onClick={exportPdf} title={t('လက်ရှိ filter စာရင်းကို PDF ထုတ်ရန်')}><IconDownload /> PDF</button>
       </div>
 
       <div className="table-wrap">
@@ -131,9 +143,12 @@ export default function WantedPage() {
                       ))}
                     </div>
                   </td>
-                  <td className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
-                    <button className="icon-btn" title={t('အသေးစိတ် / စာရင်းတွဲမည်')} onClick={() => setView({ ...w })}><IconEye /></button>
-                    <button className="icon-btn danger" title={t('ဖျက်ရန်')} onClick={() => del(w)}><IconTrash /></button>
+                  {/* `.row` (display:flex) ကို td ပေါ် မတပ်ရ — table-cell မ ဖြစ်တော့ဘဲ အတန်း မျဉ်း ပြတ်မည် */}
+                  <td>
+                    <div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
+                      <button className="icon-btn" aria-label={t('အသေးစိတ် / စာရင်းတွဲမည်')} title={t('အသေးစိတ် / စာရင်းတွဲမည်')} onClick={() => setView({ ...w })}><IconEye /></button>
+                      <button className="icon-btn danger" aria-label={t('ဖျက်ရန်')} title={t('ဖျက်ရန်')} onClick={() => del(w)}><IconTrash /></button>
+                    </div>
                   </td>
                 </tr>
               ))}

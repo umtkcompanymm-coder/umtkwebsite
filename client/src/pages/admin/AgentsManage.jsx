@@ -196,8 +196,8 @@ export default function AgentsManage() {
                     </td>
                     <td>
                       <div className="row" style={{ gap: 5 }}>
-                        <button className="icon-btn" title={t('ပြင်ရန်')} onClick={() => openEdit(a)}><IconEdit /></button>
-                        <button className="icon-btn danger" title={t('ဖျက်ရန်')} onClick={() => del(a)}><IconTrash /></button>
+                        <button className="icon-btn" aria-label={t('ပြင်ရန်')} title={t('ပြင်ရန်')} onClick={() => openEdit(a)}><IconEdit /></button>
+                        <button className="icon-btn danger" aria-label={t('ဖျက်ရန်')} title={t('ဖျက်ရန်')} onClick={() => del(a)}><IconTrash /></button>
                       </div>
                     </td>
                   </tr>

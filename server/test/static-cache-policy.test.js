@@ -27,7 +27,8 @@ describe('brotli-static.js — /assets/ immutable cache', () => {
   const src = read('src/brotli-static.js');
 
   it('precompressed brotli response သည် immutable ရမည် (hashed filename = content-addressed)', () => {
-    assert.match(src, /Cache-Control',\s*'public, max-age=\d+, immutable'/);
+    // ၁ နှစ် တန်ဖိုးကို lib/cachePolicy.js မှ ယူသည် (nginx config နှင့် တူညီစေရန်)
+    assert.match(src, /Cache-Control',\s*ASSET_CACHE_CONTROL\)/);
   });
 
   it('HTML (sendHtmlBrotli) သည် no-cache ရမည် — brand/Deploy အသစ် ချက်ချင်း ရောက်ရန်', () => {
@@ -38,6 +39,23 @@ describe('brotli-static.js — /assets/ immutable cache', () => {
 
   it('Vary: Accept-Encoding — proxy/CDN က HTML vs JS cache ရှားပါး မဖျက်ရန်', () => {
     assert.match(src, /Vary',\s*'Accept-Encoding'/);
+  });
+});
+
+describe('index.js — missing asset 404 (SPA fallback က HTML မ ပြန်ရ)', () => {
+  const src = read('src/index.js');
+
+  it('/assets · /plots အောက် ဖိုင်မရှိလျှင် 404 — index.html (text/html) မ ပြန်ရ', () => {
+    // 200 text/html ပြန်လျှင် browser က “Expected a JavaScript module script … MIME type of
+    // text/html” error ပေးပြီး ErrorBoundary က “ဆာဗာ ပျက်/ပြန်စရန်” screen ကို ခဏ ပေါ်စေသည်
+    assert.match(src, /app\.use\(\['\/assets',\s*'\/plots'\],\s*\(req,\s*res\)\s*=>\s*res\.status\(404\)/);
+  });
+
+  it('404 guard သည် SPA fallback မတိုင်မီ တည်ရှိရမည် (မဟုတ်လျှင် အလုပ်မ လုပ်ပါ)', () => {
+    const guardAt = src.indexOf("app.use(['/assets', '/plots']");
+    const fallbackAt = src.indexOf('app.get(/^'); // SPA fallback route declaration
+    assert.ok(guardAt > -1 && fallbackAt > -1);
+    assert.ok(guardAt < fallbackAt, 'guard သည် fallback အပေါ်တွင် ရှိရမည်');
   });
 });
 
@@ -127,5 +145,51 @@ describe('sw.js — service worker policy (stale shell မဖြစ်ရ)', () 
 
   it('offline fallback HTML ပါရမည် (network မအောင်လျှင် ဗလာ မဖြစ်ရ)', () => {
     assert.match(sw, /OFFLINE_HTML/);
+  });
+});
+
+// ============================================================
+//  🗂 /assets/ cache policy — Node ↔ nginx တူညီမှု guard (2026-11-18)
+// ------------------------------------------------------------
+//  ဖြစ်ခဲ့သည် — Node (brotli-static.js) က 604800 (၇ ရက်) ပေးနေပြီး
+//  nginx config က 31536000 (၁ နှစ်) ဖြစ်နေသည်။ hashed asset တစ်ခုတည်းကို
+//  လမ်းကြောင်း နှစ်ခုမှ ကျွေးသဖြင့် proxy ပြောင်းတိုင်း cache life မတူ —
+//  ဆိုက်ဝင်သူ တစ်ဦးက ၇ ရက်၊ နောက်တစ်ဦးက ၁ နှစ် ဖြစ်ပြီး CDN/proxy cache နှင့်
+//  ညှိရ ခက်သည်။ တန်ဖိုးကို src/lib/cachePolicy.js တစ်နေရာတည်းတွင် ထား၍
+//  nginx config (နှင့် setup.sh က ရေးထုတ်သော config) နှင့် တိုက်စစ်သည်။
+// ============================================================
+describe('/assets/ cache policy — Node နှင့် nginx တူညီရမည်', () => {
+  const policy = read('src/lib/cachePolicy.js');
+  const nginx = fs.readFileSync(path.join(SERVER_ROOT, '..', 'deploy', 'nginx-realestate.conf'), 'utf8');
+  const setup = fs.readFileSync(path.join(SERVER_ROOT, '..', 'deploy', 'setup.sh'), 'utf8');
+  const seconds = (src) => { const m = /ASSET_MAX_AGE_SECONDS = (\d+)/.exec(src); return m ? Number(m[1]) : NaN; };
+
+  it('၁ နှစ် (31536000) · immutable — တစ်နေရာတည်းမှ သတ်မှတ်သည်', () => {
+    assert.equal(seconds(policy), 31536000, 'cachePolicy.js တွင် ၁ နှစ် ဖြစ်ရမည်');
+    assert.match(policy, /immutable/);
+  });
+
+  it('brotli-static.js သည် ၇ ရက် (604800) ကို မ သုံးတော့ပါ — cachePolicy ကို သုံးသည်', () => {
+    const src = read('src/brotli-static.js');
+    assert.ok(!src.includes('max-age=604800'), 'brotli-static.js တွင် 604800 ကျန်');
+    assert.match(src, /ASSET_CACHE_CONTROL/);
+  });
+
+  it('index.js — express.static သည် /assets/ တွင် တူညီသော Cache-Control ပေးရမည်', () => {
+    const src = read('src/index.js');
+    const ok = /p\.includes\('\/assets\/'\)\)\s*res\.setHeader\('Cache-Control',\s*ASSET_CACHE_CONTROL\)/.test(src);
+    assert.ok(ok, 'index.js ၏ setHeaders တွင် /assets/ branch မရှိ');
+  });
+
+  it('nginx-realestate.conf — အတူတူ တန်ဖိုး', () => {
+    const m = /location \^~ \/assets\/ \{[\s\S]*?\n  \}/.exec(nginx);
+    assert.ok(m, '/assets/ location မရှိ');
+    assert.ok(m[0].includes(`max-age=${seconds(policy)}`), 'nginx max-age က cachePolicy.js နှင့် မကိုက်');
+    assert.match(m[0], /immutable/);
+  });
+
+  it('setup.sh က ရေးထုတ်သော nginx config — အတူတူ တန်ဖိုး', () => {
+    assert.ok(setup.includes(`max-age=${seconds(policy)}`), 'setup.sh heredoc က cachePolicy.js နှင့် မကိုက်');
+    assert.ok(!setup.includes('max-age=604800'), 'setup.sh တွင် ၇ ရက် ကျန်');
   });
 });

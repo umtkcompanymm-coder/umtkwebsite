@@ -115,10 +115,19 @@ html, body { margin: 0; padding: 0; }
 @font-face {
   font-family: "Helvetica";
   src: url("/fonts/Helvetica-Bold-latin.ttf") format("truetype");
-  font-weight: 700;
+  /* Bold cut တစ်ခုတည်း ရှိသည် — **`400 800` range** ဖြင့် ကြေညာသဖြင့် Company Name တွင်
+     `font-weight: 700 / 800` (Bold တင်ခြင်း) ကို browser က **တကယ့် Bold face** ဖြင့် ပြသည်
+     (synthetic bold ဖြင့် ပြန် မဆွဲရ — Helvetica Bold နှင့် ကိုက်ညီသည်) */
+  font-weight: 400 800;
   font-style: normal;
   font-display: swap;
 }
+
+/* 🅰️ Company Name font — Helvetica Bold (latin subset 27KB) ကို ပထမ၊ မြန်မာစာ အတွက် Pyidaungsu fallback
+   (Helvetica ဖိုင်တွင် မြန်မာ glyph မ ပါသဖြင့် စာလုံး အလိုက် browser က face ရွေးသည် — အင်္ဂလိပ်/နံပါတ်
+   → Helvetica Bold · မြန်မာ → Pyidaungsu). ကုမ္ပဏီအမည် ပြသည့် နေရာ အားလုံး ဤ token ကို သုံးရမည်
+   (`brandFontCss.test.js` က စစ်သည်) */
+:root { --brand-font: "Helvetica", "Pyidaungsu", "Noto Sans Myanmar", sans-serif; }
 
 body {
   font-family: var(--app-font, "Pyidaungsu", "Segoe UI", "Noto Sans Myanmar", "Padauk", system-ui, -apple-system, sans-serif);
@@ -1546,7 +1555,7 @@ pre { max-width: 100%; overflow-x: auto; }
 }
 .pl-logo img { width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
 .pl-brand-name {
-  font-weight: 800; font-size: 23px; opacity: 1;
+  font-family: var(--brand-font); font-weight: 800; font-size: 23px; opacity: 1;
   letter-spacing: 0.4px; line-height: 1.25;
   color: #fff;
   text-shadow: 0 2px 14px rgba(0,0,0,0.4);

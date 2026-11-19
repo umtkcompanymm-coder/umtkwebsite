@@ -426,3 +426,90 @@ describe('🗺 MapSearchBox — အကွက် ရှာရင် အနီး�
     expect(document.querySelectorAll('.map-search-ward').length).toBe(0);
   });
 });
+
+// ⚡ ၂၀၂၆-၁၁-၁၆ တိုင်ချက် — “26 ဆိုရှာရင် အောက်မှာ ပြပေးတယ် ဒါပေမဲ့ Loading အတိုင်း လည်နေတုန်း ·
+//    Loading မရပ်ခင် အောက်က ဟာကို ရွေးပြီးသွားရင်လဲ loading ရပ်သွားရင် အောက်က ရွေးစရာ ပြန်ပြနေတယ်”
+// ရလဒ် ရွေးလျှင် လည်နေဆဲ ရှာဖွေမှုကို အလကား ဖြစ်စေ (seq) + spinner ရပ် — နောက်မှ ရောက်လာသည့်
+// OSM ရလဒ်က dropdown ကို ပြန် မ ဖွင့်ရ။
+describe('🗺 MapSearchBox — loading မရပ်ခင် ရလဒ် ရွေးချယ်မှု', () => {
+  beforeEach(() => { vi.restoreAllMocks(); });
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+  const stubMap = () => ({
+    getBounds: () => ({
+      getSouth: () => 16.83, getWest: () => 96.25,
+      getNorth: () => 16.84, getEast: () => 96.26,
+    }),
+    getCenter: () => ({ lat: 16.835, lng: 96.255 }),
+    getZoom: () => 17,
+    addLayer: vi.fn(), removeLayer: vi.fn(),
+    flyTo: vi.fn(), flyToBounds: vi.fn(),
+  });
+
+  const plot26 = {
+    ...plotHit,
+    value: '26',
+    rings: [[[96.253643, 16.837702], [96.253903, 16.837702], [96.253903, 16.837879], [96.253643, 16.837879], [96.253643, 16.837702]]],
+  };
+
+  /** `/plots/search` က ချက်ချင်း ရ · OSM (Overpass) က gate ပွင့်မှ ရ — spinner လည်နေစဉ် အခြေအနေ */
+  const stubSlowOsm = () => {
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      const u = String(url);
+      if (u.startsWith('/plots/search')) return { ok: true, json: async () => ({ results: [plot26] }) };
+      if (u.includes('overpass')) {
+        await gate;
+        return { ok: true, json: async () => ({ elements: [] }) };
+      }
+      return { ok: true, json: async () => ([]) };
+    }));
+    return () => release();
+  };
+
+  it('OSM မ ရောက်သေးစဉ် (spinner လည်နေစဉ်) မြေပုံ ဒေတာ ရလဒ် ရွေးလျှင် — spinner ရပ် · OSM ရောက်လာလည်း dropdown ပြန် မ ပွင့်ရ', async () => {
+    const map = stubMap();
+    const releaseOsm = stubSlowOsm();
+
+    renderBox({ mapRef: { current: map } });
+    type('26');
+    await waitFor(() => {
+      expect(document.querySelectorAll('.map-search-item').length).toBe(1);
+    }, { timeout: 4000 });
+    // မြေပုံ ဒေတာ ရလဒ် ပေါ်ပြီ · OSM က မ ပြီးသေး → spinner လည်နေဆဲ
+    expect(document.querySelector('.map-search-loading')).toBeTruthy();
+
+    fireEvent.click(document.querySelector('.map-search-item'));
+    // ရွေးပြီးသည်နှင့် spinner ရပ် · dropdown ပိတ် · အကွက်ဆီ ချဲ့ပြီး
+    expect(document.querySelector('.map-search-loading')).toBeNull();
+    expect(document.querySelector('.map-search-results')).toBeNull();
+    expect(map.flyToBounds).toHaveBeenCalledTimes(1);
+
+    // OSM ရလဒ် နောက်မှ ရောက်လာ — dropdown/spinner ပြန် မ ပေါ်ရ
+    releaseOsm();
+    await new Promise((r) => setTimeout(r, 150));
+    expect(document.querySelector('.map-search-results')).toBeNull();
+    expect(document.querySelector('.map-search-loading')).toBeNull();
+  });
+
+  it('✕ (ရှင်းမည်) နှိပ်လျှင်လည်း spinner ရပ်ရမည်', async () => {
+    const map = stubMap();
+    const releaseOsm = stubSlowOsm();
+
+    renderBox({ mapRef: { current: map } });
+    type('26');
+    await waitFor(() => {
+      expect(document.querySelectorAll('.map-search-item').length).toBe(1);
+    }, { timeout: 4000 });
+    expect(document.querySelector('.map-search-loading')).toBeTruthy();
+
+    fireEvent.click(document.querySelector('.map-search-clear'));
+    expect(document.querySelector('.map-search-loading')).toBeNull();
+    expect(document.querySelector('.map-search-results')).toBeNull();
+
+    releaseOsm();
+    await new Promise((r) => setTimeout(r, 150));
+    expect(document.querySelector('.map-search-results')).toBeNull();
+  });
+});

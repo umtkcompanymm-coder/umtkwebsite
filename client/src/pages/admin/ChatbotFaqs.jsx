@@ -248,8 +248,8 @@ export default function ChatbotFaqs() {
                 <td>
                   <div className="row" style={{ gap: 5 }}>
                     <button className="btn btn-sm btn-outline" onClick={() => toggleActive(f)}>{f.active ? t('ပိတ်မည်') : t('ဖွင့်မည်')}</button>
-                    <button className="icon-btn" onClick={() => { setEditing(f); setShowForm(true); }}>✏️</button>
-                    <button className="icon-btn danger" onClick={() => del(f)}>🗑️</button>
+                    <button className="icon-btn" aria-label={t('ပြင်ရန်')} onClick={() => { setEditing(f); setShowForm(true); }}>✏️</button>
+                    <button className="icon-btn danger" aria-label={t('ဖျက်ရန်')} onClick={() => del(f)}>🗑️</button>
                   </div>
                 </td>
               </tr>

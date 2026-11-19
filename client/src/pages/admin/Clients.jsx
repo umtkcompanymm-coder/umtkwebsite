@@ -212,8 +212,8 @@ export default function Clients() {
                     <ClientAvatar src={c.photo} name={c.name} size={44} iconSize={24} bg={STATUS_COLORS[c.status] || 'var(--brand)'} />
                   </div>
                   <div className="row" style={{ gap: 5 }} onClick={(e) => e.stopPropagation()}>
-                    <button className="icon-btn" onClick={() => { setEditing(c); setShowForm(true); }}><IconEdit /></button>
-                    <button className="icon-btn danger" onClick={() => del(c)}><IconTrash /></button>
+                    <button className="icon-btn" aria-label={t('ပြင်ရန်')} onClick={() => { setEditing(c); setShowForm(true); }}><IconEdit /></button>
+                    <button className="icon-btn danger" aria-label={t('ဖျက်ရန်')} onClick={() => del(c)}><IconTrash /></button>
                   </div>
                 </div>
                 <div className="bold mt-2">{c.name}</div>
@@ -615,7 +615,7 @@ function ClientDetailModal({ detail, onClose, onChanged }) {
                   <span className="text-sm">{NOTE_KINDS[n.kind] || '📝'} {n.note}</span>
                   <span className="text-xs muted">{n.creator_name || '—'} · {fmtDateTime(n.created_at)}</span>
                 </div>
-                <button className="icon-btn danger" style={{ width: 24, height: 24 }} onClick={() => delNote(n)} title={tr('ဖျက်')}><IconTrash /></button>
+                <button className="icon-btn danger" aria-label={tr('ဖျက်')} style={{ width: 24, height: 24 }} onClick={() => delNote(n)} title={tr('ဖျက်')}><IconTrash /></button>
               </div>
             ))}
             {!detail.notes.length && <div className="text-sm muted">{tr('မှတ်တမ်း မရှိသေးပါ')}</div>}
@@ -639,7 +639,7 @@ function ClientDetailModal({ detail, onClose, onChanged }) {
                     <IconDoc /> {m.original_name || m.filename}
                   </a>
                 )}
-                <button className="icon-btn danger" style={{ position: 'absolute', top: -6, right: -6, width: 20, height: 20, background: 'var(--bg)' }} onClick={() => delMedia(m)} title={tr('ဖျက်')}><IconTrash /></button>
+                <button className="icon-btn danger" aria-label={tr('ဖျက်')} style={{ position: 'absolute', top: -6, right: -6, width: 20, height: 20, background: 'var(--bg)' }} onClick={() => delMedia(m)} title={tr('ဖျက်')}><IconTrash /></button>
               </div>
             ))}
             <label className="btn btn-sm btn-outline" style={{ cursor: 'pointer' }}>

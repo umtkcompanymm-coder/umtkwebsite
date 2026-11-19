@@ -92,8 +92,8 @@ export default function AnnouncementsPage() {
       <td>
         <div className="row" style={{ gap: 5 }}>
           <button className="btn btn-sm btn-outline" onClick={() => toggleActive(a)}>{a.active ? t('ပိတ်မည်') : t('ဖွင့်မည်')}</button>
-          <button className="icon-btn" onClick={() => { setEditing(a); setShowForm(true); }}><IconEdit /></button>
-          <button className="icon-btn danger" onClick={() => del(a)}><IconTrash /></button>
+          <button className="icon-btn" aria-label={t('ပြင်ရန်')} onClick={() => { setEditing(a); setShowForm(true); }}><IconEdit /></button>
+          <button className="icon-btn danger" aria-label={t('ဖျက်ရန်')} onClick={() => del(a)}><IconTrash /></button>
         </div>
       </td>
     </tr>

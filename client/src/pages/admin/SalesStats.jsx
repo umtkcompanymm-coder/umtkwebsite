@@ -298,8 +298,8 @@ export default function SalesStats() {
                   <td className="text-sm muted">{fmtDateTime(s.updated_at || s.created_at)}</td>
                   <td>
                     <div className="row" style={{ gap: 5 }}>
-                      <button className="icon-btn" title={tr('ပြင်မည်')} onClick={() => { setEditing(s); setShowForm(true); }}><IconEdit /></button>
-                      <button className="icon-btn danger" title={tr('ဖျက်မည်')} onClick={() => del(s)}><IconTrash /></button>
+                      <button className="icon-btn" aria-label={tr('ပြင်မည်')} title={tr('ပြင်မည်')} onClick={() => { setEditing(s); setShowForm(true); }}><IconEdit /></button>
+                      <button className="icon-btn danger" aria-label={tr('ဖျက်မည်')} title={tr('ဖျက်မည်')} onClick={() => del(s)}><IconTrash /></button>
                     </div>
                   </td>
                 </tr>

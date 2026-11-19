@@ -305,8 +305,11 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 .leaflet-tooltip.leaflet-interactive { cursor: pointer; pointer-events: auto; }
-/* QGIS label (permanent tooltip) — အရောင်/font/halo ကို component က inline သတ်မှတ်သည် */
+/* QGIS label (permanent tooltip) — အရောင်/font/halo ကို component က inline သတ်မှတ်သည် ·
+   `paint-order` က label တိုင်း တူညီသဖြင့် ဤနေရာတည်းတွင် — text-stroke (အနားလိုက်) ကို စာ အောက်ထား၍
+   စာ မ ပါးစေရ (inline မရေးရ — `plotLabelCss.test.js` က စစ်သည်) */
 .plot-label {
+  paint-order: stroke fill;
   background: transparent;
   border: none;
   box-shadow: none;

@@ -19,7 +19,7 @@ import {
   labelPointOf,
   labelTextOf,
 } from '../lib/plots.js';
-import { applyFastLabelPosition, labelCenterSupported } from '../lib/plotLabelDom.js';
+import { applyFastLabelPosition, haloStrokeOf, labelCenterSupported } from '../lib/plotLabelDom.js';
 
 // ============================================================
 //  🗺 QGIS layer များကို မြေပုံပေါ် **QGIS အတိုင်း** ပြသည်
@@ -462,10 +462,10 @@ export default function PlotsLayer({ mapRef, pollMs = 60000, prefetch = true, au
       // မမြင်ရလျှင် အရွယ် တွက်စရာ မလို — ပြန်မြင်ရချိန် (zoomend) တွင် ပြန်တွက်သည်
       if (fits) el.style.fontSize = `${fitLabelPx({ qgisPx: s.labelPx, boxWidthPx: box.w, boxHeightPx: box.h })}px`;
     }
-    if (s.haloColor && s.haloWidth) {
-      const shadow = `0 0 ${s.haloWidth}px ${s.haloColor}, 0 0 ${s.haloWidth}px ${s.haloColor}`;
-      el.style.textShadow = shadow;
-    }
+    // 🖍 နံပါတ် အနားလိုက် — QGIS text buffer ကို **stroke** အဖြစ် (blur/shadow မဟုတ်)။
+    // `paint-order: stroke fill` က `.plot-label` CSS ထဲ (label တိုင်း တူညီသဖြင့် inline မလို)။
+    // တန်ဖိုး မရှိလျှင်လည်း အမြဲ ရေးရမည် — style ပြောင်းချိန် အနားလိုက် အဟောင်း မကျန်စေရ။
+    el.style.webkitTextStroke = haloStrokeOf(s.haloColor, s.haloWidth);
     if (s.offsetX) el.style.marginLeft = `${s.offsetX}px`;
     if (s.offsetY) el.style.marginTop = `${s.offsetY}px`;
   };

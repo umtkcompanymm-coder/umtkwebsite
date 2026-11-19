@@ -27,12 +27,18 @@ export function AuthProvider({ children }) {
 
   const login = async (username, password) => {
     const res = await api.post('/api/auth/login', { username, password });
+    // 🔐 စကားဝှက် အစ/အဆုံးတွင် space ပါနေသဖြင့် padding ဖယ်သည့် ဗားရှင်း ဖြင့် ဝင်ခွင့် ရခဲ့လျှင်
+    // (server က အောင်မြင်စေသည်) — ဝင်ပြီးချိန်တွင် သတိပေးချက် ပြရန် flag သိမ်းသည်
+    if (res.password_padded) {
+      try { sessionStorage.setItem('pw_padded_notice', '1'); } catch { /* private mode */ }
+    }
     if (res.otp_required) {
       // 🔑 ကျန် ကြိုးစားခွင့် (3/3) ကို Login screen က ကြိုတင် ပြနိုင်ရန် server တန်ဖိုးများ ပါ ပို့
       return {
         otp_required: true, username: res.username, method: res.method || 'email',
         alt_methods: res.alt_methods || [], dev_code: res.dev_code || '',
         otp_attempts_left: res.otp_attempts_left, otp_max_attempts: res.otp_max_attempts,
+        password_padded: !!res.password_padded,
       };
     }
     setUser(res.user);

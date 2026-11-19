@@ -1030,6 +1030,8 @@ CREATE INDEX IF NOT EXISTS idx_chat_threads_staff_unread ON chat_threads (status
 -- 038 — လက်ခံထားသူ + အလုပ်ချိန်ပြင် ပြန်ကြားစာ ပို့ခဲ့ချိန် (idempotent)
 ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS assigned_to INTEGER REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS assigned_at TIMESTAMPTZ;
+-- 042 — တာဝန်ရသူ ခန်း ဖွင့်/လက်ခံချိန် (⏳ ၉၀ စက္ကန့် timeout အတွက် · မ ဖွင့်လျှင် ပြန်လွှတ်)
+ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS assigned_ack_at TIMESTAMPTZ;
 ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS offline_reply_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_chat_threads_assigned ON chat_threads (assigned_to, status);
 
@@ -1050,3 +1052,15 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_chat_messages_thread ON chat_messages (thread_id, id);
+
+-- 🤝 စကားပြောခန်း တာဝန်ခံမှု သမိုင်း — ဘယ်ဝန်ထမ်းက လက်ခံ/ငြင်း/လွှဲခဲ့သည် (chat timeline တွင် ပြ)
+CREATE TABLE IF NOT EXISTS chat_thread_events (
+  id SERIAL PRIMARY KEY,
+  thread_id INTEGER NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  user_name TEXT NOT NULL DEFAULT '',
+  action TEXT NOT NULL,                 -- accept | reject | release | takeover
+  reason TEXT NOT NULL DEFAULT '',      -- busy | shift_end | not_my_area (reject)
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_chat_thread_events_thread ON chat_thread_events (thread_id, created_at DESC);

@@ -179,7 +179,10 @@ const MAP_COLS = `p.id, p.code, p.title, p.purpose, p.type, p.price, p.rent_pric
 // (admin က အိမ်ခြံမြေ အသစ်ထည့်လျှင် စာရင်းတွင် ချက်ချင်း ပေါ်ရမည် · မြေပုံက marker အကူသာ)
 const cacheMapViewOnly = (req, res, next) => (req.query.view === 'map' ? mapViewCache(req, res, next) : next());
 
-router.get('/properties', cacheMapViewOnly, shortCache(30 * 1000, 'properties'), async (req, res) => {
+// ⚠️ ဤနေရာတွင် `shortCache(…, 'properties')` မ ထည့်ရ — ၎င်းက စာရင်း view ကိုပါ ၃၀ စက္ကန့်
+// cache လုပ်သဖြင့် admin က အိမ်ခြံမြေ အသစ်ထည့်လျှင် “Refresh နှိပ်မှ ပေါ်တာ” ဖြစ်သည်
+// (test/public-map-view.test.js ⑦ — စာရင်း view ကို cache မ ခံရ)။
+router.get('/properties', cacheMapViewOnly, async (req, res) => {
   const { q, type, purpose, township, region, ward, land_type, doc_type, min_price, max_price, featured, exclude_featured, ids, project_status, sort = 'created_at', dir = 'desc', limit = 12, page = 1 } = req.query;
   const where = ["p.is_active = true", "p.status = 'available'"];
   const params = [];

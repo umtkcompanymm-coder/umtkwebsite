@@ -15,6 +15,7 @@ import { REPORT_LIST_SQL } from '../lib/propertyReports.js';
 import { INDEX_STATS_SQL, buildIndexReport, readIndexHistory } from '../lib/indexTrend.js';
 // 📊 Wanted စာရင်း Excel export — ကြီးမားသော စာရင်းကို report အဖြစ် ထုတ်ရန်
 import { XLSX_MIME, xlsxFile } from '../lib/excel.js';
+import { buildBrandedPdfFile, pdfPageOptions } from '../lib/pdf.js';
 import { streamFileAndDelete } from '../lib/tempArtifacts.js';
 
 const router = Router();
@@ -288,7 +289,8 @@ async function resolvePlanFields(b) {
 
 router.post('/users', requirePerm('users.manage'), async (req, res) => {
   const b = req.body || {};
-  if (!b.username || !b.password) return res.status(400).json({ error: 'Username and password required' });
+  // 🌐 စနစ်၏ မူရင်း ဘာသာစကား (မြန်မာ) ဖြင့်သာ — အင်္ဂလိပ် စာသား မ ပြန် (admin.js ၏ အခြား error များနှင့် တူ)
+  if (!b.username || !b.password) return res.status(400).json({ error: 'အသုံးပြုသူအမည် နှင့် စကားဝှက် ထည့်ပါ', code: 'login_fields_required' });
   // 🔐 Role — သတ်မှတ်ထားသော စာရင်းသာ (DB CHECK မကျမီ ရှင်းလင်းသော error)
   if (b.role !== undefined && !ROLES.includes(String(b.role))) {
     return res.status(400).json({ error: `အခန်းကဏ္ဍ မမှန်ပါ — ${ROLES.join(' / ')}` });
@@ -445,9 +447,23 @@ router.post('/users/:id/reset-password', requirePerm('users.manage'), async (req
   res.json({ ok: true });
 });
 
+// 🗑 အကောင့် ဖျက်ခြင်း — အရောင်းအဝယ်/ရောင်း/ငှား မှတ်တမ်း ရှိနေလျှင် လုံးဝ ပိတ်
+//    (သူ ဖန်တီးသည့် မှတ်တမ်း + သူပိုင် အိမ်၏ မှတ်တမ်း — ကော်မရှင် ချိတ်ဆက်မှု မ ပြတ်စေရ)
+//    ဖျက်မည့် အစား “အကောင့် ပိတ်” (active=false) သို့ “Merge” (ဒေတာ ရွှေ့) ကို သုံးရန်
 router.delete('/users/:id', requirePerm('users.manage'), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (id === req.user.id) return res.status(400).json({ error: 'Cannot delete your own account' });
+  const { deals } = await q1(
+    `SELECT (SELECT COUNT(*)::int FROM transactions WHERE created_by = $1)
+          + (SELECT COUNT(*)::int FROM transactions t JOIN properties p ON p.id = t.property_id
+               WHERE p.owner_user_id = $1) AS deals`,
+    [id]
+  );
+  if (deals > 0) {
+    return res.status(409).json({
+      error: `ဤအကောင့်တွင် အရောင်းအဝယ်/ရောင်း/ငှား မှတ်တမ်း ${deals} ခု ရှိနေသဖြင့် ဖျက်၍ မရပါ — အကောင့်ကို “ပိတ်” လုပ်ပါ (သို့) အခြား အကောင့်သို့ Merge လုပ်ပါ`,
+    });
+  }
   await q1('DELETE FROM users WHERE id = $1', [id]);
   await logActivity(req.user, 'delete_user', 'user', id);
   res.json({ ok: true });
@@ -465,10 +481,12 @@ router.post('/users/:id/merge', requirePerm('users.manage'), async (req, res) =>
   if (!s || !d) return res.status(404).json({ error: 'User not found' });
   if (isAdminRole(s.role) || isAdminRole(d.role)) return res.status(400).json({ error: 'Admin အကောင့်များကို merge မလုပ်နိုင်ပါ' });
   // အိမ်ခြံမြေ — ပိုင်ရှင်/ဖန်တီးသူ အကုန် target သို့ ရွှေ့ (inquiries များက property မှတဆင့် ပါသွားသည်)
+  // 🗑 အရောင်းအဝယ် မှတ်တမ်း၏ “ဖန်တီးသူ” ကိုပါ target သို့ ရွှေ့ — user ဖျက်လိုက်ချိန် ချိတ်ဆက်မှု မ ပြတ်စေရ
+  const deals = await query('UPDATE transactions SET created_by = $1 WHERE created_by = $2 RETURNING id', [dst, src]);
   const props = await query('UPDATE properties SET owner_user_id = $1, created_by = $1 WHERE owner_user_id = $2 RETURNING id', [dst, src]);
   await query('UPDATE properties SET created_by = $1 WHERE created_by = $2 AND owner_user_id IS NULL', [dst, src]);
   await q1('DELETE FROM users WHERE id = $1', [src]);
-  await logActivity(req.user, 'merge_user', 'user', src, { into: dst, properties: props.rowCount, from: s.username, to: d.username });
+  await logActivity(req.user, 'merge_user', 'user', src, { into: dst, properties: props.rowCount, transactions: deals.rowCount, from: s.username, to: d.username });
   res.json({ ok: true, properties: props.rowCount });
 });
 
@@ -1093,18 +1111,22 @@ router.get('/wanted', requirePerm('wanted.manage'), async (req, res) => {
 // 📊 Wanted စာရင်း → Excel — စာမျက်နှာ တစ်မျက်နှာ (30) သာ မ ဟုတ်ဘဲ **filter နှင့် ကိုက်ညီသူ အားလုံး**
 //    (ဖုန်းဖြင့် ဆက်သွယ်ရန်/အစည်းအဝေး အတွက် report ထုတ်သည့် အခါ အသုံးဝင်သည်)
 // ⚠️ ဤ route ကို `/wanted/:id` **အပေါ်တွင်** ထားရမည် — မဟုတ်လျှင် "export" ကို id အဖြစ် ဖတ်ပြီး 400 ပြန်မည်
-router.get('/wanted/export', requirePerm('wanted.manage'), async (req, res) => {
-  const { status, q } = req.query;
+// filter (status · q) → SQL where/params — export (Excel) နှင့် PDF နှစ်ခုလုံး တူညီသော ရလဒ် ရရန် တစ်နေရာတည်း
+function wantedFilter({ status, q } = {}) {
   const where = ['1=1'];
   const params = [];
   if (status) { where.push(`w.status = $${params.length + 1}`); params.push(status); }
-  // q — နာမည်/ဖုန်း/အီးမေးလ် ဖြင့် ရှာ (စာမျက်နှာ၏ filter နှင့် တူညီသော အဓိပ္ပာယ်)
   if (q) {
     const p = params.length + 1;
     where.push(`(w.name ILIKE $${p} OR w.phone ILIKE $${p} OR w.email ILIKE $${p})`);
     params.push(`%${q}%`);
   }
-  const rows = await query(
+  return { where, params };
+}
+
+async function fetchWantedRows(filter) {
+  const { where, params } = wantedFilter(filter);
+  return query(
     `SELECT w.*, mp.code AS matched_code, mp.title AS matched_title, c.name AS client_name
      FROM wanted_listings w
      LEFT JOIN properties mp ON mp.id = w.matched_property_id
@@ -1112,15 +1134,27 @@ router.get('/wanted/export', requirePerm('wanted.manage'), async (req, res) => {
      WHERE ${where.join(' AND ')} ORDER BY w.created_at DESC LIMIT 20000`,
     params
   );
-  const statusLabels = { new: 'အသစ်', contacted: 'ဆက်သွယ်ပြီး', matched: 'စာရင်းနှင့်တွဲပြီး', closed: 'ပိတ်ပြီး' };
-  const purposeLabels = { sale: 'ဝယ်ရန်', rent: 'ငှားရန်', both: 'နှစ်မျိုးလုံး' };
+}
+
+const WANTED_STATUS_L = { new: 'အသစ်', contacted: 'ဆက်သွယ်ပြီး', matched: 'စာရင်းနှင့်တွဲပြီး', closed: 'ပိတ်ပြီး' };
+const WANTED_PURPOSE_L = { sale: 'ဝယ်ရန်', rent: 'ငှားရန်', both: 'နှစ်မျိုးလုံး' };
+const fmtWantedBudget = (r) => {
+  if (r.budget_min == null && r.budget_max == null) return '—';
+  const f = (v) => Number(v).toLocaleString();
+  if (r.budget_min != null && r.budget_max != null) return `${f(r.budget_min)} – ${f(r.budget_max)}`;
+  return r.budget_min != null ? `≥ ${f(r.budget_min)}` : `≤ ${f(r.budget_max)}`;
+};
+
+router.get('/wanted/export', requirePerm('wanted.manage'), async (req, res) => {
+  const { status, q } = req.query;
+  const rows = await fetchWantedRows({ status, q });
   const data = rows.rows.map((r) => ({
     created_at: r.created_at,
     name: r.name,
     phone: r.phone || '',
     email: r.email || '',
     property_type: r.property_type || '',
-    purpose: purposeLabels[r.purpose] || r.purpose || '',
+    purpose: WANTED_PURPOSE_L[r.purpose] || r.purpose || '',
     region: r.region || '',
     township: r.township || '',
     budget_min: r.budget_min,
@@ -1128,7 +1162,7 @@ router.get('/wanted/export', requirePerm('wanted.manage'), async (req, res) => {
     currency: r.currency || 'MMK',
     matched_code: r.matched_code || '',
     matched_title: r.matched_title || '',
-    status: statusLabels[r.status] || r.status || '',
+    status: WANTED_STATUS_L[r.status] || r.status || '',
     client_name: r.client_name || '',
     notes: r.notes || '',
   }));
@@ -1139,6 +1173,48 @@ router.get('/wanted/export', requirePerm('wanted.manage'), async (req, res) => {
   // disk ပေါ် ရေးပြီး stream ပို့သည် — xlsx buffer ကို RAM ထဲ မ စု (ပို့ပြီးချင်း ဖျက်သည်)
   const xlsxPath = await xlsxFile({ sheets: [{ name: 'Wanted', rows: data }] });
   await streamFileAndDelete(res, xlsxPath, { filename: `wanted_export_${Date.now()}.xlsx`, contentType: XLSX_MIME });
+});
+
+// 📄 Wanted စာရင်း → PDF (Excel နှင့် တူညီသော filter · ကုမ္ပဏီ branding ပါ)
+//    အသုံး — အစည်းအဝေး/ဖုန်းဖြင့် ဆက်သွယ်ရန် စာရွက် အဖြစ် ပုံနှိပ်ရန်။ `?format=Legal&landscape=0` ဖြင့် ချိန်နိုင် (default — A4 landscape)
+router.get('/wanted/pdf', requirePerm('wanted.manage'), async (req, res) => {
+  const { status, q } = req.query;
+  const rows = await fetchWantedRows({ status, q });
+  const page = pdfPageOptions(req.query);
+  if (req.query.landscape === undefined) page.landscape = true; // ကော်လံ များသဖြင့် default landscape
+  const pdfPath = await buildBrandedPdfFile({
+    ...page,
+    title: 'ဝယ်လိုသူ စာရင်း (Wanted)',
+    subtitle: `${status ? `${WANTED_STATUS_L[status] || status} · ` : ''}စုစုပေါင်း ${rows.rows.length} ခု`,
+    user: req.user.full_name || req.user.username,
+    generatedAt: new Date(),
+    columns: [
+      { header: '#', width: 24, key: 'no', align: 'center' },
+      { header: 'အချိန်', width: 60, key: 'created_at', align: 'center' },
+      { header: 'အမည်', width: 105, key: 'name' },
+      { header: 'ဖုန်း', width: 85, key: 'phone' },
+      { header: 'လိုချင်သည်', width: 70, key: 'type' },
+      { header: 'နေရာ', width: 90, key: 'area' },
+      { header: 'ဘတ်ဂျက်', width: 100, key: 'budget', align: 'right' },
+      { header: 'တွဲစာရင်း', width: 75, key: 'matched' },
+      { header: 'အခြေအနေ', width: 60, key: 'status', align: 'center' },
+    ],
+    rows: rows.rows.map((r, i) => ({
+      no: i + 1,
+      created_at: r.created_at ? new Date(r.created_at).toISOString().slice(0, 10) : '—',
+      name: r.name || '—',
+      phone: r.phone || '—',
+      type: `${r.property_type || '—'} · ${WANTED_PURPOSE_L[r.purpose] || r.purpose || '—'}`,
+      area: [r.region, r.township].filter(Boolean).join('၊ ') || '—',
+      budget: fmtWantedBudget(r),
+      matched: r.matched_code || '—',
+      status: WANTED_STATUS_L[r.status] || r.status || '—',
+    })),
+    // totals row မ ထည့်ပါ — subtitle တွင် စုစုပေါင်း ပါပြီး; တန်း ၁ ခုတည်း စာမျက်နှာ အသစ်သို့ ကျော်တက်တတ်သဖြင့်
+  });
+  await logActivity(req.user, 'wanted_pdf', 'wanted_listing', null, { count: rows.rows.length, status: status || 'all', q: q || '' });
+  // disk မှ stream ပို့ပြီး ပို့ပြီးချင်း ဖျက်သည် (client ကြားဖြတ်ရပ်လည်း ဖျက်သည်)
+  await streamFileAndDelete(res, pdfPath, { filename: `wanted_${Date.now()}.pdf`, contentType: 'application/pdf' });
 });
 
 router.get('/wanted/:id', requirePerm('wanted.manage'), async (req, res) => {

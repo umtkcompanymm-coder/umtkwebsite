@@ -59,6 +59,8 @@ export const SERVER_LIB_IMPORTS = {
   // UPLOAD_DIR = path const တစ်ခုသာ — multer instance (`upload`) ကို မမှီပါ
   'server/src/lib/images.js': ['../middleware/upload.js'],
   'server/src/lib/sampleMedia.js': ['../middleware/upload.js'],
+  // UPLOAD_DIR = path const တစ်ခုသာ — ဖျက်ခြင်း အတွက် media ဖိုင် လမ်းကြောင်း ဆောက်ရန်
+  'server/src/lib/propertyDeletion.js': ['../middleware/upload.js'],
   // getSecret() = env getter — requireAuth handler ကို မမှီပါ
   'server/src/lib/signedUrls.js': ['../middleware/auth.js'],
 };

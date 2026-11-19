@@ -15,6 +15,7 @@ import { spawn } from 'child_process';
 import { pipeline } from 'stream/promises';
 import { fileURLToPath } from 'url';
 import { logoForPdf } from './images.js';
+import { runTask, cpuPoolEnabled, shutdownCpuPool } from './cpuPool.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FONT_PATH = path.join(__dirname, '../../assets/fonts/Pyidaungsu-2.5.3_Regular.ttf');
@@ -54,10 +55,6 @@ export const FONT_CSS = `
 const FOOTER_FONT_STYLE = `<style>${FONT_CSS}*{margin:0;padding:0;box-sizing:border-box;}</style>`;
 
 let browserPromise = null;
-// images.js (photo watermark strip) မှ — မြန်မာ @font-face render အတွက် shared browser ပြန်သုံးရန်
-export function __getSharedBrowser() {
-  return getBrowser();
-}
 
 // 🔐 H-7 — Chrome sandbox ကို **မပိတ်တော့ပါ** (`--no-sandbox`/`--disable-setuid-sandbox` ဖယ်ထားသည်)။
 // ပိတ်ထားလျှင် export လုပ်သော HTML (property data, admin input) သည် OS-level isolation မပါဘဲ
@@ -248,12 +245,23 @@ async function getBrowser() {
 //   boot မှာပင် background မှ ဖွင့်ထားပါက ပထမဆုံး export လည်း မြန်သည်။
 //   (browserPromise က module-level — ကျန်သော export များအတွက် ပြန်သုံးသည်)
 let warmPromise = null;
+/** worker ထဲတွင် တိုက်ရိုက် warm-up (main thread သည် ဤဟာကို မ ခေါ်ရ) */
+export function warmUpPdfDirect() {
+  return getBrowser().then((b) => b);
+}
+/**
+ * boot ချိန် warm-up — pool ရှိလျှင် PDF worker ကို ကြိုဖွင့်သည်
+ * (Chrome က ထို thread ထဲတွင် ရှိမည် — main loop ကို လုံးဝ မ ထိ)။
+ */
 export function warmUpPdf() {
   if (warmPromise) return warmPromise;
-  warmPromise = getBrowser()
-    .then((b) => {
-      console.log('[pdf-html] PDF browser warmed — first export will be fast');
-      return b;
+  const viaWorker = cpuPoolEnabled();
+  warmPromise = (viaWorker ? runTask('pdf.warm', {}) : getBrowser())
+    .then(() => {
+      console.log(viaWorker
+        ? '[pdf-html] PDF browser warmed (worker thread) — first export will be fast'
+        : '[pdf-html] PDF browser warmed — first export will be fast');
+      return true;
     })
     .catch((e) => {
       warmPromise = null; // နောက်လိုအပ်ချက်တွင် ထပ်ကြိုးစားနိုင်ရန် (export က ကိုယ်တိုင် launch ပြန်လုပ်မည်)
@@ -272,6 +280,8 @@ export function warmUpPdf() {
  * @returns {Promise<boolean>} browser တစ်ခု တကယ် ပိတ်ခဲ့သည်/မခဲ့
  */
 export async function closeSharedBrowser() {
+  // pool ရှိလျှင် Chrome က worker thread ထဲတွင် ရှိသည် — worker များကို ရပ်မှ ပိတ်မည်
+  if (cpuPoolEnabled()) await shutdownCpuPool({ waitMs: 5000 }).catch(() => {});
   const pending = browserPromise;
   browserPromise = null;
   warmPromise = null;
@@ -390,8 +400,20 @@ async function renderOnceToFile(html, footer, outPath, pdfOpts = {}) {
  * @param {string} [opts.footer] — footer စာသား (စာမျက်နှာ နံပါတ် နေရာတွင် <span class="pageNumber"> / <span class="totalPages"> သုံးနိုင်)
  * @returns {Promise<Buffer>} PDF buffer
  */
-export async function htmlToPdf(html, { footer = '', pdf: pdfOpts = {} } = {}) {
+export async function htmlToPdfDirect(html, { footer = '', pdf: pdfOpts = {} } = {}) {
   return withPdfRetry(() => renderOnce(html, footer, pdfOpts));
+}
+
+/**
+ * PDF render ကို **worker thread** သို့ ပို့သည် — Chrome ၏ CPU အလုပ် (layout/paint/
+ * PDF serialize) က main event loop ကို မ ရပ်စေရ။ worker မ ရနိုင်လျှင် inline (နောက်ကွယ်
+ * အပြုအမူ အတူတူ)။
+ * @see htmlToPdfDirect
+ */
+export async function htmlToPdf(html, opts = {}) {
+  if (!cpuPoolEnabled()) return htmlToPdfDirect(html, opts);
+  const { footer = '', pdf: pdfOpts = {} } = opts;
+  return runTask('pdf.buffer', { html, footer, pdf: pdfOpts });
 }
 
 /**
@@ -399,9 +421,55 @@ export async function htmlToPdf(html, { footer = '', pdf: pdfOpts = {} } = {}) {
  * ဖိုင်ကို ဖျက်ခြင်းသည် caller ၏ တာဝန် (`streamFileAndDelete()` / `safeUnlink()` သုံးပါ)။
  * @returns {Promise<string>} outPath
  */
-export async function htmlToPdfFile(html, { footer = '', outPath, pdf: pdfOpts = {} } = {}) {
+export async function htmlToPdfFileDirect(html, { footer = '', outPath, pdf: pdfOpts = {} } = {}) {
   if (!outPath) throw new Error('htmlToPdfFile: outPath လိုအပ်သည်');
   return withPdfRetry(() => renderOnceToFile(html, footer, outPath, pdfOpts));
+}
+
+/**
+ * PDF ကို disk သို့ ရေးသည် — worker thread မှတဆင့် (main loop မ ရပ်)။
+ * outPath ကို main က ကြိုတင် ဆောက်ပေးသဖြင့် caller ၏ ဖိုင်လမ်းကြောင်း အတိုင်း ရေးသည်။
+ * @see htmlToPdfFileDirect
+ */
+export async function htmlToPdfFile(html, opts = {}) {
+  const { footer = '', outPath, pdf: pdfOpts = {} } = opts;
+  if (!outPath) throw new Error('htmlToPdfFile: outPath လိုအပ်သည်');
+  if (!cpuPoolEnabled()) return htmlToPdfFileDirect(html, opts);
+  return runTask('pdf.file', { html, footer, outPath, pdf: pdfOpts });
+}
+
+/**
+ * HTML → PNG (element တစ်ခုကို screenshot) — မြန်မာစာ watermark strip အတွက်
+ * (sharp/librsvg က @font-face မ support)။ worker thread ထဲက Chrome ကို သုံးသည်။
+ * @param {string} html — <body> အတွင်း အကြောင်းအရာ
+ * @param {string} [selector] — screenshot ယူမည့် element (default: svg)
+ * @returns {Promise<Buffer|null>}
+ */
+export async function renderHtmlPngDirect(html, selector = 'svg') {
+  const browser = await getBrowser();
+  if (!browser) return null;
+  const page = await browser.newPage();
+  try {
+    await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>*{margin:0;padding:0}</style></head><body>${html}</body></html>`, { waitUntil: 'load' });
+    await page.evaluate(() => document.fonts.ready);
+    await new Promise((r) => setTimeout(r, 60));
+    const el = await page.$(selector);
+    if (!el) return null;
+    const box = await el.boundingBox();
+    if (!box || !box.width || !box.height) return null;
+    await page.setViewport({ width: Math.ceil(box.width), height: Math.ceil(box.height) });
+    await new Promise((r) => setTimeout(r, 40));
+    // ⚠️ await မလုပ်ဘဲ return လုပ်လျှင် finally က page ကို ချက်ချင်း ပိတ်သဖြင့် "Target closed" ဖြစ်သည်
+    return await page.screenshot({ clip: { x: 0, y: 0, width: Math.ceil(box.width), height: Math.ceil(box.height) } });
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
+/** HTML → PNG — worker pool မှတဆင့် (sharp fallback အတွက် null ပြန်နိုင်) */
+export async function renderHtmlPng(html, selector = 'svg') {
+  if (!cpuPoolEnabled()) return renderHtmlPngDirect(html, selector);
+  return runTask('render.png', { html, selector });
 }
 
 /**

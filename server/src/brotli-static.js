@@ -5,6 +5,7 @@
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
+import { ASSET_CACHE_CONTROL } from './lib/cachePolicy.js';
 
 const BR_PARAMS = { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 } };
 
@@ -49,7 +50,8 @@ export function getBrotli(urlPath) {
 }
 
 // Express middleware — express.static မတိုင်မီ ထည့်ရန် · br လက်ခံသော client များကို
-// precompressed brotli ကျွေးသည် (Content-Encoding: br · hashed filename → immutable cache)
+// precompressed brotli ကျွေးသည် (Content-Encoding: br · hashed filename → ၁ နှစ် immutable —
+// lib/cachePolicy.js မှ တူညီသော တန်ဖိုး · nginx config နှင့် ကိုက်ညီရမည်)
 export function brotliStatic(req, res, next) {
   if (!/br/.test(String(req.headers['accept-encoding'] || ''))) return next();
   // app.use('/assets', …) ဖြင့် mount သောကြောင့် req.path က '/index-…' သာ ပြန်သည် — baseUrl ပေါင်းမှ
@@ -60,7 +62,7 @@ export function brotliStatic(req, res, next) {
   res.set('Content-Encoding', 'br');
   res.set('Content-Type', ext === '.css' ? 'text/css; charset=utf-8' : 'application/javascript; charset=utf-8');
   res.set('Content-Length', String(buf.length));
-  res.set('Cache-Control', 'public, max-age=604800, immutable');
+  res.set('Cache-Control', ASSET_CACHE_CONTROL);
   res.set('Vary', 'Accept-Encoding');
   res.status(200).end(buf);
 }

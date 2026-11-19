@@ -3,14 +3,13 @@ import { Link } from 'react-router-dom';
 import { api, fmtMoney, thumbUrl, timeAgoShort } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
-import { useConfirm } from '../../components/ConfirmDialog.jsx';
+import DeletePropertyModal from '../../components/DeletePropertyModal.jsx';
 import { PageSkeleton } from '../../components/Skeleton.jsx';
 import { EmptyState } from '../../components/EmptyState.jsx';
 
 export default function PortalListings() {
   const { t } = useLang();
   const toast = useToast();
-  const confirm = useConfirm();
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -58,14 +57,9 @@ export default function PortalListings() {
     finally { setBusyId(null); }
   };
 
-  const del = async (p) => {
-    if (!(await confirm({ title: t('စာရင်း ဖျက်မည်'), message: `${t('ဤစာရင်းကို ဖျက်မလား?')}\n${p.title} (${p.code || ''})`, danger: true, okText: t('ဖျက်မည်') }))) return;
-    try {
-      await api.del(`/api/agent/properties/${p.id}`);
-      toast(t('စာရင်း ဖျက်ပြီးပါပြီ'));
-      load();
-    } catch (e) { toast(e.message, 'error'); }
-  };
+  // 🗑 ဖျက်ခြင်း — ၂ ဆင့် အတည်ပြုချက် modal (ကိုယ်ပိုင် စကားဝှက်) · အရောင်းအဝယ် မှတ်တမ်း ရှိလျှင် ပိတ်
+  const [delTarget, setDelTarget] = useState(null);
+  const del = (p) => setDelTarget(p);
 
   // ⭐ ထိပ်တန်း (Featured) — သတ်မှတ် (ရက်စွဲ / လ / နှစ် — မည်သည့်နေ့အထိမဆို) / ဖြုတ် (null) — server က featured_limit စစ်သည်
   // ⚡ ချက်ချင်း ပြရန် — server ပြန်လာသည့် featured_until ဖြင့် row ကို နေရာတွင်တင် ပြင်သည်
@@ -214,6 +208,14 @@ export default function PortalListings() {
           </table>
         </div>
       )}
+      <DeletePropertyModal
+        open={!!delTarget}
+        onClose={() => setDelTarget(null)}
+        onDeleted={() => load()}
+        property={delTarget || {}}
+        endpoint="/api/agent/properties"
+        editHref={delTarget ? `/portal/properties/${delTarget.id}/edit` : ''}
+      />
     </div>
   );
 }

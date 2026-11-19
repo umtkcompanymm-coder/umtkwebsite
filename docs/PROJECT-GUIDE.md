@@ -41,7 +41,7 @@
 
 - **Frontend:** React 18.3 · Vite 7.3 · React Router 7.18 · Leaflet 1.9 (မြေပုံ) · Recharts 2.12 · Turf.js 6 (ဧရိယာတွက်) · Zod 3
 - **Backend:** Node ≥ 22.22 (CI/`.nvmrc` = 24) · Express 4.19 · PostgreSQL (pg 8) · JWT · bcryptjs · multer · nodemailer · Puppeteer (မြန်မာစာ PDF) · exceljs · sharp · pdf-lib/pdfkit · megajs · ioredis (optional)
-- **ဘာသာစကား ၃ မျိုး:** default = မြန်မာ · English (`context/lang-en.js` 3,140 key) · 中文 (`context/lang-zh.js` 1,174 key) — နှစ်ခုလုံး lazy · first paint အတွက် `EN_SITE`/`ZH_SITE` (161 key) · **Data (DB) လည်း ဘာသာပြန်နိုင်** — အပိုင်း ၅.၁
+- **ဘာသာစကား ၃ မျိုး:** default = မြန်မာ · English (`context/lang-en.js` ~1,670 key + admin/portal-only `context/lang-en-admin.js` ~2,146 key — **၂ ပိုင်း ခွဲထားသည်**: AdminLayout/PortalLayout က `ensureAdminDict()` ဖြင့် လိုအပ်မှ ဆွဲသဖြင့် ဧည့်သည် မျက်နှာပြင် English chunk က ~185 KB သာ) · 中文 (`context/lang-zh.js` 1,174 key) — နှစ်ခုလုံး lazy · first paint အတွက် `EN_SITE`/`ZH_SITE` (161 key) · **Data (DB) လည်း ဘာသာပြန်နိုင်** — အပိုင်း ၅.၁
 
 ---
 
@@ -203,6 +203,7 @@ Switcher ၃ ခု (admin topbar · Website footer · ဖုန်း hamburger
 ထဲက `langSwitch()` markup သည် client ၏ **ပထမ render (ပိတ်ထား state)** နှင့် တူရမည် — `client/src/lib/homeShellParity.test.js` က ဖမ်းသည်။
 
 * fallback အစီအစဉ်: `lang-zh.js` → `lang-en.js` → မြန်မာမူရင်း (中文 မရှိသေးလျှင် English — မြန်မာ ပြန်မပြ)
+* ⚠️ English key အသစ် ထည့်ချိန် — **public/shared ဖိုင်** (pages/public · components · lib) တွင် သုံးလျှင် `lang-en.js` · **admin/portal-only** ဖိုင် (pages/admin · pages/portal) တွင်သာ သုံးလျှင် `lang-en-admin.js`။ မှားထည့်လျှင် ဧည့်သည် chunk ပြန်ကြီးလာသည် (ဒါမှမဟုတ် admin တွင် မြန်မာစာ ကျန်မည်) — `i18nCoverage.js` က နှစ်ဖိုင်လုံးကို ပေါင်းစစ်သဖြင့် `npm run i18n:baseline` က မည်သည့် ဖိုင်တွင် လွတ်သည်ကို မခွဲပြပါ။
 * ဘာသာပြန် ထည့်ရန်: `context/lang-zh.js` တွင် `'မြန်မာစာ': '中文'` တစ်ကြောင်း ထည့်ပါ။ **ZH_SITE** (LangContext.jsx) ထဲ ပါသော key များကို တန်ဖိုး တူညီအောင် နှစ်နေရာလုံး ထားရမည် (`langKeys.test.js` က parity စစ်သည်)။
 * `t()` ထဲ မရောက်သေးသည့် (hard-code) ကျန်စာသား — `cd client && npm run i18n:audit` ဖြင့် **ဖိုင်:လိုင်း** အလိုက် ထောက်ပြသည် (admin/portal ကို ဦးတည် · flags: `--file=` · `--top=` · `--json` · `--strict` · `--content`)။
 
@@ -680,6 +681,129 @@ cron က `--save --alert` ဖြင့် ပြေးသည် — **[dup] သ�
 `styleFrom=app` ၏ ယခင် style ကို **id → layer နာမည် အခြေခံ → အခြေခံ id** အစဉ်အတိုင်း ရှာသည်
 (`prevStyleOf`/`prevZoomOf` · `loadPrevStyles` က label cache ဖြည့်သည်)။ layer နာမည် မပြောင်းသရွေ့
 အရောင်/zoom မ ပျောက်ပါ။
+
+**မြေပုံ ရှာဖွေမှု — cancelPendingSearch (2026-11-17, refactor)** — `pick()` / `clear()` နှစ်ခုလုံးတွင် `seqRef.current += 1` + `setLoading(false)`
+ကို `cancelPendingSearch()` တစ်နေရာတည်း စုထားသည် (လည်နေဆဲ ရှာဖွေမှု အလကား + spinner ရပ်). အပြုအမူ မ ပြောင်း.
+
+**အကောင့် ဖျက်ခြင်း မူဝါဒ (2026-11-17)** — အကျိုးဆောင်/ဝန်ထမ်း အကောင့်တွင် အရောင်းအဝယ်/ရောင်း/ငှား မှတ်တမ်း (သူ ဖန်တီးသည့် သို့ သူပိုင် အိမ်၏ မှတ်တမ်း) ရှိလျှင် **ဖျက်၍ မ ရ** (409);
+အစား အကောင့် “ပိတ်” (`active=false`) သို့ **Merge** (အိမ် + transactions ကို target သို့ ရွှေ့) ကို သုံးသည်။ ဤစည်းမျဉ်းက `AdminPanel` users list မှ ဖျက်ခြင်း အားလုံးနှင့် သက်ဆိုင်သည်။
+
+**အိမ်ခြံမြေ ဖျက်ခြင်း မူဝါဒ (2026-11-17)** — `transactions` မှတ်တမ်း ရှိသော အိမ်ကို **ဖျက်၍ မ ရ** (server 409) — Status ကို `withdrawn` ပြောင်းသည်;
+ဖျက်ခွင့် ရှိလျှင် **၂ ဆင့်**: (၁) `DeletePropertyModal` warning (ဓာတ်ပုံ/ဗီဒီယို/စာရွက် · မေးမြန်းချက် ကိန်းဂဏန်း) (၂) ကိုယ်ပိုင် စကားဝှက် — admin ဆိုလျှင် အိမ် ကုဒ် ပါ။
+Agent ကိုယ်တိုင် ဖျက်လျှင် သူ့ စကားဝှက် (admin က agent ၏ စကားဝှက် မ သိနိုင် — hash သာ သိမ်း)။ ဖျက်ခင့် media ဖိုင် + thumb ကို disk မှ ရှင်းသည် (`purgePropertyMediaFiles`).
+
+**ဇယား အတန်း မျဉ်း ပြတ်ခြင်း — `<td className="row">` (2026-11-17)** — `.row` သည် `display: flex` ဖြစ်သဖြင့် **td ပေါ် တိုက်ရိုက် မတပ်ရ**;
+flex ဖြစ်လျှင် ထို ကော်လံသည် table-cell မ ဖြစ်တော့ဘဲ အတန်း၏ `border-bottom` က ထို နေရာတွင် ပြတ်သွားသည် (အတန်း မျဉ်း အပေါ်သို့ ခုန်သကဲ့သို့ မြင်ရ).
+ခလုတ် အုပ်စုများကို `<td><div className="row">…</div></td>` ပုံစံဖြင့် ထည့်ပါ (InquiriesPage · PropertyReportsPage · WantedPage တို့တွင် ပြင်ထားသည်).
+
+**Company Name font — Helvetica + Bold (2026-11-17)** — ကုမ္ပဏီအမည် ပြသည့် နေရာ အားလုံး (site header · footer · home brand hero · admin sidebar · admin topbar · login panel)
+က `var(--brand-font)` = `"Helvetica", "Pyidaungsu", "Noto Sans Myanmar", sans-serif` ကို သုံးသည် — Helvetica ဖိုင်တွင် လက်တင် သာ ပါသဖြင့် အင်္ဂလိပ်/နံပါတ် → Helvetica Bold,
+မြန်မာစာ → Pyidaungsu (browser က စာလုံး အလိုက် face ရွေး). Helvetica @font-face ကို `font-weight: 400 800` ဖြင့် ကြေညာထားသဖြင့် Bold (700/800) သည်
+synthetic မ ဟုတ်ဘဲ တကယ့် Bold cut ဖြစ်သည်. CSS ကို တိုက်ရိုက် `font-family: "Helvetica"` မ ရေးရ — token မှတဆင့်သာ (`brandFontCss.test.js` က ကာထားသည်).
+
+**အစီရင်ခံစာ နေရာ ခွဲခြမ်းရေး (2026-11-17)** — အိမ်ခြံမြေ တစ်လုံး၏ စွမ်းဆောင်ရည် = `PropertyDetail` ၏ **“📊 အစီရင်ခံစာ (ဤအိမ်)”** tab;
+အိမ် အားလုံး ချုပ်/နှိုင်းယှဉ်ချက် = စနစ် `/app/reports` (tab · ကာလ · filter). PropertyDetail တွင် “စနစ် အစီရင်ခံစာတွင် ဤအိမ် filter ဖြင့် ကြည့်ရန်” link
+(`/app/reports?tab=timeline&tl_id=<id>`) နှင့် ဖြေရှင်းရန် ကျန် တိုင်ချက် badge/link ရှိသည်; ကိန်းဂဏန်းကို `GET /api/properties/:id` ၏ `open_report_count` မှ ရသည်.
+တူညီ ဇယားကို နှစ်နေရာ မ ရေးရ — အိမ် တစ်လုံး ဒေတာ = property detail, စုစည်းချက် = reports.
+
+**နံပါတ် အနားလိုက် (halo) — stroke (2026-11-16)** — label ၏ အနားလိုက်ကို `plotLabelDom.haloStrokeOf(color, width)` က ဆုံးဖြတ်သည်:
+`-webkit-text-stroke: 2×width px color` (stroke သည် glyph အနား အလယ်ချိန်ဖြစ်သဖြင့် ၂× ပေးမှ အပြင် ဘက် width px ရ) · `paint-order: stroke fill` က
+`.plot-label` CSS ထဲ (စာ မပါးစေရ · label တိုင်း တူညီသဖြင့် inline မရေး · `plotLabelCss.test.js` က ကာထားသည်).
+width 0 / အရောင် ဗလာ → ဗလာ တန်ဖိုး ရေး၍ ရှင်းသည် (ယခင် `text-shadow` blur နည်းလမ်း ကို ဖြုတ်ပြီး — glow မဟုတ်ဘဲ အနားသတ် ဖြစ်သည်).
+Browser: `-webkit-text-stroke` နှင့် `paint-order` (Firefox 100+) ကို ပရောဂျက်၏ build target (Chrome/Edge 107 · Firefox 104 · Safari 16) က ဖုံးသဖြင့် fallback မ လို.
+
+**မြေပုံ ရှာဖွေမှု — loading မရပ်ခင် ရွေးချယ်မှု (2026-11-16)** — `MapSearchBox` တွင် မြေပုံ ဒေတာ (`/plots/search`) ရလဒ် ကို OSM မရောက်မီ
+ချက်ချင်း ပြသည်; ထို အခိုက် (spinner လည်နေစဉ်) ရလဒ် ရွေးလျှင် `pick()` က `seqRef` ကို တိုး၍ လည်နေသည့် ရှာဖွေမှုကို အလကား ဖြစ်စေပြီး `setLoading(false)` လုပ်သည် —
+မဟုတ်လျှင် ထို ရှာဖွေမှု ပြီးချိန် `setOpen(true)` က dropdown ကို ပြန်ဖွင့်မည် (ရွေးပြီးသားနေရာတွင် ရွေးစရာ ပြန်ပေါ်). `clear()` တွင်လည်း spinner ရပ်သည်။
+
+**Live chat alerts global (2026-11-16)** — popup/heartbeat ကို ChatInbox မှ **`components/ChatAlerts.jsx`** (AdminLayout) သို့ ရွှေ့ပြီး;
+မည်သည့် admin စာမျက်နှာတွင်မဆို အလုပ်လုပ်သည်။ ရင်းမြစ် = `GET /api/live-chat/alerts` (filter ကင်းလွတ် · timeout sweep ပါ မောင်း)
+= `{ mine, open, unread_total, waiting, staff_online }`။ “လက်ခံမည်” → `/app/chat?thread=<id>`။
+
+**Live chat ပိတ်/ပြန်ဖွင့် — တာဝန် အချက်အလက် (2026-11-16)** — `PATCH /api/live-chat/threads/:id` က status ပြောင်းလျှင်
+`assigned_to`/`assigned_at`/`assigned_ack_at` ကို **တစ်ပြိုင်နက် ရှင်း**သည် (ပိတ်ချိန် · ပြန်ဖွင့်ချိန် ၂ မျိုးလုံး; legacy ပိတ်ထားစဉ်
+တာဝန်ရသူ ကျန်ခဲ့သော ခန်းကိုလည်း ပြန်ဖွင့်ချိန် ပြန်လည် သန့်ရှင်းပေးသည်)။ status မ ပြောင်းလျှင် (open → open) ရှိနေသော
+တာဝန်ကို မ ထိပါ — ထို့ကြောင့် ပြန်ဖွင့်ပြီးချင်း `assigned_at` အိုနေမှုကြောင့် ၉၀ စက္ကန့် timeout sweep က ချက်ချင်း ပြန်လွှဲပစ်ခြင်း မ ရှိတော့ပါ။
+
+**Live chat popup dedupe key (2026-11-16)** — popup ကို `<thread id>:<assigned_at>` key ဖြင့် တစ်ကြိမ် သာ ပြသည် (open thread = `<id>:open`)။
+ခန်း ကို ပြန်လွှဲ/ခေါ်ယူခံရလျှင် `assigned_at` အသစ် ဖြစ်သဖြင့် popup/အသံ ပြန် တက် (assignment အသစ် = ၉၀ စက္ကန့် အသစ်)။
+
+**Live chat popup — တစ် browser တစ် tab သာ (2026-11-16)** — tab များစွာ ဖွင့်ထားလျှင် tab တိုင်း popup/အသံ ထွက်ခဲ့သည်။
+ပြင် — `client/src/lib/chatAlertBus.js`: ပြပြီးသား key (`<id>:<assigned_at>`) ကို **localStorage** (`umtk:chat:popupSeen`) တွင် မှတ်၍
+`claimKey()` ဖြင့် tab တစ်ခုသာ ရယူသည် · **BroadcastChannel** (`umtk-chat-alerts`) ဖြင့် `{type:'shown', key, id}` ကို ကျန် tab များ ချက်ချင်း
+မှတ်ပြီး တူညီ popup ကို ပိတ်သည် · chime ကို ၂.၅ စက္ကန့် window (`claimChime`) · presence heartbeat ကို ၂၀ စက္ကန့် window (`claimPresence`)
+— tab အားလုံး တစ်ပြိုင်နက် မပို့/မမြည်။ poll ကို jitter (၀–၁.၂ စက္ကန့်) ထည့်၍ claim race ကို လျှော့ထားသည်; tab အသစ် ဖွင့်လျှင်လည်း
+localStorage မှ ပြပြီးသား key ကို သိသဖြင့် ထပ် မ တက်။ localStorage မ ရ (private/quota) လျှင် memory fallback (tab တစ်ခုအတွင်း)။
+
+**QGIS export ဖိုဒါ — ရွေးနိုင် + popup ပိတ် (2026-11-16)** — `QgisFolderModal` တွင် ဆွဲထည့်ခြင်း/zip သာ ရှိသဖြင့်
+ဖိုဒါ ရွေးလို့ မ ရ ဖြစ်ခဲ့သည်။ ယခု hidden `<input type="file" webkitdirectory>` + “📂 ဖိုဒါ ရွေးချယ်ရန်” ခလုတ် ထည့်သည် —
+panel က `handleFolderFiles()` ဖြင့် `webkitRelativePath` ပါ ဖိုင်များကို `filterParts()` စစ်ပြီး တိုက်ရိုက် တင်သည်။
+ဖိုဒါ ရွေးချယ်ခြင်း · ဆွဲထည့်ခြင်း အောင်မြင်လျှင် popup အလိုအလျောက် ပိတ်သည် (အရင် — မ ပိတ်ဘဲ ကျန်ခဲ့).
+`showDirectoryPicker()` ကို မ သုံးပါ (browser ၏ “Upload N files to this site?” prompt ကို ဖိုဒါ ရွေးလျှင် တစ်ကြိမ် ခွင့်ပြုရမည်).
+
+**မေးမြန်းချက် (Inquiry) — အီးမေးလ် မဖြစ်မနေ (2026-11-16)** — ဖောက်သည် စာ ပြန်ရန် အဓိက လမ်းကြောင်းသည် email ဖြစ်ပြီး
+SMS ပြန် မ ရသေးသဖြင့် `shared/schemas.js` ၏ `inquirySchema` တွင် **`email` ကို required** ပြောင်းသည် (old rule
+“ဖုန်း သို့မဟုတ် အီးမေးလ် အနည်းဆုံး တစ်ခု” ကို ဖြုတ်). ထို schema ကို server (`POST /api/public/inquiries`) နှင့်
+client ဖောင်များ အတူ သုံးသဖြင့် တစ်နေရာတည်း စစ်သည် — မရှိလျှင် 400 `အီးမေးလ် ထည့်ရပါမည်`, ပုံစံ မမှန်လျှင်
+`အီးမေးလ် ပုံစံ မမှန်ပါ`. ဖောင် UI: `/about#contact` (InquiryForm) · အိမ်ခြံမြေ အသေးစိတ် မေးမြန်းချက် · ချေးငွေ တွက်စက် CTA ·
+AI chat ဆက်သွယ်ရန် ဖောင် — ၄ ခုလုံးတွင် email ကွက် ထည့်/မဖြစ်မနေ စစ်သည် (native `required` မ သုံးဘဲ zod/toast ဖြင့်
+မြန်မာ စာ တူညီစွာ ပြရန်).
+
+**Live chat popup — test (2026-11-16)** — `client/src/components/ChatAlerts.test.jsx` (vitest · jsdom · ၁၁ ခု) က popup logic ကို
+ချုပ်ထားသည်: ရင်းမြစ် `/api/live-chat/alerts` သာ · dedupe key `<id>:<assigned_at>` (open = `<id>:open`) · assignment အသစ်တွင် ပြန် တက် ·
+popup တက်သည့် tick တွင် chime တစ်ချက် (unread တိုးလျှင် ထပ် မ မြည်) · တစ် tick ခန်း ၂ ခု = popup တစ်ခု · ကျန် tab က ပြပြီး key → မ တက် ·
+BroadcastChannel အကြောင်းကြား/ပိတ် · accept/release · `chat.manage` မ ရှိလျှင် poll မ လုပ်။ `chatAlertBus.js` ၏ memory/localStorage ကို တကယ်
+သုံးသဖြင့် dedupe ကို mock မ လုပ်ထားပါ — key ပုံစံ ပြောင်းလျှင် test ၆ ခု ချက်ချင်း ကျသည် (mutation ဖြင့် စစ်ပြီး)။
+
+**Live chat popup — ကာလာ (2026-11-16)** — popup ကို `#fff` နောက်ခံ hard-code ထားသဖြင့် **dark mode** တွင် စာ အရောင်
+(`var(--text)` = အဖြူနီး) နှင့် နောက်ခံ အဖြူ ထပ်၍ စာ မ မြင်ရ ဖြစ်ခဲ့သည်။ ယခု `background: var(--surface)` · `color: var(--text)` ·
+`border: var(--border)` · `box-shadow: var(--shadow)` ဖြင့် theme ၂ မျိုးလုံး တွင် ဖတ်နိုင်သည်; `lineHeight: 1.55` ဖြင့် မြန်မာ စာ
+အပေါ်/အောက် သင်္ကေတ မ ညပ်ရ။
+
+**Live chat timeout sweep (2026-11-16)** — `sweepStaleAssignments()` ကို `GET /threads` နှင့် `GET /unread-count` (sidebar poll ၃၀ စက္ကန့်) ၂ ခုလုံးတွင် ခေါ်သည်;
+`assigned_at` + `ACCEPT_TIMEOUT_SECONDS` (၉၀) ကျော်၍ `assigned_ack_at` မ ရှိသေးလျှင် ပြန်လွှတ် → အွန်လိုင်း နောက်တစ်ဦး ခွဲ (timeline `timeout`).
+
+**Live chat alerts (2026-11-16)** — `/api/live-chat/threads` သည် query filter နှင့် ကင်းလွတ်သော `alerts` ကို ပြန်သည်:
+`mine` = ကျွန်ုပ်ထံ ခွဲပေးခံရပြီး ack မ ရှိ (မ ဖွင့်ရသေး) · `open` = မ ခွဲရသေး · မ ဖတ်ရသေး။
+Client popup သည် `alerts` ကို သာ မှီခို၍ ခန်း id တစ်ခုလျှင် session တစ်ကြိမ် သာ တက် (`popupSeenRef`); unread chime က popup တက်သည့် tick တွင် ထပ် မ မြည်။
+
+**Live chat closed guard (2026-11-16)** — `POST /threads/:id/assign` (accept/takeover) သည် `status = 'open'` ဖြစ်မှသာ ရသည်;
+ပိတ်ထားလျှင် **409 `THREAD_CLOSED`** (တာဝန်ရသူ/timeline မ ပြောင်း)။ Release (`assign:false`) ကို မ တားပါ။
+Client — ပိတ်ထားသော ခန်းတွင် လက်ခံ ခလုတ် မ ပြ, popup မ တက်။
+
+**Live chat hand-off report (2026-11-16)** — `/api/live-chat/analytics` ၏ `handoffs` = { total, by_reason{busy,shift_end,not_my_area,timeout}, by_staff[] };
+source = `chat_thread_events` action `reject` (reason ပါ) နှင့် `timeout` (auto-release · reason ဗလာ)။
+UI — ChatInbox 📊 panel ၏ ဒုတိယ ဇယား (ဝန်ထမ်း × အကြောင်းရင်း + စုစုပေါင်း တန်း)။
+
+**Live chat noti popup (2026-11-16)** — popup mode ၂ မျိုး: `mine` (ကျွန်ုပ်ထံ ခွဲပေးခံရသူ · ၉၀ စက္ကန့် countdown · auto-release)
+နှင့် `open` (မ ခွဲရသေး · အွန်လိုင်း ဝန်ထမ်း အားလုံး မြင် · “လက်ခံမည်” ဖြင့် atomic accept)။
+ခလုတ် — လက်ခံမည် / မအားပါ လွှဲမည် / ပိတ်မည်။ Popup သည် အခြား ခန်း ဖွင့်ထားလျှင်လည်း တက်သည်။
+
+**Live chat assign (2026-11-16, refactor)** — accept/takeover သည် `POST /threads/:id/assign` တစ်ခုတည်း;
+server က `WITH before … UPDATE … WHERE ($3::boolean OR assigned_to IS NULL OR assigned_to = $1) … RETURNING` ဖြင့် atomic ဖြစ်သည်
+(`$3` = takeover)။ ငြင်းရသည့် အကြောင်းရင်း ခွင့်ပြုစာရင်း = `REJECT_REASONS` Set (busy · shift_end · not_my_area) —
+မပါလျှင် `release` အဖြစ် reason ဗလာဖြင့် မှတ်သည်။ Client — `claimThread(takeover)` · `rejectThread(reason, threadId?)`။
+
+**Live chat analysis (2026-11-16)** — `GET /api/live-chat/analytics?from=YYYY-MM-DD&to=YYYY-MM-DD` (perm `chat.manage`) က ကာလ အတွင်း
+ခန်း/ဖြေပြီး/မ ဖြေရသေး/ပျမ်းမျှ ပထမ ဖြေချိန် နှင့် ဝန်ထမ်း တစ်ဦးစီ၏ ဖြေစာ · ခန်း · ပထမ ဖြေချိန် · လက်ခံ · လွှဲ · အချိန်ကုန် ကို ပြန်သည်။
+ဖြေသူ = `chat_messages.sender_user_id` (အဟောင်း စာများတွင် null ဖြစ်နိုင် → မည်သူမျှ မ ချီးမြှင့်); events = `chat_thread_events`။
+UI — ChatInbox header ၏ 📊 ခလုတ် (ကာလ မူလ = နောက်ဆုံး ရက် ၃၀)။
+
+**Live chat timeout (2026-11-16)** — `sweepStaleAssignments()` က `/threads` poll တိုင်း `assigned_at` + `ACCEPT_TIMEOUT_SECONDS` (၉၀) ကို စစ်၍ `assigned_ack_at` မ ရှိသေးသော ခန်းကို ပြန်လွှတ်ပြီး အွန်လိုင်း နောက်တစ်ဦးကို ခွဲသည်
+(timeline `timeout` · activity `chat_assign_timeout` · `seconds` ၉၀)။ ခန်း ဖွင့်ကြည့်/လက်ခံလျှင် `assigned_ack_at = now()` ဖြစ်၍ timeout မ သက်ရောက်။
+Column — migration `042_chat_assign_timeout` (`assigned_ack_at`).
+
+**Live chat noti (2026-11-16)** — `/api/live-chat/threads` သည် `staff_online` (presence ၉၀ စက္ကန့်) နှင့် `waiting` (မ ခွဲရသေး · မ ဖတ်ရသေး) ပြန်သည်။
+ChatInbox က ကျွန်ုပ်ထံ ခွဲပေးခံရသော ခန်းအတွက် popup + အသံ ပြ (“ဖွင့်မည်” / “မအားပါ — လွှဲမည်” → reason `busy`);
+အွန်လိုင်း ဝန်ထမ်း မ ရှိဘဲ `waiting > 0` ဖြစ်လျှင် 🟡 banner ဖြင့် သတိပေးသည်။ Polling — ၅ စက္ကန့် (tab မြင်နေချိန်) / ၁၅ စက္ကန့် (နောက်ခံ)။
+
+**Live chat တာဝန်ခံမှု (2026-11-16)** — `POST /api/live-chat/threads/:id/assign`: `{assign:true}` = **atomic accept** (ဗလာ/မိမိ ဖြစ်မှသာ;
+မရလျှင် 409 `ASSIGNED_TO_OTHER` + `assignee_name`), `{assign:true, takeover:true}` = သိကျွမ်းစွာ ခေါ်ယူ,
+`{assign:false, reason}` = လွှဲ/ငြင်း (`busy` · `shift_end` · `not_my_area`)။
+ဖြစ်ရပ်များကို **`chat_thread_events`** တွင် မှတ်ပြီး `GET /threads/:id/messages` ၏ `events` ဖြင့် ChatInbox timeline တွင် ပြသည်။
+
+**Wanted စာရင်း PDF (2026-11-13)** — `GET /api/admin/wanted/pdf` — Excel နှင့် တူညီသော filter (`status` · `q`), default **A4 landscape**,
+`?format=Legal` / `?landscape=0` ဖြင့် ချိန်နိုင်။ စာမျက်နှာ၏ **PDF** ခလုတ်က လက်ရှိ filter အတိုင်း ခေါ်သည်။
 
 **Wanted စာရင်း Excel export (2026-11-13)** — `GET /api/admin/wanted/export` သည် **filter နှင့် ကိုက်ညီသူ အားလုံး** (စာမျက်နှာ ကန့်သတ်ချက် မ ပါ · အများဆုံး ၂၀,၀၀၀ တန်း) ကို
 xlsx အဖြစ် ထုတ်သည် — query: `status` · `q` (နာမည်/ဖုန်း/email)။ စာမျက်နှာ၏ **Excel** ခလုတ်က လက်ရှိ filter အတိုင်း ခေါ်သည်။

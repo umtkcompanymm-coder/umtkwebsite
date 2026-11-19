@@ -10,7 +10,9 @@ import { can } from '../lib/permissions.js';
 import { useLang } from '../context/LangContext.jsx';
 import LangSwitch from './LangSwitch.jsx';
 import { ToastProvider } from './Toast.jsx';
-import NotificationsBell from './NotificationsBell.jsx';import UserAvatar from './UserAvatar.jsx';
+import NotificationsBell from './NotificationsBell.jsx';
+import ChatAlerts from './ChatAlerts.jsx';
+import UserAvatar from './UserAvatar.jsx';
 import {
   IconDashboard, IconHome, IconMap, IconChart, IconUsers, IconHistory, IconShield,
   IconBackup, IconMenu, IconLogout, IconSettings, IconDoc, IconHelp, IconGlobe, IconMail, IconAgent, IconTag, IconTrend, IconPie, IconTrendUp, IconBulb,
@@ -211,7 +213,10 @@ function useNavCounts(perms) {
 export default function AdminLayout() {
   const { user, logout } = useAuth();
   const { settings, setPersonalScope } = useSettings();
-  const { t } = useLang();
+  const { t, ensureAdminDict } = useLang();
+
+  // 🌐 English/中文 ဖြစ်လျှင် admin ဘာသာပြန် အပိုင်း (lang-en-admin) ကို ဆွဲ — website က မ ဆွဲပါ
+  useEffect(() => { ensureAdminDict(); }, [ensureAdminDict]);
 
   // Admin user တစ်ဦးစီ၏ ကိုယ်ပိုင် dark/glass ရွေးချယ်မှု သီးခြားသိမ်းရန်
   // (mount တိုင်း လည်း သတ်မှတ် — website မှ ပြန်ဝင်လျှင် guest scope မှ user scope သို့ ပြန်ပြောင်းရန်)
@@ -400,7 +405,7 @@ export default function AdminLayout() {
             <NotificationsBell />
             <ThemeBar topbar />
             {helpKey && (
-              <button className="icon-btn help-btn" title={t('ဤစာမျက်နှာအတွက် လမ်းညွှန်')} onClick={openHelp}>
+              <button className="icon-btn help-btn" aria-label={t('ဤစာမျက်နှာအတွက် လမ်းညွှန်')} title={t('ဤစာမျက်နှာအတွက် လမ်းညွှန်')} onClick={openHelp}>
                 <IconHelp />
               </button>
             )}
@@ -410,6 +415,8 @@ export default function AdminLayout() {
           </header>
           <main className="admin-content">
             <Outlet />
+            {/* 🔔 Live Chat popup — မည်သည့် admin စာမျက်နှာတွင်မဆို (chat.manage ရှိသူ) */}
+            <ChatAlerts />
           </main>
         </div>
       </div>

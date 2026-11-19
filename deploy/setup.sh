@@ -259,11 +259,19 @@ fi
 cd "$APP_DIR/server"
 # pm2 start ကို ပြန်ပြန် run လျှင် "script already launched" ဖြင့် ကျပြီး set -e က ရပ်သည် →
 # ရှိ/မရှိ စစ်ပြီး restart/start ကို ခွဲသည် (idempotent)
-if pm2 describe re-app >/dev/null 2>&1; then
+# 📦 ecosystem.config.cjs — max_memory_restart (memory leak/spike ကာကွယ်) + restart policy
+if [[ -f ecosystem.config.cjs ]]; then
+  pm2 startOrReload ecosystem.config.cjs --update-env
+elif pm2 describe re-app >/dev/null 2>&1; then
   pm2 restart re-app --update-env
 else
   pm2 start src/index.js --name re-app
 fi
+# 🔁 Log rotation — pm2 log ကို မကန့်သတ်ဘဲ ထားလျှင် disk တဖြည်းဖြည်း ပြည့်သည်
+pm2 install pm2-logrotate >/dev/null 2>&1 || echo "⚠️  pm2-logrotate မတင်နိုင် — နောက်မှ ကိုယ်တိုင်: pm2 install pm2-logrotate"
+pm2 set pm2-logrotate:max_size 20M >/dev/null 2>&1 || true
+pm2 set pm2-logrotate:retain 14 >/dev/null 2>&1 || true
+pm2 set pm2-logrotate:compress true >/dev/null 2>&1 || true
 pm2 save
 pm2 startup systemd -u root --hp /root >/dev/null 2>&1 || true
 systemctl enable pm2-root >/dev/null 2>&1 || true
@@ -297,7 +305,35 @@ server {
 
   client_max_body_size 200M;
   gzip on;
+  gzip_vary on;
+  gzip_min_length 1024;
   gzip_types text/plain text/css application/json application/javascript image/svg+xml;
+
+  # ============================================================
+  # 🚀 Static assets — nginx က တိုက်ရိုက် ကျွေး (Node event loop ကို မ ဖြတ်)
+  #    · /assets/index-<hash>.js|css → ၁ နှစ် immutable (content-addressed)
+  #    · /plots/* — ⚠️ **မ ကျွေးရ** — index.json/geojson ကို server က DB မှ dynamic ပြန်
+  #       (plotsServeRoutes) သဖြင့် proxy အတိုင်း ထားရသည်
+  #    ⚠️ ဖိုင်မရှိလျှင် **404** ဖြစ်ရမည် (=SPA fallback မ လုပ်ရ) — မဟုတ်လျှင် index.html
+  #       (text/html) ကို .js အဖြစ် ကျွေးမိပြီး “Expected a JavaScript module script … MIME
+  #       type of text/html” error → tab ဝင်တိုင်း error card ခဏ ပေါ်သည် (2026-11-17 fix)
+  #    ⚠️ HTML (/) ကို Node ကသာ ကျွေးသည် — index.html ထဲ company_name · preload များကို
+  #       DB မှ dynamic ဖြည့်သဖြင့် proxy အတိုင်း ထားရသည်
+  # ============================================================
+  root ${APP_DIR}/client/dist;
+
+  location ^~ /assets/ {
+    # expires မ သုံးရ — add_header နှင့် တွဲပါက Cache-Control နှစ်ကြောင်း ထွက်သည်
+    try_files \$uri =404;
+    add_header Cache-Control "public, max-age=31536000, immutable";
+    access_log off;
+  }
+
+
+  # deploy အသစ် ချက်ချင်း သက်ရောက်ရန် — cache မ လုပ်ရ
+  location = /sw.js { try_files \$uri =404; add_header Cache-Control "no-cache"; }
+  location = /manifest.webmanifest { try_files \$uri =404; add_header Cache-Control "no-cache"; }
+  location = /favicon.ico { try_files \$uri =404; expires 7d; access_log off; }
 
   location / {
     proxy_pass http://127.0.0.1:3001;

@@ -8,6 +8,24 @@ const LangContext = createContext(null);
 // (English ပြောင်းမှသာ လိုအပ် — မြန်မာ default အတွက် critical JS ~200KB သက်သာသည်)
 // ကျန် 1600+ admin strings များကို lang-en.js (lazy chunk) မှ English ဖွင့်လျှင် ဆွဲသည်
 const EN_SITE = {
+  "ဖိုင် တင်ရန်": "Attach a file",
+  "ဖိုင် ဖယ်ရှားရန်": "Remove the file",
+  "အရောင်းအဝယ် မှတ်တမ်း ရှိသဖြင့် စာရင်းကို မ ဖျက်ဘဲ Website မှ ဖျောက်ထားပြီး report ပိတ်ပါပြီ": "The listing has transaction records, so it was hidden from the website instead of deleted; the report is closed",
+  "အိမ်ခြံမြေ ဖျက်မည့် သတိပေးချက်": "Delete property warning",
+  "ဖျက်လိုက်လျှင် အောက်ပါ အချက်အလက်များ အတူ ပျက်သွားမည် — ပြန်လုပ်လို့ မရပါ": "The following data will be deleted with it — this cannot be undone",
+  "အရောင်းအဝယ် မှတ်တမ်း ရှိနေသဖြင့် ဖျက်၍ မရပါ": "Cannot delete — this listing has transaction records",
+  "ဤအိမ်တွင် အရောင်းအဝယ်/ရောင်း/ငှား မှတ်တမ်း ရှိနေသည် — ဒေတာ ချိတ်ဆက်မှု မ ပြတ်စေရန် ဖျက်ခွင့် မ ပေးပါ။ Status ကို “မရောင်းတော့ (withdrawn)” ပြောင်းပါ": "This property has sale/rent records. Deletion is blocked so linked data is never lost — change the status to “withdrawn” instead.",
+  "စာရင်းကို ပြင်ဆင်ရန်": "Edit the listing",
+  "ကိုယ်ပိုင် စကားဝှက် (အကောင့် စကားဝှက်)": "Your own password (account password)",
+  "အိမ် ကုဒ် အတိအကျ ရိုက်ထည့်ပါ": "Type the listing code exactly",
+  "မဖျက်တော့ပါ": "Keep it",
+  "ခု — အိမ်နှင့် ချိတ်ဆက်မှု ပြတ်မည် (မေးမြန်းချက် ကိုယ်တိုင် မ ပျက်ပါ)": "inquiries — their link to this property will break (the inquiries themselves are kept)",
+  "📊 အစီရင်ခံစာ (ဤအိမ်)": "📊 Report (this property)",
+  "စနစ် အစီရင်ခံစာတွင် ဤအိမ် filter ဖြင့် ကြည့်ရန်": "Open the system report filtered to this property",
+  "ဤစာရင်းအပေါ် တိုင်ချက်": "Reports on this listing",
+  "ဤစာရင်းအပေါ် ဖြေရှင်းရန် ကျန် တိုင်ချက်": "Open reports on this listing",
+  "ခု — ဖြေရှင်းရန် ကျန်": "pending",
+  "ဤဇယားသည် ဤအိမ် တစ်လုံးတည်း၏ ဒေတာ — အားလုံး ချုပ် ကိန်းဂဏန်းများကို စနစ် အစီရင်ခံစာတွင် ကြည့်ပါ": "This chart covers this property only — see the system report for all-property figures",
   "မှတ်တိုင်အနီး အိမ်ခြံမြေ": "Properties near your pin",
   "အနီးအနား ရှာမည်": "Find nearby",
   "အကွာအဝေး": "Within",
@@ -477,6 +495,24 @@ const EN_SITE = {
 // ကျန် admin + website strings များကို lang-zh.js (lazy chunk) မှ 中文 ပြောင်းလျှင် ဆွဲသည်။
 // 中文 မရှိသေးသော key များအတွက် fallback အစီအစဉ်: ZH_SITE/lang-zh.js → lang-en.js → မြန်မာ (မူရင်း)
 const ZH_SITE = {
+  "ဖိုင် တင်ရန်": "附加文件",
+  "ဖိုင် ဖယ်ရှားရန်": "移除文件",
+  "အရောင်းအဝယ် မှတ်တမ်း ရှိသဖြင့် စာရင်းကို မ ဖျက်ဘဲ Website မှ ဖျောက်ထားပြီး report ပိတ်ပါပြီ": "此房源有交易记录，因此已从网站隐藏而不是删除；举报已关闭",
+  "အိမ်ခြံမြေ ဖျက်မည့် သတိပေးချက်": "删除房源警告",
+  "ဖျက်လိုက်လျှင် အောက်ပါ အချက်အလက်များ အတူ ပျက်သွားမည် — ပြန်လုပ်လို့ မရပါ": "以下数据将一并删除——无法撤销",
+  "အရောင်းအဝယ် မှတ်တမ်း ရှိနေသဖြင့် ဖျက်၍ မရပါ": "无法删除——此房源有交易记录",
+  "ဤအိမ်တွင် အရောင်းအဝယ်/ရောင်း/ငှား မှတ်တမ်း ရှိနေသည် — ဒေတာ ချိတ်ဆက်မှု မ ပြတ်စေရန် ဖျက်ခွင့် မ ပေးပါ။ Status ကို “မရောင်းတော့ (withdrawn)” ပြောင်းပါ": "此房源有买卖/租赁记录。为避免关联数据丢失，禁止删除——请把状态改为“停售（withdrawn）”。",
+  "စာရင်းကို ပြင်ဆင်ရန်": "编辑房源",
+  "ကိုယ်ပိုင် စကားဝှက် (အကောင့် စကားဝှက်)": "您自己的密码（账户密码）",
+  "အိမ် ကုဒ် အတိအကျ ရိုက်ထည့်ပါ": "请准确输入房源编号",
+  "မဖျက်တော့ပါ": "不删除",
+  "ခု — အိမ်နှင့် ချိတ်ဆက်မှု ပြတ်မည် (မေးမြန်းချက် ကိုယ်တိုင် မ ပျက်ပါ)": "条咨询——与本房源的关联会断开（咨询本身保留）",
+  "📊 အစီရင်ခံစာ (ဤအိမ်)": "📊 报告（此房源）",
+  "စနစ် အစီရင်ခံစာတွင် ဤအိမ် filter ဖြင့် ကြည့်ရန်": "在系统报告中按此房源筛选查看",
+  "ဤစာရင်းအပေါ် တိုင်ချက်": "针对此房源的举报",
+  "ဤစာရင်းအပေါ် ဖြေရှင်းရန် ကျန် တိုင်ချက်": "此房源的待处理举报",
+  "ခု — ဖြေရှင်းရန် ကျန်": "待处理",
+  "ဤဇယားသည် ဤအိမ် တစ်လုံးတည်း၏ ဒေတာ — အားလုံး ချုပ် ကိန်းဂဏန်းများကို စနစ် အစီရင်ခံစာတွင် ကြည့်ပါ": "本图表仅针对此房源——全部房源的汇总数据请到系统报告查看",
   "မှတ်တိုင်အနီး အိမ်ခြံမြေ": "标记附近的房产",
   "အနီးအနား ရှာမည်": "查找附近",
   "အကွာအဝေး": "范围",
@@ -1060,6 +1096,10 @@ const DICT_LOADERS = {
   zh: () => import('./lang-zh.js'),
 };
 
+// admin/portal-only half of the English dictionary — website visitors never fetch it;
+// AdminLayout · PortalLayout က ensureAdminDict() ဖြင့် လိုအပ်မှ ဆွဲသည်
+const ADMIN_DICT_LOADER = () => import('./lang-en-admin.js');
+
 const has = (obj, key) => !!obj && Object.prototype.hasOwnProperty.call(obj, key);
 const isLang = (v) => LANGS.some((l) => l.code === v);
 
@@ -1083,6 +1123,8 @@ export function LangProvider({ children }) {
   }, []);
   // full dictionary (admin strings အပါအဝင်) — သက်ဆိုင်သည့် ဘာသာသို့ ပြောင်းမှသာ lazy ဆွဲ
   const [dicts, setDicts] = useState(() => ({ en: null, zh: null }));
+  // admin dict ဆွဲပြီး/မပြီး — နှစ်ကြိမ် မ ဆွဲစေရ
+  const [adminDictRequested, setAdminDictRequested] = useState(false);
 
   useEffect(() => {
     // zh ဖြစ်လျှင် en ကို ပါ ဆွဲသည် — 中文 မရှိသေးသည့် key များအတွက် English သို့ fallback
@@ -1097,6 +1139,16 @@ export function LangProvider({ children }) {
     });
     return () => { alive = false; };
   }, [lang, dicts]);
+
+  // Admin/portal စာမျက်နှာများ mount ဖြစ်ချိန်တွင် ထို အပိုင်း၏ English key များကို ဆွဲသည်
+  // (my ဖြစ်လျှင် မလိုအပ်; zh ဖြစ်လျှင် English fallback အတွက် en ထဲ ပေါင်းထည့်သည်)
+  const ensureAdminDict = useCallback(() => {
+    if (lang === 'my' || adminDictRequested) return;
+    setAdminDictRequested(true);
+    ADMIN_DICT_LOADER()
+      .then((m) => setDicts((d) => ({ ...d, en: { ...(d.en || {}), ...m.default } })))
+      .catch(() => { setAdminDictRequested(false); });
+  }, [lang, adminDictRequested]);
 
   useEffect(() => {
     try { localStorage.setItem('site_lang', lang); } catch {}
@@ -1125,9 +1177,11 @@ export function LangProvider({ children }) {
   // အောက်က component များ ဖတ်ချိန်တွင် အသစ်ဆုံး t() ရှိပြီးသား ဖြစ်သည်
   setTranslator(t, lang);
 
-  return <LangContext.Provider value={{ lang, setLang, t }}>{children}</LangContext.Provider>;
+  return (
+    <LangContext.Provider value={{ lang, setLang, t, ensureAdminDict }}>{children}</LangContext.Provider>
+  );
 }
 
 export function useLang() {
-  return useContext(LangContext) || { lang: 'my', setLang: () => {}, t: (x) => x };
+  return useContext(LangContext) || { lang: 'my', setLang: () => {}, t: (x) => x, ensureAdminDict: () => {} };
 }

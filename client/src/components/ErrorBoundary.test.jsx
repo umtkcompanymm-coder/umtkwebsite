@@ -16,6 +16,10 @@ function Boom({ message }) {
 const CHUNK_MSG = 'Failed to fetch dynamically imported module: http://localhost/assets/Listing-abc123.js';
 const CHUNK_MSG_2 = 'Loading chunk 12 failed. (error: http://localhost/assets/foo.js)';
 const CHUNK_MSG_3 = 'ChunkLoadError: Loading chunk 34 failed.';
+// 🧱 SPA fallback က /assets/*.js အစား index.html (text/html) ပြန်လျှင် browser က ဤစာသားကို ပေးသည်
+// (ယခင် regex က မ မှတ်မိသဖြင့် “ဆာဗာ ပျက်/ပြန်စရန်” screen ကို ခဏ ပေါ်စေခဲ့သည်)
+const CHUNK_MSG_MIME = 'Failed to load module script: Expected a JavaScript module script but the server '
+  + 'responded with a MIME type of "text/html". Strict MIME type checking is enforced for module scripts.';
 
 function mockLocationReload() {
   const reload = vi.fn();
@@ -49,6 +53,7 @@ describe('isChunkLoadError — chunk vs အခြား errors', () => {
     expect(isChunkLoadError(new Error(CHUNK_MSG))).toBe(true);
     expect(isChunkLoadError(new Error(CHUNK_MSG_2))).toBe(true);
     expect(isChunkLoadError(new Error(CHUNK_MSG_3))).toBe(true);
+    expect(isChunkLoadError(new Error(CHUNK_MSG_MIME))).toBe(true);
   });
 
   it('does NOT treat ordinary runtime / network errors as chunk errors', () => {
@@ -63,6 +68,15 @@ describe('ErrorBoundary — auto-reload behavior', () => {
   it('renders children normally when there is no error', () => {
     render(<ErrorBoundary><div>ပုံမှန် content</div></ErrorBoundary>);
     expect(screen.getByText('ပုံမှန် content')).toBeTruthy();
+  });
+
+  it('chunk error ဖြစ်စဉ် (auto-reload မလုပ်မီ) “ဆာဗာ ပျက်” screen ကို မ ပြရ — skeleton သာ', () => {
+    const reload = mockLocationReload();
+    render(<ErrorBoundary><Boom message={CHUNK_MSG_MIME} /></ErrorBoundary>);
+    expect(reload).toHaveBeenCalledTimes(1);
+    // ထိတ်လန့်စေသည့် heading/ခလုတ် မ ပေါ်ရ
+    expect(screen.queryByRole('heading', { name: 'စာမျက်နှာ ဖွင့်၍မရပါ' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '🔄 ပြန်လည်စစ်ဆေးရန်' })).toBeNull();
   });
 
   it('chunk-load error → auto-reload အတိအကျ တစ်ကြိမ်သာ + guard မှတ်သည်', () => {

@@ -919,13 +919,13 @@ describe('QgisImportPanel — 📡 ပြတ်ကျမှုမှ ပြန�
 });
 
 // ============================================================
-//  📂 ဖိုဒါ ရွေးချယ်မှု — browser ၏ ခွင့်ပြုချက် dialog မ ပေါ်ရ
-//   · 2026-11-12 တိုင်ချက် — "ဖိုဒါ ရွေးလိုက်ရင် Allow this site to view and copy files? ပေါ်တယ်"
-//   · အကြောင်းရင်း — `showDirectoryPicker()` (File System Access API) က ဖိုဒါ ဖတ်ခွင့် တောင်းသည်
-//   · ဖြေရှင်းချက် — ထို API ကို မသုံးတော့ဘဲ hidden `<input webkitdirectory>` (form upload) ကို ဖွင့်သည်
+//  📂 ဖိုဒါ ရွေးချယ်မှု — ရွေးနိုင် + အောင်မြင်လျှင် popup ပိတ်
+//   · 2026-11-12 — `showDirectoryPicker()` (“Allow this site to view and copy files?”) ဖြုတ်
+//   · 2026-11-16 တိုင်ချက် — “ဖိုဒါ ရွေးလို့ မ ရ · ဆွဲထည့်မှပဲ ရ · ထည့်ပြီးလည်း popup မ ပိတ်”
+//     → hidden `<input webkitdirectory>` (form upload) ဖြင့် ရွေးနိုင် · drop/choose အောင်မြင်လျှင် popup ပိတ်
 // ============================================================
-describe('QgisImportPanel — 📂 ဖိုဒါ ရွေးချယ်မှု (browser dialog လုံးဝ မ ပေါ်ရ)', () => {
-  it('📂 ဖိုဒါ ခလုတ် → အက်ပ် popup ပွင့် · browser ဖိုဒါ dialog လမ်း လုံးဝ မ ရှိ (2026-11-12)', async () => {
+describe('QgisImportPanel — 📂 ဖိုဒါ ရွေးချယ်မှု (ရွေးနိုင် · popup ပိတ်)', () => {
+  it('📂 ဖိုဒါ ခလုတ် → အက်ပ် popup ပွင့် · `webkitdirectory` ဖြင့် ရွေးနိုင် · FSA မ သုံး (2026-11-16)', async () => {
     const picker = vi.fn();
     vi.stubGlobal('showDirectoryPicker', picker);
     renderPanel();
@@ -934,11 +934,10 @@ describe('QgisImportPanel — 📂 ဖိုဒါ ရွေးချယ်မ�
     // popup ပွင့်သည် (ခေါင်းစဉ် + ဆွဲထည့်ရန် နေရာ)
     expect(await screen.findByText('QGIS export ဖိုဒါ ရွေးရန်')).toBeTruthy();
     expect(screen.getByRole('group', { name: /ဖိုဒါ ဆွဲထည့်ရန် နေရာ/ })).toBeTruthy();
-    // browser dialog ကို ဖွင့်သည့် လမ်း နှစ်ခုလုံး မ ရှိတော့ —
-    //  ① FSA (`showDirectoryPicker`) → “Allow this site to view and copy files?”
-    //  ② `<input webkitdirectory>` → “Upload N files to this site?”
-    expect(document.querySelector('input[webkitdirectory]')).toBeNull();
-    expect(screen.queryByRole('button', { name: /OS ဖိုဒါ ရွေးချယ်မှု/ })).toBeNull();
+    // ① ဖိုဒါ ရွေးချယ်နိုင်သည် — hidden `webkitdirectory` input + ခလုတ်
+    expect(document.querySelector('input[webkitdirectory]')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /ဖိုဒါ ရွေးချယ်ရန်/ })).toBeTruthy();
+    // ② File System Access API ကို မ သုံး (“Allow this site to view and copy files?” မ ပေါ်ရ)
     expect(picker).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
@@ -987,6 +986,37 @@ describe('QgisImportPanel — 📂 ဖိုဒါ ရွေးချယ်မ�
     await screen.findByText('အကြိုပြ — သွင်းမည့် layer များ');
     const sent = partCalls.flatMap((c) => (c.fields.files || []).map((f) => f.name));
     expect(sent).toEqual(['qgis2web_2026_11_12/index.html', 'qgis2web_2026_11_12/layers/Wards_2.js']);
+    // ✅ ဖိုဒါ ထည့်ပြီး → popup အလိုအလျောက် ပိတ်ရမည် (2026-11-16)
+    await waitFor(() => expect(screen.queryByText('QGIS export ဖိုဒါ ရွေးရန်')).toBeNull());
+  });
+
+  it('📂 ဖိုဒါ ရွေးချယ်ရန် ခလုတ် → input ဖွင့် · ရွေးလိုက်သည့် ဖိုဒါ တင် · popup ပိတ်', async () => {
+    renderPanel();
+    await screen.findByText('Dagon Seikkan Grid 1');
+    const user = userEvent.setup();
+    await user.click(folderPick());
+    await screen.findByText('QGIS export ဖိုဒါ ရွေးရန်');
+
+    const input = document.querySelector('input[webkitdirectory]');
+    const clickSpy = vi.spyOn(input, 'click');
+    await user.click(screen.getByRole('button', { name: /ဖိုဒါ ရွေးချယ်ရန်/ }));
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    clickSpy.mockRestore();
+
+    // webkitdirectory မှ ဖိုင် — `webkitRelativePath` ပါ လာသည် (jsdom တွင် ကိုယ်တိုင် သတ်မှတ်)
+    const mk = (relPath) => {
+      const f = new File(['x'], relPath.split('/').pop());
+      Object.defineProperty(f, 'webkitRelativePath', { value: relPath });
+      return f;
+    };
+    fireEvent.change(input, { target: { files: [mk('exp/index.html'), mk('exp/layers/layers.js')] } });
+
+    await screen.findByText('အကြိုပြ — သွင်းမည့် layer များ');
+    const sent = partCalls.flatMap((c) => (c.fields.files || []).map((f) => f.name));
+    expect(sent).toContain('exp/index.html');
+    expect(sent).toContain('exp/layers/layers.js');
+    // ✅ ဖိုဒါ ထည့်ပြီး → popup ပိတ်ရမည်
+    await waitFor(() => expect(screen.queryByText('QGIS export ဖိုဒါ ရွေးရန်')).toBeNull());
   });
 });
 

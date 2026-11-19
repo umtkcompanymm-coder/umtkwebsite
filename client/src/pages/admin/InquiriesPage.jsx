@@ -178,9 +178,13 @@ export function InquiriesTab() {
                       ))}
                     </div>
                   </td>
-                  <td className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
-                    <Link className="icon-btn" title={t('အသေးစိတ်ကြည့်ရန်')} to={`/app/inquiries/${i.id}`}><IconEye /></Link>
-                    <button className="icon-btn danger" title={t('ဖျက်ရန်')} onClick={() => del(i)}><IconTrash /></button>
+                  {/* ⚠️ `.row` (display:flex) ကို <td> ပေါ် တိုက်ရိုက် မတပ်ရ — td သည် table-cell အဖြစ် မ နေတော့ဘဲ
+                      အတန်း အောက်ခြေ မျဉ်း (border-bottom) သည် ဤ ကော်လံတွင် ပြတ်သွားသည် (၂၀၂၆-၁၁-၁၇ တိုင်ချက်) */}
+                  <td>
+                    <div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
+                      <Link className="icon-btn" aria-label={t('အသေးစိတ်ကြည့်ရန်')} title={t('အသေးစိတ်ကြည့်ရန်')} to={`/app/inquiries/${i.id}`}><IconEye /></Link>
+                      <button className="icon-btn danger" aria-label={t('ဖျက်ရန်')} title={t('ဖျက်ရန်')} onClick={() => del(i)}><IconTrash /></button>
+                    </div>
                   </td>
                 </tr>
               ))}

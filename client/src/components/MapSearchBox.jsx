@@ -297,7 +297,19 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
   // ရလဒ်တွင် နယ်နိမိတ် polygon ပါလျှင် (ဥပမာ ရပ်ကွက်) — pin အစား Google Maps ကဲ့သို့
   // dashed နယ်နိမိတ် မျဉ်းကြောင်း ဆွဲပြီး ထိုနယ်မြေ တစ်ခုလုံး မြင်ရအောင် ချဲ့ပေးသည်။
   // (onPick ပေးထားလျှင် pin/boundary မချဘဲ ပိုင်ရှင် callback ကို ခေါ်သည် — MapDrawer ၏ setLocation ကဲ့သို့)
+  /**
+   * ⚡ လည်နေဆဲ ရှာဖွေမှုကို **အလကား** ဖြစ်စေ + spinner ရပ်။ ရလဒ် ရွေးလျှင် / ရှင်းလျှင် ခေါ်ရမည် —
+   * မဟုတ်လျှင် ထို ရှာဖွေမှု ပြီးချိန် `setOpen(true)` / `setLocal()` က dropdown ကို ပြန်ဖွင့်ပြီး
+   * spinner လည်နေသည် (ပြဿနာ ၂၀၂၆-၁၁-၁၆ — “Loading မရပ်ခင် အောက်က ဟာကို ရွေးပြီးသွားရင်လဲ … ပြန်ပြနေတယ်”)။
+   * (`runSearch` က ရလဒ် များ မရေးမီ `seqRef.current === seq` ကို စစ်သဖြင့် ဟောင်း ရလဒ် မ လွှမ်းပါ)
+   */
+  const cancelPendingSearch = () => {
+    seqRef.current += 1;
+    setLoading(false);
+  };
+
   const pick = (r) => {
+    cancelPendingSearch();
     const map = mapRef.current;
     const lat = parseFloat(r.lat);
     const lng = parseFloat(r.lon);
@@ -479,7 +491,7 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
   };
 
   const clear = () => {
-    seqRef.current += 1; // လည်နေသည့် ရှာဖွေမှု ရှိလျှင် အလကား ဖြစ်စေ (ရလဒ် ပြန်မလာ)
+    cancelPendingSearch();
     setQ('');
     setResults(null);
     setLocal([]);

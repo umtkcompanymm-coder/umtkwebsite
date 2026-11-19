@@ -15,6 +15,8 @@ const AdminLayout = lazy(() => import('./components/AdminLayout.jsx'));
 // page တို၍ footer က viewport အောက်ခြေမှ ခုန်ပြီး CLS ဖြစ်သည် — ထို့ကြောင့် eager load လုပ်သည်
 import Home from './pages/public/Home.jsx';
 import { ToastProvider } from './components/Toast.jsx';
+// 🔐 စကားဝှက်တွင် space/ZWSP ပါနေသဖြင့် padding ဖယ်သည့် ဗားရှင်း ဖြင့် ဝင်ခဲ့လျှင် ဝင်ပြီးချိန် သတိပေးချက်
+import PaddedPasswordNotice from './components/PaddedPasswordNotice.jsx';
 import { can } from './lib/permissions.js';
 
 // Route စာမျက်နှာများ — lazy (code-split) — စာမျက်နှာဖွင့်မှ load ဖြစ်သည်။
@@ -172,6 +174,7 @@ export default function App() {
   return (
     <>
     <ScrollToTop />
+    <PaddedPasswordNotice />
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/reset-password" element={<ResetPassword />} />

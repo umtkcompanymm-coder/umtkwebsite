@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import AuthLimitNotice from '../components/AuthLimitNotice.jsx';
 import { useNavigate, Navigate, Link } from 'react-router-dom';
 import { api } from '../api.js';
+// 🌐 server error `code` → i18n key (မြန်မာ/English/中文 UI အားလုံးတွင် မှန်ကန်စွာ ပေါ်ရန်)
+import { serverErrorText } from '../lib/serverMessages.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useSettings } from '../context/SettingsContext.jsx';
 import { useLang } from '../context/LangContext.jsx';
@@ -135,7 +137,7 @@ export default function Login() {
   }));
 
   const applyErr = (err) => {
-    setError(err.message);
+    setError(serverErrorText(err, t));
     const d = err.data || {};
     if (d.locked && d.retry_after_seconds) setLim({ attempts: 0, lockUntil: Date.now() + d.retry_after_seconds * 1000 });
     else if (typeof d.attempts_left === 'number') setLim({ attempts: Math.max(0, d.attempts_left), lockUntil: null });
@@ -150,9 +152,18 @@ export default function Login() {
   const submit = async (e) => {
     e.preventDefault();
     setError(''); setMsg(''); setLim(null);
+    // 🌐 Browser password manager (autofill) က ကွက်လပ်ကို change event မ ပို့ဘဲ ဖြည့်တတ်သဖြင့်
+    //    React state တွင် အဟောင်း ကျန်နေပြီး မှန်သည့် စကားဝှက် ပင် “မမှန်” ဖြစ်တတ်သည် —
+    //    submit ချိန်တွင် DOM တန်ဖိုးကို တိုက်ရိုက် ဖတ်ပြီး ကွာလျှင် DOM ကို ယူသည်
+    const uDom = document.getElementById('login-username')?.value ?? '';
+    const pDom = document.getElementById('login-password')?.value ?? '';
+    const u = uDom !== username ? uDom : username;
+    const p = pDom !== password ? pDom : password;
+    if (u !== username) setUsername(u);
+    if (p !== password) setPassword(p);
     setBusy(true);
     try {
-      const res = await login(username.trim(), password);
+      const res = await login(u.trim(), p);
       if (res && res.otp_required) { setMode('otp'); setOtpMethod(res.method || 'email'); setAltMethods(res.alt_methods || []); setDevCode(res.dev_code || ''); setPassword(''); setResendIn(OTP_RESEND_SECONDS); applyOtpBudget(res); return; }
       goByRole(res);
     } catch (err) { applyErr(err); }
@@ -342,7 +353,9 @@ export default function Login() {
                     </button>
                   </div>
                 </div>
-                <button className="pl-btn" disabled={busy || !!lim?.lockUntil || !username || !password} type="submit">
+                {/* ⚠️ `!username || !password` ဖြင့် ပိတ်မထားပါ — autofill ဖြည့်ထားချိန် state ဗလာ
+                    ဖြစ်နေလျှင် ခလုတ် ပိတ်နေမည်။ တန်ဖိုး စစ်ဆေးမှုကို server (400) က လုပ်သည် */}
+                <button className="pl-btn" disabled={busy || !!lim?.lockUntil} type="submit">
                   {busy ? t('ဝင်ရောက်နေသည်…') : t('ဝင်မည်')}
                 </button>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>

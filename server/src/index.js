@@ -17,10 +17,12 @@ import { themeCssDecls, themeVarMap, DEFAULT_BRAND, DEFAULT_ACCENT } from '../..
 import { homeApiPreloadTags } from './home-preloads.js';
 import { ensureSetup } from './lib/ensureSetup.js';
 import { precompressClientAssets, brotliStatic, sendHtmlBrotli } from './brotli-static.js';
+import { ASSET_CACHE_CONTROL } from './lib/cachePolicy.js';
+import { cpuPoolStats } from './lib/cpuPool.js';
 import { requireStrongSecret, requireAuth } from './middleware/auth.js';
 import { requirePerm } from './lib/permissions.js';
 import { csrfProtect } from './middleware/csrf.js';
-import { rateLimitBackend } from './lib/rateLimitStore.js';
+import { rateLimitBackend, warmRateLimitStore } from './lib/rateLimitStore.js';
 // 🔐 M-5/H-2 — settings secrets encryption-at-rest (boot fail-fast + plaintext စစ်ဆေးချက်)
 import { encryptionKeyConfigured, encryptionKeyProblem, plaintextSecretKeys, SECRET_KEYS } from './lib/secretCrypto.js';
 // 🔐 M-11 — register CAPTCHA (boot warning အတွက်)
@@ -490,6 +492,9 @@ app.get('/api/health', (req, res) => res.json({
   // rate-limit backend — 'redis' (multi-instance) / 'memory' (single-instance fallback) —
   // ops က deploy ပြီးနောက် Redis ချိတ်မချိတ် ချက်ချင်း စစ်နိုင်ရန်
   rateLimit: rateLimitBackend(),
+  // ⚙️ CPU pool (PDF/Excel/ပုံ worker threads) — ops က export များ worker ပေါ်
+  // တကယ် ရောက်နေကြောင်း / queue ပိတ်ဆို့နေကြောင်း ချက်ချင်း စစ်နိုင်ရန်
+  cpu: cpuPoolStats(),
   // 🔐 M-12 — CORS whitelist အပြည့်အစုကို မပြန်တော့ (config info disclosure) —
   // အရေအတွက် သာ ပြသည် (ops — Redis ချိတ်မချိတ် + whitelist ချိတ်မချိတ် အမြန်စစ်ရန်)။
   // origin တစ်ခုချင်း စစ်ချင်လျှင် — CORS preflight (OPTIONS + Origin header) ပို့ပြီး
@@ -738,8 +743,19 @@ if (fs.existsSync(CLIENT_DIST)) {
       const p = filePath.replace(/\\/g, '/');
       if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) res.setHeader('Cache-Control', 'no-cache');
       else if (p.includes('/plots/')) res.setHeader('Cache-Control', 'no-cache');
+      // hashed asset (index-<hash>.js|css) — ၁ နှစ် immutable · nginx ၏ /assets/ နှင့် တူညီ
+      // (brotli-static.js သည်လည် ဤ တန်ဖိုးကိုပင် သုံးသည် — lib/cachePolicy.js)
+      else if (p.includes('/assets/')) res.setHeader('Cache-Control', ASSET_CACHE_CONTROL);
     },
   }));
+  // 🧱 ဖိုင် မ ရှိသော /assets · /plots လမ်းကြောင်းများကို **404** ဖြင့် ရှင်းရှင်း ပြန်သည်။
+  //    အောက်က SPA fallback ကိုယ်တိုင် index.html (200 text/html) ပြန်လျှင် browser က
+  //    “Expected a JavaScript module script but the server responded with a MIME type of
+  //    text/html” ဟု error ပြီး ErrorBoundary က “ဆာဗာ ချို့ယွင်း/ပြန်လည်စတင်ပါ” screen ကို
+  //    tab/page ဝင်တိုင်း ခဏ ပေါ်စေသည် (deploy အသစ် ပြီးနောက် tab အဟောင်းက chunk
+  //    နာမည်ဟောင်း ဆွဲချိန်တွင်လည် ဖြစ်သည်)။ 404 ဖြစ်လျှင် ErrorBoundary က chunk error
+  //    အဖြစ် မှတ်ပြီး တိတ်တဆိတ် တစ်ကြိမ် reload လုပ်သည် (အမှား screen မ ပေါ်)။
+  app.use(['/assets', '/plots'], (req, res) => res.status(404).type('text/plain').send('Not found'));
   app.get(/^\/(?!api\/|uploads\/).*/, async (req, res, next) => {
     if (req.method !== 'GET') return next();
     try {
@@ -885,6 +901,10 @@ async function start() {
       .then((m) => m.warmUpPdf())
       .catch((e) => console.error('[pdf-html] warm-up failed:', e.message));
   }
+  // 🔴 T2 — rate-limit Redis ကို boot ချိန်တွင် ကြိုချိတ်သည် — lazy connect ကြောင့်
+  // traffic မတိုင်မီ /api/health က 'memory' ပြနေသည့် အခြေအနေ ဖယ်ရန် (ops signal မှန်ရမည်)။
+  // Redis မရလျှင် fail-open — boot ကို မ ရပ်ပါ (function ကိုယ်တိုင် catch လုပ်သည်)
+  await warmRateLimitStore();
   app.listen(PORT, () => {
     console.log(`✅ Real Estate API running on http://localhost:${PORT}`);
     // Cloud Auto Backup — cloud ကိုပဲ (Telegram/MEGA) — server စတင်ပြီးနောက် ၅ မိနစ်မှ ပထမဆုံးအကြိမ်
@@ -920,7 +940,7 @@ async function start() {
     // memory စုပုံလာသည် (dynamic import — PDF_WARM=0 ဖြင့် puppeteer ကို လုံးဝ မဆွဲစေရ)
     Promise.race([
       import('./lib/pdf-html.js').then((m) => m.closeSharedBrowser()).catch(() => {}),
-      new Promise((r) => setTimeout(r, 1500)),
+      new Promise((r) => setTimeout(r, 4000)),
     ]).finally(() => process.exit(0));
   };
   process.on('SIGTERM', shutdown);

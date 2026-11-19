@@ -22,7 +22,7 @@
 .site-logo { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--text); font-size: calc(18px * var(--font-scale)); }
 /* Company name — ပိုထင်ရှားရန် ပိုထူ (Pyidaungsu max 800 ဖြစ်၍ 900 က browser က ပိုထူအောင် synthesize လုပ်သည်) ·
    header ရဲ့ ဘေးစာသားများနှင့် ခွဲထွက်မြင်ရအောင် အနည်းငယ် ပိုကြီးပြီး အစွန်းကွင်းများကို ကျဉ်းစေသည် */
-.site-logo span { letter-spacing: -0.01em; font-weight: 700; font-family: "Pyidaungsu", sans-serif; }
+.site-logo span { letter-spacing: -0.01em; font-weight: 700; font-family: var(--brand-font); }
 /* Logo — logo ကို background ဖြူဖြူကြီး box ထဲ မထည့်တော့ဘဲ နောက်ခံပေါ်တွင် တိုက်ရိုက် ပြသည်
    (logo ပုံကိုယ်တိုင် ကိုယ်ပိုင် tile/ဒီဇိုင်း ပါလေ့ရှိ) — admin က logo_bg ထည့်ထားလျှင် ၎င်းကို သုံးသည် */
 .site-logo img {
@@ -279,7 +279,7 @@
   margin: 0;
   font-size: clamp(2em, 5.2vw, 3.2em) !important;
   font-weight: 700;
-  font-family: "Pyidaungsu", sans-serif;
+  font-family: var(--brand-font);
   letter-spacing: -0.01em;
   line-height: 1.4;
   text-shadow: 0 2px 18px rgba(0, 0, 0, 0.25);
@@ -637,7 +637,7 @@
   background: rgba(255,255,255,0.08);
   flex: none;
 }
-.foot-brand h2 { margin-bottom: 0; font-family: "Pyidaungsu", sans-serif; font-weight: 700; }
+.foot-brand h2 { margin-bottom: 0; font-family: var(--brand-font); font-weight: 700; }
 .foot-tagline {
   font-size: calc(12px * var(--font-scale));
   color: rgba(255,255,255,0.6);

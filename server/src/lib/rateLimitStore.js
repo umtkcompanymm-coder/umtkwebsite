@@ -19,12 +19,56 @@ loadServerEnv();
 
 const REDIS_URL = process.env.REDIS_URL || '';
 
+// 🔴 Boot ကို ဆွဲမ ထားစေရ — Redis host မရ / DNS ဆွဲထားလျှင် `ensureRedis()` သည်
+// socket connect timeout အထိ စောင့်နိုင်သည် (ioredis default 10s)။ `await warmRateLimitStore()`
+// သည် `app.listen` မတိုင်မီ ရှိသဖြင့် ထို အချိန်တစ်ခုလုံး **site လုံးဝ မ တက်** ဖြစ်သည်။
+// ထို့ကြောင့် ကြိုသတ်မှတ်ချိန် (default 2s) ဖြင့် ဖြတ်ပြီး memory backend ဖြင့် ဆက်သည်။
+// REDIS_URL မထားလျှင် ဤတန်ဖိုးကို လုံးဝ မ သုံးပါ။
+export const REDIS_CONNECT_TIMEOUT_MS = (() => {
+  const v = Number(process.env.RATE_LIMIT_REDIS_TIMEOUT_MS);
+  return Number.isFinite(v) && v >= 100 ? Math.min(30_000, Math.floor(v)) : 2000;
+})();
+
+// ချိတ်မရပြီးနောက် ချက်ချင်း ထပ်မစမ်းရ — request တိုင်း 2s စောင့်မိပြီး API နှေးမသွားစေရ
+const REDIS_RETRY_COOLDOWN_MS = 30_000;
+let nextConnectAttemptAt = 0;
+
 let client = null;
 let connectPromise = null;
 let backend = 'memory'; // 'memory' | 'redis'
 
+/**
+ * Promise တစ်ခုကို ms အတွင်း မပြီးလျှင် reject လုပ်သည် (timer ကို unref — process မ ဆွဲထား)။
+ * Redis connect ကဲ့သို့ network ချိတ်ဆက်မှုတွင် kernel/DNS အဆင့် ဆွဲထားနိုင်သဖြင့်
+ * ioredis ၏ `connectTimeout` တစ်ခုတည်းကို မမှီခိုဘဲ wall-clock အလိုက် ဖြတ်သည်။
+ * @param {Promise} promise
+ * @param {number} ms
+ * @param {string} [label]
+ */
+export function withConnectTimeout(promise, ms, label = 'redis') {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} connect timeout (${ms}ms)`)), ms);
+    timer.unref?.();
+    promise.then(
+      (v) => { clearTimeout(timer); resolve(v); },
+      (e) => { clearTimeout(timer); reject(e); }
+    );
+  });
+}
+
 export function rateLimitBackend() {
   return backend;
+}
+
+// 🔴 boot ချိန်တွင် Redis ကို ကြိုချိတ်ရန် — ချိတ်ခြင်းသည် lazy ဖြစ်သဖြင့်
+// (ပထမဆုံး rate-limit request မှ ချိတ်သည်) traffic မတိုင်မီ /api/health က
+// 'memory' ပြနေတတ်သည် — ops က deploy/restart ပြီးချင်း မှားဖတ်နိုင်သည်။
+// ချိတ်မရလျှင် ensureRedis() ကိုယ်တိုင် catch လုပ်ပြီး memory backend ဖြင့်
+// ဆက်လုပ်သည် (fail-open) — ဤ function က error မ ပစ်ပါ။
+export async function warmRateLimitStore() {
+  // ensureRedis() ကိုယ်တိုင် timeout + catch ရှိသဖြင့် ဤနေရာတွင် ဘယ်တော့မှ မ စောင့်ရပါ
+  // (အများဆုံး REDIS_CONNECT_TIMEOUT_MS သာ) — မ ရလျှင် memory backend ဖြင့် ဆက်သည်။
+  await ensureRedis().catch(() => null);
 }
 
 // Redis client ကို ပထမဆုံး အသုံးပြုချိန်တွင် ချိတ်သည် (lazy) — REDIS_URL မထားလျှင်
@@ -32,24 +76,36 @@ export function rateLimitBackend() {
 async function ensureRedis() {
   if (!REDIS_URL) return null;
   if (client) return client;
+  // မကြာသေးမီ ကျခဲ့လျှင် ထပ်မ စမ်းရ — request တိုင်း timeout အထိ စောင့်မိလျှင် API နှေးမည်
+  if (Date.now() < nextConnectAttemptAt) return null;
   if (!connectPromise) {
     connectPromise = (async () => {
+      let cRef = null;
       try {
         const c = new Redis(REDIS_URL, {
           lazyConnect: true,
+          // socket အဆင့် timeout — wall-clock timeout နှင့် တွဲသုံးသည်
+          connectTimeout: REDIS_CONNECT_TIMEOUT_MS,
           // Redis ကျသွားလျှင် queue ထဲတွင် မည်မျှကြာ ထိုင်စောင့်နေမည့်အစား ချက်ချင်း error → fail-open
           maxRetriesPerRequest: 1,
           enableOfflineQueue: false,
           retryStrategy: () => null, // auto-reconnect loop မလုပ်ဘဲ boot ချိန်တွင် တစ်ခါသာ စမ်းသည်
         });
         c.on('error', (e) => console.error('[rate-limit] redis error:', e.message));
-        await c.connect();
+        cRef = c;
+        await withConnectTimeout(c.connect(), REDIS_CONNECT_TIMEOUT_MS);
         client = c;
         backend = 'redis';
         console.log('[rate-limit] Redis backend active — multi-instance ready');
       } catch (e) {
         client = null;
-        console.error('[rate-limit] Redis connect failed — using in-memory (single-instance):', e.message);
+        // timeout ဖြင့် ပြတ်ထားသော client ကို ပိတ် — socket/timer ကျန်မနေစေရ
+        try { cRef?.disconnect(); } catch {}
+        nextConnectAttemptAt = Date.now() + REDIS_RETRY_COOLDOWN_MS;
+        console.error(
+          `[rate-limit] Redis connect failed — using in-memory (single-instance), next retry in ${Math.round(REDIS_RETRY_COOLDOWN_MS / 1000)}s:`,
+          e.message
+        );
       } finally {
         connectPromise = null;
       }

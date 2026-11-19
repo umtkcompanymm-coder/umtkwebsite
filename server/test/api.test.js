@@ -695,7 +695,7 @@ describe('Public write payloads — RETURNING allow-list (H-1)', () => {
   it('POST /api/public/inquiries → 201 · ခွဲဝေမှု/တာဝန်ခံ internal ကော်လံများ မပါရ', async () => {
     const r = await request(port, '/api/public/inquiries', {
       method: 'POST',
-      body: { name: 'Inquiry Shape Tester', phone: '09998886666', message: 'shape check' },
+      body: { name: 'Inquiry Shape Tester', phone: '09998886666', email: 'shape@example.com', message: 'shape check' },
     });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.equal(r.body.inquiry.name, 'Inquiry Shape Tester');
@@ -986,6 +986,23 @@ describe('Excel — export/import round-trip (exceljs)', () => {
 
     // auth — token မ ပါလျှင် 401
     const anon = await request(port, '/api/admin/wanted/export', { raw: true });
+    assert.equal(anon.status, 401);
+  });
+
+  it('📄 wanted/pdf — Excel နှင့် တူညီသော filter · တကယ့် PDF ဖိုင် (branding ပါ)', async () => {
+    const all = await request(port, '/api/admin/wanted/pdf', { cookie: adminCookie, raw: true });
+    assert.equal(all.status, 200);
+    assert.equal(all.body.subarray(0, 5).toString(), '%PDF-', 'PDF signature ရှိရမည်');
+    assert.ok(all.body.length > 2000, 'PDF သည် data အပါအဝင် ဖြစ်ရမည်');
+
+    // status filter — PDF ထဲတွင် အခြား status မ ပါရ (closed ကို စမ်း)
+    const closed = await request(port, '/api/admin/wanted/pdf?status=closed', { cookie: adminCookie, raw: true });
+    assert.equal(closed.status, 200);
+    assert.equal(closed.body.subarray(0, 5).toString(), '%PDF-');
+    assert.ok(closed.body.length < all.body.length, 'filter ကျဉ်းလျှင် ဖိုင် ငယ်ရမည်');
+
+    // auth
+    const anon = await request(port, '/api/admin/wanted/pdf', { raw: true });
     assert.equal(anon.status, 401);
   });
 
@@ -2479,7 +2496,7 @@ describe('Inquiry history (Track C1)', () => {
   it('anonymous inquiry still works and is not linked', async () => {
     const r = await request(port, '/api/public/inquiries', {
       method: 'POST',
-      body: { property_id: inqPropId, name: 'Anon', phone: '09000000000', message: 'hello' },
+      body: { property_id: inqPropId, name: 'Anon', phone: '09000000000', email: 'anon@example.com', message: 'hello' },
     });
     assert.equal(r.status, 201);
     // anonymous → /api/customer/inquiries ဖြင့် မရ — session မရှိ
@@ -2559,7 +2576,7 @@ describe('Agent inquiry routing (monetization paid mode)', () => {
   it('inquiry on FREE agent property → routed to company, NOT in agent inbox', async () => {
     const r = await request(port, '/api/public/inquiries', {
       method: 'POST',
-      body: { property_id: freePropId, name: 'Free Buyer', phone: '09999999001', message: 'free listing query' },
+      body: { property_id: freePropId, name: 'Free Buyer', phone: '09999999001', email: 'free.buyer@example.com', message: 'free listing query' },
     });
     assert.equal(r.status, 201);
     assert.equal(r.body.inquiry.routed_to, 'company', 'free agent listing inquiry routed to company');
@@ -2571,7 +2588,7 @@ describe('Agent inquiry routing (monetization paid mode)', () => {
   it('inquiry on PAID agent property → routed to agent, appears in agent inbox', async () => {
     const r = await request(port, '/api/public/inquiries', {
       method: 'POST',
-      body: { property_id: paidPropId, name: 'Paid Buyer', phone: '09999999002', message: 'paid listing query' },
+      body: { property_id: paidPropId, name: 'Paid Buyer', phone: '09999999002', email: 'paid.buyer@example.com', message: 'paid listing query' },
     });
     assert.equal(r.status, 201);
     assert.equal(r.body.inquiry.routed_to, 'agent', 'paid agent listing inquiry routed to agent');
@@ -2609,7 +2626,7 @@ describe('Agent inquiry routing (monetization paid mode)', () => {
     assert.equal(set.status, 200);
     const r = await request(port, '/api/public/inquiries', {
       method: 'POST',
-      body: { property_id: freePropId, name: 'Free Buyer 2', phone: '09999999003', message: 'after mode free' },
+      body: { property_id: freePropId, name: 'Free Buyer 2', phone: '09999999003', email: 'free.buyer2@example.com', message: 'after mode free' },
     });
     assert.equal(r.status, 201);
     assert.equal(r.body.inquiry.routed_to, 'agent', 'mode=free → everyone direct → routed to agent');
@@ -4064,13 +4081,13 @@ describe('Admin inquiries — routed_to filter', () => {
     // inquiries — free → company · paid → agent
     const q1 = await request(port, '/api/public/inquiries', {
       method: 'POST',
-      body: { property_id: freePropId, name: 'Filter Buyer Free', phone: '09999999011', message: 'filter free query' },
+      body: { property_id: freePropId, name: 'Filter Buyer Free', phone: '09999999011', email: 'filter.free@example.com', message: 'filter free query' },
     });
     assert.equal(q1.status, 201);
     assert.equal(q1.body.inquiry.routed_to, 'company');
     const q2 = await request(port, '/api/public/inquiries', {
       method: 'POST',
-      body: { property_id: paidPropId, name: 'Filter Buyer Paid', phone: '09999999012', message: 'filter paid query' },
+      body: { property_id: paidPropId, name: 'Filter Buyer Paid', phone: '09999999012', email: 'filter.paid@example.com', message: 'filter paid query' },
     });
     assert.equal(q2.status, 201);
     assert.equal(q2.body.inquiry.routed_to, 'agent');

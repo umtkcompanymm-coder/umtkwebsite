@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, downloadWithAuth, timeAgoShort, fmtDateTime, thumbUrl } from '../../api.js';
 import Modal from '../../components/Modal.jsx';
+import DeletePropertyModal from '../../components/DeletePropertyModal.jsx';
 import Pagination from '../../components/Pagination.jsx';
 import { useToast } from '../../components/Toast.jsx';
-import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import { SkTableRows } from '../../components/Skeleton.jsx';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
@@ -217,7 +217,6 @@ const missingSlot = (id) => ({
 
 export default function Properties() {
   const { toast } = useToast();
-  const confirm = useConfirm();
   const { t } = useLang();
   const { settings } = useSettings() || {};
   const dd = settings ? mergeDropdowns(settings.dropdown_options) : null;
@@ -525,14 +524,9 @@ export default function Properties() {
 
   const setMappingField = (key, col) => setImportMapping((m) => ({ ...m, [key]: col }));
 
-  const del = async (p) => {
-    if (!(await confirm({ title: t('အိမ်ခြံမြေ ဖျက်မည်'), message: `"${p.title}" ${t('ကို ဖျက်မှာ သေချာပါသလား?')}`, danger: true, okText: t('ဖျက်မည်') }))) return;
-    try {
-      await api.del(`/api/properties/${p.id}`);
-      toast(t('ဖျက်ပြီးပါပြီ'));
-      load();
-    } catch (e) { toast(e.message, 'error'); }
-  };
+  // 🗑 ဖျက်ခြင်း — ၂ ဆင့် အတည်ပြုချက် modal ဖြင့်သာ (အရောင်းအဝယ် မှတ်တမ်း ရှိလျှင် ပိတ်)
+  const [delTarget, setDelTarget] = useState(null);
+  const del = (p) => setDelTarget(p);
 
   // အရောင်း ဖွင့်/ပိတ် — is_active ကို toggle (Website တွင် ပြမပြ)
   const toggleActive = async (p) => {
@@ -738,9 +732,9 @@ export default function Properties() {
                   </td>
                   <td onClick={(e) => e.stopPropagation()}>
                     <div className="row" style={{ gap: 5 }}>
-                      <Link className="icon-btn" to={`/app/properties/${p.id}`} title={t('ကြည့်ရန်')}><IconEye /></Link>
-                      <Link className="icon-btn" to={`/app/properties/${p.id}/edit`} title={t('ပြင်ရန်')}><IconEdit /></Link>
-                      <button className="icon-btn danger" title={t('ဖျက်ရန်')} onClick={() => del(p)}><IconTrash /></button>
+                      <Link className="icon-btn" aria-label={t('ကြည့်ရန်')} to={`/app/properties/${p.id}`} title={t('ကြည့်ရန်')}><IconEye /></Link>
+                      <Link className="icon-btn" aria-label={t('ပြင်ရန်')} to={`/app/properties/${p.id}/edit`} title={t('ပြင်ရန်')}><IconEdit /></Link>
+                      <button className="icon-btn danger" aria-label={t('ဖျက်ရန်')} title={t('ဖျက်ရန်')} onClick={() => del(p)}><IconTrash /></button>
                     </div>
                   </td>
                 </tr>
@@ -1173,6 +1167,14 @@ export default function Properties() {
           </div>
         )}
       </Modal>
+      <DeletePropertyModal
+        open={!!delTarget}
+        onClose={() => setDelTarget(null)}
+        onDeleted={() => load()}
+        property={delTarget || {}}
+        editHref={delTarget ? `/app/properties/${delTarget.id}/edit` : ''}
+        requireCode
+      />
     </div>
   );
 }

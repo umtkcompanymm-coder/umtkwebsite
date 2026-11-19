@@ -538,6 +538,25 @@ export default function QgisImportPanel({ onImported }) {
     return true;
   };
 
+  /**
+   * 📂 `webkitdirectory` input မှ ရွေးလိုက်သည့် ဖိုဒါ ဖိုင်များ → parts အဖြစ် ပြောင်း၍ တိုက်ရိုက် တင်
+   * (ဖိုဒါ ရွေးချယ်မှု — ဆွဲထည့်ရုံသာ ရှိခဲ့သဖြင့် “ဖိုဒါ ရွေးလို့ မ ရ” ဖြစ်ခဲ့သည် · 2026-11-16)
+   * @returns {Promise<boolean>} အောင်မြင်လျှင် true (popup ကို ပိတ်ရန်)
+   */
+  const handleFolderFiles = async (fileList) => {
+    if (busy) return false;
+    const files = [...(fileList || [])];
+    if (!files.length) return false;
+    const parts = files.map((f) => ['files', f, f.webkitRelativePath || f.name]);
+    const use = filterParts(parts);
+    if (!use.length) {
+      setMsg({ kind: 'err', text: t('QGIS export ဖိုဒါကို ရွေးပါ — layers/styles ဖိုင် မတွေ့ပါ') });
+      return false;
+    }
+    await run(use);
+    return true;
+  };
+
   /** drop zone — dragover တိုင်း true ထား၍ (child element ဝင်/ထွက် flicker ရှောင်ရန်) leave/drop တွင် ဖျောက် */
   const onDragOver = (e) => {
     e.preventDefault();
@@ -1054,6 +1073,7 @@ ${t('ဤ မှတ်တမ်း ကို ဖျက်မည်လား? — 
         busy={busy}
         onClose={() => setFolderModal(false)}
         onDrop={handleDrop}
+        onFolderFiles={handleFolderFiles}
         onUseZip={() => { setFolderModal(false); zipRef.current?.click(); }}
       />
       <div className="card card-pad">
@@ -1099,7 +1119,7 @@ ${t('ဤ မှတ်တမ်း ကို ဖျက်မည်လား? — 
               type="button"
               className="qgis-folder-mini"
               disabled={busy}
-              title={t('ဖိုဒါ ဆွဲထည့်ရန် လမ်းညွှန် — browser dialog လုံးဝ မ ပေါ်ပါ')}
+              title={t('ဖိုဒါ ရွေးချယ်ခြင်း / ဆွဲထည့်ခြင်း လမ်းညွှန်')}
               onClick={() => setFolderModal(true)}
             >
               📂 {t('ဖိုဒါ ရွေးရန်')}
@@ -1366,6 +1386,7 @@ ${t('ဤ မှတ်တမ်း ကို ဖျက်မည်လား? — 
                         ))}
                       </tbody>
                     </table>
+                    <TableMoreHint />
                   </div>
                 ) : (
                   <p className="text-xs muted" style={{ marginTop: 6 }}>✓ {t('အရောင် သတိမှတ်ချက် အားလုံး တူညီသည် — ပြောင်းလဲမှု မရှိ')}</p>

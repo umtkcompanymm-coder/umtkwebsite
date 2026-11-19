@@ -9,7 +9,15 @@ import { Component } from 'react';
 // chunk-load error ဖြစ်/မဖြစ် စစ်သည် — export (unit test အတွက်)
 export function isChunkLoadError(err) {
   const msg = String((err && err.message) || err || '');
-  return /Loading chunk|dynamically imported module|ChunkLoadError|error loading dynamically/i.test(msg);
+  // 🌐 MIME အမှား (ဆာဗာ က index.html ကို .js အဖြစ် ပြန်ခြင်း) သည်လည် chunk-load error ပင် —
+  //    "Failed to load module script: Expected a JavaScript module script but the server responded
+  //    with a MIME type of \"text/html\"" — ဤစာသားကို မ မှတ်မိလျှင် server ပျက် screen ပြမည်
+  return /Loading chunk|dynamically imported module|ChunkLoadError|error loading dynamically|Failed to load module script|Expected a JavaScript module script|MIME type of|Importing a module script failed/i.test(msg);
+}
+
+/** auto-reload ကို ဤ session တွင် စမ်းပြီး/မပြီး (loop guard) */
+function autoReloadTried() {
+  try { return sessionStorage.getItem('eb-auto-reloaded') === '1'; } catch { return false; }
 }
 
 export default class ErrorBoundary extends Component {
@@ -48,6 +56,11 @@ export default class ErrorBoundary extends Component {
   render() {
     if (!this.state.error) return this.props.children;
     const isChunk = isChunkLoadError(this.state.error);
+    // chunk error ပထမဆုံး ကြိမ် — auto-reload လုပ်တော့မည် ဖြစ်သဖြင့် “server ပျက်/ပြန်စရန်”
+    // card ကို တစ်ချက် ပင် မ ပြ (ခဏပေါ်ပြီး ပျောက်ခြင်း = အသုံးပြုသူ ထိတ်လန့်သည်) — skeleton သာ ပြ
+    if (isChunk && !autoReloadTried()) {
+      return <div className="page-loader" style={{ minHeight: '45vh' }} role="status" aria-live="polite" />;
+    }
     const msg = String((this.state.error && this.state.error.message) || '');
     return (
       <div className="page-loader" style={{ minHeight: '45vh' }}>

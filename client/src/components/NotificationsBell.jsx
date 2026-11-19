@@ -266,7 +266,7 @@ export default function NotificationsBell() {
           </div>
           <div className="row" style={{ gap: 4 }}>
             {count > 0 && <span className="badge" style={{ background: 'var(--danger)', color: '#fff' }}>{count}</span>}
-            <button className="icon-btn" style={{ width: 26, height: 26 }} title={t('ပိတ်မည်')} onClick={closeDrawer}>
+            <button className="icon-btn" aria-label={t('ပိတ်မည်')} style={{ width: 26, height: 26 }} title={t('ပိတ်မည်')} onClick={closeDrawer}>
               <IconX />
             </button>
           </div>

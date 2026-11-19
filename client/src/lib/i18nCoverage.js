@@ -242,7 +242,10 @@ export function siteDictSource(src, name) {
 export function readDictionaries() {
   const read = (f) => fs.readFileSync(path.join(CONTEXT_DIR, f), 'utf8');
   const ctx = read('LangContext.jsx');
+  // English dict က ၂ ပိုင်း ခွဲထားသည် (lang-en.js = website · lang-en-admin.js = admin/portal)
+  // — runtime တွင် provider က ပေါင်းသဖြင့် coverage စစ်ချိန်တွင်လည်း ပေါင်းစည်းစစ်ရသည်
   const en = dictionaryKeys(read('lang-en.js'));
+  for (const k of dictionaryKeys(read('lang-en-admin.js'))) en.add(k);
   const zh = dictionaryKeys(read('lang-zh.js'));
   for (const k of dictionaryKeys(siteDictSource(ctx, 'EN_SITE'))) en.add(k);
   for (const k of dictionaryKeys(siteDictSource(ctx, 'ZH_SITE'))) zh.add(k);

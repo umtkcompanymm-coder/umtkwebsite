@@ -193,8 +193,8 @@ function UsersTab() {
                     <div className="row" style={{ gap: 5 }}>
                       {u.role === 'agent' && <button className="btn btn-sm btn-outline" onClick={() => setPlanUser(u)}>💳 Plan</button>}
                       <button className="btn btn-sm btn-outline" onClick={() => setResetUser(u)}>{t('စကားဝှက်ပြန်')}</button>
-                      <button className="icon-btn" onClick={() => { setEditing(u); setShowForm(true); }}><IconEdit /></button>
-                      <button className="icon-btn danger" onClick={() => del(u)} disabled={me?.id === u.id}><IconTrash /></button>
+                      <button className="icon-btn" aria-label={t('ပြင်ရန်')} onClick={() => { setEditing(u); setShowForm(true); }}><IconEdit /></button>
+                      <button className="icon-btn danger" aria-label={t('ဖျက်ရန်')} onClick={() => del(u)} disabled={me?.id === u.id}><IconTrash /></button>
                     </div>
                   </td>
                 </tr>
@@ -458,8 +458,8 @@ function GroupsTab() {
                 {g.description && <div className="text-xs muted">{g.description}</div>}
               </div>
               <div className="row" style={{ gap: 5 }}>
-                <button className="icon-btn" title={t("ပြင်မည်")} onClick={() => { setEditing(g); setShowForm(true); }}><IconEdit /></button>
-                <button className="icon-btn danger" title={t("ဖျက်မည်")} onClick={() => del(g)}><IconTrash /></button>
+                <button className="icon-btn" aria-label={t("ပြင်မည်")} title={t("ပြင်မည်")} onClick={() => { setEditing(g); setShowForm(true); }}><IconEdit /></button>
+                <button className="icon-btn danger" aria-label={t("ဖျက်မည်")} title={t("ဖျက်မည်")} onClick={() => del(g)}><IconTrash /></button>
               </div>
             </div>
             <div className="text-xs muted mt-2">
@@ -2365,7 +2365,7 @@ function LocationsTab() {
               <b>{r.region}</b>
               <span className="text-xs muted">({r.townships.length} မြို့နယ်)</span>
               <div className="spacer" />
-              <button className="icon-btn danger" title={t("တိုင်း/ပြည်နယ်တစ်ခုလုံး ဖျက်မည်")} onClick={() => del(`region=${encodeURIComponent(r.region)}`, r.region)}><IconTrash /></button>
+              <button className="icon-btn danger" aria-label={t("တိုင်း/ပြည်နယ်တစ်ခုလုံး ဖျက်မည်")} title={t("တိုင်း/ပြည်နယ်တစ်ခုလုံး ဖျက်မည်")} onClick={() => del(`region=${encodeURIComponent(r.region)}`, r.region)}><IconTrash /></button>
             </div>
             <div className="loc-townships">
               {r.townships.map((ts) => (
@@ -2375,7 +2375,7 @@ function LocationsTab() {
                     <b>{ts.township}</b>
                     {!!ts.wards.length && <span className="text-xs muted">({ts.wards.length} ရပ်ကွက်)</span>}
                     <div className="spacer" />
-                    <button className="icon-btn danger" title={t("မြို့နယ်တစ်ခုလုံး ဖျက်မည်")} onClick={() => del(`township=${encodeURIComponent(ts.township)}&region=${encodeURIComponent(r.region)}`, ts.township)}><IconTrash /></button>
+                    <button className="icon-btn danger" aria-label={t("မြို့နယ်တစ်ခုလုံး ဖျက်မည်")} title={t("မြို့နယ်တစ်ခုလုံး ဖျက်မည်")} onClick={() => del(`township=${encodeURIComponent(ts.township)}&region=${encodeURIComponent(r.region)}`, ts.township)}><IconTrash /></button>
                   </div>
                   {!!ts.wards.length && (
                     <div className="loc-wards">

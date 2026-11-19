@@ -161,8 +161,16 @@ echo "==> 7/7 restart app"
 # pm2 (root) branch သို့ ကျပြီး app က **root အဖြစ်** ပြန်လည်ပတ်မိသည် (2026-10-29 တွင် တကယ် ကြည့်ခဲ့ရသည်)။
 # `systemctl cat` က pipe မလိုဘဲ unit ရှိ/မရှိ စစ်နိုင်သည် (pipefail နှင့် လုံခြုံသည်)။
 if systemctl cat re-app >/dev/null 2>&1; then
-  # ဟောင်း root pm2 process ရှိနေလျှင် ဖယ် — မဖယ်လျှင် port လုပြီး root အဖြစ် ပြန်လည်ပတ်နိုင်သည်
-  if command -v pm2 >/dev/null 2>&1 && pm2 describe re-app >/dev/null 2>&1; then
+  # ⚠️ `pm2 describe` ကို daemon မ run နေလျှင် **မခေါ်ရ** — pm2 CLI သည် daemon မရှိလျှင် အလိုအလျောက်
+  # ပြန်တက် (God Daemon ~60MB) ပြီး deploy တိုင်း အလုပ်မလုပ်သော daemon ပြန်လာသည် (2026-11-19 တွင်
+  # `pm2 kill` ပြီးမှ deploy လုပ်လျှင် ပြန်တက်ကြောင်း တွေ့ရသည်)။ pid ဖိုင်ဖြင့်သာ စစ်သည်။
+  pm2_daemon_running() {
+    local pidf=/root/.pm2/pm2.pid p
+    [ -f "$pidf" ] || return 1
+    p=$(cat "$pidf" 2>/dev/null)
+    [ -n "$p" ] && kill -0 "$p" 2>/dev/null
+  }
+  if command -v pm2 >/dev/null 2>&1 && pm2_daemon_running && pm2 describe re-app >/dev/null 2>&1; then
     pm2 delete re-app >/dev/null 2>&1 || true
     pm2 save --force >/dev/null 2>&1 || true
   fi

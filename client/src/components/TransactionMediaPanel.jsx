@@ -95,7 +95,7 @@ export default function TransactionMediaPanel({ transactionId, media = [], onCha
             </div>
             <span className="g-zoom small" title={t('ကြည့်ရန်')}>👁</span>
             <button className="doc-dl" title={t('ဒေါင်းလုဒ်')} onClick={(e) => { e.stopPropagation(); docDl(m); }}>⬇</button>
-            {!readOnly && <button className="icon-btn danger" title={t('ဖျက်ရန်')} onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button>}
+            {!readOnly && <button className="icon-btn danger" aria-label={t('ဖျက်ရန်')} title={t('ဖျက်ရန်')} onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button>}
           </div>
         );
       })}</div>}

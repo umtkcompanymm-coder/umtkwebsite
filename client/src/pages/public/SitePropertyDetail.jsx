@@ -511,7 +511,7 @@ export default function SitePropertyDetail() {
             <form onSubmit={submit}>
               <div className="field"><label htmlFor="inq-d-name">{t('အမည် *')}</label><input id="inq-d-name" className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
               <div className="field"><label htmlFor="inq-d-phone">{t('ဖုန်းနံပါတ်')}</label><input id="inq-d-phone" className="input" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
-              <div className="field"><label htmlFor="inq-d-email">{t('အီးမေးလ်')}</label><input id="inq-d-email" className="input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
+              <div className="field"><label htmlFor="inq-d-email">{t('အီးမေးလ် *')}</label><input id="inq-d-email" className="input" type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
               <div className="field"><label htmlFor="inq-d-msg">{t('မက်ဆေ့ချ်')}</label><textarea id="inq-d-msg" className="textarea" value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} /></div>
               <button className="btn btn-primary btn-block" disabled={busy}>{busy ? t('ပေးပို့နေသည်…') : t('ပေးပို့မည်')}</button>
             </form>

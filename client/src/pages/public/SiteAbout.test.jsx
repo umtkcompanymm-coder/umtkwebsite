@@ -57,6 +57,8 @@ describe('SiteAbout — ဆက်သွယ်ရန် ပေါင်းထာ�
     // ဖောင် — ယခင် /contact စာမျက်နှာ၏ field များ
     expect(contact.getByLabelText('အမည် *')).toBeTruthy();
     expect(contact.getByLabelText('ဖုန်း')).toBeTruthy();
+    // 📧 အီးမေးလ် = မဖြစ်မနေ (စာ ပြန်ရန် အဓိက လမ်းကြောင်း)
+    expect(contact.getByLabelText('အီးမေးလ် *')).toBeTruthy();
     expect(contact.getByLabelText('မက်ဆေ့ချ်')).toBeTruthy();
     expect(contact.getByRole('button', { name: 'ပေးပို့မည်' })).toBeTruthy();
   });
@@ -78,19 +80,21 @@ describe('SiteAbout — ဆက်သွယ်ရန် ပေါင်းထာ�
 
     await user.type(contact.getByLabelText('အမည် *'), 'ဦးမောင်မောင်');
     await user.type(contact.getByLabelText('ဖုန်း'), '09775541222');
+    await user.type(contact.getByLabelText('အီးမေးလ် *'), 'maungmaung@example.com');
     await user.type(contact.getByLabelText('မက်ဆေ့ချ်'), 'ဗဟန်းမြို့နယ်မှာ တိုက်ခန်း ရှိလား');
     await user.click(contact.getByRole('button', { name: 'ပေးပို့မည်' }));
 
     await waitFor(() => expect(body).toBeTruthy());
     expect(body.name).toBe('ဦးမောင်မောင်');
     expect(body.phone).toBe('09775541222');
+    expect(body.email).toBe('maungmaung@example.com');
 
     // ပို့ပြီးလျှင် ဖောင် ပြောက်၍ အောင်မြင်မှု စာသား (ပြန်ပို့မရခြင်း မဖြစ်စေရ)
     expect(await screen.findByRole('button', { name: 'နောက်တစ်ခု ပို့ရန်' })).toBeTruthy();
     expect(screen.queryByLabelText('မက်ဆေ့ချ်')).toBeNull();
   });
 
-  it('does not post when neither phone nor email is given (no way to reach the sender)', async () => {
+  it('does not post without an email (email is required — replies go by email)', async () => {
     const post = vi.fn();
     server.use(
       apiHandler,
@@ -105,8 +109,8 @@ describe('SiteAbout — ဆက်သွယ်ရန် ပေါင်းထာ�
     await user.type(contact.getByLabelText('အမည် *'), 'ဒေါ်ခင်');
     await user.click(contact.getByRole('button', { name: 'ပေးပို့မည်' }));
 
-    // inquirySchema ၏ refine — ဖုန်း/အီးမေးလ် အနည်းဆုံး တစ်ခု လိုသည်
-    expect(await screen.findByText(/ဖုန်းနံပါတ် သို့မဟုတ် အီးမေးလ် ထည့်ရပါမည်/)).toBeTruthy();
+    // inquirySchema — အီးမေးလ် မဖြစ်မနေ
+    expect(await screen.findByText(/အီးမေးလ် ထည့်ရပါမည်/)).toBeTruthy();
     expect(post).not.toHaveBeenCalled();
   });
 });

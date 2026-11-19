@@ -20,7 +20,7 @@ export default function InquiryForm({ idPrefix = 'inq' }) {
 
   const submit = async (e) => {
     e.preventDefault();
-    // zod (shared) — အမည် ရှိရမည် + ဖုန်း/အီးမေးလ် အနည်းဆုံး တစ်ခု (ဆက်သွယ်နိုင်ရန်)
+    // zod (shared) — အမည် + **အီးမေးလ် မဖြစ်မနေ** (စာ ပြန်ရန် အဓိက လမ်းကြောင်း — SMS ပြန် မ ရသေး)
     const check = parseOr400(inquirySchema, form);
     if (check.error) { toast(t(check.error), 'warning'); return; }
     setBusy(true);
@@ -49,7 +49,7 @@ export default function InquiryForm({ idPrefix = 'inq' }) {
       {/* ဖုန်း/အီးမေးလ် — ဖုန်း မျက်နှာပြင် (≤820px) တွင် တစ်ကော်လံ (ဘေး ချင်း 148px ကျဉ်းလွန်း၍ ရိုက်ရ ခက်) */}
       <div className="grid grid-2 grid-stack">
         <div className="field"><label htmlFor={`${idPrefix}-phone`}>{t('ဖုန်း')}</label><input id={`${idPrefix}-phone`} className="input" inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
-        <div className="field"><label htmlFor={`${idPrefix}-email`}>{t('အီးမေးလ်')}</label><input id={`${idPrefix}-email`} className="input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
+        <div className="field"><label htmlFor={`${idPrefix}-email`}>{t('အီးမေးလ် *')}</label><input id={`${idPrefix}-email`} className="input" type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
       </div>
       <div className="field"><label htmlFor={`${idPrefix}-msg`}>{t('မက်ဆေ့ချ်')}</label><textarea id={`${idPrefix}-msg`} className="textarea" value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} /></div>
       <button className="btn btn-primary btn-block" disabled={busy}>{busy ? t('ပေးပို့နေသည်…') : t('ပေးပို့မည်')}</button>

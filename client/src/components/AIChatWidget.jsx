@@ -44,6 +44,7 @@ export default function AIChatWidget() {
   const [cfBusy, setCfBusy] = useState(false);
   const [cfName, setCfName] = useState('');
   const [cfPhone, setCfPhone] = useState('');
+  const [cfEmail, setCfEmail] = useState('');   // 📧 မဖြစ်မနေ — စာ ပြန်ရန်
   const [cfMsg, setCfMsg] = useState('');
   const [msgs, setMsgs] = useState([
     { role: 'bot', text: `👋 ${t('မင်္ဂလာပါ! မြန်မာလို ရိုက်ပြီး အိမ်ခြံမြေ ရှာနိုင်ပါတယ်။')}\n📚 ${t('အသိပညာဆောင်းပါး')} · 📞 ${t('ဆက်သွယ်ရန်')} · 🏢 ${t('ကုမ္ပဏီအကြောင်း')} — ${t('ဘာမဆို မေးနိုင်ပါတယ်')}` },
@@ -167,8 +168,12 @@ export default function AIChatWidget() {
 
   const submitContact = async () => {
     if (cfBusy) return;
-    if (!cfName.trim() || !cfPhone.trim()) {
-      setMsgs((m) => [...m, { role: 'bot', text: t('⚠️ နာမည် နှင့် ဖုန်းနံပါတ် နှစ်ခုလုံး ထည့်ပေးပါ') }]);
+    if (!cfName.trim() || !cfPhone.trim() || !cfEmail.trim()) {
+      setMsgs((m) => [...m, { role: 'bot', text: t('⚠️ နာမည်၊ ဖုန်းနံပါတ် နှင့် အီးမေးလ် ထည့်ပေးပါ') }]);
+      return;
+    }
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cfEmail.trim())) {
+      setMsgs((m) => [...m, { role: 'bot', text: `⚠️ ${t('အီးမေးလ် ပုံစံ မမှန်ပါ')}` }]);
       return;
     }
     setCfBusy(true);
@@ -177,12 +182,13 @@ export default function AIChatWidget() {
         property_id: cf.propId,
         name: cfName.trim(),
         phone: cfPhone.trim(),
+        email: cfEmail.trim(),
         message: (cfMsg.trim() || `${cf.title ? '「' + cf.title + '」 စိတ်ဝင်စားပါသည်' : 'AI Chat မှ ဆက်သွယ်လိုပါသည်'}`),
         source: 'ai_chat',
       });
       setMsgs((m) => [...m, { role: 'user', text: `👤 ${cfName.trim()} — 📞 ${cfPhone.trim()}` }]);
       setMsgs((m) => [...m, { role: 'bot', text: `✅ ${cf.title ? `「${cf.title}」 ` : ''}${t('အချက်အလက် ရောက်ရှိပါပြီ — ကျွန်ုပ်တို့ အဖွဲ့က မကြာမီ ဆက်သွယ်ပေးပါမည်။ ကျေးဇူးတင်ပါသည်! 🙏')}` }]);
-      setCf(null); setCfName(''); setCfPhone(''); setCfMsg('');
+      setCf(null); setCfName(''); setCfPhone(''); setCfEmail(''); setCfMsg('');
     } catch {
       setMsgs((m) => [...m, { role: 'bot', text: t('⚠️ ပို့၍ မရပါ — ခဏအကြာတွင် ပြန်ကြိုးစားပါ သို့မဟုတ် ဖုန်းဖြင့် တိုက်ရိုက် ဆက်သွယ်ပါ') }]);
     } finally {
@@ -360,8 +366,9 @@ export default function AIChatWidget() {
               </div>
               <input className="input" value={cfName} onChange={(e) => setCfName(e.target.value)} placeholder={t('နာမည်')} disabled={cfBusy} />
               <input className="input" value={cfPhone} onChange={(e) => setCfPhone(e.target.value)} placeholder={t('ဖုန်းနံပါတ်')} inputMode="tel" disabled={cfBusy} />
+              <input className="input" type="email" value={cfEmail} onChange={(e) => setCfEmail(e.target.value)} placeholder={t('အီးမေးလ်')} autoComplete="email" disabled={cfBusy} />
               <input className="input" value={cfMsg} onChange={(e) => setCfMsg(e.target.value)} placeholder={t('မက်ဆေ့ချ် (မလိုလျှင် ချန်)')} disabled={cfBusy} />
-              <button type="button" className="ai-chat-send" style={{ width: '100%' }} onClick={submitContact} disabled={cfBusy || !cfName.trim() || !cfPhone.trim()}>
+              <button type="button" className="ai-chat-send" style={{ width: '100%' }} onClick={submitContact} disabled={cfBusy || !cfName.trim() || !cfPhone.trim() || !cfEmail.trim()}>
                 {cfBusy ? t('ပို့နေသည်…') : `📨 ${t('ပို့မည် — ကျွန်ုပ်တို့ ပြန်ဆက်သွယ်ပါမည်')}`}
               </button>
             </div>

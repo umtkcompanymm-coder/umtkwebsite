@@ -5,27 +5,33 @@
 // ထို dialog မ ပေါ်စေရန် ဤ popup တွင် **ဆွဲထည့်ခြင်း (drag & drop)** နှင့်
 // **zip ဖိုင် တင်ခြင်း** ကို အဓိက လမ်းအဖြစ် ပြထားသည် — နှစ်ခုလုံး dialog မလိုပါ။
 //
+// 2026-11-16 — 📂 **ဖိုဒါ ရွေးချယ်ရန် ခလုတ်** ထည့်သည် (ဆွဲထည့်ရုံသာ ရှိသဖြင့် ဖိုဒါ ရွေးလို့ မ ရ ဖြစ်ခဲ့).
+//   `<input type="file" webkitdirectory>` ဖြင့် ဖိုဒါ တစ်ခုလုံး ရွေးနိုင်သည် — Chrome/Edge က
+//   “Upload N files to this site?” မေးမည် (Allow နှိပ်ရန်). အောင်မြင်လျှင် popup အလိုအလျောက် ပိတ်သည်.
+//
 // ဒီဇိုင်း: ဆွဲထည့်ရန် နေရာ (badge · chips · drag အခါ “ဒီမှာ ချပါ”) + အဆင့် ၃ ဆင့်
 // လမ်းညွှန် (ဖိုဒါ ဆွဲချ → အကြိုပြ → တင်) + အောက်ခြေ ရှင်းလင်းချက် ၁ ကြောင်း။
 // review (2026-11-12) — ထပ်/မလိုအပ်သည့် အပိုင်းများ ဖြတ်: lead စာပိုဒ် · zoneRef ·
 //   အဆင့် “လက်ရှိ” highlight · ထပ်နေသော “browser dialog မ ပေါ်ပါ” စာသား
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Modal from './Modal.jsx';
 import { useLang } from '../context/LangContext.jsx';
 
 // အဆင့် ၃ ဆင့် — [ခေါင်းစဉ်, ရှင်းလင်းချက်] (t() key များကိုသာ သိမ်း၊ render အခါ ဘာသာပြန်)
 const STEPS = [
-  ['ဖိုဒါ ဆွဲချ', 'QGIS export ဖိုဒါကို အပေါ်က နေရာထဲ ဆွဲချပါ (သို့) zip တင်ပါ'],
+  ['ဖိုဒါ ဆွဲချ', 'QGIS export ဖိုဒါကို ဆွဲချပါ (သို့) 📂 ခလုတ်ဖြင့် ရွေးပါ (သို့) zip တင်ပါ'],
   ['အကြိုပြ', 'layer · style · ဧရိယာ စစ်ပြီး လိုအပ်သည်ကို ချိန်ညှိပါ'],
   ['တင်', '“သွင်းမည်” နှိပ်ပြီး မှတ်တမ်းတွင် ပြီးစီးမှု စစ်ပါ'],
 ];
 
-export default function QgisFolderModal({ open, busy, onClose, onDrop, onUseZip }) {
+export default function QgisFolderModal({ open, busy, onClose, onDrop, onUseZip, onFolderFiles }) {
   const { t } = useLang();
   const [drag, setDrag] = useState(false);
   const [err, setErr] = useState(null);
+  const [reading, setReading] = useState(false);
+  const fileRef = useRef(null);
 
-  useEffect(() => { if (!open) { setDrag(false); setErr(null); } }, [open]);
+  useEffect(() => { if (!open) { setDrag(false); setErr(null); setReading(false); } }, [open]);
 
   const onDragOver = (e) => {
     e.preventDefault();
@@ -42,7 +48,25 @@ export default function QgisFolderModal({ open, busy, onClose, onDrop, onUseZip 
     if (busy) return;
     setErr(null);
     const ok = await onDrop(e);
-    if (!ok) setErr(t('ဖိုဒါ မှ ဖိုင် မတွေ့ပါ — QGIS export ဖိုဒါ (layers · styles · index.html ပါ) ကို ရွေးပါ'));
+    if (!ok) { setErr(t('ဖိုဒါ မှ ဖိုင် မတွေ့ပါ — QGIS export ဖိုဒါ (layers · styles · index.html ပါ) ကို ရွေးပါ')); return; }
+    onClose();   // ✅ အောင်မြင်လျှင် popup အလိုအလျောက် ပိတ်
+  };
+
+  // 📂 ဖိုဒါ ရွေးချယ်မှု — hidden `<input webkitdirectory>` ဖွင့် (browser က “Upload N files…” မေးမည်)
+  const pickFolder = () => { if (busy || reading) return; fileRef.current?.click(); };
+  const onFiles = async (e) => {
+    const files = e.target.files;
+    if (!files || !files.length) return;
+    setReading(true);
+    setErr(null);
+    try {
+      const ok = await onFolderFiles?.(files);
+      if (ok) onClose();                                  // ✅ ဖိုဒါ ထည့်ပြီး → popup ပိတ်
+      else setErr(t('QGIS export ဖိုဒါကို ရွေးပါ — layers/styles ဖိုင် မတွေ့ပါ'));
+    } finally {
+      setReading(false);
+      if (fileRef.current) fileRef.current.value = '';    // တူညီ ဖိုဒါ ပြန် ရွေးနိုင်ရန်
+    }
   };
 
   return (
@@ -68,6 +92,23 @@ export default function QgisFolderModal({ open, busy, onClose, onDrop, onUseZip 
         </span>
       </div>
 
+      <div className="qfm-pick">
+        <button type="button" className="btn btn-primary btn-sm" onClick={pickFolder} disabled={busy || reading}>
+          📂 {t('ဖိုဒါ ရွေးချယ်ရန်')}
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          multiple
+          hidden
+          webkitdirectory=""
+          directory=""
+          aria-label={t('ဖိုဒါ ရွေးချယ်ရန်')}
+          onChange={onFiles}
+        />
+        <span className="muted text-xs">{t('ဖိုဒါ ရွေးလျှင် browser က “Upload N files to this site?” မေးနိုင်သည် — Allow နှိပ်ပါ')}</span>
+      </div>
+
       {err && <p className="qfm-err" role="alert"><span aria-hidden="true">⚠️ </span>{err}</p>}
 
       <ol className="qfm-flow" aria-label={t('အဆင့် လမ်းညွှန်')}>
@@ -84,7 +125,7 @@ export default function QgisFolderModal({ open, busy, onClose, onDrop, onUseZip 
 
       <p className="qfm-note">
         <span aria-hidden="true">ℹ️ </span>
-        {t('browser ဖိုဒါ dialog ကို မထည့်ထားပါ — Chrome/Edge က “Upload N files to this site?” မေးမည် ဖြစ်သဖြင့် ဆွဲထည့်ခြင်း (သို့) zip ဖြင့်သာ dialog မ လိုပါ')}
+        {t('📂 ဖိုဒါ ရွေးလျှင် Chrome/Edge က “Upload N files to this site?” မေးမည် — Allow နှိပ်ပါ · dialog လုံးဝ မ လိုလျှင် ဆွဲထည့်ခြင်း (သို့) zip ကို သုံးပါ')}
       </p>
 
       <div className="qfm-actions">

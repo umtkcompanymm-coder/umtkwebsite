@@ -228,8 +228,8 @@ export default function PortalAccounts() {
                       <button className="btn btn-sm btn-outline" onClick={() => setCreditUser(u)} title={t('Lead unlock credit — ထည့်/ဖြုတ် (Free agent များ lead ဖွင့်ရန် သုံးသည်)')}>🪙 Credit</button>
                       <button className="btn btn-sm btn-outline" onClick={() => setResetUser(u)}>{t('စကားဝှက်ပြန်')}</button>
                       {dupIds.has(u.id) && <button className="btn btn-sm btn-outline" style={{ color: '#b45309' }} onClick={() => setMergeUser(u)} title={t('Merge — ထပ်နေသော အကောင့်များကို ပေါင်းရန်')}>🔀 {t('Merge')}</button>}
-                      <button className="icon-btn" title={t('ပြင်ရန်')} onClick={() => { setEditing(u); setShowForm(true); }}><IconEdit /></button>
-                      <button className="icon-btn danger" title={t('ဖျက်ရန်')} onClick={() => del(u)} disabled={me?.id === u.id}><IconTrash /></button>
+                      <button className="icon-btn" aria-label={t('ပြင်ရန်')} title={t('ပြင်ရန်')} onClick={() => { setEditing(u); setShowForm(true); }}><IconEdit /></button>
+                      <button className="icon-btn danger" aria-label={t('ဖျက်ရန်')} title={t('ဖျက်ရန်')} onClick={() => del(u)} disabled={me?.id === u.id}><IconTrash /></button>
                     </div>
                   </td>
                 </tr>
@@ -490,7 +490,7 @@ function PlansManager({ open, onClose, onChanged }) {
                   <td>
                     <div className="row" style={{ gap: 5 }}>
                       <button className="btn btn-sm btn-outline" onClick={() => { setEditing(p); setShowForm(true); }}>{t('ပြင်ရန်')}</button>
-                      <button className="icon-btn danger" title={t('ဖျက်ရန်')} onClick={() => del(p)}><IconTrash /></button>
+                      <button className="icon-btn danger" aria-label={t('ဖျက်ရန်')} title={t('ဖျက်ရန်')} onClick={() => del(p)}><IconTrash /></button>
                     </div>
                   </td>
                 </tr>

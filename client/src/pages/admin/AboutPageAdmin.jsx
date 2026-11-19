@@ -267,7 +267,7 @@ export default function AboutPageAdmin() {
                       onChange={(e) => setTrustAt(i, 'title', e.target.value)}
                       placeholder={t('ခေါင်းစဉ် — ဥပမာ လိုင်စင်ရ ဝန်ဆောင်မှု')}
                     />
-                    <button className="icon-btn danger" title={t('ဖျက်မည်')} onClick={() => removeTrust(i)}><IconTrash /></button>
+                    <button className="icon-btn danger" aria-label={t('ဖျက်မည်')} title={t('ဖျက်မည်')} onClick={() => removeTrust(i)}><IconTrash /></button>
                   </div>
                   <textarea
                     className="textarea"

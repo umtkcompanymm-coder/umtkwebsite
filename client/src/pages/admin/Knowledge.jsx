@@ -258,7 +258,7 @@ function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDele
                   <div className="text-xs muted">{fmtSize(f.size)} · {f.kind === 'photo' ? t('ဓာတ်ပုံ') : f.kind === 'video' ? t('ဗီဒီယို') : t('စာရွက်စာတမ်း')}</div>
                 </div>
                 <a className="kn-file-dl" href={f.url} download={f.original_name || f.filename} title={t('ဒေါင်းလုဒ်')}>⬇</a>
-                <button className="icon-btn danger" style={{ width: 28, height: 28 }} title={t('ဖျက်ရန်')} onClick={() => onDeleteFile?.(f.id, editing?.id)}>✕</button>
+                <button className="icon-btn danger" aria-label={t('ဖျက်ရန်')} style={{ width: 28, height: 28 }} title={t('ဖျက်ရန်')} onClick={() => onDeleteFile?.(f.id, editing?.id)}>✕</button>
               </div>
             ))}
           </div>
@@ -279,7 +279,7 @@ function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDele
                   {f.error && <div className="text-xs" style={{ color: 'var(--danger-readable)' }}>❌ {f.error}</div>}
                 </div>
                 <input className="input" style={{ width: 150, fontSize: 12, padding: '4px 8px' }} placeholder={t('Caption')} value={f.caption} onChange={(e) => updateCaption(idx, e.target.value)} />
-                <button className="icon-btn danger" style={{ width: 28, height: 28 }} onClick={() => removeFile(idx)}>✕</button>
+                <button className="icon-btn danger" aria-label={t('ဖိုင် ဖယ်ရှားရန်')} style={{ width: 28, height: 28 }} onClick={() => removeFile(idx)}>✕</button>
               </div>
             ))}
           </div>
@@ -467,7 +467,7 @@ export default function KnowledgeTab() {
                 </td>
                 <td className="text-sm">👁 {Number(a.views || 0).toLocaleString()}</td>
                 <td>
-                  <button className="icon-btn" title={a.pinned ? t('ထိပ်မှဖယ်ရန်') : t('ထိပ်ဆုံးတင်ရန်')} onClick={() => togglePin(a)}
+                  <button className="icon-btn" aria-label={a.pinned ? t('ထိပ်မှဖယ်ရန်') : t('ထိပ်ဆုံးတင်ရန်')} title={a.pinned ? t('ထိပ်မှဖယ်ရန်') : t('ထိပ်ဆုံးတင်ရန်')} onClick={() => togglePin(a)}
                     style={a.pinned ? { color: '#d97706' } : { color: 'var(--text-3)' }}>
                     {a.pinned ? '★' : '☆'}
                   </button>
@@ -489,9 +489,9 @@ export default function KnowledgeTab() {
                 <td>
                   <div className="row" style={{ gap: 5 }}>
                     <button className="btn btn-sm btn-outline" onClick={() => toggleActive(a)}>{a.active ? t('ပိတ်မည်') : t('ဖွင့်မည်')}</button>
-                    <button className="icon-btn" onClick={() => { setEditing(a); setShowForm(true); }}>✏️</button>
-                    <button className="icon-btn" onClick={() => { setUploadingFor(a.id); setShowFileUpload(true); }}>📎</button>
-                    <button className="icon-btn danger" onClick={() => del(a)}>🗑️</button>
+                    <button className="icon-btn" aria-label={t('ပြင်ရန်')} onClick={() => { setEditing(a); setShowForm(true); }}>✏️</button>
+                    <button className="icon-btn" aria-label={t('ဖိုင် တင်ရန်')} onClick={() => { setUploadingFor(a.id); setShowFileUpload(true); }}>📎</button>
+                    <button className="icon-btn danger" aria-label={t('ဖျက်ရန်')} onClick={() => del(a)}>🗑️</button>
                   </div>
                 </td>
               </tr>

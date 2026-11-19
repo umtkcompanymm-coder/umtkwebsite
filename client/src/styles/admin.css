@@ -50,7 +50,7 @@
 /* ကုမ္ပဏီအမည် + tagline — ပိုကြီး/ပိုထူ + ဖျော့ shadow (မြန်မာစာ အပေါ်/အောက် သင်္ကေတ မဖြတ်ရန် line-height မြင့်ထား) */
 .sidebar-brand .name {
   font-weight: 700;
-  font-family: "Pyidaungsu", sans-serif;
+  font-family: var(--brand-font);
   font-size: calc(21px * var(--font-scale));
   line-height: 1.6;
   padding: 2px 0;
@@ -307,7 +307,7 @@
   display: flex; align-items: center; gap: 14px;
   padding: 12px 22px;
 }
-.admin-topbar .page-title { font-size: calc(17px * var(--font-scale)); font-weight: 700; font-family: "Pyidaungsu", sans-serif; }
+.admin-topbar .page-title { font-size: calc(17px * var(--font-scale)); font-weight: 700; font-family: var(--brand-font); }
 .burger { display: none; }
 .burger svg { transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.2s ease; }
 .burger:hover svg { transform: scale(1.1) translateX(1px); }
@@ -2757,6 +2757,18 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 .dark-mode .qfm-drop { background:
     radial-gradient(520px 180px at 50% -10%, color-mix(in srgb, var(--brand) 22%, transparent), transparent 70%),
     rgba(255, 255, 255, 0.02); }
+.qfm-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.qfm-pick .text-xs { flex: 1 1 100%; }
+@media (max-width: 520px) {
+  .qfm-pick .btn { flex: 1 1 100%; }
+}
+
 .qfm-actions {
   display: flex;
   flex-wrap: wrap;

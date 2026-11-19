@@ -37,21 +37,46 @@ function parseDbUrl(url) {
 
 const dbUrl = parseDbUrl(process.env.DATABASE_URL);
 
+// 🔧 Pool tuning — env ဖြင့် ချိန်ညှိနိုင် (ကုဒ် မ ပြင်ဘဲ)
+//  · PG_POOL_MAX               — တစ်ချိန်တည်း connection အများဆုံး (default 20 · ယခင် hardcode 10)
+//      ⚠️ PostgreSQL ၏ max_connections ထက် နည်းရမည် (default PG = 100)
+//  · PG_IDLE_TIMEOUT_MS        — idle connection ဖြတ်ချိန် (default 30000)
+//  · PG_CONNECTION_TIMEOUT_MS  — connection ရရန် အများဆုံး စောင့်ချိန် (default 10000)
+//  · PG_STATEMENT_TIMEOUT_MS   — query တစ်ခု အများဆုံး ကြာချိန် (default 0 = မ သတ်မှတ် —
+//      ရှည်သော report/backup query များ မ ကျစေရ)
+const intEnv = (key, dflt) => {
+  const n = parseInt(process.env[key] || '', 10);
+  return Number.isFinite(n) && n >= 0 ? n : dflt;
+};
+export const POOL_MAX = Math.max(1, intEnv('PG_POOL_MAX', 20));
+const POOL_OPTS = {
+  max: POOL_MAX,
+  idleTimeoutMillis: intEnv('PG_IDLE_TIMEOUT_MS', 30000),
+  connectionTimeoutMillis: intEnv('PG_CONNECTION_TIMEOUT_MS', 10000),
+};
+const STMT_TIMEOUT = intEnv('PG_STATEMENT_TIMEOUT_MS', 0);
+if (STMT_TIMEOUT > 0) POOL_OPTS.statement_timeout = STMT_TIMEOUT;
+
 // Cloud DB (Supabase/Neon) များသည် SSL လိုအပ်သည် — server/.env တွင် DB_SSL=true ထည့်ပါ
 // (local PostgreSQL အတွက် DB_SSL မထည့်ဘဲ ယခင်အတိုင်း ဆက်သုံးနိုင်သည်)
 export const pool = dbUrl
   ? new Pool({
       ...dbUrl,
       ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
-      max: 10,
-      idleTimeoutMillis: 30000,
+      ...POOL_OPTS,
     })
   : new Pool({
       connectionString: process.env.DATABASE_URL,
       ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
-      max: 10,
-      idleTimeoutMillis: 30000,
+      ...POOL_OPTS,
     });
+
+// boot log — ဘယ် တန်ဖိုးဖြင့် ချိတ်ထားသည် (လျှို့ဝှက် တန်ဖိုး မ ပါ)
+console.log(
+  `[db] pool max=${POOL_MAX} idle=${POOL_OPTS.idleTimeoutMillis}ms` +
+  ` connTimeout=${POOL_OPTS.connectionTimeoutMillis}ms` +
+  (STMT_TIMEOUT > 0 ? ` statement_timeout=${STMT_TIMEOUT}ms` : '')
+);
 
 pool.on('error', (err) => {
   console.error('[db] unexpected pool error', err.message);

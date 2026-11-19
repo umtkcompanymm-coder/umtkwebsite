@@ -169,12 +169,14 @@ export default function LoanCalculator() {
     const [open, setOpen] = useState(false);
     const [name, setName] = useState('');
     const [phone, setPhone] = useState('');
+    const [email, setEmail] = useState('');   // 📧 မဖြစ်မနေ — စာ ပြန်ရန်
     const [msg, setMsg] = useState('');
     const [busy, setBusy] = useState(false);
 
     const submit = async (e) => {
       e.preventDefault();
-      if (!name.trim() || !phone.trim()) { toast(t('အမည်နှင့် ဖုန်းနံပါတ် ထည့်ရပါမည်'), 'warning'); return; }
+      if (!name.trim() || !phone.trim() || !email.trim()) { toast(t('အမည်၊ ဖုန်းနံပါတ် နှင့် အီးမေးလ် ထည့်ရပါမည်'), 'warning'); return; }
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) { toast(t('အီးမေးလ် ပုံစံ မမှန်ပါ'), 'warning'); return; }
       setBusy(true);
       try {
         const summary = `💰 ${t('ချေးငွေ တွက်ချက်မှုမှ')}: ${t('ဈေး')} ${fmt(price)} ${currency === 'MMK' ? t('ကျပ်') : currency} · ${t('ငွေသွင်း')} ${downPct}% · ${years}${t('နှစ်')} @ ${rate}% → ${t('လစဉ်')} ${fmt(monthly)}`;
@@ -182,11 +184,11 @@ export default function LoanCalculator() {
           property_id: null,
           name: name.trim(),
           phone: phone.trim(),
-          email: '',
+          email: email.trim(),
           message: msg.trim() ? `${summary}\n${msg.trim()}` : summary,
         });
         toast(t('ပေးပို့ပြီးပါပြီ — မကြာမီ ပြန်လည် ဆက်သွယ်ပါမည်'), 'success');
-        setName(''); setPhone(''); setMsg(''); setOpen(false);
+        setName(''); setPhone(''); setEmail(''); setMsg(''); setOpen(false);
       } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
     };
 
@@ -209,6 +211,10 @@ export default function LoanCalculator() {
             <div className="field">
               <label>{t('ဖုန်းနံပါတ်')} *</label>
               <input className="input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" />
+            </div>
+            <div className="field">
+              <label>{t('အီးမေးလ်')} *</label>
+              <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
             </div>
             <div className="field">
               <label>{t('မေးခွန်း (ရွေးချယ်)')}</label>

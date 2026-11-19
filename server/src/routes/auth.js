@@ -14,6 +14,7 @@ import { isPrimaryAdmin, setZipPassword } from '../lib/zipPassword.js';
 import { getSmtpConfig, sendMail, escapeHtml } from '../lib/mail.js';
 import { upload, UPLOAD_DIR, imageToDbPayload, verifyUploadContent, verifyUploadSize } from '../middleware/upload.js';
 import { rateLimit, trackFailures } from '../lib/rateLimit.js';
+import { normalizeIdentifier, findUserByIdentifier, passwordPaddingFix } from '../lib/loginIdentity.js';
 import QRCode from 'qrcode';
 import {
   genSecret, verifyTotp, otpauthUri, genHashedBackupCodes, consumeBackupCode,
@@ -33,23 +34,18 @@ import { parseCookies } from '../lib/cookies.js';
 import { otpSkipReason, otpSkipExplanation } from '../lib/otpChannels.js';
 // 🛡️ Trusted-IP fallback — OTP ပို့မှု fail အခါ ယုံကြည်ရိုင်းသော network ကနေ password နဲ့ ဝင်ခွင့်ပြု
 import { isTrustedRequestIp } from '../lib/trustedLoginIps.js';
+// 🌐 error `code` → မြန်မာ မူရင်း စာသား (client က code ဖြင့် en/zh ဘာသာပြန် — lib/authErrors.js)
+import { authError, LOCKED_CODE } from '../lib/authErrors.js';
 
 const router = Router();
 
 // Login identifier — username · email · phone ဘယ်တစ်ခုမဆို (normalize လုပ်ပြီး အတူတူ သုံးသည်)
-// phone — digit-only · +959/959 prefix → 0 prefix (09775541222 · +959775541222 · 09-775 541 222 → တစ်ဖြစ်လေစ်)
-export function normalizeIdentifier(raw) {
-  const id = String(raw || '').trim();
-  const digits = id.replace(/\D/g, '');
-  // +959 775541222 → 09 775541222 (Myanmar ဖုန်း 0-prefix ပြန်ထည့်) · 09… / 959… နှစ်မျိုးလုံး
-  let phone = digits;
-  if (digits.startsWith('959') && digits.length > 9) phone = `0${digits.slice(2)}`;
-  return { id, phone: phone.length >= 9 ? phone : null };
-}
+// implementation → lib/loginIdentity.js (DB မလိုဘဲ unit-test လုပ်နိုင်ရန် ခွဲထားသည်)
+export { normalizeIdentifier };
 
 // ---------------- လုံခြုံရေး: brute-force ကာကွယ်မှု ----------------
 // IP တစ်ခုမှ username အမျိုးမျိုး စမ်းနေတာကို ကန့်သတ်
-const loginIpLimit = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, keyPrefix: 'login-ip', message: 'Login ကြိုးစားမှု များလွန်းသည် — ၁၅ မိနစ်အကြာတွင် ပြန်ကြိုးစားပါ' });
+const loginIpLimit = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, keyPrefix: 'login-ip', code: 'login_locked' });
 // username+IP တွဲအတွက် စကားဝှက်မှား ကြိုးစားမှု ၅ ကြိမ် → ၁၅ မိနစ် lock
 const loginFailTracker = trackFailures({
   windowMs: 15 * 60 * 1000,
@@ -63,26 +59,26 @@ const loginFailTracker = trackFailures({
     return 24 * 60 * 60 * 1000;
   },
   keyFn: (req) => `login:${req.ip || req.socket?.remoteAddress || '?'}:${normalizeIdentifier(req.body?.username).id.toLowerCase() || normalizeIdentifier(req.body?.username).phone || ''}`,
-  message: 'စကားဝှက် မှားယွင်းမှု များလွန်းသည် — ခဏအကြာတွင် ပြန်ကြိုးစားပါ',
+  code: 'login_locked',
 });
 // OTP code မှားယွင်းမှု ၅ ကြိမ် → ၁၅ မိနစ် lock
 const otpFailTracker = trackFailures({
   windowMs: 15 * 60 * 1000,
   maxFailures: 5,
   keyFn: (req) => `otp:${req.ip || req.socket?.remoteAddress || '?'}:${String(req.body?.username || '').trim().toLowerCase()}`,
-  message: 'Code မှားယွင်းမှု များလွန်းသည် — ၁၅ မိနစ်အကြာတွင် ပြန်ကြိုးစားပါ',
+  code: 'otp_locked',
 });
 // forgot-password — email ကို spam မပို့ရအောင် IP အလိုက် ကန့်သတ်
-const forgotLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 5, keyPrefix: 'forgot', message: 'ပြန်လည်သတ်မှတ်ရန် တောင်းဆိုမှု များလွန်းသည် — ၁ နာရီအကြာတွင် ပြန်ကြိုးစားပါ' });
+const forgotLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 5, keyPrefix: 'forgot', code: 'forgot_rate_limited' });
 // reset link တိုက်စစ်မှု (POST /reset-password) — token 256-bit မို့ brute-force မဖြစ်နိုင်သော်လည်း
 // (audit L-table note) ဖမ်းဆီးထားသော/ကူးထားသော link ဖြင့် အစမ်းသပ် probing ကို ကန့်သတ်သည် (၁ နာရီ/၁၀ · per-IP)
-const resetPwLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 10, keyPrefix: 'reset-pw', message: 'စကားဝှက်ပြန်သတ်မှတ်မှု ကြိုးစားမှု များလွန်းသည် — ၁ နာရီအကြာတွင် ပြန်ကြိုးစားပါ' });
+const resetPwLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 10, keyPrefix: 'reset-pw', code: 'reset_locked' });
 // OTP resend — 30 စက္ကန့်တစ်ခါသာ ပြန်ပို့ခွင့် (SMS/email cost ကာကွယ် + spam မဖြစ်စေရန်)
-const resendOtpLimit = rateLimit({ windowMs: 30 * 1000, max: 1, keyPrefix: 'resend-otp', message: 'Code ပြန်ပို့ရန် ခဏစောင့်ပါ — 30 စက္ကန့်အကြာ ပြန်ကြိုးစားပါ' });
+const resendOtpLimit = rateLimit({ windowMs: 30 * 1000, max: 1, keyPrefix: 'resend-otp', code: 'otp_rate_limited' });
 
 // 🔐 Telegram webhook — Telegram မှ update များကို လက်ခံရန် (C-2 fix — secret_token စစ်ပြီး
 // rate-limit ထည့်ထား — attacker မှ အတု update ပို့၍ မရတော့)
-const telegramWebhookLimit = rateLimit({ windowMs: 60 * 1000, max: 30, keyPrefix: 'tg-webhook', message: 'Telegram webhook များလွန်းသည် — ခဏအကြာတွင် ပြန်ကြိုးစားပါ' });
+const telegramWebhookLimit = rateLimit({ windowMs: 60 * 1000, max: 30, keyPrefix: 'tg-webhook', code: 'rate_limited' });
 
 // timing-safe string နှိုင်းယှဉ်မှု (header secret ကို brute-force မလုပ်နိုင်ရန်)
 function safeEqual(a, b) {
@@ -241,8 +237,9 @@ function otpAttemptBudget() {
 /**
  * ကုဒ် မရှိ/သက်တမ်းကုန်/၃ ကြိမ် ပြည့် — client က “ကုဒ် ပြန်ပို့” ကို ချက်ချင်း နှိပ်နိုင်ရန် (`code_reset`)
  */
-function codeResetResponse(res, message) {
-  return res.status(401).json({ error: message, code_reset: true, otp_attempts_left: 0 });
+function codeResetResponse(res, code) {
+  // code — client က ဘာသာပြန်ပြရန် (otp_expired / otp_attempts_reset)
+  return res.status(401).json(authError(code, { code_reset: true, otp_attempts_left: 0 }));
 }
 
 /**
@@ -284,7 +281,7 @@ function devOtpEcho(code) {
 }
 
 // failure တစ်ကြိမ် မှတ်ပြီး — UI အတွက် ကျန်ကြိုးစားခွင့် (သို့) lock စောင့်ချိန် ပါသော response ပြန်
-async function failResponse(req, res, tracker, baseError, extra = {}) {
+async function failResponse(req, res, tracker, code, extra = {}) {
   const lock = await tracker.isLocked(req);
   if (lock.locked) {
     const wait = Math.max(1, Math.ceil(lock.waitMs / 1000));
@@ -292,45 +289,60 @@ async function failResponse(req, res, tracker, baseError, extra = {}) {
     // 🔐 M-10 — brute-force lock စဖွင့်ချိန် (429) ကို security log တွင် မှတ်သည် —
     // path (login / verify-otp …) ပါထည့်သည် — tracker မည်သည့် flow က သောက်သုံးသည် ခွဲမြင်ရန်
     logSecurityEvent(req, 'brute_force_lock', { path: req.originalUrl || req.url || '', wait_seconds: wait });
-    return res.status(429).json({
-      error: 'ကြိုးစားမှု များလွန်းသည် — ခဏစောင့်ပြီး ပြန်ကြိုးစားပါ',
+    return res.status(429).json(authError(LOCKED_CODE[code] || 'login_locked', {
       retry_after_seconds: wait,
       attempts_left: 0,
       locked: true,
       ...extra,
-    });
+    }));
   }
   const left = Math.max(0, tracker.maxFailures - (await tracker.failCount(req)));
-  return res.status(401).json({ error: baseError, attempts_left: left, locked: false, ...extra });
+  return res.status(401).json(authError(code, { attempts_left: left, locked: false, ...extra }));
 }
 
 router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
   const { username, password } = req.body || {};
-  if (!username || !password) return res.status(400).json({ error: 'Username and password required' });
+  // 🌐 မြန်မာ မူရင်း + `code` — client က code ဖြင့် ဘာသာပြန် (en/zh) ပြသည်
+  if (!username || !password) return res.status(400).json(authError('login_fields_required'));
   // Identifier lookup — username · email · phone ဘယ်တစ်ခုမဆို ဝင်နိုင်သည်
-  const { id: idTrim, phone: phoneNorm } = normalizeIdentifier(username);
-  const user = await q1(
-    `SELECT * FROM users
-      WHERE username = $1 OR LOWER(email) = LOWER($1) OR phone = $2
-      LIMIT 1`,
-    [idTrim, phoneNorm || '—none—']
-  );
-  if (!user) { loginFailTracker.noteFailure(req); logSecurityEvent(req, 'login_fail', { reason: 'unknown_user' }); return failResponse(req, res, loginFailTracker, 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ'); }
+  // ⚠️ အစီအစဉ် တိကျစွာ: exact username → email → phone → case-insensitive username
+  //    (OR + LIMIT 1 တစ်ခုတည်းဖြင့် ဆိုလျှင် identifier တူညီသည့် အကောင့် ၂ ခု ရှိပါက မှားသည့် row ရောက်နိုင်)
+  const { user, matched } = await findUserByIdentifier(q1, username);
+  if (!user) { await loginFailTracker.noteFailure(req); logSecurityEvent(req, 'login_fail', { reason: 'unknown_user' }); return failResponse(req, res, loginFailTracker, 'login_invalid'); }
   // 🔐 M-6 — inactive account ကိုပါ generic message သာ ပြန်သည် (user enumeration ကာကွယ်ရန် —
   //  အသေးစိတ် 'အကောင့် ပိတ်ထားပါသည်' message ဖြင့် ထို username ရှိကြောင်း ပြောင်းပြနေသည်)။
   //  password ကိုလည်း စစ်သည် — timing အနေနှင့် အောက်က valid-user path နှင့် အနီးစပ်ညီစေရန်
   //  (server log တွင် inactive rejection ကို ခွဲမှတ်သည် — စီမံခန့်ခွဲသူ စစ်ရန်)
   if (!user.active) {
-    loginFailTracker.noteFailure(req);
+    await loginFailTracker.noteFailure(req);
     await bcrypt.compare(password, user.password_hash).catch(() => false); // timing normalization
     console.warn(`[auth] login attempt on INACTIVE account: ${user.username}`);
     // 🔐 M-10 — inactive-account login attempt ကို security log တွင် မှတ်သည် (client response မှာ generic သာ)
     logSecurityEvent(req, 'login_inactive', { reason: 'inactive_account', identifier: user.username });
-    return failResponse(req, res, loginFailTracker, 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ');
+    return failResponse(req, res, loginFailTracker, 'login_invalid');
   }
-  const ok = await bcrypt.compare(password, user.password_hash);
-  if (!ok) { loginFailTracker.noteFailure(req); logSecurityEvent(req, 'login_fail', { reason: 'bad_password' }); return failResponse(req, res, loginFailTracker, 'အသုံးပြုသူအမည် သို့မဟုတ် စကားဝှက် မမှန်ပါ'); }
+  let ok = await bcrypt.compare(password, user.password_hash);
+  // 🔐 စကားဝှက် အစ/အဆုံးတွင် space · ZWSP · NBSP (copy/paste မှ ပါလာတတ်သည်) ရှိလျှင်
+  //    bcrypt က byte တိတိ နှိုင်းသဖြင့် မှန်သည့် စကားဝှက် ပင် “မမှန်” ဖြစ်သည်။
+  //    ဖယ်ထားသည့် ဗားရှင်း ကိုက်လျှင် **ဝင်ခွင့် ပေးသည်** (အသုံးပြုသူ ပြဿနာ ချက်ချင်း ပြေရမည်) —
+  //    သို့သော် `password_padded: true` ဖြင့် client ကို အသိပေးသဖြင့် ဝင်ပြီးချိန်တွင်
+  //    “space ပါနေသည် — ပြန်သတ်မှတ်ပါ” သတိပေးချက် ပြသည် (လုံခြုံရေး မ ထိခိုက်စေရ — စိတ်ကူးဖြင့် မ ရိုက်နိုင်သော
+  //    ဗားရှင်း ကိုယ်တိုင် bcrypt ဖြင့် ကိုက်မှသာ ဝင်ခွင့် ရသည်)။
+  let paddedLogin = false;
+  if (!ok) {
+    const unpadded = passwordPaddingFix(password);
+    if (unpadded && (await bcrypt.compare(unpadded, user.password_hash))) {
+      ok = true;
+      paddedLogin = true;
+      logSecurityEvent(req, 'login_padded_password', { reason: 'password_edge_padding', role: user.role || '', matched: matched || '' });
+    }
+    await loginFailTracker.noteFailure(req);
+    logSecurityEvent(req, 'login_fail', { reason: 'bad_password' });
+    return failResponse(req, res, loginFailTracker, 'login_invalid');
+  }
   loginFailTracker.clearFailures(req);
+  // client က ဝင်ပြီးချိန်တွင် “space ပါနေသည်” သတိပေးချက် ပြရန် — success / OTP နှစ်လမ်းလုံးတွင် ပါသည်
+  const pwFlag = paddedLogin ? { password_padded: true } : {};
 
   // Login OTP/2FA — ဆက်တင်တွင် ဖွင့်ထားလျှင် code ထည့်ရန် (email OTP သို့မဟုတ် Authenticator App)
   // (agent/customer အကောင့်များ — OTP မမေးပါ · otpAppliesToUser ကြည့်ပါ)
@@ -351,11 +363,11 @@ router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
       );
       setSessionCookie(res, req, token2);
       rotateCsrf(res, req);
-      return res.json({ user: { ...(await safeUser(user)), permissions: permissions2 }, remembered_device: true });
+      return res.json({ user: { ...(await safeUser(user)), permissions: permissions2 }, remembered_device: true, ...pwFlag });
     }
     // Authenticator (TOTP) ဖွင့်ထားသူ — email မလို၊ ဖုန်းထဲက App code ဖြင့် ဝင်သည်
     if (user.otp_method === 'authenticator' && user.totp_enabled && user.totp_secret) {
-      return res.json({ otp_required: true, method: 'authenticator', username: user.username });
+      return res.json({ otp_required: true, method: 'authenticator', username: user.username, ...pwFlag });
     }
     // Telegram OTP — Telegram Bot ဖြင့် code ပို့သည် · 🔧 API Keys tab (Telegram card) မှ otp_method_enabled ဖြင့် ဖွင့်/ပိတ်
     if (user.otp_method === 'telegram' && user.telegram_chat_id && (await isTelegramOtpEnabled())) {
@@ -363,8 +375,8 @@ router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
       await q1("UPDATE users SET otp_code = $1, otp_code_expires = now() + interval '5 minutes', otp_attempts = 0, otp_last_channel = 'telegram' WHERE id = $2", [code, user.id]);
       const companyName = (await getSetting('company_name')) || '';
       const sent = await tgSendOtp(user.telegram_chat_id, code, companyName);
-      if (!sent) return res.status(400).json({ error: 'Telegram ဖြင့် code ပို့၍မရပါ — Bot ကို စစ်ပါ' });
-      return res.json({ otp_required: true, method: 'telegram', username: user.username, ...otpAttemptBudget() });
+      if (!sent) return res.status(400).json(authError('otp_send_failed', { detail: 'telegram' }));
+      return res.json({ otp_required: true, method: 'telegram', username: user.username, ...otpAttemptBudget(), ...pwFlag });
     }
     // SMS default + Email OTP — sendNewOtp() helper သုံးသည် (resend-otp နှင့် တစ်ပြေးညီ ဖြစ်စေရန်)
     const sent = await sendNewOtp(user, req);
@@ -377,13 +389,13 @@ router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
         channel: sent.channel || '', role: user.role || '',
         ip: req.ip || req.socket?.remoteAddress || '',
       });
-      if (!trusted) return res.status(400).json({ error: sent.error });
+      if (!trusted) return res.status(400).json({ ...authError('otp_send_failed'), detail: sent.error });
       // ↓ trusted IP — password ဖြင့် ဆက်လက်သွားပါမည် (OTP မမေးဘဲ session ပေး)
-      return completeLogin(req, res, user, { otp_bypassed: true, otp_bypass_reason: 'trusted_ip' });
+      return completeLogin(req, res, user, { otp_bypassed: true, otp_bypass_reason: 'trusted_ip', ...pwFlag });
     }
     // ရွေးနိုင်သော OTP channels (SMS ⇄ Email switch UI အတွက်) — SMS default account များသာ
     const alt = await smsDefaultMethods(user, sent.method);
-    return res.json({ otp_required: true, method: sent.method, username: user.username, alt_methods: alt, ...otpAttemptBudget(), ...devOtpEcho(sent.code) });
+    return res.json({ otp_required: true, method: sent.method, username: user.username, alt_methods: alt, ...otpAttemptBudget(), ...devOtpEcho(sent.code), ...pwFlag });
   } else if (otpEnabled) {
     // 🛡️ Strict mode (2026-10-04 — user ဆိုချက်) — OTP ဖွင့်ထားသောအခါ **code ပို့မှသာသောလမ်း** ဖြင့်သာ ဝင်ခွင့်ပေးပါမည်။
     //   · role:agent / role:customer — website အကောင့်များ → role အရ ကျော် (password ဖြင့်သာ ဝင်သည်)။
@@ -410,16 +422,18 @@ router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
   }
 
   // otp_skipped_reason — OTP မမေးခဲ့သော အကြောင်းရင်း (client/tool များ သိရှိစေရန် · ပုံမှန် login တွင် မပါ)
-  return completeLogin(req, res, user, otpSkip ? { otp_skipped_reason: otpSkip, otp_skipped_note: otpSkipExplanation(otpSkip) } : {});
+  return completeLogin(req, res, user, otpSkip
+    ? { otp_skipped_reason: otpSkip, otp_skipped_note: otpSkipExplanation(otpSkip), ...pwFlag }
+    : { ...pwFlag });
 });
 
 // OTP code အတည်ပြု → token ထုတ်ပေး (email OTP / Authenticator TOTP / backup code)
 router.post('/verify-otp', otpFailTracker, async (req, res) => {
   const { username, code, remember } = req.body || {};
-  if (!username || !code) return res.status(400).json({ error: 'Code ထည့်ပါ' });
+  if (!username || !code) return res.status(400).json(authError('otp_fields_required'));
   // F-1 — resend-otp ပုံစံ — client မှ space ပါပို့လျှင်လည်း ရှာတွေ့နိုင်ရန် trim
   const user = await q1('SELECT * FROM users WHERE username = $1', [String(username).trim()]);
-  if (!user) { otpFailTracker.noteFailure(req); return failResponse(req, res, otpFailTracker, 'Code မမှန်ပါ — ပြန်စမ်းပါ'); }
+  if (!user) { await otpFailTracker.noteFailure(req); return failResponse(req, res, otpFailTracker, 'otp_invalid'); }
 
   // 📱 Authenticator — code ကို စက်ကိုယ်တိုင် ၃၀ စက္ကန့်တစ်ခါ ပြောင်းသဖြင့် per-code limit မ သက်ဆိုင်ပါ
   const usesTotp = user.otp_method === 'authenticator' && !!user.totp_enabled && !!user.totp_secret;
@@ -444,12 +458,12 @@ router.post('/verify-otp', otpFailTracker, async (req, res) => {
 
   if (!valid) {
     otpFailTracker.noteFailure(req);
-    if (usesTotp) return failResponse(req, res, otpFailTracker, 'Code မမှန်ပါ — ပြန်စမ်းပါ');
+    if (usesTotp) return failResponse(req, res, otpFailTracker, 'otp_invalid');
     // ကုဒ် မရှိ/သက်တမ်းကုန်ပြီ — ခန့်မှန်းစရာ ကုဒ် မ ရှိသဖြင့် ကြိုးစားမှု မ ရေတွက်ရ၊ “ပြန်ပို့” ရုံသာ လိုသည်
-    if (!codeLive) return codeResetResponse(res, 'ကုဒ် သက်တမ်းကုန်သွားပါပြီ — “ကုဒ် ပြန်ပို့” နှိပ်ပြီး အသစ် ရယူပါ');
+    if (!codeLive) return codeResetResponse(res, 'otp_expired');
     const attempt = await countWrongOtpCode(user);
     if (!attempt.reset) {
-      return failResponse(req, res, otpFailTracker, 'Code မမှန်ပါ — ပြန်စမ်းပါ', { otp_attempts_left: attempt.left });
+      return failResponse(req, res, otpFailTracker, 'otp_invalid', { otp_attempts_left: attempt.left });
     }
     // 📝 ၃ ကြိမ် ပြည့် → security event + activity log (admin က “ဘာကြောင့် ကုဒ် မ ရတော့” ကို စစ်နိုင်ရန်)
     logSecurityEvent(req, 'otp_code_reset', {
@@ -464,7 +478,7 @@ router.post('/verify-otp', otpFailTracker, async (req, res) => {
       method: user.otp_method || 'email',
       attempts: OTP_MAX_ATTEMPTS,
     });
-    return codeResetResponse(res, 'Code မှားယွင်းမှု ၃ ကြိမ် ပြည့်သဖြင့် ဤကုဒ် ပျက်သွားပါပြီ — “ကုဒ် ပြန်ပို့” နှိပ်ပြီး အသစ် ရယူပါ');
+    return codeResetResponse(res, 'otp_attempts_reset');
   }
   otpFailTracker.clearFailures(req);
   // 📱 အဆင့် ၄ — OTP ကို SMS (ဖုန်း) ဖြင့် ပို့ပြီး အတည်ပြုမှု အောင်လျှင် — ဖုန်း အတည်ပြုပြီးကြောင်း အမှတ်သည်
@@ -507,7 +521,7 @@ router.post('/verify-otp', otpFailTracker, async (req, res) => {
 // user ရွေးထားသော channel သာ ပို့သည် (switch) — မရလျှင် error ပြန်သည် (တိတ်တိတ် မကျဆင်း)
 router.post('/resend-otp', resendOtpLimit, async (req, res) => {
   const { username, method } = req.body || {};
-  if (!username) return res.status(400).json({ error: 'Username ထည့်ပါ' });
+  if (!username) return res.status(400).json(authError('username_required'));
   const prefer = method === 'sms' || method === 'email' ? method : null;
   // verify-otp နှင့် အတူတူ ရှာသည် — client မှ အမြဲ username အတိအကျ ပို့သည်
   const user = await q1('SELECT * FROM users WHERE username = $1', [String(username).trim()]);
@@ -524,7 +538,7 @@ router.post('/resend-otp', resendOtpLimit, async (req, res) => {
 
 // 🏪 ပြင်ပ အကျိုးဆောင်/ကုမ္ပဏီ/အေဂျင်စီများ ကိုယ်တိုင် စာရင်းဖွင့်နိုင်သည် (role='agent') —
 // Admin ခွင့်ပြုချက် မလို · စာရင်းတင်ခြင်း အခမဲ့ · အောင်သည်နှင့် အလိုအလျောက် ဝင်ပြီးသား (auto-login)
-const registerLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 30, keyPrefix: 'register', message: 'အကောင့်ဖွင့်မှု များလွန်းသည် — ၁ နာရီအကြာတွင် ပြန်ကြိုးစားပါ' });
+const registerLimit = rateLimit({ windowMs: 60 * 60 * 1000, max: 30, keyPrefix: 'register', code: 'rate_limited' });
 
 // 🔐 M-11 — Turnstile site key (public — browser widget render လုပ်ရန်) · ပိတ်ထားလျှင် enabled:false
 router.get('/captcha-config', (req, res) => {
@@ -685,7 +699,7 @@ router.post('/register', registerLimit, async (req, res) => {
 // စကားဝှက်မေ့လျှင် — email သို့ reset link ပို့
 router.post('/forgot-password', forgotLimit, async (req, res) => {
   const { email } = req.body || {};
-  if (!email) return res.status(400).json({ error: 'Email ထည့်ပါ' });
+  if (!email) return res.status(400).json(authError('forgot_email_required'));
   const user = await q1('SELECT * FROM users WHERE email = $1', [String(email).trim().toLowerCase()]);
   // user မရှိလျှင်လဲ "ပို့ပြီးပါပြီ" ဟုသာ ပြန် (email ရှာဖွေစစ်မခံရအောင်)
   if (user && user.email) {
@@ -721,12 +735,12 @@ router.post('/forgot-password', forgotLimit, async (req, res) => {
 router.post('/reset-password', resetPwLimit, async (req, res) => {
   const { token, new_password } = req.body || {};
   if (!token || !new_password || new_password.length < 8) {
-    return res.status(400).json({ error: 'Link မှန်ကန်မှု သို့မဟုတ် စကားဝှက် (အနည်းဆုံး 8 လုံး) စစ်ပါ' });
+    return res.status(400).json(authError('forgot_link_invalid'));
   }
   const hash = crypto.createHash('sha256').update(token).digest('hex');
   const user = await q1('SELECT * FROM users WHERE reset_token = $1', [hash]);
   if (!user || !user.reset_token_expires || new Date(user.reset_token_expires) < new Date()) {
-    return res.status(400).json({ error: 'Link သက်တမ်းကုန်သွားပါပြီ — ပြန်လည်တောင်းခံပါ' });
+    return res.status(400).json(authError('forgot_link_expired'));
   }
   const newHash = await bcrypt.hash(new_password, 10);
   await q1("UPDATE users SET password_hash = $1, reset_token = NULL, reset_token_expires = NULL, must_change_password = false WHERE id = $2", [newHash, user.id]);
