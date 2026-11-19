@@ -101,7 +101,52 @@ async function renderPdfHtml({ companyName = '', tagline = '', logoUrl = null, l
  * `safeUnlink()` ဖြင့် အသုံးပြုပြီးချင်း ဖျက်ရမည်။
  * @returns {Promise<string>} temp PDF လမ်းကြောင်း
  */
+// ============================================================
+// 🧠 PDF pipeline concurrency — HTML build + Chrome render
+// ------------------------------------------------------------
+// `TYPE_LIMIT` က **render task** ကိုသာ ကန့်သတ်သည်။ သို့သော် `renderPdfHtml()` (HTML string ကြီး
+// ဆောက်ခြင်း) ကတော့ တောင်းဆိုချက် တိုင်းတွင် တစ်ပြိုင်နက် လုပ်နေသဖြင့် PDF export ၅ ခု တပြိုင်နက်
+// လုပ်လျှင် HTML string ၅ ခု + ဒေတာ ၅ စု ကို memory တွင် ဆွဲကိုင်ထားရသည် (node RSS တက်)။
+// ဤ semaphore က pipeline တစ်ခုလုံးကို တစ်ချိန်တည်း ၁ ခု (default) သာ ခွင့်ပြုသည် ⇒
+// peak memory ကို MemoryHigh အောက် တည်ငြိမ်စေသည်။ `CPU_PDF_BUILD_LIMIT` ဖြင့် ချိန်နိုင်သည်။
+// ============================================================
+const PDF_BUILD_LIMIT = (() => {
+  const n = parseInt(process.env.CPU_PDF_BUILD_LIMIT || '', 10);
+  return Number.isFinite(n) && n > 0 ? Math.min(4, n) : 1;
+})();
+let pdfBuildsActive = 0;
+const pdfBuildWaiters = [];
+let pdfBuildPeak = 0;
+
+async function acquirePdfSlot() {
+  while (pdfBuildsActive >= PDF_BUILD_LIMIT) {
+    await new Promise((r) => pdfBuildWaiters.push(r));
+  }
+  pdfBuildsActive++;
+  if (pdfBuildsActive > pdfBuildPeak) pdfBuildPeak = pdfBuildsActive;
+}
+
+function releasePdfSlot() {
+  pdfBuildsActive = Math.max(0, pdfBuildsActive - 1);
+  const next = pdfBuildWaiters.shift();
+  if (next) next();
+}
+
+/** ops — PDF pipeline အခြေအနေ */
+export function pdfPipelineStats() {
+  return { limit: PDF_BUILD_LIMIT, active: pdfBuildsActive, waiting: pdfBuildWaiters.length, peak: pdfBuildPeak };
+}
+
 export async function buildPdfFile(opts = {}) {
+  await acquirePdfSlot();
+  try {
+    return await buildPdfFileUnlocked(opts);
+  } finally {
+    releasePdfSlot();
+  }
+}
+
+async function buildPdfFileUnlocked(opts) {
   const { html, footer } = await renderPdfHtml(opts);
   const outPath = newTempPath('.pdf', 'report');
   try {

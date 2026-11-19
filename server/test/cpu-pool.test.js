@@ -17,7 +17,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { runTask, cpuPoolStats, cpuPoolEnabled, shutdownCpuPool } from '../src/lib/cpuPool.js';
+import {
+  runTask,
+  cpuPoolStats,
+  _setMemGate, cpuPoolEnabled, shutdownCpuPool } from '../src/lib/cpuPool.js';
 import { xlsxBuffer, xlsxBufferDirect } from '../src/lib/excel.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -105,6 +108,38 @@ describe('cpu pool — dispatch wiring (source guard)', () => {
     assert.equal(st.limits.pdf, 1, 'default က ၁ ဖြစ်ရမည်');
   });
 
+  it('memory-aware gate — default 900MB · health တွင် ပြ · 0 = ပိတ်', () => {
+    const st = cpuPoolStats();
+    assert.equal(st.memGateMb, 900, 'default က 900MB ဖြစ်ရမည်');
+    assert.equal(typeof st.memMb, 'number', 'memMb မ ပါ');
+    assert.equal(typeof st.memGateHits, 'number', 'memGateHits မ ပါ');
+    assert.ok(POOL_SRC.includes("'CPU_MEMORY_HIGH_MB', 900"), 'env key မ တွေ့');
+    assert.ok(POOL_SRC.includes("'pdf.file', 'pdf.buffer', 'render.png'"), 'Chrome task စာရင်း မ တွေ့');
+    assert.ok(/CPU_MEMORY_MAX_WAIT_MS/.test(POOL_SRC), 'deadlock ကာကွယ်ချက် မ ရှိ');
+  });
+
+  it('gate ပိတ်ထားလျှင် (mb=0) Chrome task ကို မ ဆိုင်းရမည်', async () => {
+    // memory ကြီးဟု ပြနေသော်လည်း gate ပိတ်ထားလျှင် ချက်ချင်း ခွင့်ပြုရမည်
+    _setMemGate({ mb: 0, reader: () => 99999 });
+    const before = cpuPoolStats().memGateHits;
+    await runTask('pdf.buffer', { html: '<p>gate-off</p>', footer: '', pdf: {} }).catch(() => {});
+    const hits = cpuPoolStats().memGateHits;
+    _setMemGate({ mb: 900, maxWaitMs: 300000, reader: null });
+    assert.equal(hits, before, 'gate ပိတ်ထားလျှင် မ ဆိုင်းရ (memGateHits မ တိုးရ)');
+  });
+
+  it('gate ထိလျှင် ဆိုင်းပြီး max wait နောက် ဆက်လုပ်ရမည် (deadlock မ ဖြစ်ရ)', async () => {
+    _setMemGate({ mb: 1, maxWaitMs: 500, reader: () => 5000 });
+    const before = cpuPoolStats().memGateHits;
+    const t = Date.now();
+    await runTask('pdf.buffer', { html: '<p>gate-wait</p>', footer: '', pdf: {} }).catch(() => {});
+    const ms = Date.now() - t;
+    const hits = cpuPoolStats().memGateHits;
+    _setMemGate({ mb: 900, maxWaitMs: 300000, reader: null });
+    assert.ok(ms >= 450, `gate က မ ဆိုင်းခဲ့ — ${ms}ms`);
+    assert.ok(hits > before, 'memGateHits မ ရေတွက်ခဲ့');
+  });
+
   it('CPU_PDF_PARALLEL env ကို တကယ် လိုက်နာရမည် (2 · clamp)', async () => {
     const { execFileSync } = await import('node:child_process');
     const { fileURLToPath } = await import('node:url');
@@ -116,6 +151,17 @@ describe('cpu pool — dispatch wiring (source guard)', () => {
     assert.equal(run('9'), '2', 'pool size (2) ထက် မ ကျော်ရ');
     assert.equal(run('0'), '1', '0 သည် ၁ အထိ တင်ရမည်');
     assert.equal(run('abc'), '1', 'မမှန်သော တန်ဖိုး — default ၁');
+  });
+
+  it('PDF pipeline semaphore — HTML build ပါ တစ်ချိန်တည်း ၁ ခု (default)', async () => {
+    const m = await import('../src/lib/pdf.js');
+    const st = m.pdfPipelineStats();
+    assert.equal(st.limit, 1, 'default build limit က ၁ ဖြစ်ရမည်');
+    assert.equal(st.active, 0);
+    assert.equal(typeof st.waiting, 'number');
+    const src = read('src/lib/pdf.js');
+    assert.ok(src.includes('await acquirePdfSlot()'), 'semaphore acquire မ ရှိ');
+    assert.ok(/finally \{\s*releasePdfSlot\(\)/.test(src), 'semaphore release မ ရှိ (finally ထဲ)');
   });
 
   it('/api/health တွင် cpu pool stats ပြရမည် (ops စစ်ရန်)', () => {

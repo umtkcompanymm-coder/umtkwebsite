@@ -24,6 +24,7 @@
 //  (Chrome instance ၂ ခု တစ်ပြိုင်နက် မ ဖွင့်စေရ — 1500M MemoryMax ကို မ ကျော်စေရန်)။
 // ============================================================
 import { Worker, isMainThread } from 'node:worker_threads';
+import fs from 'node:fs';
 
 const WORKER_URL = new URL('../workers/cpuWorker.js', import.meta.url);
 
@@ -36,6 +37,53 @@ const SIZE = Math.max(1, Math.min(4, intEnv('CPU_POOL_SIZE', 2)));
 const IDLE_MS = intEnv('CPU_WORKER_IDLE_MS', 5 * 60 * 1000);
 const TIMEOUT_MS = Math.max(10 * 1000, intEnv('CPU_TASK_TIMEOUT_MS', 3 * 60 * 1000));
 const ENABLED = process.env.CPU_POOL !== '0';
+
+// 🧠 Memory-aware gate — Chrome (PDF/screenshot) အလုပ်တစ်ခု စတင်မည်ဆိုလျှင် cgroup memory.current
+// သည် ကန့်သတ်တန်ဖိုး (default 900MB) အောက် ရှိမှ စေသည်။ MemoryHigh (1.2G) ကို ထိတိုင်း kernel က
+// reclaim လုပ်ရသဖြင့် export နှေးသွားခြင်း ကို ကာကွယ်ရန်။ `CPU_MEMORY_HIGH_MB=0` ဖြင့် ပိတ်နိုင်သည်။
+// ⚠️ ထိားရှိလျှင် အလုပ်ကို ၂၅၀ms တစ်ခါ ပြန်စစ်; ကန့်သတ်ချိန် အထိ မ ကျလျှင် memory အလွန်နိမ့်သော
+// အခြေအနေ (cgroup မဖတ်နိုင်) တွင် deadlock မ ဖြစ်စေရန် — ၅ မိနစ် စောင့်ပြီးနောက် ဆက်ခွင့်ပြုသည်။
+const MEM_CGROUP = process.env.CPU_MEM_CGROUP_PATH
+  || '/sys/fs/cgroup/system.slice/re-app.service/memory.current';
+const MEM_GATE_MB = intEnv('CPU_MEMORY_HIGH_MB', 900);
+const MEM_GATE_MAX_WAIT_MS = intEnv('CPU_MEMORY_MAX_WAIT_MS', 5 * 60 * 1000);
+// test/ops အတွက် — gate ကို လက်ရှိ process ထဲတွင် ချိန်နိုင်သည် (default: env တန်ဖိုးများ)
+let memGateMb = MEM_GATE_MB;
+let memGateMaxWaitMs = MEM_GATE_MAX_WAIT_MS;
+let memReader = null; // null → cgroup ဖိုင် ဖတ်
+
+const CHROME_TYPES = new Set(['pdf.file', 'pdf.buffer', 'render.png']);
+const memWaits = new Map(); // job.id → ပထမဆုံး စောင့်ခဲ့သည့် အချိန်
+let memGateHits = 0;
+
+/** cgroup ရဲ့ လက်ရှိ memory အသုံးပြုမှု (MB) — မဖတ်နိုင်လျှင် 0 (gate ကို ကျော်) */
+function cgroupMemMb() {
+  if (memReader) return memReader();
+  try {
+    return Math.round(Number(fs.readFileSync(MEM_CGROUP, 'utf8').trim()) / 1048576);
+  } catch {
+    return 0;
+  }
+}
+
+/** စမ်းသပ်ရန်/ops အတွက် gate ကို ချိန်သည် (production တွင် မ ခေါ်) */
+export function _setMemGate({ mb, maxWaitMs, reader } = {}) {
+  if (mb !== undefined) memGateMb = mb;
+  if (maxWaitMs !== undefined) memGateMaxWaitMs = maxWaitMs;
+  if (reader !== undefined) memReader = reader;
+}
+
+/** Chrome အလုပ် စတင်နိုင်မလား — ကန့်သတ်တန်ဖိုး အောက် ရှိမှ true (0 = gate ပိတ်) */
+function memAllows(job) {
+  if (!memGateMb || !CHROME_TYPES.has(job.type)) return true;
+  const now = Date.now();
+  if (!memWaits.has(job.id)) memWaits.set(job.id, now);
+  const cur = cgroupMemMb();
+  if (cur && cur < memGateMb) return true;
+  if (now - memWaits.get(job.id) > memGateMaxWaitMs) return true; // deadlock မ ဖြစ်စေရ
+  memGateHits++;
+  return false;
+}
 
 // 🔢 PDF/Chrome တစ်ချိန်တည်း အလုပ် အရေအတွက် — ယခင် ၁ ခုချင်း (serialize) ဖြစ်သဖြင့်
 // PDF ၅ ခုက ၄.၅–၉.၂s တစ်ခုချင်း စောင့်ရသည်။ `CPU_PDF_PARALLEL` ဖြင့် ချိန်နိုင်သည် (1 … min(4, CPU_POOL_SIZE))။
@@ -54,6 +102,7 @@ const queue = []; // { id, type, payload, resolve, reject, timer }
 const running = new Map(); // type → count
 let seq = 0;
 let shuttingDown = false;
+let memoryRetry = null;
 
 /** pool အသုံးပြုနိုင်/မနိုင် — caller က မ ရနိုင်လျှင် inline လုပ်ရန် ဤအချက်ကို စစ်ရမည် */
 export function cpuPoolEnabled() {
@@ -144,10 +193,19 @@ function pump() {
   for (let i = 0; i < queue.length; i++) {
     const job = queue[i];
     if ((running.get(job.type) || 0) >= limitFor(job.type)) continue;
+    if (!memAllows(job)) {
+      // memory ကျသည်အထိ ခဏစောင့်ပြီး ပြန်စမ်း (timer unref — process မ ဆွဲ)
+      if (!memoryRetry) {
+        memoryRetry = setTimeout(() => { memoryRetry = null; pump(); }, 250);
+        memoryRetry.unref?.();
+      }
+      continue;
+    }
     const rec = freeWorker();
     if (!rec) return; // worker အားလုံး မ လွတ် — နောက်တစ်ချိန်
     queue.splice(i, 1);
     i--;
+    memWaits.delete(job.id);
     clearTimeout(rec.idleTimer);
     rec.job = job;
     bump(job.type, 1);
@@ -186,6 +244,9 @@ export function cpuPoolStats() {
     queued: queue.length,
     running: Object.fromEntries(running),
     limits: { pdf: PDF_PARALLEL }, // ops — PDF တစ်ချိန်တည်း ကန့်သတ်ချက် မြင်ရန်
+    memMb: cgroupMemMb(), // လက်ရှိ cgroup memory (MB) — မဖတ်နိုင်လျှင် 0
+    memGateMb, // Chrome အလုပ် စတင်ခွင့်ပြုသည့် ကန့်သတ် (0 = ပိတ်)
+    memGateHits, // gate ကြောင့် စောင့်ခဲ့သည့် အကြိမ်
   };
 }
 
