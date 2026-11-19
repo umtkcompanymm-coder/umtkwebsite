@@ -52,7 +52,7 @@ Production DB ပေါ် read-only · query တစ်ခုစီ ၂ ကြ�
 - DB: **`realestate_db` 20 MB** · **52 tables** · **148 indexes** · migrations 42
 - Row အများဆုံး: `activity_logs` 1,217 (416 kB) · `property_history` 454 · `sales_stats` 144 · `settings` 101 · `properties` **82** (368 kB) · `users` 13
 - Disk အားဖြင့် အကြီးဆုံး: `property_media` 6.4 MB (35 rows — ပုံများ bytea) 
-- PG settings: `max_connections=100` · `shared_buffers=64MB` · `effective_cache_size=4GB` · `work_mem=4MB` · connection အသုံး ၅
+- PG settings: `max_connections=100` · `shared_buffers=512MB` (2026-11-19 တွင် 512MB — ဤစာကြောင်း၏ မူလ 64MB မှာ ခေတ်မမီ) · `effective_cache_size=4GB` · `work_mem=4MB` · connection အသုံး ၅
 
 ## 5) Puppeteer (PDF export) တကယ့် memory ✅
 
