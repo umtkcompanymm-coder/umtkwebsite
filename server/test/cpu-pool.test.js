@@ -89,11 +89,33 @@ describe('cpu pool — dispatch wiring (source guard)', () => {
     }
   });
 
-  it('PDF/render task များကို တစ်ခုချင်း ကန့်သတ်ရမည် (Chrome ၂ ခု မ ဖွင့်စေရ)', () => {
-    for (const t of ['pdf.file', 'pdf.buffer', 'pdf.watermark', 'render.png']) {
-      assert.ok(POOL_SRC.includes(`'${t}': 1`), t + ' — တစ်ချိန်တည်း ကန့်သတ်ချက် မ ရှိ');
+  it('PDF/render task များကို CPU_PDF_PARALLEL (default 1 · ≤ pool size) ဖြင့် ကန့်သတ်ရမည်', () => {
+    for (const t of ['pdf.file', 'pdf.buffer', 'render.png']) {
+      assert.ok(POOL_SRC.includes(`'${t}': PDF_PARALLEL`), t + ' — PDF_PARALLEL ကို မ သုံး');
     }
+    assert.ok(POOL_SRC.includes("'pdf.watermark': 1"), 'pdf.watermark က တစ်ခုချင်း ဆက်ဖြစ်ရမည် (memory)');
+    assert.ok(POOL_SRC.includes("intEnv('CPU_PDF_PARALLEL', 1)"), 'default က ၁ ဖြစ်ရမည်');
+    assert.ok(/Math\.min\(4, SIZE\)/.test(POOL_SRC), 'ကန့်သတ်ချက်ကို pool size ထက် မ ကျော်စေရ');
     assert.ok(POOL_SRC.includes("CPU_POOL !== '0'"), 'CPU_POOL=0 ဖြင့် ပိတ်နိုင်ရမည်');
+  });
+
+  it('cpuPoolStats — pdf ကန့်သတ်ချက်ကို ops မြင်ရမည်', () => {
+    const st = cpuPoolStats();
+    assert.ok(st.limits && typeof st.limits.pdf === 'number', 'limits.pdf မ ပါ');
+    assert.equal(st.limits.pdf, 1, 'default က ၁ ဖြစ်ရမည်');
+  });
+
+  it('CPU_PDF_PARALLEL env ကို တကယ် လိုက်နာရမည် (2 · clamp)', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const { fileURLToPath } = await import('node:url');
+    const cwd = fileURLToPath(new URL('..', import.meta.url));
+    const run = (envVal) => execFileSync(process.execPath, ['--input-type=module', '-e',
+      "const m = await import('./src/lib/cpuPool.js'); console.log(m.cpuPoolStats().limits.pdf);"],
+    { cwd, encoding: 'utf8', env: { ...process.env, ...(envVal ? { CPU_PDF_PARALLEL: envVal } : {}) } }).trim();
+    assert.equal(run('2'), '2');
+    assert.equal(run('9'), '2', 'pool size (2) ထက် မ ကျော်ရ');
+    assert.equal(run('0'), '1', '0 သည် ၁ အထိ တင်ရမည်');
+    assert.equal(run('abc'), '1', 'မမှန်သော တန်ဖိုး — default ၁');
   });
 
   it('/api/health တွင် cpu pool stats ပြရမည် (ops စစ်ရန်)', () => {

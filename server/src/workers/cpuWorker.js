@@ -68,6 +68,22 @@ const handlers = {
 };
 
 parentPort.on('message', async ({ id, type, payload }) => {
+  // 🔴 Shutdown — Chrome က ဤ **worker thread** ထဲတွင် ရှိသည်။ thread ကို terminate() လုပ်ရုံဖြင့်
+  // Chrome child process က orphan ဖြစ်ကျန်သည် (systemd က restart တိုင်း "left-over process (chrome)")။
+  // ထို့ကြောင့် ရပ်မည့်အခါ browser ကို worker ကိုယ်တိုင် ပိတ်ရမည် — pool က ack ကို စောင့်သည်။
+  if (type === 'cpu.shutdown') {
+    try {
+      const m = await import('../lib/pdf-html.js');
+      await Promise.race([
+        m.closeSharedBrowser(),
+        new Promise((r) => setTimeout(r, 2500)),
+      ]);
+      parentPort.postMessage({ id, ok: true, value: true });
+    } catch (e) {
+      parentPort.postMessage({ id, ok: true, value: false });
+    }
+    return;
+  }
   const fn = handlers[type];
   if (!fn) {
     parentPort.postMessage({ id, ok: false, error: `unknown cpu task: ${type}` });

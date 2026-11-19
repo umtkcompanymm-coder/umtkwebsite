@@ -280,19 +280,28 @@ export function warmUpPdf() {
  * @returns {Promise<boolean>} browser တစ်ခု တကယ် ပိတ်ခဲ့သည်/မခဲ့
  */
 export async function closeSharedBrowser() {
-  // pool ရှိလျှင် Chrome က worker thread ထဲတွင် ရှိသည် — worker များကို ရပ်မှ ပိတ်မည်
-  if (cpuPoolEnabled()) await shutdownCpuPool({ waitMs: 5000 }).catch(() => {});
+  // pool ရှိလျှင် Chrome က worker thread ထဲတွင် ရှိသည် — worker တိုင်းကို
+  // "browser ပိတ်ပြီး ရပ်" မှာသည် (terminate() သာ လုပ်လျှင် Chrome orphan ဖြစ်ကျန်သည်)
+  if (cpuPoolEnabled()) await shutdownCpuPool({ waitMs: 2500 }).catch(() => {});
   const pending = browserPromise;
   browserPromise = null;
   warmPromise = null;
   if (!pending) return false;
+  let b = null;
   try {
-    const b = await pending;
-    await b.close();
-    return true;
+    b = await pending;
   } catch {
-    return false; // ပျက်သွားပြီးသား / ပိတ်လို့မရ — နောက်တစ်ခါ အသစ် ဖွင့်မည်
+    return false; // launch ပျက်သွားပြီးသား — နောက်တစ်ခါ အသစ် ဖွင့်မည်
   }
+  const proc = b?.process?.();
+  try {
+    await Promise.race([b.close(), new Promise((r) => setTimeout(r, 2500))]);
+  } catch { /* ပျက်သွားပြီး — အောက်တွင် kill စစ်မည် */ }
+  // မ သေသေးလျှင် အတင်းသတ် — restart တိုင်း orphan Chrome ~200MB မ ကျန်စေရ
+  try {
+    if (proc && proc.exitCode === null && !proc.killed) proc.kill('SIGKILL');
+  } catch { /* ignore */ }
+  return true;
 }
 
 /**

@@ -37,12 +37,15 @@ const IDLE_MS = intEnv('CPU_WORKER_IDLE_MS', 5 * 60 * 1000);
 const TIMEOUT_MS = Math.max(10 * 1000, intEnv('CPU_TASK_TIMEOUT_MS', 3 * 60 * 1000));
 const ENABLED = process.env.CPU_POOL !== '0';
 
-// တစ်ချိန်တည်း ကန့်သတ်ချက် (default: worker တိုင်း တစ်ခု)
+// 🔢 PDF/Chrome တစ်ချိန်တည်း အလုပ် အရေအတွက် — ယခင် ၁ ခုချင်း (serialize) ဖြစ်သဖြင့်
+// PDF ၅ ခုက ၄.၅–၉.၂s တစ်ခုချင်း စောင့်ရသည်။ `CPU_PDF_PARALLEL` ဖြင့် ချိန်နိုင်သည် (1 … min(4, CPU_POOL_SIZE))။
+// ⚠️ Chrome instance တစ်ခုစီ ~200–300MB — MemoryMax (1.5G) နှင့် တွဲစစ်ရမည်။
+const PDF_PARALLEL = Math.max(1, Math.min(Math.min(4, SIZE), intEnv('CPU_PDF_PARALLEL', 1)));
 const TYPE_LIMIT = {
-  'pdf.file': 1,
-  'pdf.buffer': 1,
-  'pdf.watermark': 1,
-  'render.png': 1,
+  'pdf.file': PDF_PARALLEL,
+  'pdf.buffer': PDF_PARALLEL,
+  'render.png': PDF_PARALLEL,
+  'pdf.watermark': 1, // pdf-lib (Chrome မ ပါ) — memory ကြီး၍ တစ်ခုချင်း
 };
 const limitFor = (type) => TYPE_LIMIT[type] || SIZE;
 
@@ -182,7 +185,37 @@ export function cpuPoolStats() {
     busy: workers.filter((r) => r.job).length,
     queued: queue.length,
     running: Object.fromEntries(running),
+    limits: { pdf: PDF_PARALLEL }, // ops — PDF တစ်ချိန်တည်း ကန့်သတ်ချက် မြင်ရန်
   };
+}
+
+/**
+ * worker တစ်ခုကို "Chrome/browser ကို ပိတ်ပြီး ရပ်" ဟု မှာပြီး ack (သို့) timeout အထိ စောင့်သည်။
+ * ⚠️ `terminate()` တစ်ခုတည်းဖြင့် Chrome child process က orphan ဖြစ်ကျန်သည် —
+ * ထို့ကြောင့် ရပ်မည့် worker တိုင်းကို အရင် ဤ message ပို့ရသည်။
+ */
+function askWorkerClose(rec, ms = 3000) {
+  if (rec.dead || !rec.w) return Promise.resolve();
+  return new Promise((resolve) => {
+    let done = false;
+    const id = ++seq;
+    const fin = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      rec.w.off?.('message', onMsg);
+      resolve();
+    };
+    const onMsg = (m) => { if (m && m.id === id) fin(); };
+    const timer = setTimeout(fin, ms);
+    rec.w.on?.('message', onMsg);
+    rec.w.once?.('exit', fin);
+    try {
+      rec.w.postMessage({ id, type: 'cpu.shutdown', payload: {} });
+    } catch {
+      fin();
+    }
+  });
 }
 
 /** graceful shutdown — SIGTERM တွင် လက်ရှိ task များ ပြီးဆုံးရန် ခဏ စောင့်ပြီး ရပ်သည် */
@@ -196,6 +229,8 @@ export async function shutdownCpuPool({ waitMs = 10000 } = {}) {
     clearTimeout(job.timer);
     job.reject(new Error('cpuPool: shutting down'));
   }
+  // Chrome ကို worker အတွင်းမှ ပိတ်စေ (ack/timeout) — ပြီးမှ terminate လုပ်သည်
+  await Promise.all(workers.map((r) => askWorkerClose(r, 3000)));
   // snapshot ယူရမည် — retire() က workers ထဲမှ ဖယ်သဖြင့် တိုက်ရိုက် map လုပ်လျှင် အချို့ worker ကျန်ခဲ့မည်
   await Promise.all(workers.splice(0).map((r) => retire(r)));
 }
