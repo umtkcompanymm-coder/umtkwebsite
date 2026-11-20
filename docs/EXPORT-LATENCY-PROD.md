@@ -42,7 +42,7 @@ latency (TTFB · total · size · status) ကို တိုင်းတာ။ 
 ### B. ခေတ္တ session token (server ပေါ်တွင် ထုတ် · chat တွင် မ ပြ)
 ```bash
 cd /opt/realestate/server
-node scripts/session-token.mjs --username <admin-user> --ttl 15 --yes   # → /root/.export-token (0600)
+node scripts/session-token.mjs --username <admin-user> --ttl 15 --yes --allow-prod   # → /root/.export-token (0600)
 node scripts/export-latency.mjs --base https://umtkrealestate.com \
   --token-file /root/.export-token --repeat 3 --photo auto \
   --out /opt/realestate/docs/EXPORT-LATENCY.md
@@ -51,6 +51,15 @@ node scripts/session-token.mjs --revoke-file /root/.export-token        # ပြ
 - token တန်ဖိုးကို **screen/log တွင် မ ပြ** — ဖိုင် (0600) ထဲသာ။
 - `user_sessions.user_agent = 'export-latency (session-token.mjs)'` ⇒ audit တွင် ဘယ်သူ/ဘာအတွက် ဆိုတာ မြင်ရသည်။
 - ⚠️ token သည် ထို admin ၏ အပြည့်အဝ ခွင့်ပြုချက် — **≤ 60 မိနစ်** သာ၊ ပြီးလျှင် revoke။
+- 🔐 **OTP/2FA ကျော်ခြင်း (bypass) — ရှင်းလင်းချက်** — ဤ script သည် password **နှင့် OTP/2FA ကို မ ဖြတ်ဘဲ**
+  `user_sessions` row တိုက်ရိုက် ရေးပြီး JWT လက်မှတ်ထိုးသဖြင့် session တစ်ခု ဖန်တီးသည် (ထို့ကြောင့်
+  login flow ၏ OTP ကို ကျော်သည်)။ ကာကွယ်မှု —
+  - **production ဟု မှတ်မိလျှင် `--allow-prod` မ ပါဘဲ ငြင်းသည် (exit 2)**။ မှတ်မိသည့် လက္ခဏာ —
+    `NODE_ENV` / `APP_ENV` / `ENVIRONMENT` = `production` သို့မဟုတ် cwd က `/opt/realestate` · `/var/www`။
+  - **audit** — ထုတ်တိုင်း `activity_logs` သို့ `session_token_mint` (prod · allow_prod · ttl · jti အစ · host)
+    နှင့် ငြင်းတိုင်း `session_token_denied` (ဘယ်စက်/ဘယ် user)။ revoke ကို `session_token_revoke` ဖြင့် မှတ်သည်။
+  - `user_sessions.user_agent` = `export-latency (session-token.mjs · --allow-prod)` — browser session နှင့် ခွဲမြင်ရ။
+  - revoke ကို gate မ လို (လုံခြုံရေး ပိုကောင်းသည့် လမ်းဖြစ်သဖြင့် ဘယ်နေရာမှ ခေါ်နိုင်)။
 - ဤလုပ်ဆောင်ချက်ကို **သင်၏ ခွင့်ပြုချက် တောင်းပြီးမှ** run မည် (credential တစ်ခု တကယ် ဖန်တီးသဖြင့်)။
 
 ### C. တိုင်းတာရေး သီးသန့် အကောင့်
