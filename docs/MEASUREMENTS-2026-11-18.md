@@ -706,3 +706,52 @@ DOTENV_NO_OVERRIDE=1 REDIS_URL=redis://192.0.2.1:6390 RATE_LIMIT_REDIS_TIMEOUT_M
 **ကန့်သတ်ချက်** — ① UI ကို browser ဖြင့် **မ နှိပ်စမ်းခဲ့** (ဖိုင်တင်/API အဆင့်သာ စစ်) ② cooldown က process
 memory ထဲမှာ ဖြစ်၍ restart ပြီးသည်နှင့် ပြန်စသည် (double-click ကာကွယ်ရန် ရည်ရွယ် — restart ကြားတွင်
 ပြန်ခေါ်လျှင် ထပ်ခွင့်ပြု) ③ restart ချိန် ~၁၂ စက္ကန့် site ရပ်သည် (in-flight request များ ကျမည်)။
+---
+
+## §29 — 🧾 authenticated export/PDF ရောသည့် ၃၀ မိနစ် soak (2026-11-20)
+
+**ရည်ရွယ်** — §11 ၏ soak က public read path တစ်ခုတည်း ဖြစ်သဖြင့် CPU worker (xlsx) နှင့် Chrome (PDF)
+လမ်းကြောင်းကို လုံးဝ မ စစ်ဖြစ်ခဲ့။ ယခု ထို authenticated လမ်းကြောင်းကို နိမ့်သော အချိုးဖြင့် ရောပြီး
+**memory က `MemoryMax` အတွင်း ရှိမရှိ** ကို ၃၀ မိနစ် တိုင်းတာ။
+
+**ပတ်ဝန်းကျင်** — production `umtkrealestate.com` · loopback `http://127.0.0.1:3001` · 2026-11-20 05:56:24Z → 06:26:24Z (1800s)
+· `/api/public/properties?page=1&limit=12` @ **c=5** · export mix **1/4000** —
+`/api/reports/export?tab=properties` (xlsx) + `/api/reports/export/pdf?tab=properties` (Chrome) · Bearer token (admin, TTL 45m)
+· bucket 30s · script `server/scripts/soak.mjs` (`npm run soak`) · raw `docs/SOAK-2026-11-20.jsonl` (60 bucket)
+
+**စုစုပေါင်း** — request **581,523** · **error 0** (`200×581,523`) · rps **297–334** · p95 **20.5–24.9 ms**
+· export mix **145 ခု** (xlsx ~73 · pdf ~72) · **export error 0** · 429 လုံးဝ မ တွေ့ (PDF 5/min limit ကို မ ထိ)
+
+| အချိန် | RPS | p95 | error | cgroup mem | node RSS |
+|---|---|---|---|---|---|
+| t=30–300 (၅ မိနစ်) | 322.0 | 21.8 ms | 0 | 747.8 MiB | 317.7 MiB |
+| t=330–601 | 322.2 | 21.5 ms | 0 | 849.9 MiB | 348.3 MiB |
+| t=631–901 | 323.7 | 21.4 ms | 0 | 877.4 MiB | 373.1 MiB |
+| t=931–1202 | 324.1 | 21.4 ms | 0 | 886.0 MiB | 382.4 MiB |
+| t=1232–1502 | 317.7 | 22.4 ms | 0 | 885.1 MiB | 383.6 MiB |
+| t=1532–1800 | 326.8 | 21.7 ms | 0 | **896.0 MiB** | 394.6 MiB |
+
+**Memory စစ်ဆေးချက် (အဓိက မေးခွန်း)**
+
+| တိုင်းတာချက် | တန်ဖိုး | ဆန့်ကျင်ဘက် |
+|---|---|---|
+| `MemoryHigh` | **1,100 MiB** (1,153,433,600 B) | — |
+| `MemoryMax` | **1,250 MiB** (1,310,720,000 B) | ယခင် 1500M ကို §22 တွင် 1250M သို့ ချထားပြီး |
+| soak အတွင်း cgroup အမြင့်ဆုံး | **922 MiB** (492–922) | Max ၏ **73.8%** · High ၏ 83.8% |
+| bucket 60 ခုအတွင်း `≥1100 MiB` | **0 ခု** | High ကို မ ထိ |
+| `MemoryPeak` (service တက်ချိန်မှ စုစုပေါင်း) | **993 MiB** | 30 မိနစ် soak အပါအဝင် — High အောက် |
+| `memory.events` | `low 0 · high 0 · max 0 · oom 0 · oom_kill 0` | throttle/OOM လုံးဝ မ ဖြစ် |
+| `MemorySwapCurrent` | **0 B** | swap ကို မ ထိ |
+| `NRestarts` | **0** | soak အတွင်း crash/restart မ ရှိ |
+| ရပ်ပြီး 45s | 820 MiB (cgroup) | load ရပ်လျှင် ပြန်ကျ |
+
+**သုံးသပ်ချက်** — PDF (Chrome) + xlsx worker ပါ ၃၀ မိနစ်ကြာ ရောထားသော်လည်း **`MemoryMax` နှင့် ကွာ 328 MiB**
+ကျန်သည် (922 vs 1250)၊ `memory.events` တွင် `high/max/oom` အားလုံး 0 ⇒ **memory ကန့်သတ်ချက်အတွင်း လုံးဝ ရှိသည်**။
+Latency လည်း တိုးမလာ (p95 21.8 → 21.7 ms)။ cgroup သည် ပထမ ၁၀ မိနစ်တွင် 747 → 877 MiB တက် (page cache + Chrome warm)
+ပြီးနောက် **ပြား** (877 → 896 MiB၊ နောက်ဆုံး ၁၅ မိနစ် +19 MiB)။ RSS 306 → 403 MiB (+97) — အများစု ပထမ ၁၅ မိနစ်
+(V8 heap/Chrome) ပြီးနောက် နှေးသွား ⇒ ဤ ၃၀ မိနစ်အတွင်း **leak အထောက်အထား မ တွေ့**။
+
+**ကန့်သတ်ချက်** — ① export အချိုး 1/4000 (≈4.8 ခု/မိနစ်) သာ — PDF 5/min rate limit ကို မ ထိစေရန် ရည်ရွယ်ချက်ရှိရှိ နိမ့်ထားသည်
+(တကယ့် အသုံးပြုသူ အချိုးနှင့် မ တူ) ② export ၂ မျိုးသာ (xlsx properties · pdf properties) — report တခြား tab မ ပါ
+③ HTTP loopback (nginx/TLS မ ပါ) ⇒ latency တွင် TLS မ ပါ ④ `memory.current` တွင် page cache ပါ ရော (kernel က လိုအပ်လျှင် ပြန်လွှတ်နိုင်)
+⑤ ၃၀ မိနစ်သာ — နာရီကြာ leak ကို မ စစ်နိုင်။

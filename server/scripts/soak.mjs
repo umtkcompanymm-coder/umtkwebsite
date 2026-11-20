@@ -27,6 +27,11 @@
 //    --interval <n>        SOAK_INTERVAL   bucket ကြား စက္ကန့် · default 30
 //    --out <file>          SOAK_OUT        bucket တစ်ကြောင်း = JSONL တစ်လိုင်း (append)
 //    --host <name>         SOAK_HOST       loopback HTTPS ၏ SNI + Host header
+//    --token <bearer>      SOAK_TOKEN      export/PDF အတွက် session token (Authorization: Bearer)
+//    --cookie <str>        SOAK_COOKIE     တစ်နည်း — `re_session=…` cookie ကို တိုက်ရိုက်
+//    --export <p1,p2>      SOAK_EXPORT     auth လိုသည့် path (xlsx · pdf) — ကော်မာ = စာရင်း
+//    --export-every <n>    SOAK_EXPORT_EVERY  public request n ခုလျှင် export ၁ ခု · default 3000
+//                                         (PDF route က 5/min rate limit ရှိ ⇒ နိမ့်နိမ့် ထားရမည်)
 //    --service <unit>      SOAK_SERVICE    memory ဖတ်မည့် systemd unit · default re-app
 //    --cgroup <path>       SOAK_CGROUP     `memory.current` ကို တိုက်ရိုက် ပေးရန် (auto-detect ကို ကျော်)
 //    --insecure                            cert မ စစ် (--host ပါလျှင် အလိုအလျောက်)
@@ -37,8 +42,16 @@
 //    · nodeRssMiB  — MainPID ၏ `/proc/<pid>/status` VmRSS (systemd မ ရှိလျှင် null)
 //    · systemd မ ရှိသည့် စက်တွင် memory ကွက်လပ်များ `-` ဖြစ်သည် — load ပိုင်း ဆက် run
 //
+//  🧾 authenticated export/PDF ရောခြင်း (`--export` + `--token`) —
+//     public path များသာ ဖြစ်လျှင် CPU worker (xlsx/pdf) နှင့် Chrome လမ်းကြောင်းကို
+//     လုံးဝ မ စစ်ဖြစ် (§11 ၏ ကန့်သတ်ချက်)။ ထို လမ်းကြောင်းကို နိမ့်သော အချိုးဖြင့် ရောသည် —
+//       npm run soak -- --token "$TOKEN" \
+//         --export "/api/reports/export?tab=properties,/api/reports/export/pdf?tab=properties" \
+//         --export-every 3000 --secs 1800
+//     (`curl` စသည်ဖြင့် token ကို ယူနိုင် — log/chat တွင် မ ပြပါ။)
+//
 //  ⚠️ production ကို မရည်ရွယ်ဘဲ မ run ပါနှင့် — မိနစ်ပိုင်း/နာရီပိုင်း load သည်
-//     အသုံးပြုသူ အမှန်၏ latency ကို ထိခိုက်နိုင်သည် (ညအချိန်/နိမ့် concurrency သုံးပါ)။
+//     အသုံးပြုသူ အမှန်၏ latency ကို ထိခိုက်နိုင်သည် (ညအချိန်/နှိမ့် concurrency သုံးပါ)။
 // ============================================================
 import fs from 'node:fs';
 import path from 'node:path';
@@ -79,6 +92,19 @@ const OUT = String(arg('--out', process.env.SOAK_OUT || ''));
 const INSECURE = hasFlag('--insecure') || !!HOST;
 const SERVICE = String(arg('--service', process.env.SOAK_SERVICE || 're-app')).trim();
 const CGROUP = String(arg('--cgroup', process.env.SOAK_CGROUP || '')).trim();
+
+// ---------- authenticated mix (export / PDF) ----------
+const TOKEN = String(arg('--token', process.env.SOAK_TOKEN || '')).trim();
+const COOKIE = String(arg('--cookie', process.env.SOAK_COOKIE || '')).trim();
+const EXPORT_PATHS = String(arg('--export', process.env.SOAK_EXPORT || ''))
+  .split(',')
+  .map(normalizePathArg)
+  .filter(Boolean);
+const EXPORT_EVERY = Math.max(1, Number(arg('--export-every', process.env.SOAK_EXPORT_EVERY || 3000)) || 3000);
+const AUTH_HEADERS = {
+  ...(TOKEN ? { authorization: `Bearer ${TOKEN}` } : {}),
+  ...(COOKIE ? { cookie: COOKIE } : {}),
+};
 
 // ---------- helpers ----------
 const pct = (sorted, p) =>
@@ -151,8 +177,13 @@ let reqs = 0;          // bucket counters
 let errors = 0;
 const totals = { reqs: 0, errors: 0, codes: {} };
 const countError = () => { errors++; totals.errors++; };
+// export mix ကို တိုင်းရန် (bucket key များကို မ ပြောင်း — §11 jsonl နှင့် တိုက်စစ်နိုင်ရန်)
+let seq = 0;           // request စုစုပေါင်း အစဉ်
+let mixIdx = 0;
+let mixReq = 0;
+let mixErr = 0;
 
-function once(agent, p) {
+function once(agent, p, auth = false) {
   return new Promise((resolve, reject) => {
     const req = mod.request(
       {
@@ -161,7 +192,7 @@ function once(agent, p) {
         port,
         path: p,
         method: 'GET',
-        headers: { accept: 'application/json', ...(HOST ? { host: HOST } : {}) },
+        headers: { accept: 'application/json', ...(HOST ? { host: HOST } : {}), ...(auth ? AUTH_HEADERS : {}) },
         agent,
         ...(secure ? { servername: HOST || undefined, rejectUnauthorized: !INSECURE } : {}),
       },
@@ -172,7 +203,8 @@ function once(agent, p) {
       }
     );
     req.on('error', reject);
-    req.setTimeout(15_000, () => req.destroy(new Error('request timeout')));
+    // export/PDF က xlsx/pdf worker + Chrome ဖြစ်သဖြင့် ပိုကြာ — 30s
+    req.setTimeout(auth ? 30_000 : 15_000, () => req.destroy(new Error('request timeout')));
     req.end();
   });
 }
@@ -180,15 +212,23 @@ function once(agent, p) {
 async function worker(agent, idx) {
   let i = idx;
   while (!stopping && Date.now() < deadline) {
-    const p = PATHS[i++ % PATHS.length];
+    // 🧾 export ကို နိမ့်သော အချိုးဖြင့် ရော — public request n ခုလျှင် ၁ ခု
+    seq++;
+    const isExport = EXPORT_PATHS.length > 0 && seq % EXPORT_EVERY === 0;
+    const p = isExport ? EXPORT_PATHS[mixIdx++ % EXPORT_PATHS.length] : PATHS[i++ % PATHS.length];
     const s = process.hrtime.bigint();
+    if (isExport) mixReq++;
     try {
-      const code = await once(agent, p);
+      const code = await once(agent, p, isExport);
       latAll.push(Number(process.hrtime.bigint() - s) / 1e6);
       totals.codes[code] = (totals.codes[code] || 0) + 1;
-      if (code < 200 || code >= 300) countError();   // non-2xx = error (429/500 စသည်)
+      if (code < 200 || code >= 300) {
+        countError();                                // non-2xx = error (429/500 စသည်)
+        if (isExport) mixErr++;
+      }
     } catch {
       countError();                                  // socket error / timeout
+      if (isExport) mixErr++;
     }
     reqs++;
     totals.reqs++;
@@ -274,6 +314,9 @@ function summarize(secs) {
       console.log(`   RSS drift ${num(first)} → ${num(last)} MiB (${last - first >= 0 ? '+' : ''}${num(last - first)})`);
     }
   }
+  if (EXPORT_PATHS.length) {
+    console.log(`   export mix ${mixReq} ခု (1/${EXPORT_EVERY}) · error ${mixErr} · ${EXPORT_PATHS.join(' , ')}`);
+  }
   if (totals.errors > 0) console.log('   ⚠️ error ရှိသည် — latency ရလဒ်ကို မယုံပါနှင့်');
 }
 
@@ -282,6 +325,7 @@ function summarize(secs) {
   openOut();
   console.log(`\n🕰️ Soak test — ${TARGET}${HOST ? ' · host=' + HOST : ''}`);
   console.log(`   paths ${PATHS.join(' · ')}`);
+  if (EXPORT_PATHS.length) console.log(`   export mix ${EXPORT_PATHS.join(' · ')} (1/${EXPORT_EVERY})${TOKEN || COOKIE ? '' : '  ⚠️ token/cookie မ ပါ — 401 ဖြစ်မည်'}`);
   console.log(`   concurrency ${CONC} · ${SECS}s · bucket ${INTERVAL}s\n`);
 
   const agent = new mod.Agent({ keepAlive: true, maxSockets: CONC });
