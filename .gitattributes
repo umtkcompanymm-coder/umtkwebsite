@@ -6,3 +6,5 @@ deploy/*.py text eol=lf
 
 # Windows batch files — CRLF သာ မှန်ကန်စွာ run သည်
 deploy/*.bat text eol=crlf
+# restart helper drop-in — sudoers က CRLF ကို command path ၏ တစ်စိတ်အပိုင်း အနေဖြင့် ဖတ်နိုင် (eol=lf မဖြစ်မနေ)
+deploy/sudoers-* text eol=lf

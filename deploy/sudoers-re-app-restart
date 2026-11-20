@@ -1,0 +1,11 @@
+# ============================================================
+#  /etc/sudoers.d/re-app-restart — UMTK (2026-11-20)
+#
+#  `re-app` user က **restart helper တစ်ခုတည်း** ကို password မ လိုဘဲ root ဖြင့် run နိုင်သည်။
+#  · argument လုံးဝ မ ပါရ ("" = no args) ⇒ ထို script ကို အမိန့်အပိုဖြင့် အလွဲသုံး၍ မရ
+#  · wildcard မ ပါ ⇒ အခြား command လုံးဝ မ ရ
+#  · env မ လွှဲရ (setenv ပိတ်)
+#  · script ကိုယ်တိုင် root:root 0755 ဖြစ်ရမည် (re-app ပြင်နိုင်လျှင် ဤ ဖိုင် အလကား)
+# ============================================================
+Defaults!/usr/local/sbin/re-app-restart !setenv
+re-app ALL=(root) NOPASSWD: /usr/local/sbin/re-app-restart ""

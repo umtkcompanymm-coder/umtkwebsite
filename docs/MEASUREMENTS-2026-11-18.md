@@ -669,3 +669,40 @@ DOTENV_NO_OVERRIDE=1 REDIS_URL=redis://192.0.2.1:6390 RATE_LIMIT_REDIS_TIMEOUT_M
 **ကောက်ချက်** — reboot နှစ်ကြိမ် ဆက်တိုက် (03:11 နှင့် 04:41) အတူတူ: PM2 လုံးဝ မ ပြန်၊ `re-app` အလိုအလျောက် တက်၊ health 200။ ဒီတစ်ကြိမ်တွင် **swap လည်း fstab မှ ပြန်တက်**သဖြင့် §19 တွင် တွေ့ခဲ့သော အားနည်းချက် (swap က `/home` file ပေါ် · reboot တွင် ပျောက်) ကို ဖြေရှင်းပြီး။
 
 **ကန့်သတ်ချက်** — ① fstab ပြင်ဆင်မှုကို `findmnt --verify` + `swapon -a` ဖြင့်သာ စစ်ပြီး (အခြား reboot မလုပ်) ② export/PDF ကို reboot ပြီး မ ပြန်စမ်းခဲ့ ③ downtime ကို external monitor ဖြင့် မ တိုင်းခဲ့ — SSH ပြန်ရချိန် (~၁၈ s) နှင့် app ready (04:41:59) မှ ခန့်မှန်း။
+---
+
+## §28 — 🔁 ဆာဗာ အခြေအနေ ကတ်မှ restart (2026-11-20 · `b5931de1` + helper တပ်)
+
+**ရည်ရွယ်** — superadmin က Dashboard ရှိ "ဆာဗာ အခြေအနေ" ကတ်မှ app process ကို ပြန်စနိုင်ရန်
+(shell မ လိုဘဲ · လုံခြုံစွာ · ပြန်တက်လာကြောင်း ကတ်ကိုယ်တိုင် ပြ)။
+
+**တည်ဆောက်ပုံ** — `POST /api/system/restart` → `routes/system.js` က `sudo -n -- /usr/local/sbin/re-app-restart`
+(spawn · arg array · shell မ ဖွင့်) → helper က root-only ဖြစ်ပြီး `systemd-run --on-active=3s systemctl restart re-app`
+⇒ HTTP response (202) က app မသေမီ ပြန်ရသည်။ Client က ပြီးနောက် `/api/health` ကို ၂ စက္ကန့်ခြား poll လုပ်၍
+ကျချိန်/ပြန်တက်ချိန်ကို ကတ်တွင် ပြသည်။
+
+| စစ်ဆေးချက် | ရလဒ် |
+|---|---|
+| `node --test server/test/system-restart-guard.test.js` | **11/11 pass** (route · helper · sudoers path တူညီမှု) |
+| `client` `npm run build` | ✔ 25.4 s · `Dashboard-*.js` ထဲတွင် restart UI ပါ |
+| `GET /api/system` (superadmin) | `restart: {enabled: true, cooldown_ms_left: 0, confirm_text: "RESTART"}` |
+| ① `confirm` မပါ | **400** `confirm_required` |
+| ② `Origin: https://evil.example` | **403** `origin_mismatch` |
+| ③ `confirm: "restart"` (case မှား) | **400** `confirm_required` |
+| ④ သာမန် admin (`MSZ`) | **403** "ဆူပါ အက်ဒမင် သာ" |
+| ⑤ token မပါ | **401** |
+| ⑥ အတည်ပြု (`admin`) | **202** `{ok:true, scheduled:true, host:"umtk-server", eta_sec:5}` |
+| ⑦ ချက်ချင်း ထပ် | **429** `retry_after_ms: 59972` · `Retry-After: 60` |
+| ⑧ MainPID | **3686 → 4129** (systemd restart တကယ် ဖြစ်) |
+| ⑨ health (1s poll) | t=1–3s **200** (မသေမီ) · **t=4–15s 000** (ကျ) · **t=16s 200** ⇒ **downtime ≈12 s** |
+| ⑩ audit `activity_logs` | `system_restart \| system \| {"ip":"::ffff:127.0.0.1","ua":"curl/8.5.0","host":"umtk-server","mode":"bearer","helper":"/usr/local/sbin/re-app-restart"}` |
+| ⑪ sudoers စစ် | `re-app` က `(root) NOPASSWD: /usr/local/sbin/re-app-restart ""` **တစ်ခုတည်း** · argument ပါလျှင် **ငြင်း** ✔ |
+| ⑫ public | `https://umtkrealestate.com/api/health` **200** · `/login` **200** |
+
+**helper/sudoers တပ်ဆင်မှု** — `deploy/install-restart-helper.sh` (root) က
+`/usr/local/sbin/re-app-restart` **root:root 0755** · `/etc/sudoers.d/re-app-restart` **root:root 0440** ·
+`visudo -c` ✔ (မမှန်လျှင် drop-in ကို ဖျက်ပြီး ရပ် — sudo lock-out ကာကွယ်)။
+
+**ကန့်သတ်ချက်** — ① UI ကို browser ဖြင့် **မ နှိပ်စမ်းခဲ့** (ဖိုင်တင်/API အဆင့်သာ စစ်) ② cooldown က process
+memory ထဲမှာ ဖြစ်၍ restart ပြီးသည်နှင့် ပြန်စသည် (double-click ကာကွယ်ရန် ရည်ရွယ် — restart ကြားတွင်
+ပြန်ခေါ်လျှင် ထပ်ခွင့်ပြု) ③ restart ချိန် ~၁၂ စက္ကန့် site ရပ်သည် (in-flight request များ ကျမည်)။

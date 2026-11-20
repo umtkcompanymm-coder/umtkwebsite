@@ -45,6 +45,13 @@ export default function ServerHealthCard() {
   const [info, setInfo] = useState(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  // 🔁 restart — စာသား ရိုက်အတည်ပြု + health poll
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [err, setErr] = useState('');
+  const [restarting, setRestarting] = useState(false);
+  const [pollSec, setPollSec] = useState(0);
+  const [backOnlineSec, setBackOnlineSec] = useState(null);
   const aliveRef = useRef(true);
   const busyRef = useRef(false);
 
@@ -65,6 +72,64 @@ export default function ServerHealthCard() {
       busyRef.current = false;
     }
   }, []);
+
+  // 🔁 ဆာဗာ ပြန်စ — `POST /api/system/restart` (2026-11-20)
+  //    response 202 ရပြီးနောက် `/api/health` ကို ၂ စက္ကန့်ခြား poll လုပ်၍
+  //    (ကျချိန် တွေ့ → ပြန်တက်ချိန်) ကို ကတ်တွင် ပြသည် (120s အထိ)
+  const pollHealth = useCallback(() => {
+    const t0 = Date.now();
+    let sawDown = false;
+    let done = false;
+    setRestarting(true);
+    setBackOnlineSec(null);
+    setPollSec(0);
+    const tick = async () => {
+      if (!aliveRef.current || done) return;
+      const sec = Math.round((Date.now() - t0) / 1000);
+      setPollSec(sec);
+      try {
+        const r = await fetch('/api/health', { cache: 'no-store' });
+        if (r.ok) {
+          if (sawDown) {
+            done = true;
+            setBackOnlineSec(sec);
+            setRestarting(false);
+            load(true);
+            return;
+          }
+        } else {
+          sawDown = true;
+        }
+      } catch {
+        sawDown = true;                    // ဆာဗာ ရပ်နေချိန် — ဆက်စောင့်
+      }
+      if (sec >= 120) {
+        done = true;
+        setRestarting(false);
+        setErr('ဆာဗာ ၂ မိနစ်အတွင်း ပြန်မ တက်လာပါ — ကိုယ်တိုင် စစ်ဆေးပါ');
+        return;
+      }
+      setTimeout(tick, 2000);
+    };
+    tick();
+  }, [load]);
+
+  const doRestart = async () => {
+    const text = typed.trim();
+    if (text !== 'RESTART') {
+      setErr('အတည်ပြုရန် RESTART ဟု ရိုက်ထည့်ပါ');
+      return;
+    }
+    setErr('');
+    try {
+      await api.post('/api/system/restart', { confirm: text });
+      setConfirmOpen(false);
+      setTyped('');
+      pollHealth();
+    } catch (e) {
+      setErr(e?.message || 'ပြန်စ၍ မရပါ');
+    }
+  };
 
   useEffect(() => {
     aliveRef.current = true;
@@ -146,6 +211,63 @@ export default function ServerHealthCard() {
 
       <div className="text-xs muted" style={{ marginTop: 10, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', wordBreak: 'break-all' }} title={info.project?.cwd}>
         {info.project?.root}
+      </div>
+
+      {/* 🔁 ဆာဗာ ပြန်စခြင်း — superadmin သီးသန့် (ကတ် အောက်ခြေ) */}
+      <div style={{ marginTop: 14, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+        <div className="row-between" style={{ gap: 8, alignItems: 'center' }}>
+          <div style={{ minWidth: 0 }}>
+            <div className="text-sm bold">{t('ဆာဗာ ပြန်စမည်')}</div>
+            <div className="text-xs muted">
+              {restarting
+                ? (backOnlineSec != null
+                    ? `${t('ပြန်တက်လာပြီ')} · ${backOnlineSec}s`
+                    : `${t('ပြန်တက်လာသည်အထိ စောင့်နေသည်')}… ${pollSec}s`)
+                : t('app process ကို systemd ဖြင့် ပြန်စမည် — site ~၂၀–၄၀ စက္ကန့် ရပ်မည်')}
+            </div>
+          </div>
+          {!confirmOpen && !restarting && (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              onClick={() => { setConfirmOpen(true); setTyped(''); setErr(''); }}
+              disabled={info.restart?.enabled === false}
+              title={info.restart?.enabled === false ? t('restart helper မ တပ်ရသေးပါ') : ''}
+            >
+              {t('ပြန်စမည်')}
+            </button>
+          )}
+        </div>
+
+        {confirmOpen && !restarting && (
+          <div style={{ marginTop: 10 }}>
+            <div className="text-xs muted" style={{ marginBottom: 6 }}>
+              {t('အတည်ပြုရန် RESTART ဟု ရိုက်ထည့်ပါ')}
+            </div>
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <input
+                className="input input-sm"
+                style={{ maxWidth: 200 }}
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                placeholder="RESTART"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <button type="button" className="btn btn-sm btn-outline" disabled={typed.trim() !== 'RESTART' || busy} onClick={doRestart}>
+                {t('အတည်ပြု၍ ပြန်စမည်')}
+              </button>
+              <button type="button" className="btn btn-sm btn-outline" onClick={() => { setConfirmOpen(false); setErr(''); }}>
+                {t('မလုပ်တော့')}
+              </button>
+            </div>
+            {err && <div className="text-xs" style={{ color: '#dc2626', marginTop: 6 }}>{err}</div>}
+          </div>
+        )}
+
+        {backOnlineSec != null && (
+          <div className="text-xs" style={{ color: '#16a34a', marginTop: 8 }}>✓ {t('health 200 — ဆာဗာ ပြန်တက်လာပါပြီ')}</div>
+        )}
       </div>
     </div>
   );
