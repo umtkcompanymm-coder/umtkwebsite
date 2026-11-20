@@ -149,54 +149,25 @@ cd "$APP_DIR/server"
 npm run migrate 2>&1 | tail -20
 
 echo "==> 7/7 restart app"
-# 🔁 Update တိုင်း app ကို **တကယ်** restart ဖြစ်ရမည် —
-#   · pm2 process မရှိတော့လျှင် (reboot / pm2 kill / လူကိုယ်တိုင် ဖျက်ခဲ့လျှင်) `pm2 restart` က ကျသည်
-#     → `set -e` ကြောင့် deploy တစ်ခုလုံး 7/7 တွင် abort ဖြစ်ပြီး site က ဟောင်းကုဒ်/မတက်ဘဲ ကျန်ခဲ့သည်
-#   · pm2 ကိုယ်တိုင် မရှိလျှင် (fresh restore / အခြား machine) ပြန်တပ်ပေးသည်
+# 🔁 Update တိုင်း app ကို **တကယ်** restart ဖြစ်ရမည် — restart ကျလျှင် `set -e` က deploy ကို
+#   7/7 တွင် abort စေသည် (site က ကုဒ်အောင်း အတိုင်း ကျန် — တစ်ဝက် တစ်ပြတ် မ ဖြစ်စေရ)။
 # 🔐 2026-10-29 — app သည် root မဟုတ်ဘဲ dedicated user `re-app` အောက်တွင် **systemd**
-# (`re-app.service`) ဖြင့် run သည်။ ထို unit ရှိလျှင် systemctl ကို ဦးစားပေးသည် —
-# root pm2 ဖြင့် ထပ် start မိပါက app က root အဖြစ် ပြန်လည်ပတ်မည် (လုံခြုံရေး ကျဆင်း)။
+#   (`re-app.service`) ဖြင့် run သည်။
+# 🧹 2026-11-20 — **PM2 ကို host မှ လုံးဝ ဖျက်ပြီး** (pm2-root/pm2-re-app unit · /root/.pm2 ·
+#   global `pm2` package) သဖြင့် **pm2 fallback branch ကို ဖယ်လိုက်သည်** — unit မ ရှိလျှင်
+#   pm2 ဖြင့် တိတ်တဆိတ် ဆက်မလုပ်ဘဲ **fail-closed ရပ်သည်** (host တိုင်းတွင် setup.sh က
+#   unit ကို ဖန်တီးသည်; ထို branch က 2026-10-29 မတိုင်မီ pm2-only install များအတွက်သာ ဖြစ်ခဲ့သည်)။
 # ⚠️ `systemctl list-unit-files | grep -q` ကို **မသုံးရ** — `set -o pipefail` ရှိသဖြင့် grep က
-# အစောင့်ထွက်သည်နှင့် systemctl သည် SIGPIPE ရ၍ pipeline status ≠ 0 ဖြစ်သည် → unit ရှိလည့်
-# pm2 (root) branch သို့ ကျပြီး app က **root အဖြစ်** ပြန်လည်ပတ်မိသည် (2026-10-29 တွင် တကယ် ကြည့်ခဲ့ရသည်)။
-# `systemctl cat` က pipe မလိုဘဲ unit ရှိ/မရှိ စစ်နိုင်သည် (pipefail နှင့် လုံခြုံသည်)။
-if systemctl cat re-app >/dev/null 2>&1; then
-  # ⚠️ `pm2 describe` ကို daemon မ run နေလျှင် **မခေါ်ရ** — pm2 CLI သည် daemon မရှိလျှင် အလိုအလျောက်
-  # ပြန်တက် (God Daemon ~60MB) ပြီး deploy တိုင်း အလုပ်မလုပ်သော daemon ပြန်လာသည် (2026-11-19 တွင်
-  # `pm2 kill` ပြီးမှ deploy လုပ်လျှင် ပြန်တက်ကြောင်း တွေ့ရသည်)။ pid ဖိုင်ဖြင့်သာ စစ်သည်။
-  pm2_daemon_running() {
-    local pidf=/root/.pm2/pm2.pid p
-    [ -f "$pidf" ] || return 1
-    p=$(cat "$pidf" 2>/dev/null)
-    [ -n "$p" ] && kill -0 "$p" 2>/dev/null
-  }
-  if command -v pm2 >/dev/null 2>&1 && pm2_daemon_running && pm2 describe re-app >/dev/null 2>&1; then
-    pm2 delete re-app >/dev/null 2>&1 || true
-    pm2 save --force >/dev/null 2>&1 || true
-  fi
-  if ! systemctl restart re-app; then
-    echo "   ⚠️ systemctl restart မအောင် — start ဖြင့် ပြန်စမ်းသည်"
-    systemctl start re-app
-  fi
-else
-  # ဟောင်း install များ (systemd unit မရှိ) — pm2 အတိုင်း ဆက်
-  if ! command -v pm2 >/dev/null 2>&1; then
-    echo "   … pm2 မရှိ — global install လုပ်ပြီး app ကို ပြန်တင်သည်"
-    npm install -g pm2
-  fi
-  cd "$APP_DIR/server"
-  if ! pm2 describe re-app >/dev/null 2>&1; then
-    echo "   … pm2 process 're-app' မရှိ — အသစ် စတင်သည်"
-    pm2 start src/index.js --name re-app
-    pm2 startup systemd -u root --hp /root >/dev/null 2>&1 || true
-    systemctl enable pm2-root >/dev/null 2>&1 || true
-  elif ! pm2 restart re-app --update-env; then
-    # process ရှိသော်လည်း restart ကျ (pm2 state ပျက်) → delete + start ဖြင့် ပြန်တင်
-    echo "   ⚠️ pm2 restart မအောင် — delete + start ဖြင့် ပြန်တင်သည်"
-    pm2 delete re-app >/dev/null 2>&1 || true
-    pm2 start src/index.js --name re-app
-  fi
-  pm2 save >/dev/null 2>&1 || true
+#   အစောင့်ထွက်သည်နှင့် systemctl သည် SIGPIPE ရ၍ pipeline status ≠ 0 ဖြစ်သည်။
+#   `systemctl cat` က pipe မလိုဘဲ unit ရှိ/မရှိ စစ်နိုင်သည် (pipefail နှင့် လုံခြုံသည်)။
+if ! systemctl cat re-app >/dev/null 2>&1; then
+  echo "❌ re-app.service မ ရှိ — deploy ရပ် (2026-11-20 တွင် PM2 fallback ကို ဖယ်ပြီး)"
+  echo "   → /etc/systemd/system/re-app.service ကို ပြန်တပ် (deploy/setup.sh) ပြီးမှ deploy ပြန်လုပ်"
+  exit 1
+fi
+if ! systemctl restart re-app; then
+  echo "   ⚠️ systemctl restart မအောင် — start ဖြင့် ပြန်စမ်းသည်"
+  systemctl start re-app
 fi
 
 # restart ပြီးနောက် တကယ် အလုပ်လုပ်မလုပ် စစ်သည် (port 3001 · /api/health) —
@@ -208,7 +179,7 @@ for _i in $(seq 1 30); do
 done
 if [[ "$HEALTH_OK" -ne 1 ]]; then
   echo "❌ app restart ပြီးနောက် health မရ — အမှား အသေးစိတ်:"
-  journalctl -u re-app -n 40 --no-pager 2>/dev/null || pm2 logs re-app --lines 40 --nostream 2>/dev/null || true
+  journalctl -u re-app -n 40 --no-pager 2>/dev/null || true
   echo "   → ဒေတာ မထိပါ · ကုဒ် ပြန်တင်ရန်: bash /root/rollback.sh --with-db --yes"
   exit 1
 fi
@@ -219,5 +190,5 @@ echo "   ✓ app online — health OK (restart ပြီးပါပြီ)"
 echo
 echo "✅ Update complete — https://umtkrealestate.com"
 echo "   Server code : $(git -C "$APP_DIR" rev-parse --short HEAD) ($(git -C "$APP_DIR" log -1 --format='%s' | cut -c1-60))"
-echo "   Logs:  journalctl -u re-app -f   (သို့) pm2 logs re-app"
+echo "   Logs:  journalctl -u re-app -f"
 echo "   Rollback:  bash /root/rollback.sh --with-db --yes   (restore point: ${SNAP_ID:-—})"

@@ -459,3 +459,33 @@ Plan များ — `properties`/`sales_stats` သည် **Seq Scan + Sort** (
 - restart ပြီးနောက်လည်း **pm2 daemon မ ရှိ** · `/api/health` 200 · `https://umtkrealestate.com/` 200 (0.17 s)
 
 **ကောက်ချက်** — ① PM2 သည် reboot ဖြင့် **လုံးဝ မ ပြန်** (unit disabled + dump မရှိ + cron မရှိ) ② `re-app` က **အလိုအလျောက် တက်**ပြီး ~44 s အတွင်း အလုပ်လုပ် ③ deploy ၏ restart အဆင့်က systemd ကို သုံး၍ ပြိုင် instance မ ဖြစ်။ **ကန့်သတ်ချက်** — `deploy-zcom.py` တစ်ခုလုံး (bundle → update.sh → migrate → restart → verify) ကို end-to-end **မ run ခဲ့** (deploy လုပ်ရန် တောင်းဆိုမှု မ ရှိ) — restart အဆင့်ကိုသာ တကယ် run ၍ စစ်သည်။
+
+## §21 — 2026-11-20 03:20–03:29 UTC · PM2 ကို host မှ လုံးဝ ရှင်း + `update.sh` pm2 fallback ဖယ်
+
+**ဆုံးဖြတ်ချက် — `update.sh` ၏ pm2 fallback branch ကို ဖယ်လို့ ရသည်** (ဖယ်ပြီး)။ အကြောင်းရင်း: ① production host တွင် `re-app.service` ရှိပြီး PM2 ကို လုံးဝ မ သုံးတော့ ② ထို branch သည် 2026-10-29 မတိုင်မီ pm2-only install များအတွက်သာ ဖြစ်ခဲ့သည် ③ branch က `pm2 describe` ခေါ်တိုင်း PM2 CLI က God Daemon ကို အလိုအလျောက် ပြန်တက်စေခဲ့သည် (2026-11-19 တွင် တကယ် ကြုံ) ⇒ ယခု unit မ ရှိလျှင် **fail-closed ရပ်**သည် (pm2 ဖြင့် တိတ်တဆိတ် ဆက်မ လုပ်)။
+
+### ရှင်းလိုက်သည်များ (server `118.27.151.191`)
+| အရာ | အရွယ်/အခြေအနေ |
+|---|---|
+| `/etc/systemd/system/pm2-root.service` · `pm2-re-app.service` | `disable --now` → ဖိုင် ဖျက် → `daemon-reload` · `reset-failed` |
+| `npm uninstall -g pm2` | **77 packages** ဖယ် · `/usr/local/lib/node_modules/pm2` **25 MB** ဖျက် |
+| `/usr/local/bin/pm2` · `pm2-runtime` · `pm2-dev` · `pm2-docker` | ဖျက် |
+| `/root/.pm2` (164 KB · logs · `dump.pm2.bak`) · `/home/re-app/.pm2` (24 KB) | ဖျက် |
+
+### လိုက်ပြင်ရသည့် မှီခိုမှုများ (မ ပြင်ရင် pm2 ဖျက်ပြီးနောက် ကျိုးမည်)
+1. **`/opt/server-alerts.sh` (hourly cron)** — `pm2 jlist | grep '"name":"re-app"'` → **`systemctl is-active --quiet re-app`**; `pm2 restart re-app` → **`systemctl restart re-app`** (backup `/root/server-alerts.sh.bak.*` · `bash -n` ✔ · တစ်ကြိမ် run → exit **0**)
+2. **`/opt/cleanup.sh`** — `find /root/.pm2/logs …` အဆင့် ဖယ် (backup `/root/cleanup.sh.bak.*` · `bash -n` ✔)
+3. **`deploy/update.sh`** — pm2 fallback branch ဖယ် → `if ! systemctl cat re-app; then … exit 1; fi` · health-fail log hint မှ `pm2 logs` ဖယ် · pm2 **executable code ၀** (ရှင်းလင်းချက် comment သာ) · `bash -n` ✔ · `/root/update.sh` သို့ sync (md5 `c0d940be…` = repo)
+
+### စစ်ဆေးချက် (ရှင်းပြီးနောက်)
+| အချက် | ရလဒ် |
+|---|---|
+| `command -v pm2` | **ABSENT** |
+| pm2 unit files | **မ ရှိ** (`systemctl list-unit-files` တွင် `systemd-tpm2-*` သာ ကျန်) |
+| `/root/.pm2` · `/home/re-app/.pm2` · `/usr/local/lib/node_modules/pm2` | **မ ရှိ** |
+| global npm | `corepack@0.34.6` · `npm@10.8.2` သာ |
+| `re-app` | **active · enabled** · listener `*:3001` pid 1595 |
+| health / site | `/api/health` **200** (`rateLimit:"redis"`) · `/` **200** |
+| failed units | **0** |
+
+**ကန့်သတ်ချက် / ကျန်ရှိ** — ① `deploy/setup.sh` တွင် **PM2 အဆင့် (10/11) ရှိနေဆဲ** ဖြစ်ပြီး `re-app.service` ကို **မ ဖန်တီး**သဖြင့် fresh provision တွင် PM2 ပြန်တပ်မည် (ဤပြောင်းလဲမှုကို deploy/setup.sh သို့ မ ချဲ့ရသေး) ② `/root/pm2-bin-corrupted.bak` (ဟောင်း ဖိုင်) ကျန် ③ `deploy/rollback.sh` တွင် pm2 branch ရှိသော်လည်း systemd ကို ဦးစားပေးသဖြင့် မ ရောက် ④ deploy end-to-end နှင့် reboot ကို ပြန် မ စမ်းခဲ့။
