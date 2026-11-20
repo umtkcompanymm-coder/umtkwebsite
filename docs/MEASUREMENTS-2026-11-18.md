@@ -611,3 +611,29 @@ DOTENV_NO_OVERRIDE=1 REDIS_URL=redis://192.0.2.1:6390 RATE_LIMIT_REDIS_TIMEOUT_M
 **နောက်ဆုံး** — `re-app` active/enabled · `*:3001` pid **12297** · `NRestarts 0` · `/` **200** · used 703 MB / available 3,212 MB။
 
 **ကန့်သတ်ချက်** — ① deploy ကို ထပ် run လုပ်ခြင်းဖြစ်၍ ကုဒ် အပြောင်းအလဲ မ ပါ (fix ရှိပြီးသား) ② 30 s နောက် redis self-heal ကို မ စောင့်ကြည့်ခဲ့ ③ test lock key (`zz-boot-check`) ကို TTL ကုန်သည်အထိ ထားခဲ့ (localhost key)။
+
+## §26 — 2026-11-20 04:34–04:37 UTC · ထပ် deploy ပြီး health `redis` + site အပြည့် စစ်
+
+**Deploy** — ✅ code **`225137cb`** (local = server) · restore point `20261120T043422Z_0c7355c` (db.dump 4 MB) · migrations **41 applied / 0 pending** · deploy ကိုယ်တိုင်၏ health check `HTTP 200 {"rateLimit":"redis"}`။ (ကုဒ် အပြောင်းအလဲ မ ပါ — §25 နှင့် တူညီသော tree၊ docs commit သာ ပို့။)
+
+### `/api/health` — `rateLimit:"redis"` ✔
+| နေရာ | ရလဒ် |
+|---|---|
+| loopback `127.0.0.1:3001` | **`"rateLimit":"redis"`** |
+| public `https://umtkrealestate.com/api/health` | **`"rateLimit":"redis"`** |
+
+### Site အလုပ်လုပ်/မလုပ် (public HTTPS)
+| route | status | content-type | အချိန် |
+|---|---|---|---|
+| `/` | **200** | `text/html; charset=utf-8` | 0.347 s |
+| `/login` | **200** | `text/html; charset=utf-8` | 0.360 s |
+| `/properties` | **200** | `text/html; charset=utf-8` | 0.339 s |
+| `/api/public/properties?page=1&limit=3` | **200** | `application/json` | 0.397 s — `{"total":73,"items":[…]}` |
+| static asset `/assets/index-dUvPp6R_.js` | **200** | `application/javascript` | 282,049 B |
+
+### Boot + backend
+- `04:35:21 Started` → `04:35:34 ✅ running` = **13.00 s** (restart ၃ ကြိမ် နောက်ဆုံး: 13 / 12 / 13 s) · sequence တွင် `[rate-limit] Redis backend active` ပါ
+- Redis: `PING → PONG` · login fail ၂ ကြိမ် ပြီး `dbsize=2` (`login-ip:::ffff:127.0.0.1`, `fail:login:::ffff:127.0.0.1:zz-post-deploy`) ⇒ label သာ မ ဟုတ်
+- `re-app` active/enabled · `*:3001` pid 13659 · failed units **0** · used 696 MB / available 3,219 MB
+
+**ကန့်သတ်ချက်** — ① deploy ၃ ကြိမ် ဆက်တိုက် (၂၅၊ ၂၆) ဖြစ်ပြီး ကုဒ် မ ပြောင်း; ထို့ကြောင့် ဤစစ်ဆေးချက်သည် *runtime state* ကို ပြသည် ② authenticated route (dashboard) ကို browser session ဖြင့် မ စမ်းခဲ့ — public route များနှင့် asset သာ ③ 30 s redis self-heal မ စောင့်ကြည့်ခဲ့။
