@@ -489,3 +489,34 @@ Plan များ — `properties`/`sales_stats` သည် **Seq Scan + Sort** (
 | failed units | **0** |
 
 **ကန့်သတ်ချက် / ကျန်ရှိ** — ① `deploy/setup.sh` တွင် **PM2 အဆင့် (10/11) ရှိနေဆဲ** ဖြစ်ပြီး `re-app.service` ကို **မ ဖန်တီး**သဖြင့် fresh provision တွင် PM2 ပြန်တပ်မည် (ဤပြောင်းလဲမှုကို deploy/setup.sh သို့ မ ချဲ့ရသေး) ② `/root/pm2-bin-corrupted.bak` (ဟောင်း ဖိုင်) ကျန် ③ `deploy/rollback.sh` တွင် pm2 branch ရှိသော်လည်း systemd ကို ဦးစားပေးသဖြင့် မ ရောက် ④ deploy end-to-end နှင့် reboot ကို ပြန် မ စမ်းခဲ့။
+
+## §22 — 2026-11-20 03:35–03:48 UTC · 4 GB အတွင်း လုံခြုံရန် `work_mem` + `MemoryHigh/Max` ပြန်ချိန် (export load စမ်း)
+
+**ပန်းတိုင်** — `shared_buffers 512MB` ကို မထိဘဲ RAM **3,915 MB** အတွင်း worst-case ကို လုံခြုံအောင် ချိန်။ ပြောင်းလဲမှု: PG `work_mem` **4MB (default) → 2MB** (reload သာ · restart မ လို) · `re-app` `MemoryHigh` **1200M → 1100M** · `MemoryMax` **1500M → 1250M** (`MemorySwapMax 256M` မ ပြောင်း) · conf backup `/root/postgresql.conf.bak.*` · `/root/re-app-limits.conf.bak.*` · repo `deploy/re-app-limits.conf` ကို sync။
+
+### ဘတ်ဂျက် တွက်ချက် (worst case)
+| အပိုင်း | ပမာဏ |
+|---|---|
+| OS + nginx + redis + systemd + kernel | ~700 MB (တိုင်းတာချက်: app မပါဘဲ used ~660–700 MB) |
+| `shared_buffers` | 512 MB (မ ပြောင်း) |
+| PG private (peak RSS တိုင်းတာချက် **335 MB**) | ~340 MB |
+| `work_mem` ceiling (100 conns × **2 MB**) | **200 MB** (ယခင် 400 MB) |
+| `re-app` `MemoryMax` | **1,250 MB** (ယခင် 1,500) |
+| **စုစုပေါင်း worst case** | **≈ 3,000 MB** ⇒ ခေါင်းကျန် **~900 MB** (ယခင် ~3,360 MB / 550 MB) |
+
+### စမ်းသပ်ချက် — export burst (PDF ၅ + reports xlsx ၁၀ + properties/clients xlsx ၆ = ၂၁ တပြိုင်နက် · ၁ စက္ကန့် sample)
+| run | requests | wall | PDF ms | peak anon | peak cur | peak used | min avail | swap | `high` Δ | `max`/`oom` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A · High 1000M (cold) | 21/21 = 200 | 9.83 s | p50 8,592 · max 9,822 | 447 MB | 736 MB | 1,087 MB | 2,828 MB | 0 | 0 | 0/0 |
+| B · High 1000M (warm) | 21/21 = 200 | 4.89 s | 2,146–4,835 | **555 MB** | **996 MB** | 1,185 MB | 2,730 MB | **55 MB** ထိ | **+2,898** | 0/0 |
+| C · High 1100M (cold) | 21/21 = 200 | 8.04 s | 4,167–7,981 | **605 MB** | **674 MB** | **1,290 MB** | **2,625 MB** | **0** | **0** | 0/0 |
+
+**ဘာကြောင့် 1000M → 1100M** — run B တွင် cgroup total (page cache ပါ) 996 MB ထိ တက်၍ `MemoryHigh 1000M` ကို ထိ ⇒ `memory.events high` **+2,898** နှင့် swap 55 MB (anon peak 555 MB ဖြစ်သဖြင့် *အလကား* ဖိအား — export ဒေတာ မ ဟုတ်)။ 1100M ဖြင့် ပြန်စမ်း (run C): `high 0` · swap 0 · `pswpout` Δ0 · `max/oom 0`။
+
+**`work_mem` 2MB သည် spill မ ဖြစ်** — `pg_stat_database` (realestate_db): `temp_files 20 · temp_bytes 31,714,432` သည် run A/B/C အားလုံးတွင် **တူညီ** (တိုးမှု ၀) ⇒ sort/hash အားလုံး memory ထဲ ပြီး; DB 20 MB သေးသဖြင့် 2MB လုံလောက်။
+
+**run 2 (+2s) တွင် 5 PDF ထပ်ခေါ်လျှင် 429 (rate limit 5/min)** — ဒါသည် ရည်ရွယ်ချက်အတိုင်း ဖြစ်ပြီး tuning ၏ ပြဿနာ မ ဟုတ်။
+
+**နောက်ဆုံး state** — `MemoryHigh 1,153,433,600` · `MemoryMax 1,310,720,000` · `work_mem 2MB` · `shared_buffers 512MB` · `max_connections 100` · cgroup anon 459 MB / total 539 MB · `high 0 · max 0 · oom_kill 0` · swap 0 · `/api/health` **200** · `/` **200** (live preview ပြထားသည်)။
+
+**ကန့်သတ်ချက်** — ① burst သည် ၂၁ တောင်းဆိုချက်/၁၀ စက္ကန့်သာ (၃၀ မိနစ် sustained ကို ဤ config ဖြင့် မ ပြန်စမ်းခဲ့) ② PDF latency သည် cold run များတွင် 4–8 s (Chrome warm-up + ၁ ခုချင်း semaphore) — config ပြောင်းမှုကြောင့် မ ဟုတ် ③ PG တွင် cgroup `MemoryMax` မ ရှိသေး ④ `max_connections 100` ကို မ ပြောင်း (worst-case work_mem ကို 2MB ဖြင့် ထိန်း)။
