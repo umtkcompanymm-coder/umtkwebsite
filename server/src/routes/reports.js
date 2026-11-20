@@ -10,6 +10,7 @@ import { rateLimit } from '../lib/rateLimit.js';
 // 📐 ဧရိယာ ပြသမှု — စာရင်းသွင်းတုန်း တန်ဖိုးအတိုင်း (40×60 ပေ / 2,400 စတုရန်းပေ · ယူနစ် မပြောင်း) — lib/areaDisplay.js
 import { areaDisplay } from '../lib/areaDisplay.js';
 import { FIELD_LABELS, formatChangeValue } from '../lib/history.js';
+import { addPhase } from '../lib/exportTiming.js';
 
 const router = Router();
 router.use(requireAuth, requirePerm('reports.view'));
@@ -761,9 +762,12 @@ async function fetchTimelineRows(req) {
 
 router.get('/export', async (req, res) => {
   const { tab = 'transactions' } = req.query;
+  // ⏱️ `data` = DB မှ export row များ ဆွဲချိန် (Server-Timing)
+  const td = performance.now();
   let rows;
   if (tab === 'timeline') rows = await fetchTimelineRows(req);
   else rows = await fetchTabRows(tab, req);
+  addPhase('data', performance.now() - td);
   const sheetNames = { transactions: 'Transactions', properties: 'Properties', agents: 'Agents', clients: 'Clients', ads: 'Ads', timeline: 'Timeline' };
   // disk ပေါ် ရေးပြီး stream ပို့သည် — xlsx buffer ကို RAM ထဲ မစု (ပို့ပြီးချင်း ဖျက်သည်)
   const xlsxPath = await xlsxFile({ sheets: [{ name: sheetNames[tab] || 'Report', rows }] });
@@ -777,7 +781,10 @@ const STATUS_LABELS = { available: 'ရောင်းရန်', sold: 'ရေ�
 const PURPOSE_LABELS = { sale: 'ရောင်း', rent: 'ငှား', both: 'နှစ်မျိုး' };
 
 async function buildReportPdf(req, from, to, kind, tab = 'transactions', pageSrc = {}) {
+  // ⏱️ `data` = DB မှ export row များ ဆွဲချိန် (Server-Timing)
+  const td = performance.now();
   const rows = tab === 'timeline' ? await fetchTimelineRows(req) : await fetchTabRows(tab, req);
+  addPhase('data', performance.now() - td);
 
   const period = from || to
     ? `${from ? 'မှ ' + from : ''} ${to ? 'ထိ ' + to : ''}`.trim()

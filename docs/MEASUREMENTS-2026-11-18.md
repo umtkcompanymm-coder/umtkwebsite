@@ -267,7 +267,7 @@ Plan များ — `properties`/`sales_stats` သည် **Seq Scan + Sort** (
 - **အမြဲတမ်း ကွာခြားချက်** — load အောက်တွင် transactions **+45–60 ms** · properties **+56–66 ms** (≈1.4×) — ဤသည် **contention** (PG pool 10 · CPU pool 2 ကို c=5 load နှင့် မျှဝေ) ဖြစ်ပြီး **time-dependent degradation မ ဟုတ်**
 - size တူညီ (transactions 8,063–8,064 B · properties 14,929–14,931 B) · error/timeout **0/32** · route limit မ ထိ
 
-**ကန့်သတ်ချက်** — export ကို browser (client) မှ လွှတ်သဖြင့် WAN RTT ပါ ပါသည်; server-side route time သီးသန့် မ တိုင်းရ။ Idle control ကို တူညီသော နည်းလမ်းဖြင့် ယှဉ်သဖြင့် ကွာခြားချက်သည် load ၏ သက်ရောက်မှုကို ကိုယ်စားပြုသည်။
+**ကန့်သတ်ချက်** — export ကို browser (client) မှ လွှတ်သဖြင့် WAN RTT ပါ ပါသည်; server-side route time သီးသန့် မ တိုင်းရ။ Idle control ကို တူညီသော နည်းလမ်းဖြင့် ယှဉ်သဖြင့် ကွာခြားချက်သည် load ၏ သက်ရောက်မှုကို ကိုယ်စားပြုသည်။ ⇒ **§30** တွင် server-side phase (data/build/queue/cpu) ကို ခွဲတိုင်းပြီး — commit ပြီး၊ production deploy မလုပ်ရသေး။
 
 ## §14 — 2026-11-19 04:57–05:02 UTC · PDF `TYPE_LIMIT` A/B စမ်းတိုင်း (2 vCPU) → **1 ကို ဆက်ထား**
 
@@ -755,3 +755,58 @@ Latency လည်း တိုးမလာ (p95 21.8 → 21.7 ms)။ cgroup သ�
 (တကယ့် အသုံးပြုသူ အချိုးနှင့် မ တူ) ② export ၂ မျိုးသာ (xlsx properties · pdf properties) — report တခြား tab မ ပါ
 ③ HTTP loopback (nginx/TLS မ ပါ) ⇒ latency တွင် TLS မ ပါ ④ `memory.current` တွင် page cache ပါ ရော (kernel က လိုအပ်လျှင် ပြန်လွှတ်နိုင်)
 ⑤ ၃၀ မိနစ်သာ — နာရီကြာ leak ကို မ စစ်နိုင်။
+## §30 — 2026-11-20 14:00–14:40 UTC · export latency ကို **server-side phase** အဖြစ် ခွဲတိုင်း (`Server-Timing`) + §13 နှင့် ယှဉ်
+
+**မေးခွန်း (§13 ၏ ကန့်သတ်ချက်)** — §13 တွင် export ကို browser မှ လွှတ်သဖြင့် **WAN RTT + download** ပါ ပါသည်။ "server က နှေး" လား "ကွန်ရက် က နှေး" လား ကို ခွဲ မ ပြနိုင်ခဲ့။
+
+### ဖြေရှင်းချက် — ကုဒ် (commit `bf44bd3` နောက်)
+
+`server/src/lib/exportTiming.js` (အသစ်) + wiring ၅ နေရာ —
+`Server-Timing` header (browser DevTools → Network → Timing; curl/soak ကလည်း ဖတ်နိုင်) နှင့် journal log `[export-timing] 200 GET /reports/export · data=… build=… queue=… cpu=… prep=… ms`
+
+| phase | အဓိပ္ပါယ် | တိုင်းသည့်နေရာ |
+|---|---|---|
+| `data` | DB မှ export row ဆွဲချိန် | `routes/reports.js` |
+| `buildq` | PDF build slot (`PDF_BUILD_LIMIT`) စောင့်ချိန် | `lib/pdf.js` |
+| `build` | main thread HTML string ဆောက်ချိန် | `lib/pdf.js` |
+| `queue` | CPU pool တွင် worker လွတ်သည်အထိ စောင့်ချိန် | `lib/cpuPool.js` |
+| `cpu` | worker ကိုယ်တိုင် တိုင်းသည့် handler ကြာချိန် (Chrome / exceljs) | `workers/cpuWorker.js` → `cpuPool` |
+| `prep` | request စ → ပထမ byte = **server-side တစ်ခုလုံး** (send/download မ ပါ) | middleware |
+
+`client total − prep` = ကွန်ရက် (WAN RTT + download) + client overhead။
+Request တစ်ခုချင်း သီးခြား ရေတွက်ရန် AsyncLocalStorage; worker message callback တွင် store မ ရှိသဖြင့် job တွင် timing object ကို ယူသွားပြီး `addPhaseTo()` ဖြင့် ပြန်ရေးသည်။
+
+### ရလဒ် ① — production loopback (server-side total; WAN မ ပါ · `118.27.151.191`)
+
+| endpoint | samples (ms) | ပျမ်း/median | ဖိုင် |
+|---|---|---|---|
+| `GET /api/reports/export?tab=transactions` | 63.0 (cold) · 36.3 · 20.5 · **16.9 · 19.2 · 18.9 · 23.4 · 18.6** | med **19.0** | 8,063 B |
+| `GET /api/reports/export?tab=properties` | 50.5 · 54.3 · 43.1 · 38.5 · 56.6 · 53.7 · 34.5 · 42.2 | med **46.8** | 14,929 B |
+| `GET /api/reports/export/pdf?tab=transactions` | 719 · **613** · 609 | med **613** | 282.8 KB |
+
+### ရလဒ် ② — phase ခွဲ (local loopback · ဤကုဒ် · 3 samples/endpoint)
+
+| endpoint | data | buildq | build | queue | cpu | prep |
+|---|---|---|---|---|---|---|
+| xlsx transactions | 1.7–2.0 | — | — | 0.0 | 16.4–18.8 | **22.3–25.2** |
+| xlsx properties | 3.1 / 2.1 / 2.4 | — | — | 0.0–0.1 | 10.5–19.9 | **17.4–27.4** |
+| reports PDF (txns, 313 KB) | 1.8–3.3 | 0.0 | 30.7–44.1 | 0.0 | **685.5–774.0** | **725–824** |
+| properties PDF (285 KB) | — | 0.0 | 25.6–32.2 | 0.0 | **606.0–628.2** | **640–674** |
+
+⇒ **PDF ၏ 88–94% သည် Chrome `cpu`** (0.61–0.77 s); `build` 26–44 ms သာ (§14 တွင် တိုင်းခဲ့သည့် ~1.4 s/ခု မဟုတ်တော့ — ထိုအချိန်က export row ကြီးများ ဖြစ်သည်)။ xlsx က လုံးဝ worker ပေါ် (cpu 10–20 ms) — queue စောင့်ချိန် ~0 (idle pool)။ rate-limit ကျလျှင် `429` တွင်လည်း `prep≈2 ms` ဖြင့် ပြသည်။
+
+### §13 နှင့် ယှဉ် (တူညီသော endpoint · တူညီသော ဖိုင်အရွယ်အစား)
+
+| အခြေအနေ | §13 (client-observed · WAN ပါ) | ယခု server-side (loopback) | ကွာခြားချက် = ကွန်ရက်+client |
+|---|---|---|---|
+| xlsx transactions · idle | **82 ms** (79 · 79 · 82 · 83) | **19 ms** (med) | **≈ 63 ms** |
+| xlsx properties · idle | **161 ms** (151 · 160 · 161 · 167) | **47 ms** (med) | **≈ 114 ms** |
+| xlsx transactions · load | 141 ms (med) | — | (WAN 63 နှုတ်လျှင် server-side ≈ 78 ms) |
+| xlsx properties · load | 227 ms (med) | — | (WAN 114 နှုတ်လျှင် server-side ≈ 113 ms) |
+
+- ဖိုင်အရွယ်အစား §13 နှင့် တိတိကျကျ တူ (8,063–8,064 B · 14,929–14,931 B) ⇒ တူညီသော အလုပ်ကို နှိုင်းယှဉ်သည်။
+- **§13 ၏ latency တွင် ~77% / ~71% သည် ကွန်ရက်+client** ဖြစ်သည် (63/82 · 114/161) — server ကိုယ်တိုင် 19/47 ms သာ။
+- §13 တွင် load အောက် **+45–66 ms** တိုးသည်ဟု မြင်ရသည် — WAN ကို ကိန်းသားယူလျှင် ထို တိုးမှုသည် **server-side contention** (PG pool · CPU pool) ဖြစ်ကြောင်း ဤခွဲတိုင်းချက်က အတည်ပြု ပုံစံ ဖြစ်သည် (§13 ၏ အဓိပ္ပာယ်ဖွင့်ဆိုချက်နှင့် ကိုက်)။
+- PDF: §13 တွင် PDF မ ပါ; §6 (local dev · vCPU 4) တွင် 613–981 ms / 280–313 KB; prod loopback ယခု **613 ms / 282.8 KB** ⇒ §6 နှင့် တူညီအဆင့်။
+
+**ကန့်သတ်ချက်** — ① `Server-Timing` ကို **ဤပြင်ဆင်ချက် deploy ပြီးမှ** production တွင် ရမည် (ဤပိုင်း prod deploy မ လုပ်ရသေး) ⇒ အထက်ပါ phase ခွဲသည် local (Windows · 4 vCPU) တိုင်းတာချက်; prod ၏ server-side total က loopback curl ဖြင့် သီးသန့် တိုင်းထားသည် ② client session token (admin) ဖြင့် ဖြစ်သဖြင့် same-auth; browser cache/compression မ ပါ ③ `cpu` သည် worker thread ၏ handler ကြာချိန် — worker spawn/import (ပထမ run) ပါဝင်သည် (cold 63 / 2.6 s ဟု မြင်ရ) ④ 3–8 sample သာ ⇒ p95 မ ဟုတ် median ဖြင့် နှိုင်းယှဉ်သည်။

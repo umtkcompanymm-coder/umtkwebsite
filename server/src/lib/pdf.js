@@ -12,6 +12,7 @@
 import { htmlToPdfFile, logoDataUri, logoBoxHtml, esc } from './pdf-html.js';
 import { getBranding } from './branding.js';
 import { newTempPath, safeUnlink } from './tempArtifacts.js';
+import { addPhase } from './exportTiming.js';
 
 // moneyUnit: 'lakh' (သိန်း) / 'kyat' (ကျပ် အလုံးစုံ) — Admin ရွေးထားသည့်အတိုင်း client နှင့် တစ်ပြေးညီ
 // ⚠️ ဆက်တင်ဟောင်း ('million'/'crore') ကျန်နေလျှင် သိန်း အဖြစ်သာ ပြသည် — သန်း/ကုဋေ ဖြုတ်ပြီး
@@ -138,7 +139,10 @@ export function pdfPipelineStats() {
 }
 
 export async function buildPdfFile(opts = {}) {
+  // ⏱️ `buildq` = PDF build slot (PDF_BUILD_LIMIT) လွတ်သည်အထိ စောင့်ချိန်
+  const tq = performance.now();
   await acquirePdfSlot();
+  addPhase('buildq', performance.now() - tq);
   try {
     return await buildPdfFileUnlocked(opts);
   } finally {
@@ -147,7 +151,10 @@ export async function buildPdfFile(opts = {}) {
 }
 
 async function buildPdfFileUnlocked(opts) {
+  // ⏱️ `build` = main thread တွင် HTML string ဆောက်ချိန် (§14 — Chrome render ထက် ပိုကြာ · ~1.4s/ခု)
+  const tb = performance.now();
   const { html, footer } = await renderPdfHtml(opts);
+  addPhase('build', performance.now() - tb);
   const outPath = newTempPath('.pdf', 'report');
   try {
     const pdfOpts = {

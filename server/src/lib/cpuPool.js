@@ -16,6 +16,9 @@
 //    · CPU_WORKER_IDLE_MS    — အလုပ် မရှိသော worker ကို ရပ်ချိန် (default 5 မိနစ် · 0 = မ ရပ်)
 //    · CPU_TASK_TIMEOUT_MS   — task တစ်ခု အများဆုံး ကြာချိန် (default 3 မိနစ်)
 //
+//  ⏱️ export request အတွင်း ဖြစ်လျှင် `queue` (worker လွတ်သည်အထိ စောင့်) နှင့်
+//  `cpu` (worker က တကယ် လုပ်ချိန်) ကို `exportTiming` သို့ ပို့သည် ⇒ Server-Timing header။
+//
 //  ⚠️ worker #0 ကို **ပင်ထား** (idle ဖြစ်လည် မ ရပ်) — Chrome warm browser က ထို thread တွင်
 //  ရှိသဖြင့် ပထမဆုံး PDF export ပြန် နှေးမသွားစေရ။ ကျန် worker များက idle ဖြစ်လျှင် ရပ်၍
 //  memory (Chrome ~200MB) ပြန်လွတ်သည်။
@@ -25,6 +28,7 @@
 // ============================================================
 import { Worker, isMainThread } from 'node:worker_threads';
 import fs from 'node:fs';
+import { addPhaseTo, currentTiming } from './exportTiming.js';
 
 const WORKER_URL = new URL('../workers/cpuWorker.js', import.meta.url);
 
@@ -157,6 +161,13 @@ function onMessage(rec, msg) {
   clearTimeout(job.timer);
   rec.job = null;
   bump(job.type, -1);
+  // ⏱️ export phase — queue = ဤ worker လွတ်သည်အထိ စောင့်ချိန် · cpu = worker ကိုယ်တိုင်
+  // တိုင်းသည့် handler ကြာချိန် (main thread ၏ JS အလုပ်ကို မ ပါဝင်)
+  // ⚠️ worker message callback တွင် ALS store မ ပါ — job နှင့်အတူ ယူထားသည့် timing ကို သုံးရသည်
+  if (job.timing && job.enqueuedAt != null && job.postedAt != null) {
+    addPhaseTo(job.timing, 'queue', job.postedAt - job.enqueuedAt);
+    addPhaseTo(job.timing, 'cpu', msg.ms != null ? msg.ms : performance.now() - job.postedAt);
+  }
   if (msg.ok) {
     job.resolve(msg.buf
       ? Buffer.from(msg.buf.buffer, msg.buf.byteOffset, msg.buf.byteLength)
@@ -242,6 +253,7 @@ function pump() {
       failWorker(rec, new Error(`cpu task "${job.type}" timeout (${TIMEOUT_MS}ms)`));
     }, TIMEOUT_MS);
     job.timer.unref?.();
+    job.postedAt = performance.now();
     rec.w.postMessage({ id: job.id, type: job.type, payload: job.payload });
   }
 }
@@ -257,7 +269,10 @@ export function runTask(type, payload = {}) {
     return Promise.reject(new Error('cpuPool: disabled (CPU_POOL=0) သို့မဟုတ် worker thread အတွင်း'));
   }
   return new Promise((resolve, reject) => {
-    queue.push({ id: ++seq, type, payload, resolve, reject, timer: null });
+    queue.push({
+      id: ++seq, type, payload, resolve, reject, timer: null,
+      enqueuedAt: performance.now(), postedAt: null, timing: currentTiming(),
+    });
     pump();
   });
 }

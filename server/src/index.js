@@ -19,6 +19,7 @@ import { ensureSetup } from './lib/ensureSetup.js';
 import { precompressClientAssets, brotliStatic, sendHtmlBrotli } from './brotli-static.js';
 import { ASSET_CACHE_CONTROL } from './lib/cachePolicy.js';
 import { cpuPoolStats } from './lib/cpuPool.js';
+import { exportTimingMiddleware } from './lib/exportTiming.js';
 import { requireStrongSecret, requireAuth } from './middleware/auth.js';
 import { requirePerm } from './lib/permissions.js';
 import { csrfProtect } from './middleware/csrf.js';
@@ -432,6 +433,10 @@ app.use('/api', (req, res, next) => {
   res.setHeader('Expires', '0');
   next();
 });
+
+// ⏱️ export/download route များ — server-side phase များကို `Server-Timing` header
+// ဖြင့် ပြန်ပေးသည် (browser DevTools/curl/soak က ဖတ်နိုင်) ⇒ WAN RTT ကို ခွဲထုတ်ရန်
+app.use('/api', exportTimingMiddleware);
 
 app.use('/api/auth', authRoutes);
 app.use('/api/favorites', favoriteRoutes);

@@ -89,9 +89,11 @@ parentPort.on('message', async ({ id, type, payload }) => {
     parentPort.postMessage({ id, ok: false, error: `unknown cpu task: ${type}` });
     return;
   }
+  // ⏱️ handler ကြာချိန် — pool က export ၏ `cpu` phase အဖြစ် သုံးသည်
+  const t0 = performance.now();
   try {
     const out = await fn(payload || {});
-    const msg = { id, ok: true, value: out.value };
+    const msg = { id, ok: true, value: out.value, ms: performance.now() - t0 };
     const transfer = [];
     if (out.buf) {
       msg.buf = out.buf;
@@ -99,6 +101,6 @@ parentPort.on('message', async ({ id, type, payload }) => {
     }
     parentPort.postMessage(msg, transfer);
   } catch (e) {
-    parentPort.postMessage({ id, ok: false, error: e?.message || String(e) });
+    parentPort.postMessage({ id, ok: false, error: e?.message || String(e), ms: performance.now() - t0 });
   }
 });
