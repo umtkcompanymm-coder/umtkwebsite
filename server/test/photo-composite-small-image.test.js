@@ -9,6 +9,7 @@
 //    (၃) `buildPhotoDownloadComposites()` ရလဒ်ကို ပုံအသေး (at 1×1, 24×18, 64×40) ပေါ် တကယ်
 //        composite လုပ်နိုင်ကြောင်း (500 မ ဖြစ်ကြောင်း)
 //    (၄) ပုံကြီး (1200×800) တွင် layout မပြောင်းကြောင်း — logo အောက်ဘက်/အပေါ်ဘက် အနေအထား မူလအတိုင်း
+//    (၅) `compositePhotoSafely()` တွင် ထပ် ချုံ့သည့် retry မ ရှိကြောင်း (fit ပြီးသားကို ထပ် ချုံ့ခြင်း အကျိုးမ ရှိ — 2026-11-20)
 // ============================================================
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -131,6 +132,19 @@ describe('photo watermark composite — ပုံအသေး မပျက်စ
     assert.ok(!/sharp\(filePath\)\.composite\(composites\)/.test(src), 'route တွင် raw composite() မ ကျန်ရ — overlay ကြီးလျှင် ပျက်မည်');
     // F-02 — error path မှ မူရင်းကို မ ကျွေးရ (fail-closed ဆက်ရှိရမည်)
     assert.ok(!/catch[\s\S]{0,400}?res\.sendFile\(filePath\)/.test(src), 'မူရင်းဖိုင်ကို fail-open မ ကျွေးရ');
+  });
+
+  // fitCompositesToBase() က overlay ကို base အတွင်း ချုံ့ပြီးသားဖြစ်သဖြင့် "ပျက်လျှင် ထက်ဝက် ထပ် ချုံ့" retry က
+  // အရွယ်အပြဿနာကို မ ဖြေနိုင်ပါ — တိတ်တဆိတ် ပြန်မထည့်မိစေရ guard (2026-11-20 ဖျက်ခဲ့သည်)။
+  it('compositePhotoSafely — ထပ် ချုံ့သည့် retry မ ရှိရ (fit တစ်ကြိမ် · composite တစ်ကြိမ်)', () => {
+    const src = readFileSync(new URL('../src/lib/images.js', import.meta.url), 'utf8');
+    const at = src.indexOf('export async function compositePhotoSafely');
+    assert.ok(at > -1, 'compositePhotoSafely ကို ရှာမတွေ့ပါ');
+    const body = src.slice(at, src.indexOf('\nexport ', at + 10));
+    assert.ok(!/for \(let attempt/.test(body), 'retry loop မ ပါရ — fit ပြီးသားကို ထပ် ချုံ့ခြင်း အကျိုးမ ရှိ');
+    assert.ok(!/shrinking overlays/.test(body), 'retry log ("shrinking overlays") မ ကျန်ရ');
+    assert.match(body, /fitCompositesToBase\(composites, meta\)/, 'fit တစ်ကြိမ် ရှိရမည်');
+    assert.match(body, /sharp\(filePath\)\.composite\(list\)/, 'composite ကို တိုက်ရိုက် ခေါ်ရမည်');
   });
 
   it('ပုံကြီး 1200×800 — layout မူလအတိုင်း (ချုံ့ခြင်း မ ရှိ)', async () => {

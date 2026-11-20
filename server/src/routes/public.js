@@ -1359,7 +1359,7 @@ router.get('/download-photo/:filename', downloadPhotoLimit, async (req, res) => 
     const composites = await buildPhotoDownloadComposites(meta, info, wm);
     if (!composites.length) return res.sendFile(filePath);
     // 🖼 ပုံအလွန်သေး (1×1 ကဲ့သို့) တွင်လည်း မ ကျစေရ — compositePhotoSafely() က overlay များကို
-    // base အတွင်း ချုံ့ပြီး၊ ပျက်လျှင် ထက်ဝက် ထပ်ချုံ့၍ ဆုံးသည်အထိ စမ်းသည် (ဘယ်အရွယ်မဆို 200)။
+    // base အတွင်း fit လုပ်ပြီး တစ်ကြိမ်တည်း composite လုပ်သည် (ထပ် ချုံ့သည့် retry မ ရှိ။ 2026-11-20)။
     const result = await compositePhotoSafely(filePath, composites, meta);
     const mime = filename.endsWith('.webp') ? 'image/webp' : filename.endsWith('.png') ? 'image/png' : 'image/jpeg';
     res.set('Content-Type', mime);

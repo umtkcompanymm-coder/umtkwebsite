@@ -468,45 +468,22 @@ export async function fitCompositesToBase(composites, meta) {
 
 /**
  * ပုံပေါ် watermark ကို **ဘယ်အရွယ်မဆို** ဆုံးအောင် ပေါင်းပေးသည် (route အားလုံး ဤတစ်နေရာတည်း ဖြတ်သည်)။
- * ① overlay များကို base အတွင်း fit ② ပျက်လျှင် overlay ကို ထက်ဝက် ချုံ့၍ ထပ် (၄ ကြိမ်အထိ —
- * နောက်ဆုံး 1×1 အထိ ရောက်သည်) ⇒ `Image to composite must have same dimensions or smaller`
- * ကြောင့် 500 ဖြစ်ခြင်း ဖြစ်မနိုင်။
+ * ① overlay များကို base အတွင်း fit (`fitCompositesToBase`) ② ပြီးလျှင် **တစ်ကြိမ်တည်း** composite။
+ * fit ပြီးသား overlay များသည် base ထက် မ ကြီးတော့သဖြင့် sharp ၏
+ * `Image to composite must have same dimensions or smaller` ကြောင့် ပျက်ခြင်း မ ဖြစ်နိုင်တော့ပါ —
+ * ထို့ကြောင့် (ယခင် ရှိခဲ့သည့်) "ပျက်လျှင် ထက်ဝက် ချုံ့၍ ၄ ကြိမ်" retry ကို 2026-11-20 တွင် ဖျက်လိုက်သည်
+ * (fit ပြီးသားကို ထပ် ချုံ့ခြင်းက အရွယ်အပြဿနာ မ ဖြေနိုင်၊ အကြောင်းရင်း တခြားဖြစ်လျှင်လည်း မ ကူညီ)။
+ * ကျန်သည့် error များကို route က 500 (fail-closed) အဖြစ် ပြန်သည် — မူရင်းကို မ ကျွေးပါ။
  * @param {string} filePath — မူရင်း ဓာတ်ပုံ
  * @param {Array} composites — [{ input: Buffer, left, top }] (fit မ လုပ်ရသေး)
  * @param {object} meta — base ပုံ၏ sharp metadata { width, height }
  * @returns {Promise<Buffer>} — watermark ပါ ရလဒ် (sharp ဖိုင်ဖော်မတ် အတိုင်း)
  */
 export async function compositePhotoSafely(filePath, composites, meta) {
-  const baseW = Math.max(1, Math.round(Number(meta?.width) || 1));
-  const baseH = Math.max(1, Math.round(Number(meta?.height) || 1));
-  let list = await fitCompositesToBase(composites, meta);
+  const list = await fitCompositesToBase(composites, meta);
   if (!list.length) return sharp(filePath).toBuffer();
-  let lastErr = null;
-  for (let attempt = 0; attempt < 4; attempt++) {
-    try {
-      return await sharp(filePath).composite(list).toBuffer();
-    } catch (e) {
-      lastErr = e;
-      console.warn(`[watermark-composite] attempt ${attempt + 1} failed — shrinking overlays:`, e.message);
-      const next = [];
-      for (const c of list) {
-        try {
-          const m = await sharp(c.input).metadata();
-          const w = Math.max(1, Math.floor((m.width || 1) / 2));
-          const h = Math.max(1, Math.floor((m.height || 1) / 2));
-          const input = await sharp(c.input).resize({ width: w, height: h, fit: 'fill' }).png().toBuffer();
-          next.push({
-            input,
-            left: Math.max(0, Math.min(Math.round(Number(c.left) || 0), baseW - w)),
-            top: Math.max(0, Math.min(Math.round(Number(c.top) || 0), baseH - h)),
-          });
-        } catch { /* မဖြစ်နိုင်သော overlay — ကျော် */ }
-      }
-      if (!next.length) break;
-      list = next;
-    }
-  }
-  throw lastErr || new Error('watermark composite failed');
+  // fit ပြီးသား overlay များသည် base အတွင်း (အကျယ်/အမြင့် ≤ base) ဖြစ်နေပြီ — ထပ် fit/ချုံ့ဖို့ မလိုပါ။
+  return sharp(filePath).composite(list).toBuffer();
 }
 
 /**
