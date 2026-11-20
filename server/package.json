@@ -32,6 +32,7 @@
     "secrets:encrypt": "node scripts/encrypt-plaintext-secrets.mjs",
     "loadtest": "node scripts/loadtest.mjs",
     "loadtest:raw": "node scripts/loadtest.mjs --raw",
+    "soak": "node scripts/soak.mjs",
     "test:pdf": "node scripts/check-audit-pdf.mjs",
     "pdf:audit": "node scripts/gen-audit-pdf.mjs",
     "pdf:smoke": "node scripts/pdf-export-smoke.mjs",

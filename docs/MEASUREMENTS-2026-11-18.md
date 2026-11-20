@@ -222,7 +222,7 @@ Plan များ — `properties`/`sales_stats` သည် **Seq Scan + Sort** (
 
 **သုံးသပ်ချက်** — sustained load အောက်တွင် **latency တိုးမလာ** (p95 25.6 → 23.5 ms၊ အနည်းငယ် ပိုမြန် — cache warm) · **memory တက်မနေ** (trend ~0 MiB) ⇒ ၁၀ စက္ကန့် test ဖြင့် မ တွေ့နိုင်ခဲ့သည့် leak ကို ၃၀ မိနစ်အတွင်း မ တွေ့ရ။
 
-**ကန့်သတ်ချက်** — ① public read path တစ်ခုတည်း (cache 30s ရှိသဖြင့် DB load သည် တကယ့် mixed traffic ထက် နည်း) ② authenticated export/PDF (worker + Chrome) မ ပါ ③ `memory.current` တွင် page cache ပါ ရော ④ raw data — `docs/SOAK-2026-11-19.jsonl` (59 bucket) · script `/tmp/soak.mjs` (VPS၊ ephemeral).
+**ကန့်သတ်ချက်** — ① public read path တစ်ခုတည်း (cache 30s ရှိသဖြင့် DB load သည် တကယ့် mixed traffic ထက် နည်း) ② authenticated export/PDF (worker + Chrome) မ ပါ ③ `memory.current` တွင် page cache ပါ ရော ④ raw data — `docs/SOAK-2026-11-19.jsonl` (59 bucket) · script က ယခင် `/tmp/soak.mjs` (VPS၊ ephemeral — `/tmp` ရှင်းလင်းချိန် ပျောက်ခဲ့သည်) ဖြစ်ခဲ့ပြီး **2026-11-20 မှစ၍ `server/scripts/soak.mjs` (`npm run soak`)** ဖြင့် repo ထဲ ပြန်တိုင်းနိုင်ပြီ — bucket JSONL ပုံစံ အတိအကျ တူသည်။
 
 ## §12 — 2026-11-19 04:05 UTC · shutdown Chrome leak fix (deploy `41e64f0`) စစ်ဆေးချက်
 
