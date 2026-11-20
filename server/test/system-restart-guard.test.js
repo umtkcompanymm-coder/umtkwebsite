@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseServiceShow, serviceTiming } from '../src/lib/systemInfo.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(here, '..', '..');
@@ -79,5 +80,51 @@ describe('restart helper + sudoers', () => {
   it('route ၏ helper path နှင့် sudoers path တူရမည်', () => {
     assert.ok(sudoers.includes('/usr/local/sbin/re-app-restart'));
     assert.match(read('server/src/routes/system.js'), /\/usr\/local\/sbin\/re-app-restart/);
+  });
+});
+
+describe('systemInfo — systemd active time + နောက်ဆုံး restart ချိန်', () => {
+  it('`systemctl show` output ကို key=value ဖြင့် ဖတ်သည်', () => {
+    const p = parseServiceShow('ActiveState=active\nSubState=running\nBlank=\nNoEquals\n');
+    assert.equal(p.ActiveState, 'active');
+    assert.equal(p.SubState, 'running');
+    assert.equal(p.Blank, '');
+    assert.ok(!('NoEquals' in p), '= မပါသော လိုင်း မပါရ');
+  });
+
+  it('monotonic မှ active time နှင့် restart ချိန် တွက်သည်', () => {
+    const nowMs = Date.UTC(2026, 10, 20, 5, 0, 0);
+    const t = serviceTiming(
+      { ActiveState: 'active', SubState: 'running', ActiveEnterTimestampMonotonic: String(5_000_000_000), NRestarts: '2' },
+      { uptimeSec: 15_000, nowMs },
+    );
+    assert.equal(t.active, true);
+    assert.equal(t.state, 'active');
+    assert.equal(t.uptime_sec, 10_000);                       // 15,000 s − 5,000 s
+    assert.equal(t.last_restart_at, new Date(nowMs - 10_000_000).toISOString());
+    assert.equal(t.restarts, 2);
+  });
+
+  it('monotonic မရလျှင် null — ကတ်က “—” ပြ (အမှား မ တက်)', () => {
+    const t = serviceTiming({ ActiveState: 'inactive' }, { uptimeSec: 100 });
+    assert.equal(t.active, false);
+    assert.equal(t.uptime_sec, null);
+    assert.equal(t.last_restart_at, null);
+    assert.equal(t.restarts, null);
+  });
+
+  it('systemctl ကို shell မ ဖွင့်ဘဲ · timeout ဖြင့် ခေါ်ရမည် · error လျှင် null', () => {
+    const src = read('server/src/lib/systemInfo.js');
+    assert.match(src, /execFileAsync\('\/bin\/systemctl', \['show', SERVICE_NAME/);
+    assert.match(src, /timeout: 1500/);
+    assert.match(src, /\/proc\/uptime/);
+    assert.ok(!/shell:\s*true/.test(src), 'shell: true မ ပါရ');
+    assert.match(src, /catch \{\s*\n?\s*return null;/);
+  });
+
+  it('/api/system တွင် app.service (uptime_sec · last_restart_at) ပါလာရမည်', () => {
+    const src = read('server/src/lib/systemInfo.js');
+    assert.match(src, /const service = await serviceInfo\(\);/);
+    assert.match(src, /service,\s*\n\s*\},/);
   });
 });

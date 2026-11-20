@@ -198,9 +198,27 @@ export default function ServerHealthCard() {
           />
         )}
         <div style={{ minWidth: 160 }}>
-          <div className="text-xs muted">{t('အက်ပ် run time')}</div>
-          <div className="bold text-sm" style={{ margin: '6px 0 4px' }}>{fmtDuration(info.app?.uptime_sec)}</div>
-          <div className="text-xs muted">RSS {fmtBytes(info.app?.rss)}</div>
+          <div className="text-xs muted">{t('အက်ပ် run time (systemd)')}</div>
+          <div className="bold text-sm" style={{ margin: '6px 0 4px' }}>
+            {fmtDuration(info.app?.service?.uptime_sec ?? info.app?.uptime_sec)}
+          </div>
+          <div className="text-xs muted">
+            process {fmtDuration(info.app?.uptime_sec)} · RSS {fmtBytes(info.app?.rss)}
+          </div>
+        </div>
+        <div style={{ minWidth: 160 }}>
+          <div className="text-xs muted">{t('နောက်ဆုံး ပြန်စချိန်')}</div>
+          <div className="bold text-sm" style={{ margin: '6px 0 4px' }}>
+            {info.app?.service?.last_restart_at
+              ? new Date(info.app.service.last_restart_at).toLocaleString()
+              : '—'}
+          </div>
+          <div className="text-xs muted" title={info.app?.service?.name || ''}>
+            {info.app?.service
+              ? `${info.app.service.name}.service · ${info.app.service.state}`
+                + (info.app.service.restarts != null ? ` · NRestarts ${info.app.service.restarts}` : '')
+              : t('systemd မ ရှိပါ')}
+          </div>
         </div>
         <div style={{ minWidth: 160 }}>
           <div className="text-xs muted">{t('ဆာဗာ run time')}</div>
