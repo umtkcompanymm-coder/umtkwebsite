@@ -14,8 +14,9 @@ import path from 'path';
 import { spawn } from 'child_process';
 import { pipeline } from 'stream/promises';
 import { fileURLToPath } from 'url';
+import { isMainThread } from 'node:worker_threads';
 import { logoForPdf } from './images.js';
-import { runTask, cpuPoolEnabled, shutdownCpuPool } from './cpuPool.js';
+import { runTask, cpuPoolEnabled, shutdownCpuPool, closeWorkerBrowsers } from './cpuPool.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FONT_PATH = path.join(__dirname, '../../assets/fonts/Pyidaungsu-2.5.3_Regular.ttf');
@@ -55,6 +56,93 @@ export const FONT_CSS = `
 const FOOTER_FONT_STYLE = `<style>${FONT_CSS}*{margin:0;padding:0;box-sizing:border-box;}</style>`;
 
 let browserPromise = null;
+
+// ============================================================
+//  🕰️ Chrome idle timeout (`PDF_IDLE_MS`) — 2026-11-20
+// ------------------------------------------------------------
+//  Photo/PDF တစ်ခါ ခေါ်ပြီးနောက် Puppeteer Chrome သည် ~200–300 MB ကိုင်ထားသည်။
+//  အလုပ် မ ရှိတော့ဘဲ `PDF_IDLE_MS` က္ကာလျှင် browser ကို ပိတ်သည်; နောက် export တွင်
+//  `getBrowser()` က **lazy ပြန်ဖွင့်** သည် (ပထမ export ပြန် နှေးမည် — warm-up ပြန်လုပ်နိုင်)။
+//    · default 300000 ms (၅ မိနစ်) · `PDF_IDLE_MS=0` ⇒ မပိတ်တော့ (disable)
+//    · ၁ စက္ကန့်အောက် သတ်မှတ်လျှင် ၁ စက္ကန့်သို့ ချိန် (test အတွက် တိုတိုထားနိုင်ရန်;
+//      production တွင် မိနစ်အနည်းငယ် ထားသင့် — အလွန်တိုလျှင် export တိုင်း browser အသစ် ဖွင့်ရသည်)
+//    · CPU pool ON တွင် Chrome က worker thread ထဲ ရှိသည် ⇒ `closeWorkerBrowsers()`
+//      (worker များ ကိုယ်တိုင် ပိတ်ပြီး ack ပြန် · pool ကို မ ရပ်စေ)
+//    · worker thread ထဲတွင် timer မ ဖွင့် (main thread ကသာ စီမံ)
+// ============================================================
+const PDF_IDLE_MS = (() => {
+  const raw = process.env.PDF_IDLE_MS;
+  if (raw === undefined || raw === '') return 5 * 60_000;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return 5 * 60_000;
+  if (n === 0) return 0;                      // 0 = ပိတ် (browser ကို မ ပိတ်)
+  return Math.max(1_000, Math.round(n));
+})();
+
+let activeRenders = 0;
+let idleTimer = null;
+const idleStats = { closed: 0, last_close_at: null, last_close_via: null };
+
+/** idle ဖြစ်လျှင် Chrome ကို ပိတ် — pool ရှိ/မရှိ အလိုက် လမ်းကြောင်း ကွဲသည် */
+async function closeIdleBrowserNow(via) {
+  if (activeRenders > 0) return false;
+  let closed = false;
+  try {
+    // ① worker thread များ၏ Chrome (pool ရှိလျှင်) — pool ကို မ ရပ်
+    if (cpuPoolEnabled()) {
+      const r = await closeWorkerBrowsers({ waitMs: 4000 });
+      closed = r.workers > 0;
+    }
+    // ② main thread ကိုယ်တိုင် ဖွင့်ထားသည့် browser (htmlToPdfDirect ကဲ့သို့) — pool ကို မ ထိ
+    if (browserPromise) {
+      const r2 = await closeLocalBrowser();
+      closed = closed || r2;
+    }
+  } catch (e) {
+    console.error('[pdf-html] idle close failed:', e.message);
+    return false;
+  }
+  if (closed) {
+    idleStats.closed += 1;
+    idleStats.last_close_at = new Date().toISOString();
+    idleStats.last_close_via = via;
+    console.log(`[pdf-html] Chrome ကို ${Math.round(PDF_IDLE_MS / 1000)}s idle ပြီး ပိတ်လိုက်သည် (${via}) — နောက် export တွင် lazy ပြန်ဖွင့်မည်`);
+  }
+  return closed;
+}
+
+function armIdleTimer() {
+  if (!isMainThread || PDF_IDLE_MS === 0) return;
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    void closeIdleBrowserNow('idle');
+  }, PDF_IDLE_MS);
+  idleTimer.unref?.();     // timer က process ကို ချုပ်မ ထားရ
+}
+
+/** render တစ်ခု စ/ပြီး — idle clock ကို လှုပ်ရှားသည် (worker thread တွင် ဘာမ မ လုပ်) */
+async function withRenderTracking(fn) {
+  const track = isMainThread && PDF_IDLE_MS > 0;
+  if (track) {
+    activeRenders += 1;
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+  try {
+    return await fn();
+  } finally {
+    if (track) {
+      activeRenders = Math.max(0, activeRenders - 1);
+      if (activeRenders === 0) armIdleTimer();
+    }
+  }
+}
+
+/** စမ်းသပ်ရန် / ops အတွက် idle အခြေအနေ */
+export function _pdfIdleStats() {
+  return { idle_ms: PDF_IDLE_MS, active: activeRenders, timer_armed: !!idleTimer, ...idleStats };
+}
 
 // 🔐 H-7 — Chrome sandbox ကို **မပိတ်တော့ပါ** (`--no-sandbox`/`--disable-setuid-sandbox` ဖယ်ထားသည်)။
 // ပိတ်ထားလျှင် export လုပ်သော HTML (property data, admin input) သည် OS-level isolation မပါဘဲ
@@ -266,7 +354,9 @@ export function warmUpPdf() {
     .catch((e) => {
       warmPromise = null; // နောက်လိုအပ်ချက်တွင် ထပ်ကြိုးစားနိုင်ရန် (export က ကိုယ်တိုင် launch ပြန်လုပ်မည်)
       console.error('[pdf-html] warm-up failed (first export may be slow):', e.message);
-    });
+    })
+    // boot warm-up ပြီးလျှင် idle clock စ — သုံးသူ မ ရှိဘဲ ၅ မိနစ်ကြာလျှင် Chrome ပိတ်မည်
+    .finally(() => { if (activeRenders === 0) armIdleTimer(); });
   return warmPromise;
 }
 
@@ -283,6 +373,16 @@ export async function closeSharedBrowser() {
   // pool ရှိလျှင် Chrome က worker thread ထဲတွင် ရှိသည် — worker တိုင်းကို
   // "browser ပိတ်ပြီး ရပ်" မှာသည် (terminate() သာ လုပ်လျှင် Chrome orphan ဖြစ်ကျန်သည်)
   if (cpuPoolEnabled()) await shutdownCpuPool({ waitMs: 2500 }).catch(() => {});
+  return closeLocalBrowser();
+}
+
+/**
+ * **main thread** ကိုယ်တိုင် ဖွင့်ထားသည့် browser ကိုသာ ပိတ်သည် (pool ကို မ ထိ)။
+ * `PDF_IDLE_MS` idle timeout အတွက် — pool ရှိသော်လည်း `htmlToPdfDirect()` ကဲ့သို့
+ * main ကို သုံးသည့် လမ်းကြောင်း ရှိနိုင်သဖြင့် pool ကို မ ရပ်ဘဲ browser သာ ပိတ်ရသည်။
+ * @returns {Promise<boolean>} browser တစ်ခု တကယ် ပိတ်ခဲ့သည်/မခဲ့
+ */
+async function closeLocalBrowser() {
   const pending = browserPromise;
   browserPromise = null;
   warmPromise = null;
@@ -410,7 +510,7 @@ async function renderOnceToFile(html, footer, outPath, pdfOpts = {}) {
  * @returns {Promise<Buffer>} PDF buffer
  */
 export async function htmlToPdfDirect(html, { footer = '', pdf: pdfOpts = {} } = {}) {
-  return withPdfRetry(() => renderOnce(html, footer, pdfOpts));
+  return withRenderTracking(() => withPdfRetry(() => renderOnce(html, footer, pdfOpts)));
 }
 
 /**
@@ -443,8 +543,10 @@ export async function htmlToPdfFileDirect(html, { footer = '', outPath, pdf: pdf
 export async function htmlToPdfFile(html, opts = {}) {
   const { footer = '', outPath, pdf: pdfOpts = {} } = opts;
   if (!outPath) throw new Error('htmlToPdfFile: outPath လိုအပ်သည်');
-  if (!cpuPoolEnabled()) return htmlToPdfFileDirect(html, opts);
-  return runTask('pdf.file', { html, footer, outPath, pdf: pdfOpts });
+  return withRenderTracking(async () => {
+    if (!cpuPoolEnabled()) return htmlToPdfFileDirect(html, opts);
+    return runTask('pdf.file', { html, footer, outPath, pdf: pdfOpts });
+  });
 }
 
 /**
@@ -477,8 +579,10 @@ export async function renderHtmlPngDirect(html, selector = 'svg') {
 
 /** HTML → PNG — worker pool မှတဆင့် (sharp fallback အတွက် null ပြန်နိုင်) */
 export async function renderHtmlPng(html, selector = 'svg') {
-  if (!cpuPoolEnabled()) return renderHtmlPngDirect(html, selector);
-  return runTask('render.png', { html, selector });
+  return withRenderTracking(async () => {
+    if (!cpuPoolEnabled()) return renderHtmlPngDirect(html, selector);
+    return runTask('render.png', { html, selector });
+  });
 }
 
 /**

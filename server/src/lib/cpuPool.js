@@ -324,3 +324,23 @@ export async function shutdownCpuPool({ waitMs = 10000 } = {}) {
   // snapshot ယူရမည် — retire() က workers ထဲမှ ဖယ်သဖြင့် တိုက်ရိုက် map လုပ်လျှင် အချို့ worker ကျန်ခဲ့မည်
   await Promise.all(workers.splice(0).map((r) => retire(r)));
 }
+
+/**
+ * worker များ၏ Chrome **ကို ပိတ်** သည် — worker thread ကိုယ်တိုင်ကို မ ရပ်ပါ (lazy ြပန်ဖွင့်နိုင်ရန်)။
+ *
+ * ဘာကြောင့် လိုအပ် — Chrome (~200–300 MB) က worker thread ထဲတွင် ရှိသဖြင့် main thread က
+ * တိုက်ရိုက် မ ပိတ်နိုင်။ `PDF_IDLE_MS` idle timeout က ဤ function ကို ခေါ်သည်။
+ *
+ * ⚠️ `shutdownCpuPool()` နှင့် **မ တူ** — ထိုဟာက `shuttingDown = true` ဖြစ်ပြီး pool ကို
+ * ပြန်မ သုံးနိုင်တော့ပါ (SIGTERM အပြီးသတ်)။ ဤဟာက worker များကို ရှင်သန်ထားပြီး
+ * browser သာ ပိတ်သည် — နောက် task တွင် `getBrowser()` က အသစ် lazy ဖွင့်သည်။
+ * အလုပ် လုပ်နေသော worker (`rec.job`) ကို မ ထိ — task ကို လယ်ခိုင်း ဖျက်မည်။
+ * @returns {Promise<{workers: number}>} browser ပိတ်ခိုင်းလိုက်သည့် worker အရေအတွက်
+ */
+export async function closeWorkerBrowsers({ waitMs = 4000 } = {}) {
+  if (shuttingDown) return { workers: 0 };
+  const idleWorkers = workers.filter((r) => !r.dead && !r.retiring && !r.job);
+  // worker က ကိုယ်တိုင် browser ပိတ်ပြီးမှ ack ပြန်သည် (Chrome orphan မ ကျန်စေရ)
+  await Promise.all(idleWorkers.map((r) => askWorkerClose(r, waitMs)));
+  return { workers: idleWorkers.length };
+}
