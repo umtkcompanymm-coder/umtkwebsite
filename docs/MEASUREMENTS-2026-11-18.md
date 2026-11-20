@@ -562,3 +562,23 @@ DOTENV_NO_OVERRIDE=1 REDIS_URL=redis://192.0.2.1:6390 RATE_LIMIT_REDIS_TIMEOUT_M
 `node --test test/rate-limit-boot-timeout.test.js` (server node **20.20.2**) → **tests 5 · pass 0 · cancelled 5**, error `Promise resolution is still pending but the event loop has already resolved` (31 ms)။ တူညီသော ဖိုင်ကို local node **24.20.0** တွင် **5/5 ✔**၊ server ပေါ်တွင် `test/cpu-pool.test.js` **16/16 ✔** ⇒ runner မ ဟုတ်၊ **ဤဖိုင်-specific**: `withConnectTimeout()` ၏ timer ကို `unref()` လုပ်သဖြင့် ref'd handle မ ရှိတော့လျှင် node 20 ၏ test runner က pending test များကို cancel လုပ်သည်။ **ကုဒ် မ ပြင်ရသေး** (test-only ပြောင်းလဲမှု ဖြစ်သဖြင့် ဤ အလုပ်အတွင်း မ ထိပါ) — လိုအပ်လျှင် test ထဲ ref'd `setTimeout` တစ်ခု ထည့်၍ ဖြေရှင်းနိုင်သည်။
 
 **နောက်ဆုံး state** — `re-app` active/enabled · `*:3001` pid 9198 · `NRestarts 0` · health 200 (`rateLimit:"redis"`) · `/` 200 · used 766 MB / available 3,149 MB။
+
+## §24 — 2026-11-20 04:14–04:18 UTC · Local မှာ production mode boot · Redis မ ရောက်နိုင်သော `REDIS_URL` ဖြင့် (လက်တွေ့)
+
+**စမ်းပုံ** — local repo (`server/`, node **v24.20.0**) တွင် `NODE_ENV=production`, `PDF_WARM=0`, `DOTENV_NO_OVERRIDE=1` (သို့ `.env` က shell env ကို မ လွှမ်းစေရ) ဖြင့် `node src/index.js` ကို port သီးသန့် (3094–3097) ပေါ် တင်၍ `/api/health` ကို 50ms ခြား poll လုပ်ပြီး **boot → health 200** အချိန်နှင့် log တစ်လိုင်းချင်း အချိန်ကို မှတ်သည်။ `scripts/bootprobe.sh` (throwaway · /tmp · repo ထဲ မ ထည့်)။
+
+| run | `REDIS_URL` | guard | redis-fail log (TURNSTILE မှ) | running | health 200 | `rateLimit` |
+|---|---|---|---|---|---|---|
+| **A1** | `redis://192.0.2.1:6390` | 2000ms (default) | **+1,958 ms** | 34,376 ms | **34,648 ms** | **`memory`** |
+| **B1** (control) | (မသတ်မှတ်) | — | — | 29,302 ms | 29,576 ms | `memory` |
+| **A2** | `redis://192.0.2.1:6390` | 2000ms | ~+1,8xx ms | ~33,1xx ms | **33,115 ms** | **`memory`** |
+| **A3** | `redis://192.0.2.1:6390` | `RATE_LIMIT_REDIS_TIMEOUT_MS=600` | **+742 ms** | 35,928 ms | **36,298 ms** | **`memory`** |
+
+**အဓိက ရလဒ် — Redis မရလျှင် boot က timeout အတိုင်း သာ စောင့်သည်**
+- 2000 ms guard → boot က **+1.96 s** သာ ပိုကြာ (A1 vs B1: TURNSTILE→running `103 ms` vs `2,023 ms`) ⇒ ioredis ၏ 10 s hang လုံးဝ မ ရှိ
+- 600 ms guard → **+742 ms** (A3) ⇒ တန်ဖိုးနှင့် အချိုးကျ (guard က တကယ် အလုပ်လုပ်)
+- run လေးခုလုံးတွင် `/api/health` = **`"rateLimit":"memory"`** · `/` (static build) = **200** · log: `[rate-limit] Redis connect failed — using in-memory (single-instance), next retry in 30s` ⇒ memory backend ဖြင့် အချိန်မီ တက်
+
+**Boot အချိန် တစ်ခုလုံး (local) 29–36 s** — အတွင်း၌ **brotli quality-11 precompress 105 assets ~26–28 s** ပါသည် (ဤ laptop ပေါ်; production 2 vCPU တွင် ~10 s) ⇒ ဤ ကိန်းသည် local စက်၏ ကုန်ကျစရိတ် ဖြစ်ပြီး Redis guard ၏ သက်ရောက်မှု မ ဟုတ်။ ထို့ကြောင့် **guard ၏ marginal cost** (A vs B) ကိုသာ နှိုင်းယှဉ်ရသည်။
+
+**ကန့်သတ်ချက်** — ① local တွင် Redis service မ run သဖြင့် `rateLimit:"redis"` အခြေအနေကို ဤစက်တွင် မ ပြန်စမ်းနိုင် (prod တွင် စစ်ပြီး — §23) ② 30s ပြီးနောက် ပြန် ချိတ်ဆက်မှု (self-heal) ကို မ စောင့်ကြည့်ခဲ့ ③ port 3094–3097 ကို သုံးပြီး ရပ်လိုက်သည် (production 3001 မ ထိ)။
