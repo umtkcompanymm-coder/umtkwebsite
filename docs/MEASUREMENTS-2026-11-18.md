@@ -520,3 +520,45 @@ Plan များ — `properties`/`sales_stats` သည် **Seq Scan + Sort** (
 **နောက်ဆုံး state** — `MemoryHigh 1,153,433,600` · `MemoryMax 1,310,720,000` · `work_mem 2MB` · `shared_buffers 512MB` · `max_connections 100` · cgroup anon 459 MB / total 539 MB · `high 0 · max 0 · oom_kill 0` · swap 0 · `/api/health` **200** · `/` **200** (live preview ပြထားသည်)။
 
 **ကန့်သတ်ချက်** — ① burst သည် ၂၁ တောင်းဆိုချက်/၁၀ စက္ကန့်သာ (၃၀ မိနစ် sustained ကို ဤ config ဖြင့် မ ပြန်စမ်းခဲ့) ② PDF latency သည် cold run များတွင် 4–8 s (Chrome warm-up + ၁ ခုချင်း semaphore) — config ပြောင်းမှုကြောင့် မ ဟုတ် ③ PG တွင် cgroup `MemoryMax` မ ရှိသေး ④ `max_connections 100` ကို မ ပြောင်း (worst-case work_mem ကို 2MB ဖြင့် ထိန်း)။
+
+## §23 — 2026-11-20 03:55–04:05 UTC · rateLimitStore boot-timeout fix deploy + boot/health စစ်ဆေး
+
+**Deploy** — `python deploy/deploy-zcom.py --server 118.27.151.191 --key-auth` → ✅ code **`b5cbab55`** (local = server) · restore point `20261120T035550Z_64be13f` (db.dump 4 MB · uploads 96 ဖိုင်/752 MB linked) · migrations **41 applied / 0 pending** · health **200**.
+
+⚠️ **မှတ်ချက်** — `server/src/lib/rateLimitStore.js` ၏ fix သည် ဤ deploy မတိုင်မီကပင် production တွင် **ရှိပြီးသား** ဖြစ်သည် (md5 `c820f3ac…` = local · deploy `dd9080e0` 2026-11-19 10:23)။ ဤ deploy က docs/config commit များကို သာ ပို့သည်။
+
+### `/api/health` — rate-limit backend မှန်/မမှန်
+| စစ်ဆေးချက် | ရလဒ် |
+|---|---|
+| loopback `/api/health` | **`"rateLimit":"redis"`** |
+| public `https://umtkrealestate.com/api/health` | **`"rateLimit":"redis"`** |
+| code path | `src/index.js:494` → `rateLimit: rateLimitBackend()` (hardcode မ ဟုတ် — runtime backend) |
+| Redis တကယ် သုံး/မသုံး | `redis-cli dbsize` = **2** · keys `login-ip:::ffff:127.0.0.1` · `fail:login:::ffff:127.0.0.1:nope` ⇒ label သာ မ ဟုတ်၊ key တကယ် ရေးနေသည် |
+| Redis မရလျှင် ဘာ ပြမည် | သီးသန့် process (`REDIS_URL=192.0.2.1:6390`) တွင် `rateLimitBackend()` = **`memory`** |
+
+### Boot အချိန် — systemd start → `Real Estate API running` (journal, ၃ ရက်)
+| ရက်စွဲ (UTC) | ready |
+|---|---|
+| 2026-11-19 05:53:07 | 13.00 s |
+| 2026-11-19 06:38:44 | 13.00 s |
+| 2026-11-19 06:45:49 | 13.00 s |
+| 2026-11-20 03:11:44 (reboot ပြီး) | 17.00 s |
+| 2026-11-20 03:12:51 | 13.00 s |
+| 2026-11-20 03:35:31 | 12.00 s |
+| 2026-11-20 03:45:23 | 13.00 s |
+| **2026-11-20 03:57:02 (ဤ deploy)** | **13.00 s** |
+
+`n=8 · min 12.00s · max 17.00s · avg 13.38s` — ပုံမှန် (အတွင်း၌ brotli precompress 105 assets ~10 s ပါ)။ boot sequence: `03:57:02 Started` → `03:57:03 [db] pool` → `03:57:04 [rate-limit] trust proxy` → **`03:57:15 Redis backend active`** → `03:57:15 ✅ running`။ Redis ကို စောင့်၍ ဆွဲထားခြင်း **မ ရှိ**။
+
+### Boot-timeout guard — production node **20.20.2** ပေါ် တိုက်ရိုက် စမ်း
+```
+DOTENV_NO_OVERRIDE=1 REDIS_URL=redis://192.0.2.1:6390 RATE_LIMIT_REDIS_TIMEOUT_MS=600
+→ [rate-limit] Redis connect failed — using in-memory (single-instance), next retry in 30s: redis connect timeout (600ms)
+→ RESULT {"dt":610,"backend":"memory","defaultTimeout":600}
+```
+`REDIS_CONNECT_TIMEOUT_MS` env မပါလျှင် **2000 ms** ✔ (default)။ ဆိုလိုသည်မှာ Redis host မ ရ / DNS ဆွဲထားလျှင်ပင် boot က **≤2 s** ဆက်ပြီး in-memory backend ဖြင့် တက်မည် (ယခင် ioredis 10 s hang)။
+
+### ⚠️ တွေ့ရှိချက် — test harness node 20 တွင် မ run နိုင်
+`node --test test/rate-limit-boot-timeout.test.js` (server node **20.20.2**) → **tests 5 · pass 0 · cancelled 5**, error `Promise resolution is still pending but the event loop has already resolved` (31 ms)။ တူညီသော ဖိုင်ကို local node **24.20.0** တွင် **5/5 ✔**၊ server ပေါ်တွင် `test/cpu-pool.test.js` **16/16 ✔** ⇒ runner မ ဟုတ်၊ **ဤဖိုင်-specific**: `withConnectTimeout()` ၏ timer ကို `unref()` လုပ်သဖြင့် ref'd handle မ ရှိတော့လျှင် node 20 ၏ test runner က pending test များကို cancel လုပ်သည်။ **ကုဒ် မ ပြင်ရသေး** (test-only ပြောင်းလဲမှု ဖြစ်သဖြင့် ဤ အလုပ်အတွင်း မ ထိပါ) — လိုအပ်လျှင် test ထဲ ref'd `setTimeout` တစ်ခု ထည့်၍ ဖြေရှင်းနိုင်သည်။
+
+**နောက်ဆုံး state** — `re-app` active/enabled · `*:3001` pid 9198 · `NRestarts 0` · health 200 (`rateLimit:"redis"`) · `/` 200 · used 766 MB / available 3,149 MB။
