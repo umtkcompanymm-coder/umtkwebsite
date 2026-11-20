@@ -637,3 +637,35 @@ DOTENV_NO_OVERRIDE=1 REDIS_URL=redis://192.0.2.1:6390 RATE_LIMIT_REDIS_TIMEOUT_M
 - `re-app` active/enabled · `*:3001` pid 13659 · failed units **0** · used 696 MB / available 3,219 MB
 
 **ကန့်သတ်ချက်** — ① deploy ၃ ကြိမ် ဆက်တိုက် (၂၅၊ ၂၆) ဖြစ်ပြီး ကုဒ် မ ပြောင်း; ထို့ကြောင့် ဤစစ်ဆေးချက်သည် *runtime state* ကို ပြသည် ② authenticated route (dashboard) ကို browser session ဖြင့် မ စမ်းခဲ့ — public route များနှင့် asset သာ ③ 30 s redis self-heal မ စောင့်ကြည့်ခဲ့။
+
+## §27 — 2026-11-20 04:40–04:43 UTC · ဒုတိယ reboot စမ်း (swap fstab fix ပါ) — PM2 မ ပြန် · re-app auto · health 200
+
+**Reboot မတိုင်မီ ကြိုစစ်ချက် (အန္တရာယ်)**
+| အန္တရာယ် | အခြေအနေ |
+|---|---|
+| **swap** | `/home/.swap` (2 GB) ကို လက်ဖြင့် `swapon` ထားပြီး **`/etc/fstab` ထဲ မ ပါ** ⇒ reboot ပြီး swap ပျောက်မည် (`MemorySwapMax 256M` အလကား ဖြစ်) → **fstab ထည့်ပြီး** reboot (backup `/root/fstab.bak.20261120-044040` · `findmnt --verify` ✔ · `swapoff` → `swapon -a` ✔) |
+| Redis | `appendonly no` (RDB သာ) ⇒ rate-limit counter အနည်းငယ် ပျောက်နိုင်; user session များ DB ထဲ ⇒ login မ ပျက် |
+| downtime | reboot ကာလ in-flight export/upload ကျမည် (~၃၈ s + client retry) |
+| PM2 | command · units ၀ · `/root/.pm2` · `/home/re-app/.pm2` ဖျက်ပြီးသား ⇒ ပြန်တက်ရန် အရာ မ ရှိ |
+| enabled units | `re-app` · `nginx` · `postgresql` · `redis-server` enabled ✔ (`ssh` disabled သော်လည်း socket-activated) |
+| disk / job | 31% သုံး (34 GB ကျန်) · journald 503 MB · backup/deploy လုပ်နေမှု မ ရှိ |
+| `/home` | root fs (`/dev/vda1`) ပေါ် ⇒ boot အစောပိုင်းတွင် swap file ရနိုင် |
+
+**Reboot** — boot_id `0ae00822…` → `03:57` ခေတ် … → **`23015a6c-d73e-4d58-9bb0-551e0c1c4b94`** · `uptime -s` **04:41:21** · SSH attempt 3 (~၁၈ s) ပြန်တက်။
+
+### စစ်ဆေးချက်
+| အချက် | ရလဒ် |
+|---|---|
+| **PM2** | `command -v pm2` **ABSENT** · units **0** · `pm2-root`/`pm2-re-app` **inactive** · God Daemon **NOT running** · `/root/.pm2`, `/home/re-app/.pm2` **none** ✔ |
+| **`re-app`** | **enabled · active** · `ActiveEnterTimestamp 04:41:43` · **MainPID 1399** (user `re-app`) · `NRestarts 0` ✔ |
+| memory caps | `MemoryHigh 1,153,433,600` · `MemoryMax 1,310,720,000` · `MemorySwapMax 268,435,456` — drop-in ပြန်တက် ✔ |
+| listener | `*:3001` → pid **1399** (systemd MainPID တစ်ခုတည်း) |
+| **health** | loopback **200** (`"rateLimit":"redis"`, `memMb 78 / memTotal 164`) · public **200** · `/` **200** (0.274 s) ✔ |
+| **swap** | **`/home/.swap 2G` ပြန်တက်** (fstab မှ · used 0B) ✔ |
+| boot timing | kernel 04:41:21 → systemd `Started` **04:41:43** → `Redis backend active` + `✅ running` **04:41:59** ⇒ systemd→ready **16.00 s** (ပုံမှန် 12–13 s; ယခု brotli cold) · kernel→serving **≈38 s** |
+| core units | nginx · postgresql · redis = **active** · failed units **0** |
+| memory | used 607 MB / available 3,308 MB |
+
+**ကောက်ချက်** — reboot နှစ်ကြိမ် ဆက်တိုက် (03:11 နှင့် 04:41) အတူတူ: PM2 လုံးဝ မ ပြန်၊ `re-app` အလိုအလျောက် တက်၊ health 200။ ဒီတစ်ကြိမ်တွင် **swap လည်း fstab မှ ပြန်တက်**သဖြင့် §19 တွင် တွေ့ခဲ့သော အားနည်းချက် (swap က `/home` file ပေါ် · reboot တွင် ပျောက်) ကို ဖြေရှင်းပြီး။
+
+**ကန့်သတ်ချက်** — ① fstab ပြင်ဆင်မှုကို `findmnt --verify` + `swapon -a` ဖြင့်သာ စစ်ပြီး (အခြား reboot မလုပ်) ② export/PDF ကို reboot ပြီး မ ပြန်စမ်းခဲ့ ③ downtime ကို external monitor ဖြင့် မ တိုင်းခဲ့ — SSH ပြန်ရချိန် (~၁၈ s) နှင့် app ready (04:41:59) မှ ခန့်မှန်း။
