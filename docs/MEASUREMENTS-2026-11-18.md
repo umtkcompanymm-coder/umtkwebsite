@@ -582,3 +582,32 @@ DOTENV_NO_OVERRIDE=1 REDIS_URL=redis://192.0.2.1:6390 RATE_LIMIT_REDIS_TIMEOUT_M
 **Boot အချိန် တစ်ခုလုံး (local) 29–36 s** — အတွင်း၌ **brotli quality-11 precompress 105 assets ~26–28 s** ပါသည် (ဤ laptop ပေါ်; production 2 vCPU တွင် ~10 s) ⇒ ဤ ကိန်းသည် local စက်၏ ကုန်ကျစရိတ် ဖြစ်ပြီး Redis guard ၏ သက်ရောက်မှု မ ဟုတ်။ ထို့ကြောင့် **guard ၏ marginal cost** (A vs B) ကိုသာ နှိုင်းယှဉ်ရသည်။
 
 **ကန့်သတ်ချက်** — ① local တွင် Redis service မ run သဖြင့် `rateLimit:"redis"` အခြေအနေကို ဤစက်တွင် မ ပြန်စမ်းနိုင် (prod တွင် စစ်ပြီး — §23) ② 30s ပြီးနောက် ပြန် ချိတ်ဆက်မှု (self-heal) ကို မ စောင့်ကြည့်ခဲ့ ③ port 3094–3097 ကို သုံးပြီး ရပ်လိုက်သည် (production 3001 မ ထိ)။
+
+## §25 — 2026-11-20 04:25–04:29 UTC · `5aa947a` rate-limit timeout fix ကို production တင် + boot/health ပြန်စစ်
+
+**Deploy** — `python deploy/deploy-zcom.py --server 118.27.151.191 --key-auth` → ✅ code **`0c7355c1`** (local = server) · restore point `20261120T042537Z_b5cbab5` (db.dump 4 MB · users 13 / properties 82 / transactions 10 / clients 7 / settings 101) · migrations **41 applied / 0 pending** · health **200**.
+
+**`5aa947a` ပါဝင်မှု (deploy မတိုင်မီကတည်းက တိုင်း)**
+| ဖိုင် | local md5 | prod md5 | |
+|---|---|---|---|
+| `server/src/lib/rateLimitStore.js` | `c820f3ac…` | `c820f3ac…` | ✅ တူ (fix ရောက်ပြီးသား) |
+| `server/src/lib/rateLimit.js` | `b91574ad…` | `b91574ad…` | ✅ တူ |
+| `server/test/deploy-hardening.test.js` | `c9618ad2…` | `c9618ad2…` | ✅ တူ |
+| `server/.env.example` | `4fb82075…` | `77cd68e2…` | ⚠️ မတူ — deploy bundle က `.env*` (gitignore) ကို **မပို့**သဖြင့် prod တွင် အဟောင်း ကျန် (server မ သုံး၊ ပြဿနာ မ ဟုတ်) |
+
+⇒ `5aa947a` ၏ rate-limit အပိုင်းသည် **`dd9080e0` (2026-11-19 10:23) ကတည်းက live** ဖြစ်ပြီး ဤ deploy က ကုဒ် မ ပြောင်း (docs commit များ သာ ပို့)။
+
+### Boot အချိန် (ဤ deploy restart)
+`04:26:36 Started re-app` → `04:26:37 [db] pool` → `04:26:37 [rate-limit] trust proxy` → **`04:26:48 Redis backend active`** → `04:26:48 ✅ running` ⇒ **12.00 s**။ တစ်နာရီအတွင်း restart ၄ ကြိမ်: **12 / 13 / 13 / 12 s** — ယခင် ၈ ကြိမ် (12–17 s) နှင့် တူ ⇒ ပုံမှန်၊ Redis စောင့်ဆွဲခြင်း မ ရှိ။
+
+### `/api/health` — backend မှန်/မမှန်
+| စစ်ဆေးချက် | ရလဒ် |
+|---|---|
+| loopback | **`"rateLimit":"redis"`** |
+| public `https://umtkrealestate.com/api/health` | **`"rateLimit":"redis"`** |
+| Redis တကယ် သုံး | login fail ၃ ကြိမ် ပြီး `dbsize=2` · keys `login-ip:::ffff:127.0.0.1` · `lock:login:::ffff:127.0.0.1:zz-boot-check` |
+| deployed code ပေါ် guard (node **20.20.2**) | `REDIS_URL=192.0.2.1:6390` + 600 ms → log `Redis connect failed … timeout (600ms)` · **`{"dt":606,"backend":"memory"}`** |
+
+**နောက်ဆုံး** — `re-app` active/enabled · `*:3001` pid **12297** · `NRestarts 0` · `/` **200** · used 703 MB / available 3,212 MB။
+
+**ကန့်သတ်ချက်** — ① deploy ကို ထပ် run လုပ်ခြင်းဖြစ်၍ ကုဒ် အပြောင်းအလဲ မ ပါ (fix ရှိပြီးသား) ② 30 s နောက် redis self-heal ကို မ စောင့်ကြည့်ခဲ့ ③ test lock key (`zz-boot-check`) ကို TTL ကုန်သည်အထိ ထားခဲ့ (localhost key)။
