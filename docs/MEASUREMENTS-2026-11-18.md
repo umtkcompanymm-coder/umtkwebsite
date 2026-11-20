@@ -425,3 +425,37 @@ Plan များ — `properties`/`sales_stats` သည် **Seq Scan + Sort** (
   2. swap သည် **`/home` ပေါ်ရှိ 2 GB file** — `/home` ပြည့်လျှင် သို့မဟုတ် ဖိုင် ပျက်လျှင် safety net ပျောက်မည်; disk-backed swap ဖြစ်သဖြင့် ထိလျှင် latency ဆိုးစွာ ကျမည်
 - `re-app` ၏ `MemorySwapMax 256 MB` က **ကောင်း** — app က swap 256 MB ထက် ကျော်လျှင် kernel က *app ကို* သတ်မည် (စက်တစ်ခုလုံး မ ထိခိုက်)
 - `memory.events high` (+587) က **page cache** ကြောင့် ဖြစ်သည် (kernel က ပြန်လွှတ်သည်) — throttling ဒဏ် မ ခံရကြောင်း PSI `0.00` က ပြသည်
+
+## §20 — 2026-11-20 03:11–03:13 UTC · reboot ပြီးနောက် — PM2 မ ပြန် · `re-app` အလိုအလျောက် တက် · deploy restart လမ်း စစ်ဆေး
+
+**ရည်ရွယ်** — PM2 ကို လုံးဝ ပိတ်ပြီး systemd `re-app.service` တစ်ခုတည်း listener ဖြစ်သည့် အခြေအနေတွင် **စက် reboot ဖြစ်လျှင်** ① PM2 မ ပြန်တက် ② app အလိုအလျောက် တက် ③ site နှင့် deploy flow ပုံမှန် ဖြစ်ကြောင်း စစ်သည်။ reboot မတိုင်မီ uptime **2 weeks 1 day** (boot `0ae00822…`)။
+
+### reboot မတိုင်မီ (static config)
+| အချက် | တန်ဖိုး |
+|---|---|
+| `re-app.service` | `enabled` · link → `/etc/systemd/system/multi-user.target.wants/re-app.service` ✔ |
+| `pm2-root` / `pm2-re-app` | **disabled** · `multi-user.target.wants` တွင် link **မ ရှိ** |
+| PM2 state | `pm2 list` = app **၀** · `dump.pm2` **မ ရှိ** (`/root`, `/home/re-app` နှစ်ခုလုံး) · `@reboot` cron **မ ရှိ** · linger user **မ ရှိ** · `rc.local` **မ ရှိ** |
+| idle daemon | `PM2 v7.0.3 God Daemon` (app ၀) ရှိနေသဖြင့် `pm2 kill` ⇒ daemon **gone** · `pm2.pid` မကျန် |
+| deploy script | `/root/update.sh` md5 = `67cf11a2…` = repo `deploy/update.sh` ⇒ deploy က **systemd branch** (`systemctl cat re-app` → `systemctl restart re-app`) ကို run မည် |
+| ထောက်ပံ့ service | nginx · postgresql · postgresql@16-main · redis `enabled` |
+
+### reboot ပြီးနောက်
+| အချက် | တန်ဖိုး |
+|---|---|
+| boot_id | `0ae00822…` → **`7a179bef-444d-46dd-af73-6a6fe764bba3`** (reboot တကယ် ဖြစ်) |
+| host ပြန်တက် | SSH attempt 5 (~၃၀ စက္ကန့်) · `uptime -s` = **2026-11-20 03:11:17** |
+| `re-app` | `enabled` · `active` · `ActiveEnterTimestamp 03:11:44` · **MainPID 1386** · user `re-app` · `NRestarts 0` |
+| ready အထိ | 03:11:17 → 03:12:01 ≈ **44 s** (brotli precompress 105 assets ~10 s ပါ) · log: `✅ Real Estate API running on http://localhost:3001` |
+| listener | `*:3001` → **`node pid=1386`** (systemd MainPID နှင့် တူ · ပြိုင် instance မ ရှိ) |
+| memory ကန့်သတ်ချက် | drop-in ရှိနေဆဲ — `MemoryHigh 1,258,291,200` · `MemoryMax 1,572,864,000` ✔ |
+| PM2 | `pm2-root`/`pm2-re-app` **inactive** · daemon **NOT running** · `pm2.pid`/`dump.pm2` **မ ရှိ** · pm2 process **၀** ✔ |
+| failed units | **0** |
+| health (loopback) | `/api/health` **200** (25 ms) · `rateLimit:"redis"` · cpu `workers:0 · size:2 · memMb 88 · memGateHits 0` |
+| site (public) | `/` **200** (0.51 s) · `/api/health` **200** · `/api/public/properties?page=1&limit=3` **200** |
+
+### deploy restart လမ်း (update.sh 7/7 နှင့် တူသော အမိန့်)
+- `systemctl restart re-app` → exit **0** · health ပြန်ရ **14.2 s** (health loop 30×2 s အတွင်း) · MainPID 1386 → **1595** · `NRestarts 0`
+- restart ပြီးနောက်လည်း **pm2 daemon မ ရှိ** · `/api/health` 200 · `https://umtkrealestate.com/` 200 (0.17 s)
+
+**ကောက်ချက်** — ① PM2 သည် reboot ဖြင့် **လုံးဝ မ ပြန်** (unit disabled + dump မရှိ + cron မရှိ) ② `re-app` က **အလိုအလျောက် တက်**ပြီး ~44 s အတွင်း အလုပ်လုပ် ③ deploy ၏ restart အဆင့်က systemd ကို သုံး၍ ပြိုင် instance မ ဖြစ်။ **ကန့်သတ်ချက်** — `deploy-zcom.py` တစ်ခုလုံး (bundle → update.sh → migrate → restart → verify) ကို end-to-end **မ run ခဲ့** (deploy လုပ်ရန် တောင်းဆိုမှု မ ရှိ) — restart အဆင့်ကိုသာ တကယ် run ၍ စစ်သည်။
