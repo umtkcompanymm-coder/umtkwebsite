@@ -185,7 +185,8 @@ describe('🛡️ e2e — OTP ပို့မှု fail ဖြစ်သည့�
     for (const leak of ['127.0.0.1:1', 'ECONNREFUSED', 'connect ', 'gsmtp', 'nodemailer']) {
       assert.ok(!msg.includes(leak), `raw provider detail ပေါ်နေသည် — "${leak}"`);
     }
-    assert.match(msg, /Email ပို့၍မရပါ/);
+    // စာသားသည် `lib/authErrors.js#otp_send_failed` (မြန်မာ မူရင်း) — 2026-11-18 တွင် error code စနစ်သို့ ပြောင်းခဲ့သည်
+    assert.match(msg, /ကုဒ် ပို့၍မရပါ/);
   });
 
   it('② trusted IP ရှိကား → 200 + session (OTP မမေးဘဲ)', async () => {
@@ -252,8 +253,9 @@ describe('🔌 trusted-IP fallback wiring', () => {
     const src = read('src/routes/auth.js');
     assert.match(src, /import \{ isTrustedRequestIp \} from '\.\.\/lib\/trustedLoginIps\.js'/);
     assert.match(src, /const trusted = await isTrustedRequestIp\(req\)/);
-    assert.match(src, /if \(!trusted\) return res\.status\(400\)\.json\(\{ error: sent\.error \}\)/);
-    assert.match(src, /return completeLogin\(req, res, user, \{ otp_bypassed: true, otp_bypass_reason: 'trusted_ip' \}\)/);
+    assert.match(src, /if \(!trusted\) return res\.status\(400\)\.json\(\{ \.\.\.authError\('otp_send_failed'\), detail: sent\.error \}\)/);
+    // 2026-11-18 — `...pwFlag` (space ပါ စကားဝှက် အသိပေးချက်) ထပ်တိုးလာသဖြင့် အဆုံးကို မ တိတိကျကျ စစ်တော့
+    assert.match(src, /return completeLogin\(req, res, user, \{ otp_bypassed: true, otp_bypass_reason: 'trusted_ip'/);
     // audit — fallback ဖြစ်ပါက မှတ်တမ်းမရောက်မိစေရ
     assert.match(src, /login_otp_bypass_trusted_ip/);
     assert.match(src, /login_otp_delivery_failed/);
@@ -273,21 +275,23 @@ describe('🔌 trusted-IP fallback wiring', () => {
     assert.match(src, /Object\.keys\(body\)\.includes\('login_trusted_ips'\)/);
   });
 
-  it('AdminPanel.jsx — Trusted IP ကွက် UI ပါရမည် (OTP ဖွင့်ထားသည့်အခါသာ)', () => {
-    const js = clientRead('src/pages/admin/AdminPanel.jsx');
+  it('SecurityTab.jsx (admin panel ခွဲထားသော ဖိုင်) — Trusted IP ကွက် UI ပါရမည် (OTP ဖွင့်ထားသည့်အခါသာ)', () => {
+    // 2026-11-28 — AdminPanel (၂,၃၉၈ လိုင်း) ကို `pages/admin/panel/` ခွဲပြီး ဖြစ်သဖြင့် ကွက်သည် ဤဖိုင်တွင် ရှိသည်
+    const js = clientRead('src/pages/admin/panel/SecurityTab.jsx');
     assert.match(js, /set\('login_trusted_ips', e\.target\.value\)/);
     assert.match(js, /Trusted IP/);
     assert.match(js, /form\.otp_enabled === '1' && \(\s*<div className="field" style=\{\{ gridColumn: '1 \/ -1' \}\}>\s*<label>🛡️/);
   });
 
   it('i18n — ကိုယ်ပိုင် key ၂ ခုလုံး lang-en + lang-zh တွင် ရှိရမည်', () => {
-    const en = read('../client/src/context/lang-en.js');
+    // English dict က ၂ ပိုင်း (website · admin/portal) — 2026-11-17 ခွဲထားသည်
+    const en = read('../client/src/context/lang-en.js') + read('../client/src/context/lang-en-admin.js');
     const zh = read('../client/src/context/lang-zh.js');
     for (const key of [
       'Trusted IP (OTP မပို့နိုင်သောအခါ အရေးကြီးဝင်ခွင့်ပြုသည့် network)',
       'ဗလာထားထားလျှင် ပိတ်ပါမည် (ပုံမှန်)။ ဤ IP/CIDR များမှ လာသည့် request တွေတွင်သာ OTP ပို့မှု မအောင်မြင်သည့်အခါ (Gmail App Password မှန်မမှန် · SMS credit ကုန်) စကားဝှက်ဖြင့် ဝင်နိုင်ပါမည် — အခြား IP များအတွက် OTP အကာအကွယ် ဆက်လက်ရှိပါမယ်။ ပုံစံ — `192.168.1.50` (တစ်ခုတည်း) · `192.168.1.0/24` (အတုန်း) · `127.0.0.1` · `*` (အားလုံး — ⚠️ မသုံးပါနှင့်)။',
     ]) {
-      assert.ok(en.includes(`'${key}':`), `lang-en.js တွင် မရှိပါ — ${key.slice(0, 30)}`);
+      assert.ok(en.includes(`'${key}':`), `lang-en.js/lang-en-admin.js တွင် မရှိပါ — ${key.slice(0, 30)}`);
       assert.ok(zh.includes(`'${key}':`), `lang-zh.js တွင် မရှိပါ — ${key.slice(0, 30)}`);
     }
   });

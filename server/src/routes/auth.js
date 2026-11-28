@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs';
 import fs from 'fs';
 import path from 'path';
 import { query, q1 } from '../db.js';
+import { getSetting } from '../lib/settings.js';
 import { requireAuth, signToken, getTokenFromReq, getSecret, revokeUserSessions } from '../middleware/auth.js';
 import { setSessionCookie, clearSessionCookie, clearCsrfCookie, isSecureReq } from '../lib/cookies.js';
 import { rotateCsrf } from '../middleware/csrf.js';
@@ -195,12 +196,6 @@ async function sendNewOtp(user, req, prefer = null) {
     return otpDeliveryError(e, 'email');
   }
   return { ok: true, method: 'email', code };
-}
-
-// setting တန်ဖိုးဖတ် (key/value)
-async function getSetting(key) {
-  const r = await q1('SELECT value FROM settings WHERE key = $1', [key]);
-  return r?.value ?? '';
 }
 
 // 🔄 SMS default account များအတွက် ရွေးနိုင်သော OTP channels —
@@ -431,8 +426,10 @@ router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
 router.post('/verify-otp', otpFailTracker, async (req, res) => {
   const { username, code, remember } = req.body || {};
   if (!username || !code) return res.status(400).json(authError('otp_fields_required'));
-  // F-1 — resend-otp ပုံစံ — client မှ space ပါပို့လျှင်လည်း ရှာတွေ့နိုင်ရန် trim
-  const user = await q1('SELECT * FROM users WHERE username = $1', [String(username).trim()]);
+  // 🔑 login ကဲ့သို့ **username · email · ဖုန်း** ဘယ်တစ်ခုဖြင့် မဆို ရှာသည် (space ပါလျှင်လည်း ရှာ)
+  // ⚠️ ယခင် `username` column အတိအကျသာ ရှာသဖြင့် **email ဖြင့် login ဝင်သူ** သည် OTP screen တွင်
+  //    မှန်ကန်သော code ထည့်လျှင်ပင် “Code မမှန်” ရခဲ့သည် (user မ တွေ့ → attempts မတိုး · ကုဒ် မ ပျက်)
+  const { user } = await findUserByIdentifier(q1, username);
   if (!user) { await otpFailTracker.noteFailure(req); return failResponse(req, res, otpFailTracker, 'otp_invalid'); }
 
   // 📱 Authenticator — code ကို စက်ကိုယ်တိုင် ၃၀ စက္ကန့်တစ်ခါ ပြောင်းသဖြင့် per-code limit မ သက်ဆိုင်ပါ
@@ -523,8 +520,9 @@ router.post('/resend-otp', resendOtpLimit, async (req, res) => {
   const { username, method } = req.body || {};
   if (!username) return res.status(400).json(authError('username_required'));
   const prefer = method === 'sms' || method === 'email' ? method : null;
-  // verify-otp နှင့် အတူတူ ရှာသည် — client မှ အမြဲ username အတိအကျ ပို့သည်
-  const user = await q1('SELECT * FROM users WHERE username = $1', [String(username).trim()]);
+  // verify-otp နှင့် အတူတူ ရှာသည် — username · email · ဖုန်း ဘယ်တစ်ခုဖြင့် မဆို
+  // (username အတိအကျသာ ရှာလျှင် email ဖြင့် ဝင်သူ၏ “ကုဒ် ပြန်ပို့” သည် တိတ်တိတ် ဘာမှ မ လုပ်ဘဲ ok သာ ပြန်)
+  const { user } = await findUserByIdentifier(q1, username);
   // user မရှိလျှင်လည်း "ပို့ပြီးပါပြီ" သာ ပြန်သည် (OTP verify ကို ရိုက်ကြည့်နေသူ — user enumeration ကာကွယ်ရန်
   // မှန်ကန်သော အကောင့် မဟုတ်ကြောင်း မပေါက်စေရ) · rate limit (30s) က spam ကို ကာကွယ်ပြီးသား
   if (!user) return res.json({ ok: true, method: prefer || 'email' });
