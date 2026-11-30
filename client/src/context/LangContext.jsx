@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { setTranslator, resetTranslator } from '../lib/i18nRuntime.js';
 
 const LangContext = createContext(null);
@@ -1175,10 +1175,12 @@ export function LangProvider({ children }) {
   // hook မဟုတ်သည့် helper များ (Labels.jsx · api.js) က ဘာသာပြန် ရရှိရန် —
   // ဒီနေရာ (render body) တွင် သတ်မှတ်သည်: provider က children မတိုင်မီ render ဖြစ်သဖြင့်
   // အောက်က component များ ဖတ်ချိန်တွင် အသစ်ဆုံး t() ရှိပြီးသား ဖြစ်သည်
+  // 🔁 value ကို memoize — မဟုတ်လျှင် render တိုင်း object အသစ် ⇒ consumer ၁၁၆ ခု ပြန် render (2026-11-20)
+  const langValue = useMemo(() => ({ lang, setLang, t, ensureAdminDict }), [lang, setLang, t, ensureAdminDict]);
   setTranslator(t, lang);
 
   return (
-    <LangContext.Provider value={{ lang, setLang, t, ensureAdminDict }}>{children}</LangContext.Provider>
+    <LangContext.Provider value={langValue}>{children}</LangContext.Provider>
   );
 }
 

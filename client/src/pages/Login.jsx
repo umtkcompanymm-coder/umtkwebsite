@@ -74,6 +74,9 @@ export default function Login() {
   // (mail/SMS provider မရှိသေးသော local/testing တွင် OTP screen ကို အဆုံးထိ စမ်းနိုင်ရန်) — production တွင် အမြဲ '' ဖြစ်သည်
   const [devCode, setDevCode] = useState('');
   const [forgotEmail, setForgotEmail] = useState('');
+  // ✉️ Reset link ပို့ပြီးနောက် — ဖောင်တူ ပြန်မပြတော့ဘဲ “ပို့ပြီး” အခြေအနေ ပြသည်
+  // (မဟုတ်လျှင် ပို့ မ အောင်မြင်ဟု ထင်ပြီး ထပ်ခါထပ်ခါ တောင်းမိတတ်သည်)
+  const [forgotSentTo, setForgotSentTo] = useState('');
   const [remember, setRemember] = useState(true); // 🔖 Remember Device — OTP ပြီးရင် 30 ရက် မမေးရန် (default ဖွင့်)
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
@@ -182,7 +185,7 @@ export default function Login() {
     setError(''); setMsg(''); setLim(null);
     setBusy(true);
     try {
-      const u = await completeOtp(otpUser || username.trim(), otpCode.trim(), remember);
+      const u = await completeOtp(otpUser || username.trim(), otpCode.trim(), remember, otpMethod);
       goByRole(u);
     } catch (err) {
       applyErr(err);
@@ -212,7 +215,7 @@ export default function Login() {
       setResendIn(OTP_RESEND_SECONDS);
       applyOtpBudget(r); // ကုဒ် အသစ် → ကျန် ကြိုးစားခွင့် ပြန်ပြည့်
       if (switching && altMethods.length) setAltMethods([r.method, ...altMethods.filter((m) => m !== r.method)]);
-      setMsg(r.method === 'sms' ? t('📱 Code ပြန်ပို့ပြီးပါပြီ — SMS ကို စစ်ပါ') : r.method === 'telegram' ? t('📱 Code ပြန်ပို့ပြီးပါပြီ — Telegram ကို စစ်ပါ') : t('📧 Code ပြန်ပို့ပြီးပါပြီ — inbox ကို စစ်ပါ'));
+      setMsg(r.method === 'sms' ? t('📱 Code ပြန်ပို့ပြီးပါပြီ — SMS ကို စစ်ပါ') : r.method === 'telegram' ? t('📱 Code ပြန်ပို့ပြီးပါပြီ — Telegram ကို စစ်ပါ') : r.method === 'authenticator' ? t('🔐 Authenticator App မှ ကုဒ် ဖြင့် အတည်ပြုပါ') : t('📧 Code ပြန်ပို့ပြီးပါပြီ — inbox ကို စစ်ပါ'));
     } catch (err) {
       const d = err.data || {};
       if (d.retry_after_seconds) setResendIn(Math.max(1, Math.ceil(d.retry_after_seconds)));
@@ -225,9 +228,12 @@ export default function Login() {
     setError(''); setMsg('');
     setBusy(true);
     try {
-      const res = await api.post('/api/auth/forgot-password', { email: forgotEmail.trim() });
-      setMsg(res.message || t('Email ပို့ပြီးပါပြီ — inbox ကို စစ်ပါ'));
-      setForgotEmail('');
+      await api.post('/api/auth/forgot-password', { email: forgotEmail.trim() });
+      // ဖောင် တစ်ခုတည်း ပြန်ပြမည့်အစား “ပို့ပြီး” အခြေအနေ ပြ — ထပ်ခါထပ်ခါ တောင်းမိတာ ရပ်စေရန်
+      // server က IP တစ်ခုလျှင် ၃၀ စက္ကန့် တစ်ကြိမ် ကန့်သတ်သဖြင့် ခလုတ်ကို ထပ်တူ countdown ဖြင့် ပိတ်ထားသည်
+      setMsg('');
+      setForgotSentTo(forgotEmail.trim());
+      setResendIn(OTP_RESEND_SECONDS);
     } catch (err) { applyErr(err); }
     finally { setBusy(false); }
   };
@@ -429,6 +435,16 @@ export default function Login() {
                             📱 {t('SMS ဖြင့် ပြန်ပို့မည်')}
                           </button>
                         )}
+                        {altMethods.includes('telegram') && otpMethod !== 'telegram' && (
+                          <button type="button" className="btn-link" disabled={resending || resendCounting} onClick={() => doResend('telegram')}>
+                            📱 {t('📱 Telegram ဖြင့် ပြန်ပို့မည်')}
+                          </button>
+                        )}
+                        {altMethods.includes('authenticator') && otpMethod !== 'authenticator' && (
+                          <button type="button" className="btn-link" disabled={resending || resendCounting} onClick={() => doResend('authenticator')}>
+                            🔐 {t('🔐 Authenticator App ဖြင့် အတည်ပြုမည်')}
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -454,19 +470,39 @@ export default function Login() {
             )}
 
             {mode === 'forgot' && (
-              <>
-                <div className="field">
-                  <label htmlFor="login-forgot">{t('အကောင့်၏ Email')}</label>
-                  <FIELD icon={I.mail} id="login-forgot" className="input" type="email" value={forgotEmail} onChange={(e) => setForgotEmail(sanitizeEmailInput(e.target.value))} placeholder="you@example.com" autoFocus />
-                </div>
-                <button className="pl-btn" disabled={busy || !forgotEmail} type="submit">
-                  {busy ? t('ပို့နေသည်…') : t('📧 Reset Link ပို့မည်')}
-                </button>
-                <div style={{ textAlign: 'center', marginTop: 12 }}>
-                  <button type="button" className="btn-link" onClick={() => { setMode('login'); setError(''); setMsg(''); }}>{t('← ဝင်ရန်')}</button>
-                </div>
-                <div className="login-hint">Link ကို သင့် email သို့ ပို့ပါမည် (၁ နာရီ သက်တမ်း) — SMTP ဖွင့်ထားမှသာ အလုပ်လုပ်သည်</div>
-              </>
+              forgotSentTo ? (
+                <>
+                  {/* ✅ ပို့ပြီးသား — email ကွက် ပြန်မပြ (ထပ်ခါထပ်ခါ တောင်းမိတာ ရပ်စေရန်) */}
+                  <div className="login-hint" style={{ marginTop: 4 }}>
+                    <b>✅ {t('Reset Link ပို့ပြီးပါပြီ')}</b>
+                    <div style={{ marginTop: 4, wordBreak: 'break-all' }}>{forgotSentTo}</div>
+                  </div>
+                  <div className="login-hint">{t('Inbox မရှိလျှင် Spam / Junk ကို စစ်ပါ · Link သက်တမ်း ၁ နာရီ')}</div>
+                  <button className="pl-btn" disabled={busy || resendCounting} type="submit">
+                    {busy ? t('ပို့နေသည်…') : resendCounting ? `${t('ပြန်ပို့ရန်')} ${resendIn}s` : t('📧 ပြန်ပို့မည်')}
+                  </button>
+                  <div style={{ textAlign: 'center', marginTop: 12 }}>
+                    <button type="button" className="btn-link" onClick={() => { setForgotSentTo(''); setError(''); }}>{t('အခြား email ဖြင့် ကြိုးစားမည်')}</button>
+                  </div>
+                  <div style={{ textAlign: 'center', marginTop: 4 }}>
+                    <button type="button" className="btn-link" onClick={() => { setMode('login'); setError(''); setMsg(''); }}>{t('← ဝင်ရန်')}</button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="field">
+                    <label htmlFor="login-forgot">{t('အကောင့်၏ Email')}</label>
+                    <FIELD icon={I.mail} id="login-forgot" className="input" type="email" value={forgotEmail} onChange={(e) => setForgotEmail(sanitizeEmailInput(e.target.value))} placeholder="you@example.com" autoFocus />
+                  </div>
+                  <button className="pl-btn" disabled={busy || !forgotEmail} type="submit">
+                    {busy ? t('ပို့နေသည်…') : t('📧 Reset Link ပို့မည်')}
+                  </button>
+                  <div style={{ textAlign: 'center', marginTop: 12 }}>
+                    <button type="button" className="btn-link" onClick={() => { setMode('login'); setError(''); setMsg(''); }}>{t('← ဝင်ရန်')}</button>
+                  </div>
+                  <div className="login-hint">Link ကို သင့် email သို့ ပို့ပါမည် (၁ နာရီ သက်တမ်း) — SMTP ဖွင့်ထားမှသာ အလုပ်လုပ်သည်</div>
+                </>
+              )
             )}
 
             {mode === 'register' && (

@@ -268,6 +268,7 @@ CREATE INDEX IF NOT EXISTS idx_properties_updated_at ON properties (updated_at D
 --   idx_plan_expiry_user ⊂ (user_id, days) · idx_security_alerts_sent_ip ⊂ (ip, action)
 --   idx_customer_favorites_user ⊂ (user_id, property_id) · idx_locations_region ⊂ (region, township, ward)
 --   idx_sales_stats_period ⊂ (year, month, region, township) · idx_users_phone ⊂ idx_users_phone_unique
+--   ↩️ 2026-11-27 — migration parity အတွက် ထို ၆ ခုကို ဖိုင် အောက်ဆုံးတွင် ပြန်ထည့်ပြန်သည်
 CREATE INDEX IF NOT EXISTS idx_properties_list ON properties (is_active, status, created_at DESC) WHERE is_active;
 -- ⚡ count + facet ၄ ခု (township/region/ward/region×township) ကို Index Only Scan ဖြင့်
 -- ဖြေရန် covering index (100k row: count 43.7→8.6 ms · township 53.1→9.2 ms)
@@ -439,6 +440,7 @@ CREATE INDEX IF NOT EXISTS idx_followups_assigned ON follow_ups (assigned_to, st
 CREATE INDEX IF NOT EXISTS idx_followups_status ON follow_ups (status);
 -- ⚡ 2026-11-11 — `idx_clients_active (is_active)` ဖျက်ပြီ (boolean တစ်ကော်လံ · selectivity မ ရှိ ·
 -- clients သည် row နည်းသေးသည် · filter များက clients_pkey/agent_name ဖြင့် ရသည်)
+-- ↩️ 2026-11-27 — migration parity အတွက် ဖိုင် အောက်ဆုံးတွင် ပြန်ထည့ပြန်သည်
 -- idempotent for databases created before this column existed
 ALTER TABLE follow_ups ADD COLUMN IF NOT EXISTS assigned_to INTEGER REFERENCES users(id) ON DELETE SET NULL;
 -- Follow-up အလိုအလျောက် သတိပေးချက် — နောက်ဆုံး သတိပေးခဲ့သော အချိန် (တစ်နေ့ တစ်ကြိမ်သာ ပို့ရန်)
@@ -473,6 +475,7 @@ CREATE INDEX IF NOT EXISTS idx_transactions_kind ON transactions (kind);
 -- Properties active-filter aggregates
 -- ⚡ 2026-11-11 — `idx_properties_active (is_active)` ဖျက်ပြီ (boolean တစ်ကော်လံသာ ·
 -- selectivity မ ရှိ · `idx_properties_list`/`idx_properties_facets` က is_active ဖြင့် စပြီးသား)
+-- ↩️ 2026-11-27 — migration parity အတွက် ဖိုင် အောက်ဆုံးတွင် ပြန်ထည့်ပြန်သည်
 CREATE INDEX IF NOT EXISTS idx_properties_region ON properties (region);
 CREATE INDEX IF NOT EXISTS idx_properties_ward ON properties (ward_village);
 CREATE INDEX IF NOT EXISTS idx_properties_street ON properties (street);
@@ -837,6 +840,17 @@ CREATE TABLE IF NOT EXISTS property_alerts (
 );
 CREATE INDEX IF NOT EXISTS idx_property_alerts_active ON property_alerts (active);
 
+-- Alert ပို့မှု idempotency (migration 043) — (alert_id, property_id) တွဲ တစ်ခုကို
+-- တစ်ကြိမ်သာ ပို့ရန် · `INSERT … ON CONFLICT DO NOTHING RETURNING` ဖြင့် ကြိုတင် ကိုင်သည်၊
+-- ပို့ မ အောင်လျှင် row ကို ပြန် ဖျက်သဖြင့် ပို့အောင်မြင်သည့် တွဲများသာ ကျန်
+-- ℹ️ idempotency ကို PK တစ်ခုတည်းက ကိုင်သည် (ပို့သည့် ရက်/index မ ထည့်)
+CREATE TABLE IF NOT EXISTS property_alert_sends (
+  alert_id INTEGER NOT NULL REFERENCES property_alerts(id) ON DELETE CASCADE,
+  property_id INTEGER NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (alert_id, property_id)
+);
+
 -- ---------- AI Chatbot FAQ (မကြာခဏ မေးလေ့ရှိသော မေးခွန်းများ) ----------
 -- Admin က ထည့်ထားသော Q&A — website AI chat (searchSiteContent) က
 -- မေးခွန်း စာလုံးများ ကိုက်ညီမှု ရှိလျှင် တိုက်ရိုက် အဖြေ ပေးသည်
@@ -1064,3 +1078,29 @@ CREATE TABLE IF NOT EXISTS chat_thread_events (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_chat_thread_events_thread ON chat_thread_events (thread_id, created_at DESC);
+
+-- ============================================================
+--  🔁 migration parity indexes (2026-11-27)
+-- ------------------------------------------------------------
+--  ဘာကြောင့်: boot (`lib/ensureSetup.js`) သည် **ဤ schema.sql** ဖြင့် DB ဆောက်သည်။
+--  ရှိပြီးသား prod DB များကိုမူ migration chain (001→NNN) ဖြင့် တည်ဆောက်ထားသည်။
+--  ထို လမ်းနှစ်ခုတွင် index စာရင်း ကွဲနေလျှင် (ယခင် migration-only ၁၀ ခု) —
+--  boot DB တွင် query plan ကွာမည်။ ထို့ကြောင့် migration ထဲတွင်သာ ရှိသည့်
+--  index ၁၀ ကို ဤနေရာတွင် **ပြန်ထည့်**ပြီး လမ်းနှစ်ခု တူညီစေသည်
+--  (`schema-sync` test နှင့် `check-arch-review-numbers` က စစ်သည်)။
+--
+--  ⚠️ အပေါ်က “ဖျက်ပြီ” မှတ်ချက်များအတိုင်း ထို ၈ ခုတွင် ဖုံးထားသည့် index ရှိပြီးသား
+--  ဖြစ်သဖြင့် အပိုဖြစ်သည် (write cost အနည်းငယ် တိုးမည်)။ ပိုကောင်းသည့်
+--  ဖြေရှင်းချက်မှာ migration အသစ်ဖြင့် **ဖျက်၍** လမ်းနှစ်ခုကို အောက်သို့
+--  ချိန်ညှိခြင်း ဖြစ်သည် — ဤ ပြင်ဆင်ချက်တွင် မ ပါဝင်။
+-- ============================================================
+CREATE INDEX IF NOT EXISTS idx_clients_active ON clients (is_active);
+CREATE INDEX IF NOT EXISTS idx_properties_active ON properties (is_active);
+CREATE INDEX IF NOT EXISTS idx_locations_region ON locations (region);
+CREATE INDEX IF NOT EXISTS idx_sales_stats_period ON sales_stats (year, month);
+CREATE INDEX IF NOT EXISTS idx_customer_favorites_user ON customer_favorites (user_id);
+CREATE INDEX IF NOT EXISTS idx_inquiries_routed ON inquiries (routed_to, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_plan_expiry_user ON plan_expiry_notifications (user_id);
+CREATE INDEX IF NOT EXISTS idx_users_phone ON users (phone) WHERE phone <> '';
+CREATE INDEX IF NOT EXISTS idx_properties_project_status ON properties (project_status) WHERE project_status <> '';
+CREATE INDEX IF NOT EXISTS idx_security_alerts_sent_ip ON security_alerts_sent (ip);

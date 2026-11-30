@@ -392,7 +392,8 @@ export default function AIChatWidget() {
               onKeyDown={(e) => { if (e.key === 'Enter') send(); }}
               placeholder={t('မြန်မာလို ရိုက်ပါ…')}
             />
-            <button type="button" className="ai-chat-send" onClick={() => send()} disabled={busy || !input.trim()}>
+            {/* svg သာ ပါသဖြင့် screen reader က ဘာ မ ဖတ်နိုင် — aria-label မဖြစ်မနေ */}
+            <button type="button" className="ai-chat-send" aria-label={t('ပို့မည်')} onClick={() => send()} disabled={busy || !input.trim()}>
               <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" /></svg>
             </button>
           </div>

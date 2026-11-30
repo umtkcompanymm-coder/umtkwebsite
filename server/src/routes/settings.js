@@ -3,7 +3,8 @@ import jwt from 'jsonwebtoken';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { query, q1 } from '../db.js';
+import { query } from '../db.js';
+import { getAllSettings, getSetting, getSettings, setSettings, setSettingI18n, getSettingsByPrefix } from '../lib/settings.js';
 import { requireAuth, getTokenFromReq, getSecret } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { isAdminRole, isSuperAdminRole } from '../../../shared/roles.js';
@@ -170,13 +171,8 @@ router.get('/', optionalAuth, shortCache(30 * 1000, 'settings'), async (req, res
   // ဘာသာပြန် တန်ဖိုးများ (settings.i18n — tagline · open_hours · about · address …)
   // ဒီမှ ပြန်ရမည် (ယခင်က /api/public/settings မှသာ localize လုပ်ခဲ့သည် —
   // SettingsContext က /api/settings ကို သုံးသဖြင့် EN/中文 တွင် မြန်မာလိုပဲ ကျန်နေခဲ့သည်)
-  const rows = await query('SELECT key, value, i18n FROM settings');
-  const s = { ...DEFAULTS };
-  const i18nByKey = {};
-  for (const r of rows.rows) {
-    s[r.key] = r.value;
-    if (r.i18n && typeof r.i18n === 'object' && !Array.isArray(r.i18n)) i18nByKey[r.key] = r.i18n;
-  }
+  const { values, i18nByKey } = await getAllSettings();
+  const s = { ...DEFAULTS, ...values };
   // 🌐 ဘာသာပြန် (settings ဇယားတွင် per-key i18n) — မြန်မာ မူရင်း ကော်လံ မထိ
   Object.assign(s, localizeSettings(s, i18nByKey, langOf(req)));
   // 🔐 M-5 — DB ထဲ စာဝှက်ထားသော secret keys ကို plaintext ပြန် (admin မြင်ရမည့် payload —
@@ -283,8 +279,7 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
   // NOTE: သိမ်းခြင်း (အောက်က for loop) မတိုင်မီ old prefix ကို ဖတ်ရမည်
   let codesUpdated = 0;
   if (body.code_prefix !== undefined && body.code_prefix !== null) {
-    const oldRow = await q1(`SELECT value FROM settings WHERE key = 'code_prefix'`);
-    const oldPrefix = String(oldRow?.value || '').trim() || 'PR';
+    const oldPrefix = String((await getSetting('code_prefix')) || '').trim() || 'PR';
     const newPrefix = String(body.code_prefix ?? '').trim() || 'PR';
     if (newPrefix !== oldPrefix) {
       // N+1 ရှောင် — property တစ်ခုချင်းစီ UPDATE (query ၁ ခုစီ) အစား single UPDATE တစ်ခုတည်း
@@ -311,8 +306,7 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
     // message ပြန်ရောက်ရန် (Telegram OTP ချိတ်ဆက်မှု အလုပ်လုပ်ရန် မဖြစ်မနေ လို)
     // site_url ကို Admin ဆက်တင်တွင် သိမ်းထားသည် — မရှိလျှင် SITE_URL env သုံး
     try {
-      const siteRow = await q1(`SELECT value FROM settings WHERE key = 'site_url'`);
-      const base = String(siteRow?.value || process.env.SITE_URL || '').trim().replace(/\/$/, '');
+      const base = String((await getSetting('site_url')) || process.env.SITE_URL || '').trim().replace(/\/$/, '');
       if (base && incomingToken) telegramWebhook = await setTelegramWebhook(base, incomingToken);
     } catch { /* webhook မအောင်လျှင် boot ချိန်တွင်လည်း ပြန်ကြိုးစားမည် */ }
     // Bot @username ကို getMe ဖြင့် အလိုအလျောက် ရယူပြီး telegram_bot_name ထဲ သိမ်းသည်
@@ -356,8 +350,7 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
   const secretKeysInBody = SECRET_KEYS.filter((k) => body[k] !== undefined && body[k] !== null && body[k] !== '');
   let storedRaw = {};
   if (secretKeysInBody.length) {
-    const rows = await query('SELECT key, value FROM settings WHERE key = ANY($1::text[])', [secretKeysInBody]);
-    for (const r of rows.rows) storedRaw[r.key] = String(r.value ?? '');
+    storedRaw = await getSettings(secretKeysInBody);
   }
   try {
     for (const k of secretKeysInBody) {
@@ -382,26 +375,13 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
     throw e;
   }
   // သိမ်းမြန်ရန် — key တစ်ခုချင်းစီ query ပြေးမည့်အစား တစ်ကြိမ်တည်း batch upsert
-  const entries = Object.entries(body);
-  if (entries.length) {
-    const values = [];
-    const params = [];
-    entries.forEach(([key, value], i) => {
-      params.push(key, String(value ?? ''));
-      values.push(`($${i * 2 + 1}, $${i * 2 + 2})`);
-    });
-    await query(
-      `INSERT INTO settings (key, value) VALUES ${values.join(', ')}
-       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
-      params
-    );
-  }
+  await setSettings(body);
   // 🌐 ဘာသာပြန် — ရှိပြီးသား key များအတွက်သာ (key အသစ် မဖန်တီး — မူရင်း value ကော်လံ မထိ)
   if (i18nBody) {
     for (const [key, val] of Object.entries(i18nBody)) {
       const clean = sanitizeI18n(val, TRANSLATABLE.settings);
       if (!Object.keys(clean).length) continue;
-      await q1(`UPDATE settings SET i18n = $2::jsonb WHERE key = $1`, [String(key).slice(0, 80), JSON.stringify(clean)]);
+      await setSettingI18n(key, clean);
     }
   }
   await logActivity(req.user, 'update_settings', 'settings', null, { keys: Object.keys(body), codesUpdated, i18n_keys: i18nBody ? Object.keys(i18nBody) : [] });
@@ -446,11 +426,7 @@ function escapeRegExp(s) {
 const CLEAR_SENTINEL = '__CLEAR__';
 
 async function storedMailSettings() {
-  const { rows } = await query(
-    `SELECT key, value FROM settings WHERE key LIKE 'smtp_%' OR key LIKE 'mail_%' OR key IN ('notify_email', 'company_name')`
-  );
-  const s = {};
-  for (const r of rows) s[r.key] = r.value;
+  const s = await getSettingsByPrefix(['smtp_', 'mail_'], ['notify_email', 'company_name']);
   decryptSecretsInPlace(s); // smtp_pass / mail_api_key စာဝှက်ထားလျှင် ပြန်ဖြည်
   return s;
 }
@@ -558,11 +534,9 @@ router.post('/logo', requireAuth, requirePerm('settings.manage'), upload.single(
     // logo ပုံဒေတာကို DB ထဲပါ base64 အဖြစ် သိမ်းသည်
     const b64 = buffer.toString('base64');
     const mime = { '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml' }[ext] || 'application/octet-stream';
-    const old = (await q1(`SELECT value FROM settings WHERE key='logo'`))?.value; // DB မရေးမီ old တန်ဖိုး
+    const old = await getSetting('logo'); // DB မရေးမီ old တန်ဖိုး
     // DB ကို အရင် ရေးသည် — အောင်မှသာ old logo ဖိုင် ဖျက်မည် (DB fail ဖြစ်လျှင် logo မပျက်)
-    await q1(`INSERT INTO settings (key, value) VALUES ('logo', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [url]);
-    await q1(`INSERT INTO settings (key, value) VALUES ('logo_data', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [b64]);
-    await q1(`INSERT INTO settings (key, value) VALUES ('logo_mime', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [mime]);
+    await setSettings({ logo: url, logo_data: b64, logo_mime: mime });
     if (old && old !== url && old.startsWith('/uploads/brand/')) {
       try { fs.unlinkSync(path.join(BRAND_DIR, path.basename(old))); } catch {}
     }

@@ -68,6 +68,28 @@ function pageFiles(dir = path.join(SRC, 'pages'), out = []) {
   return out;
 }
 
+// 🧩 2026-11-28 — `pages/**/panel/` သည် **route မဟုတ်သော tab module** များဖြစ်သည်
+// (AdminPanel 2,398 လိုင်း → `panel/` ၁၂ ဖိုင် ခွဲပြီး)။ ထို module များသည် App.jsx မှ
+// တိုက်ရိုက် မ import ဘဲ page ဖိုင် (AdminPanel.jsx) မှ import ဖြစ်သည် — ထို့ကြောင့်
+// ဤစစ်ချက်ကို "App.jsx မှ import" အစား "page ဖိုင် တစ်ခုခုမှ import" အဖြစ် ဆက်လက် စစ်သည်
+// (dead module ကို ဖမ်းနိုင်သည့် အာမခံချက် မ လျော့ပါ)။
+const isPanelModule = (f) => f.includes('/panel/');
+
+// `pages/<dir>/panel/` အောက်ရှိ module (.jsx + .js) — test ဖိုင် မပါ
+// (block comment ထဲ `*/` မထည့်ရ — ဤနေရာတွင် line comment သုံးသည်)
+function panelModules(out = []) {
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) { if (e.name !== '__tests__') walk(full); continue; }
+      if (/\.test\.jsx?$/.test(e.name)) continue;
+      if (/\.(jsx|js)$/.test(e.name)) out.push(path.relative(SRC, full).split(path.sep).join('/'));
+    }
+  };
+  walk(path.join(SRC, 'pages'));
+  return out.filter(isPanelModule);
+}
+
 describe('route coverage — page ဖိုင် တိုင်း App.jsx မှ import ဖြစ်ရမည်', () => {
   const referenced = referencedPages();
   const files = pageFiles();
@@ -78,11 +100,29 @@ describe('route coverage — page ဖိုင် တိုင်း App.jsx မ
   });
 
   test('route မရှိသော (orphan) page ဖိုင် မရှိရ', () => {
-    const orphans = files.filter((f) => !referenced.has(f));
+    const orphans = files.filter((f) => !isPanelModule(f) && !referenced.has(f));
     expect(
       orphans,
       `Route မရှိသော page ဖိုင် — App.jsx မှ import မဖြစ်ပါ (ဖျက်ပါ သို့မဟုတ် App.jsx တွင် route ထည့်ပါ):\n  ${orphans.join('\n  ')}`
     ).toEqual([]);
+  });
+
+  test('panel/ tab module တိုင်း page ဖိုင် တစ်ခုခုမှ import ဖြစ်ရမည် (dead tab မရှိရ)', () => {
+    const panels = panelModules();
+    expect(panels.length, 'panel/*.jsx|js ရှာမတွေ့ပါ — guard ပျက်နေသည်').toBeGreaterThan(5);
+    const dead = panels.filter((target) => {
+      const base = target.split('/').pop();
+      const dirPrefix = target.slice(0, target.lastIndexOf('/') + 1);
+      return !files.some((f) => {
+        if (f === target) return false;
+        const src2 = fs.readFileSync(path.join(SRC, f), 'utf8');
+        return src2.includes(`panel/${base}`) || (f.startsWith(dirPrefix) && src2.includes(`./${base}`));
+      }) && !panels.some((p) => {
+        if (p === target) return false;
+        return fs.readFileSync(path.join(SRC, p), 'utf8').includes(`./${base}`);
+      });
+    });
+    expect(dead, `ဘယ်သူမှ import မ လုပ်သည့် panel module (dead code):\n  ${dead.join('\n  ')}`).toEqual([]);
   });
 
   test('App.jsx မှ import လုပ်သည့် page path တိုင်း disk တွင် ရှိရမည် (renamed / typo ဖြစ်နေလျှင် ပေါ်မည်)', () => {

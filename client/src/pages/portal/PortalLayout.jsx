@@ -104,7 +104,7 @@ export default function PortalLayout() {
       </aside>
       <div className="admin-main">
         <header className="admin-topbar">
-          <button className="btn btn-ghost burger" onClick={() => setOpenMobile(!openMobile)}>☰</button>
+          <button className="btn btn-ghost burger" aria-label={t('မီနူး')} aria-expanded={openMobile} onClick={() => setOpenMobile(!openMobile)}>☰</button>
           <div className="page-title">{t('🏪 ကုမ္ပဏီ/အကျိုးဆောင် Portal')}</div>
           <div className="topbar-user">
             <span className="badge" style={{ background: 'var(--primary,#14532d)', color: '#fff' }}>💳 {me?.plan?.label || 'Free'}</span>

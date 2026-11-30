@@ -1,17 +1,36 @@
 // ============================================================
-//  Public read-only API — short-TTL in-memory cache
+//  Public read-only API — short-TTL cache (Redis · multi-instance)
 //  round-trip တစ်ခုစီ 50-150ms ကျသောကြောင့်
 //  မပြောင်းလဲလေ့ရှိသော GET endpoints (settings/announcements/regions/
-//  stats/region-trend) ကို ခဏသာ မှတ်ဉာဏ်ထဲ သိမ်းထားပေးသည်။
+//  stats/region-trend) ကို ခဏသာ cache လုပ်ထားပေးသည်။
 //  · TTL က short (၃၀-၃၀၀ စက္ကန့်) — ပြောင်းလဲမှုက ခဏအတွင်း သက်ရောက်သည်
+//  · `REDIS_URL` ရှိလျှင် **Redis** ကို အမှန် — instance အားလုံး တူညီသော
+//    cache ကို မြင် · admin က invalidate လုပ်လျှင် instance အားလုံး ရှင်းသည်
+//    (Redis မရှိ/ကျလျှင် process-memory ဖြင့် ဆက် — fail-open)
 //  · req.user ရှိလျှင် (admin) cache မသုံး — အမြဲ fresh (settings တွင် SMTP
 //    secrets မပေါက်စေရန် အရေးကြီးသည်)
 //  · Admin က ဒေတာပြောင်းလျှင် invalidatePublic(prefix) ဖြင့် ချက်ချင်း ဖျက်နိုင်သည်
 //  · store တစ်ခုစီကို entry ၁၀၀ ဖြင့် ကန့်သတ်ထားသည် (memory မပေါက်စေရန်)
 // ============================================================
+import { createSharedCache } from './sharedCache.js';
 
-const stores = new Map(); // prefix -> Map<url, { at, data }>
-const MAX_ENTRIES = 100;
+const caches = new Map(); // prefix -> shared cache (Redis + memory)
+
+/**
+ * prefix တစ်ခုအတွက် cache ကို တစ်ခါတည်း ဖန်တီးသည်။
+ * TTL ကို ပထမဆုံး ခေါ်ချိန်မှ သတ်မှတ်သည် — prefix တစ်ခုတည်းကို TTL မတူ
+ * နှစ်မျိုးဖြင့် မ ခေါ်ရ (public.js တွင် prefix တစ်ခုစီ TTL တစ်မျိုးသာ ရှိသည်)။
+ * @param {string} prefix
+ * @param {number} ttlMs
+ */
+function cacheFor(prefix, ttlMs) {
+  let c = caches.get(prefix);
+  if (!c) {
+    c = createSharedCache({ ns: `public:${prefix}`, ttlMs });
+    caches.set(prefix, c);
+  }
+  return c;
+}
 
 // Cookie ပါသော request နှင့် မပါသော request ကို browser/shared cache တွင် သီးခြား key ထားရန် —
 // (Vary: Cookie မပါလျှင် anonymous payload ကို browser က cache လုပ်ပြီး နောက် authenticated
@@ -31,28 +50,31 @@ export function setVaryCookie(res) {
  * @param {string} [prefix] — store ခွဲရန် key (invalidate လုပ်ရာတွင်လည်း သုံးသည်)
  */
 export function shortCache(ttlMs, prefix = 'default') {
-  let store = stores.get(prefix);
-  if (!store) {
-    store = new Map();
-    stores.set(prefix, store);
-  }
-  return (req, res, next) => {
+  const cache = cacheFor(prefix, ttlMs);
+  const maxAge = Math.max(1, Math.floor(ttlMs / 1000));
+  const sendHeaders = (res) => {
+    setVaryCookie(res);
+    res.set('Cache-Control', `public, max-age=${maxAge}`);
+  };
+  return async (req, res, next) => {
     if (req.method !== 'GET' || req.user) return next();
     const key = req.originalUrl;
-    const hit = store.get(key);
-    if (hit && Date.now() - hit.at < ttlMs) {
-      setVaryCookie(res);
-      res.set('Cache-Control', `public, max-age=${Math.max(1, Math.floor(ttlMs / 1000))}`);
-      return res.json(hit.data);
+    try {
+      const hit = await cache.get(key);
+      if (hit !== null && hit !== undefined) {
+        sendHeaders(res);
+        return res.json(hit);
+      }
+    } catch {
+      // cache ဖတ်မ ရ ⇒ fresh ဆက် (cache က site ကို မ ရပ်စေရ)
     }
     const origJson = res.json.bind(res);
     res.json = (body) => {
       if (body !== undefined) {
-        if (store.size >= MAX_ENTRIES) store.delete(store.keys().next().value); // အဟောင်းဆုံး ဖျက်
-        store.set(key, { at: Date.now(), data: body });
+        // response ကို မ ဆွဲထားရ — သိမ်းခြင်းကို နောက်ကွယ်တွင် လုပ်
+        Promise.resolve(cache.set(key, body)).catch(() => {});
       }
-      setVaryCookie(res);
-      res.set('Cache-Control', `public, max-age=${Math.max(1, Math.floor(ttlMs / 1000))}`);
+      sendHeaders(res);
       return origJson(body);
     };
     next();
@@ -77,7 +99,18 @@ const memos = new Map();
 export function memoQuery(key, ttlMs, fn) {
   const hit = memos.get(key);
   if (hit && Date.now() - hit.at < ttlMs) return hit.promise;
-  const promise = Promise.resolve().then(fn).catch((err) => {
+  // `REDIS_URL` ရှိလျှင် ရလဒ်ကို Redis တွင်လည်း သိမ်းသည် — instance တစ်ခုစီ
+  // query မထပ်ရ (key တစ်ခုစီ TTL သီးခြား ဖြစ်သဖြင့် ns ကို key ဖြင့် ခွဲသည်)
+  const cache = createSharedCache({ ns: `memo:${key}`, ttlMs, maxEntries: 1 });
+  const promise = (async () => {
+    try {
+      const cached = await cache.get('v');
+      if (cached !== null) return cached;
+    } catch { /* cache ဖတ်မ ရ ⇒ query ဆက် */ }
+    const value = await fn();
+    Promise.resolve(cache.set('v', value)).catch(() => {});
+    return value;
+  })().catch((err) => {
     memos.delete(key);
     throw err;
   });
@@ -91,7 +124,10 @@ export function memoQuery(key, ttlMs, fn) {
  * @param {string} prefix
  */
 export function invalidatePublic(prefix) {
-  stores.get(prefix)?.clear();
+  const c = caches.get(prefix);
+  if (!c) return Promise.resolve(0);
+  // ခေါ်သူများ await မ လုပ်သဖြင့် rejection ကို ဤနေရာတွင် မြိုသည်
+  return Promise.resolve(c.clear()).catch(() => 0);
 }
 
 // ------------------------------------------------------------

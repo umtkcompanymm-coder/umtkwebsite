@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { query, q1, pool } from '../db.js';
+import { getSetting, setSetting } from '../lib/settings.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { isAdminRole } from '../../../shared/roles.js';
@@ -20,11 +21,10 @@ import { hasForeignLetters } from '../lib/myanmarText.js';
 import { insertAd } from './ads.js';
 import { sendServerError } from '../lib/httpError.js';
 import { notifySavedSearchMatches } from '../lib/propertyAlerts.js';
-// 🚩 Listing reports (Website 🚩 Report) — admin list query (db-health နှင့် တူညီသော SQL)
-import { listPropertyReports } from '../lib/propertyReports.js';
 import { insertPropertyRow, codeAssignSql } from '../lib/propertyInsert.js';
 // 🗑 ဖျက်ခြင်း ဘေးကင်းရေး — transaction ရှိလျှင် block · စကားဝှက် အတည်ပြု · မီဒီယာ ဖိုင် ရှင်း
-import { getDeleteImpact, deletePropertyGuarded, deletePropertyRow } from '../lib/propertyDeletion.js';
+import { getDeleteImpact, deletePropertyGuarded } from '../lib/propertyDeletion.js';
+import propertyReportsRouter from './properties/reports.js';
 // 🌐 Data i18n — ဘာသာပြန် (title/description/address…) ကို i18n JSONB ထဲ သိမ်း (မြန်မာ မထိ)
 import { normalizeI18nInput } from '../lib/i18n.js';
 // 💰 Excel import — ဈေးနှုန်း (သိန်း/ကျပ်) နှင့် 1 စတုရန်းပေ ဈေး ဖြေရှင်းမှု (pure · test ရှိ)
@@ -941,7 +941,7 @@ router.post('/email', requirePerm('properties.export'), async (req, res) => {
   if (!to) return res.status(400).json({ error: 'လက်ခံမည့် email ထည့်ပါ' });
 
   const { path: pdfPath, rows } = await buildPropertiesPdf(filters, req.user);
-  const company = (await q1(`SELECT value FROM settings WHERE key='company_name'`))?.value || 'အိမ်ခြံမြေစနစ်';
+  const company = (await getSetting('company_name')) || 'အိမ်ခြံမြေစနစ်';
   try {
     await sendMail(cfg, {
       to,
@@ -965,58 +965,8 @@ router.post('/email', requirePerm('properties.export'), async (req, res) => {
   }
 });
 
-// ============================================================
-//  🚩 Listing reports (scam/spam ကာကွယ်ရေး)
-//  Website 🚩 Report ခလုတ်မှ ဝင်လာသော သတင်းပို့ချက်များကို
-//  admin မှ ကြည့် → ဖြေရှင်း (resolve) သို့မဟုတ် စာရင်း ဖျက် (takedown)
-//  (/:id route ရှေ့တွင် ထားရမည် — 'reports' ကို id အဖြစ် မဖတ်စေရန်)
-// ============================================================
-router.get('/reports', requirePerm('properties.edit'), async (req, res) => {
-  const status = req.query.status === 'resolved' ? 'resolved' : 'open';
-  // query ကို lib/propertyReports.js မှ — `/api/admin/db-health` (ops စစ်ဆေးမှု) ကလည်း
-  // အတိအကျ တူညီသော SQL ကို သုံးသည် (route ကျိုးလျှင် health check က ချက်ချင်း ပြမည်)
-  const items = await listPropertyReports(status);
-  const openCount = await q1(`SELECT COUNT(*)::int AS n FROM property_reports WHERE status = 'open'`);
-  res.json({ items, open_count: openCount.n });
-});
-
-router.patch('/reports/:id', requirePerm('properties.edit'), async (req, res) => {
-  const { status } = req.body || {};
-  if (status !== 'resolved' && status !== 'open') return res.status(400).json({ error: 'status မမှန်ပါ' });
-  const row = await q1(
-    `UPDATE property_reports SET status = $1, resolved_by = $2, resolved_at = now()
-     WHERE id = $3 RETURNING *`,
-    [status, status === 'resolved' ? req.user.id : null, parseInt(req.params.id, 10)]
-  );
-  if (!row) return res.status(404).json({ error: 'Report not found' });
-  await logActivity(req.user, 'property_report_resolve', 'property', row.property_id, { report_id: row.id, status });
-  res.json({ report: row });
-});
-
-// takedown — report ကို resolve လုပ်ပြီး စာရင်းကို ဖျက်သည် (scam အတည်ပြုလျှင်)
-router.delete('/reports/:id', requirePerm('properties.edit'), async (req, res) => {
-  const row = await q1(`SELECT * FROM property_reports WHERE id = $1`, [parseInt(req.params.id, 10)]);
-  if (!row) return res.status(404).json({ error: 'Report not found' });
-  const prop = await q1(`SELECT id, code, title FROM properties WHERE id = $1`, [row.property_id]);
-  let deleted = false;
-  let hidden = false;
-  if (prop) {
-    // 🚩 အရောင်းအဝယ် မှတ်တမ်း ရှိလျှင် မ ဖျက် — Website မှ ဖျောက်သာ (ကော်မရှင်/ဒေတာ မ ပျောက်စေရ)
-    if ((await getDeleteImpact(prop.id)).can_delete) {
-      await deletePropertyRow(req, prop, 'property_report_takedown');
-      deleted = true;
-    } else {
-      await q1('UPDATE properties SET is_active = false, updated_at = now(), updated_by = $2 WHERE id = $1', [prop.id, req.user.id]);
-      hidden = true;
-    }
-  }
-  await q1(`UPDATE property_reports SET status = 'resolved', resolved_by = $1, resolved_at = now() WHERE id = $2`,
-    [req.user.id, row.id]);
-  await logActivity(req.user, 'property_report_takedown', 'property', row.property_id, {
-    report_id: row.id, code: prop?.code || '', title: prop?.title || '', deleted, hidden,
-  });
-  res.json({ ok: true, property_deleted: deleted, property_hidden: hidden });
-});
+// 🚩 Listing reports — `properties/reports.js` (ကုဒ် အတိအကျ ရွှေ့သာ) · `/:id` မတိုင်မီ တင်ရမည်
+router.use(propertyReportsRouter);
 
 // ---------------- GET ONE ----------------
 router.get('/:id', requirePerm('properties.view'), async (req, res) => {
@@ -1185,17 +1135,13 @@ export async function applyNewOptions(req, raw) {
     const key = name.toLowerCase();
     const defaults = DROPDOWN_DEFAULTS[listKey] || [];
     if (defaults.some((d) => optionEntryKeys(d).includes(key))) continue; // မူရင်းစာရင်းထဲ ရှိ → မထည့်
-    const row = await q1(`SELECT value FROM settings WHERE key = 'dropdown_options'`);
+    const rawOptions = await getSetting('dropdown_options');
     let custom = {};
-    if (row?.value) { try { custom = JSON.parse(row.value); } catch { custom = {}; } }
+    if (rawOptions) { try { custom = JSON.parse(rawOptions); } catch { custom = {}; } }
     const list = Array.isArray(custom[listKey]) ? custom[listKey] : [];
     if (list.some((t) => optionEntryKeys(t).includes(key))) continue; // စနစ်စာရင်းထဲ ရှိပြီးသား → မထည့်
     custom[listKey] = [...list, name];
-    await q1(
-      `INSERT INTO settings (key, value) VALUES ('dropdown_options', $1)
-       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
-      [JSON.stringify(custom)]
-    );
+    await setSetting('dropdown_options', JSON.stringify(custom));
     await logActivity(req.user, 'update_settings', 'settings', null, { keys: ['dropdown_options'], [listKey]: name, via: 'property_form' });
   }
   return raw;

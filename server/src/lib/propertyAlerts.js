@@ -95,9 +95,72 @@ export async function notifySavedSearchMatches(property) {
 }
 // နောက်ဆုံး run ကတည်းက ထည့်ထားသော active အိမ်ခြံမြေ အသစ်များကို ရှာ → filter ကိုက်ညီသူများထံ ပို့
 // (run ကြားကာလ ၁၀ မိနစ်ထက် ပိုကြာလျှင် — ၂၄ နာရီအတွင်း စာရင်းများသာ ပို့ရန်)
-export async function runAlertJob() {
+// 🧪 စမ်းသပ်မှု — `deps` ဖြင့် DB (query/q1) နှင့် ပို့ခြင်း (notify) ကို အစားထိုး နိုင်သည်
+// (fake pool ဖြင့် watermark အပြုအမူ စစ်ရန် · default မှာ ကုဒ် အတိုင်း)
+// 🔁 DB အဆင့် idempotency (migration 043) — (alert_id, property_id) တွဲကို တစ်ကြိမ်သာ
+// lock ကျခဲ့လျှင် (Redis မရ · TTL ကုန် · restart) instance ၂ ခု တပြိုင်နက် ပို့နိုင်သဖြင့်
+// DB က အဆုံးအဖြတ်ခံ ဖြစ်သည် — row ရမှသာ ပို့။ `DO NOTHING RETURNING` သည်
+// ပြိုင် ကြိုးစားသူ တစ်ဦးသာ row ရစေသည် (INSERT⇒NULL ပြန် ⇒ claim မ ရ)။
+let sendTableMissingWarned = false;
+
+// 🧹 crash orphan — claim row တင်ပြီး ပို့ မ ပြီးဆုံးဘဲ process သေခဲ့လျှင် ထို (alert, property)
+// တွဲက “ပို့ပြီး” ကဲ့သို့ ကျန်နေပြီး ဘယ်တော့မှ မ ပို့တော့ (postgres က claim ကို TTL မ ပေးပါ)။
+// ထို့ကြောင့် run တိုင်း အစတွင် ဟောင်းသော claim များကို ရှင်းသည်
+//   · default ၆ နာရီ (`ALERT_CLAIM_STALE_HOURS` ဖြင့် ပြောင်း) — ကြာချိန် သည် ၂၄ နာရီ query
+//     window အတွင်း ဖြစ်သဖြင့် crash ခံခဲ့သည့် စာရင်းကို နောက် run တွင် ပြန် ပို့နိုင်
+//   · PK တွင် created_at ပါ မ ပါသဖြင့် ဇယားငယ် ဖြစ်နေသမျှ full scan သည် ဆက်လက် သက်သာသည်
+//     (ဇယားက ပို့အောင်မြင်/ဟောင်းသော row များကို ၆ နာရီထက် ပိုမ သိမ်းသဖြင့် ကြီးထွားမ လာ)
+function staleClaimHours() {
+  const h = Number(process.env.ALERT_CLAIM_STALE_HOURS);
+  return Number.isFinite(h) && h > 0 ? h : 6;
+}
+async function sweepStaleClaims(dbQ1) {
+  const hours = staleClaimHours();
   try {
-    const rows = await query(
+    await dbQ1(`DELETE FROM property_alert_sends WHERE created_at < now() - make_interval(hours => $1)`, [hours]);
+  } catch (e) {
+    if (e && e.code === '42P01') return; // ဇယား မ ရှိသေး (migration 043 မ run ရသေး)
+    console.error('[alertJob] ဟောင်း claim ရှင်းမ ရပါ:', e.message);
+  }
+}
+
+async function claimSend(dbQ1, alertId, propertyId) {
+  try {
+    const row = await dbQ1(
+      `INSERT INTO property_alert_sends (alert_id, property_id) VALUES ($1, $2)
+       ON CONFLICT (alert_id, property_id) DO NOTHING RETURNING alert_id`,
+      [alertId, propertyId]);
+    return !!row;
+  } catch (e) {
+    // 42P01 = undefined_table — migration 043 မ run ရသေးသည့် DB တွင် alert job တစ်ခုလုံး
+    // ရပ်မ သွားစေရ (ယခင် အတိုင်း watermark ဖြင့်သာ ဆက် — fail-open)
+    if (e && e.code === '42P01') {
+      if (!sendTableMissingWarned) {
+        sendTableMissingWarned = true;
+        console.warn('[alertJob] property_alert_sends မ ရှိသေး (migration 043 မ run ရသေး) — watermark ဖြင့်သာ အလုပ်လုပ်သည်');
+      }
+      return true;
+    }
+    throw e;
+  }
+}
+// ပို့ မ အောင် ဖြစ်လျှင် ကိုင်ထားသည့် row ကို ပြန် ဖျက်သည် — နောက် run ထပ် ကြိုးစားနိုင်ရန်
+async function releaseSend(dbQ1, alertId, propertyId) {
+  try {
+    await dbQ1(`DELETE FROM property_alert_sends WHERE alert_id = $1 AND property_id = $2`, [alertId, propertyId]);
+  } catch (e) {
+    console.error('[alertJob] claim ဖျက် မ ရပါ:', e.message);
+  }
+}
+
+export async function runAlertJob(deps = {}) {
+  const dbQuery = deps.query || query;
+  const dbQ1 = deps.q1 || q1;
+  const notify = deps.notify || notifyOne;
+  try {
+    // 🧹 crash ကြောင့် ကျန်ခဲ့သော claim များကို အရင် ရှင်း (မဟုတ်လျှင် ထို စာရင်း ထာဝရ လွတ်)
+    await sweepStaleClaims(dbQ1);
+    const rows = await dbQuery(
       `SELECT p.id, p.title, p.code, p.township, p.region, p.purpose, p.type, p.price, p.currency, p.created_at
        FROM properties p
        WHERE p.is_active = true
@@ -107,23 +170,38 @@ export async function runAlertJob() {
     );
     if (!rows.rows.length) return { checked: 0, sent: 0 };
 
-    const subs = await query(`SELECT * FROM property_alerts WHERE active = true AND (email <> '' OR telegram_chat_id <> '')`);
+    const subs = await dbQuery(`SELECT * FROM property_alerts WHERE active = true AND (email <> '' OR telegram_chat_id <> '')`);
     if (!subs.rows.length) return { checked: rows.rows.length, sent: 0 };
 
     let sent = 0;
+    // 🔔 watermark — subscription တစ်ခုချင်းစီ *ပို့အောင်မြင်ခဲ့သော* စာရင်း၏ အနောက်ဆုံး created_at
+    // ⚠️ ပို့ မ အောင်လျှင် (SMTP မ ရှိ · Telegram ကျ · email/chat မ ရှိ) — watermark မ တင်ရ။
+    // ယခင် ကုဒ်က subscription အားလုံးကို now() ဖြင့် တင်ခဲ့သဖြင့် — ပို့မှု ကျသည့် အချိန်တွင် ထို
+    // စာရင်းတွေက “ပို့ပြီး” ကဲ့သို့ ကျော်သွားပြီး ဘယ်တော့မှ ပြန်မ ပို့တော့ပါ (တိတ်တဆိတ် ပျောက်)။
+    // ထို့ကြောင့် ပို့အောင်မြင်သည့် id များသာ အောက်တွင် တင်သည် — ကျန်သူများ နောက် run တွင် ထပ်ကြိုးစားမည်။
+    const watermark = new Map(); // id → ပို့အောင်မြင်သည့် စာရင်း၏ အနောက်ဆုံး created_at
     for (const p of rows.rows) {
       for (const a of subs.rows) {
         if (!(await matches(a, p))) continue;
         // တစ်ခါပို့ပြီးသော စာရင်းကို ထပ်မပို့ — last_notified_at ပြီးနောက် ပေါ်ခဲ့သော စာရင်းသာ
         if (a.last_notified_at && new Date(p.created_at) <= new Date(a.last_notified_at)) continue;
-        const ok = await notifyOne(a, p);
-        if (ok) sent++;
+        // 🔁 တွဲ တစ်ခုကို တစ်ကြိမ်သာ — row ရမှ ဆက်ပို့ (lock ကျလည်း ထပ်ပို့ မ ဖြစ်)
+        const claimed = await claimSend(dbQ1, a.id, p.id);
+        if (!claimed) continue;
+        const ok = await notify(a, p);
+        if (!ok) {
+          await releaseSend(dbQ1, a.id, p.id);
+          continue;
+        }
+        sent++;
+        const prev = watermark.get(a.id);
+        if (!prev || new Date(p.created_at) > new Date(prev)) watermark.set(a.id, p.created_at);
       }
     }
-    // ပို့ပြီးသော subscriptions များကို အမှတ်အသား ပြန်လုပ်သည်
-    for (const a of subs.rows) {
-      if (a.last_notified_at) continue;
-      await q1(`UPDATE property_alerts SET last_notified_at = now() WHERE id = $1`, [a.id]);
+    // ပို့အောင်မြင်ခဲ့သော subscriptions များသာ အမှတ်အသား တင်သည်
+    // (now() မ ဟုတ် — တကယ် ပို့ခဲ့သည့် စာရင်း၏ created_at ⇒ run အတွင်း ပေါ်လာသည့် စာရင်း မ ကျော်ရ)
+    for (const [id, at] of watermark) {
+      await dbQ1(`UPDATE property_alerts SET last_notified_at = $2 WHERE id = $1`, [id, at]);
     }
     return { checked: rows.rows.length, sent };
   } catch (e) {

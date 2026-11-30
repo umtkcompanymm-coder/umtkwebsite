@@ -101,7 +101,7 @@ export default function SitePropertyDetail() {
   const { settings } = useSettings() || {};
   const s = settings || {};
   const { toast } = useToast();
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const { has, toggle } = useFavorites();
   const { user } = useAuth();
   const [data, setData] = useState(null);
@@ -134,7 +134,8 @@ export default function SitePropertyDetail() {
     api.get('/api/public/ai/price-compare?property_id=' + id)
       .then((j) => setCompare(j && j.ok ? j : null))
       .catch(() => {});
-  }, [id]);
+    // 🌐 lang — ခေါင်းစဉ်/ဖော်ပြချက်/နေရာ (DB ဘာသာပြန်) ပါ ပြန်ဆွဲ
+  }, [id, lang]);
 
   // SEO — per-property title/description + Open Graph (Facebook share ၌ ပုံပါပြမည်)
   useEffect(() => {

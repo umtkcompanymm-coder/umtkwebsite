@@ -86,7 +86,7 @@ async function unlinkFile(url, excludeId = null) {
 router.get('/', async (req, res) => {
   const rows = await query(
     `SELECT id, title, message, link, image, video, placement, sort_order, active, created_at, updated_at, i18n
-     FROM announcements ORDER BY placement, sort_order, id DESC`);
+     FROM announcements ORDER BY placement, sort_order, id DESC LIMIT 500`);
   res.json({ items: rows.rows });
 });
 

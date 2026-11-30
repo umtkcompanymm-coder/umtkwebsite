@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { query, q1 } from '../db.js';
+import { getSetting } from '../lib/settings.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { buildBrandedPdfFile, pdfPageOptions } from '../lib/pdf.js';
@@ -218,7 +219,7 @@ router.get('/geo/region-trend', async (req, res) => {
        COALESCE(ROUND(SUM(amount) / NULLIF(SUM(cnt), 0)), 0) AS price
        FROM (
        ${inner}
-     ) x GROUP BY 1, 2 ORDER BY period`,
+     ) x GROUP BY 1, 2 ORDER BY period LIMIT 5000`,
     params
   );
   res.json({ scope: isAll ? 'all' : region, granularity: isYear ? 'year' : 'month', source, items: rows.rows });
@@ -934,7 +935,7 @@ router.post('/email', rateLimit({ windowMs: 60 * 1000, max: 5 }), async (req, re
   if (!to) return res.status(400).json({ error: 'လက်ခံမည့် email ထည့်ပါ' });
 
   const { path: pdfPath, rows, period } = await buildReportPdf(req, from, toParam, kind, tab, req.body || {});
-  const company = (await q1(`SELECT value FROM settings WHERE key='company_name'`))?.value || 'အိမ်ခြံမြေစနစ်';
+  const company = (await getSetting('company_name')) || 'အိမ်ခြံမြေစနစ်';
   const sum = (f) => rows.reduce((a, r) => a + (Number(r[f]) || 0), 0);
   try {
     await sendMail(cfg, {

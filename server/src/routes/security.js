@@ -14,6 +14,7 @@
 // ============================================================
 import { Router } from 'express';
 import { query, q1 } from '../db.js';
+import { getSettings, setSettings } from '../lib/settings.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requireSuperAdmin } from '../lib/permissions.js';
 import { listIpBans, addIpBan, removeIpBan, normalizeIp, parseIpRule, isIpBannedRule } from '../lib/ipBans.js';
@@ -33,18 +34,12 @@ const router = Router();
 // ဤ route အပိုင်းအားလုံး — ဝင်ထားသူ + ဆူပါ အက်ဒမင်
 router.use(requireAuth, requireSuperAdmin);
 
-function settingsOf(rows) {
-  const out = { ...SECURITY_SETTING_DEFAULTS };
-  for (const r of rows) out[r.key] = r.value;
-  return out;
+function settingsOf(values) {
+  return { ...SECURITY_SETTING_DEFAULTS, ...values };
 }
 
 async function readSettings() {
-  const r = await query(
-    'SELECT key, value FROM settings WHERE key = ANY($1::text[])',
-    [SECURITY_SETTING_KEYS]
-  );
-  return settingsOf(r.rows);
+  return settingsOf(await getSettings(SECURITY_SETTING_KEYS));
 }
 
 // ------------------------------------------------------------
@@ -169,17 +164,7 @@ router.put('/settings', async (req, res, next) => {
       return res.status(400).json({ error: 'ပြောင်းလဲရန် တန်ဖိုး မပါပါ' });
     }
 
-    const entries = Object.entries(updates);
-    const params = [];
-    const values = entries.map(([key, value], i) => {
-      params.push(key, value);
-      return `($${i * 2 + 1}, $${i * 2 + 2})`;
-    });
-    await query(
-      `INSERT INTO settings (key, value) VALUES ${values.join(', ')}
-       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
-      params
-    );
+    await setSettings(updates);
     await logActivity(req.user, 'update_security_settings', 'security', null, { keys: Object.keys(updates) });
     res.json({ settings: await readSettings() });
   } catch (e) {

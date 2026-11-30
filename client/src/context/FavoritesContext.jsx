@@ -3,7 +3,7 @@
 // · Customer/Agent/Staff login ဝင်ထားလျှင် — server (customer_favorites) တွင် သိမ်းသည် —
 //   device အားလုံးတွင် အတူတူ ပေါ်သည် · login ဝင်လိုက်ချိန်တွင် localStorage စာရင်းကို
 //   server နှင့် အလိုအလျောက် ပေါင်းသည် (merge) · logout ဖြစ်လျှင် localStorage သို့ ပြန်ထည့်သည်
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from './AuthContext.jsx';
 import { api } from '../api.js';
 
@@ -98,8 +98,11 @@ export function FavoritesProvider({ children }) {
     if (userIdRef.current) api.del('/api/favorites').catch(() => {});
   }, []);
 
+  // 🔁 value memoize (2026-11-20) — toggle/clear/has က useCallback ဖြစ်ပြီးသား၊ ids/synced ပြောင်းမှ အသစ်ဖြစ်သည်
+  const value = useMemo(() => ({ ids, has, toggle, clear, synced }), [ids, has, toggle, clear, synced]);
+
   return (
-    <FavoritesContext.Provider value={{ ids, has, toggle, clear, synced }}>
+    <FavoritesContext.Provider value={value}>
       {children}
     </FavoritesContext.Provider>
   );

@@ -12,14 +12,15 @@ export default function PlacementPage() {
   const { placement } = useParams();
   const navigate = useNavigate();
   const { settings } = useSettings() || {};
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const [items, setItems] = useState(null);
 
   useEffect(() => {
     api.get(`/api/public/announcements?placement=${encodeURIComponent(placement || '')}`)
       .then((r) => setItems(r.items || []))
       .catch(() => setItems([]));
-  }, [placement]);
+    // 🌐 lang — ကြော်ငြာ ခေါင်းစဉ်/စာသား (DB ဘာသာပြန်) ပါ ပြန်ဆွဲ
+  }, [placement, lang]);
 
   const label = placementLabel(placement, mergeDropdowns(settings?.dropdown_options).placements);
 

@@ -17,9 +17,10 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { resolveTempDir } from './paths.js';
 
-/** ဖန်တီးထားသော ဖိုင်များအားလုံး ဝင်သည့် တစ်ခုတည်းသော ဖိုဒါ */
-export const TEMP_ROOT = path.join(os.tmpdir(), 'umtk-tmp');
+/** ဖန်တီးထားသော ဖိုင်များအားလုံး ဝင်သည့် တစ်ခုတည်းသော ဖိုဒါ (default `os.tmpdir()/umtk-tmp` · `TEMP_DIR` env ဖြင့် ပြောင်းနိုင်) */
+export const TEMP_ROOT = resolveTempDir(process.env, process.cwd(), path.join(os.tmpdir(), 'umtk-tmp'));
 
 /** ဖိုဒါရှိကြောင်း သေချာစေ (mode 0700 — backup/client စာရွက်များ ပါနိုင်သဖြင့် အခြားသူ မဖတ်နိုင်ရ) */
 export function ensureTempRoot() {
@@ -129,11 +130,20 @@ export async function sweepTempArtifacts({ maxAgeMs = 6 * 60 * 60 * 1000, log = 
 
 let sweepTimer = null;
 
-/** boot ချိန်တွင် တစ်ကြိမ် + နောက်ပိုင်း အချိန်မှန် ရှင်းရန် (server ကို အသက်မရှင်စေရန် unref) */
-export function startTempSweeper({ intervalMs = 3 * 60 * 60 * 1000, maxAgeMs = 6 * 60 * 60 * 1000 } = {}) {
-  sweepTempArtifacts({ maxAgeMs, log: true }).catch(() => {});
+/**
+ * boot ချိန်တွင် တစ်ကြိမ် + နောက်ပိုင်း အချိန်မှန် ရှင်းရန် (server ကို အသက်မရှင်စေရန် unref)
+ *
+ * @param {object} [opts]
+ * @param {(fn: Function) => Function} [opts.wrap] — boot ချိန် run နှင့် timer tick တိုင်းကို
+ *        ပတ်ပေးသည် (index.js က scheduler leader-lock ဖြင့် ပတ်ရန် ပေးသည် ·
+ *        instance ၂ ခု ဖွင့်လျှင် sweep က တစ်ခုတည်း run စေရ)
+ */
+export function startTempSweeper({ intervalMs = 3 * 60 * 60 * 1000, maxAgeMs = 6 * 60 * 60 * 1000, wrap = null } = {}) {
+  const sweep = () => sweepTempArtifacts({ maxAgeMs, log: true });
+  const run = wrap ? wrap(sweep) : sweep;
+  run().catch(() => {});
   if (sweepTimer) clearInterval(sweepTimer);
-  sweepTimer = setInterval(() => { sweepTempArtifacts({ maxAgeMs, log: true }).catch(() => {}); }, intervalMs);
+  sweepTimer = setInterval(() => { run().catch(() => {}); }, intervalMs);
   sweepTimer.unref?.();
   return sweepTimer;
 }

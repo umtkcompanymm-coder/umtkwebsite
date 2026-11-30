@@ -105,7 +105,8 @@ export default function Home() {
     api.get('/api/public/properties?featured=1&limit=10').then((r) => setFeatured(r.items || [])).catch(() => {});
     // regions — main-thread long task မဖြစ်စေရန် အခြား arrivals များနှင့် မပေါင်းဘဲ သီးခြား task (setTimeout 0) ဖြင့် render
     api.get('/api/public/regions').then((r) => setTimeout(() => setRegions(r.regions || []), 0)).catch(() => {});
-  }, []);
+    // 🌐 lang — DB ဘာသာပြန် (အိမ်ခြံမြေ ခေါင်းစဉ်/ဖော်ပြချက်) သည် server မှ ?lang= အလိုက် လာသည်
+  }, [lang]);
 
   // ကြော်ငြာ/သတင်းများ — placement စာရင်း ပြောင်းလဲချိန်တွင် ပြန်ယူသည် (label အသစ်များ ရရှိရန်)
   useEffect(() => {
@@ -128,7 +129,8 @@ export default function Home() {
         setAnnLoading(false);
       }, 0);
     }).catch(() => setTimeout(() => setAnnLoading(false), 0));
-  }, [s?.dropdown_options]);
+    // 🌐 lang — ကြော်ငြာ/သတင်း ခေါင်းစဉ်/စာသား (DB ဘာသာပြန်) ပါ ပြန်ဆွဲ
+  }, [s?.dropdown_options, lang]);
 
   // Website chart — လက်ရှိနှစ် (ဒေသ dropdown + အရေအတွက်/ရောင်း-ငှား toggle)
   // below-fold ဖြစ်မှသာ fetch (chart ဧရိယာကို skeleton က ထားပြီးသား)

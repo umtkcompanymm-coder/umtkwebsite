@@ -4,7 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { SettingsProvider } from './context/SettingsContext.jsx';
-import { LangProvider, useLang } from './context/LangContext.jsx';
+import { LangProvider } from './context/LangContext.jsx';
 import PasswordConfirm from './components/PasswordConfirm.jsx';
 import { ConfirmProvider } from './components/ConfirmDialog.jsx';
 import { FavoritesProvider } from './hooks/useFavorites.js';
@@ -97,19 +97,11 @@ installLinkPrefetch();
     } catch { /* silent */ }
   }
 
-  // 🌐 ဘာသာစကား ပြောင်းလျှင် data (DB မှ လာသည့် ဘာသာပြန်) ကိုပါ အသစ် ပြန်ဆွဲရန် —
-  // route tree ကို key ဖြင့် remount လုပ်သည် (api.js က ?lang= ကို အသစ် ပြောင်းပေးမည်)။
-  // မြန်မာ (default) အပါအဝင် — မူရင်း ဘာသာသို့ ပြန်လည်လျှင်လည်း မြန်မာမူရင်း ပြန်လာသည်။
-  function AppWithLang() {
-    const { lang } = useLang();
-    return (
-      <>
-        <App key={lang} />
-        <PasswordConfirm />
-      </>
-    );
-  }
-
+  // 🌐 **remount မလုပ်တော့ပါ (2026-11-25)** — ယခင် `<App key={lang} />` ကြောင့် ဘာသာစကား
+  // ပြောင်းတိုင်း route tree တစ်ခုလုံး remount ဖြစ်ပြီး component ၁၃၇–၁၅၇ ခု ပြန် render ဖြစ်ခဲ့သည်။
+  // ယခု DB ဘာသာပြန် ပြန်ဆွဲခြင်းကို **data effect များ၏ `lang` dependency** ဖြင့် လုပ်သည် —
+  // api.js က `?lang=` ကို currentLangCode() မှ တပ်ပေးသဖြင့် ဒေတာ အသစ် ရလာသည်၊
+  // SettingsContext ကလည်း lang ပြောင်းတိုင်း /api/settings ကို ပြန်ဆွဲပြီးသား။
   const rootEl = document.getElementById('root');
   const app = (
     <React.StrictMode>
@@ -124,7 +116,10 @@ installLinkPrefetch();
             <AuthProvider>
               <FavoritesProvider>
                 <ConfirmProvider>
-                  <AppWithLang />
+                  <>
+                    <App />
+                    <PasswordConfirm />
+                  </>
                 </ConfirmProvider>
               </FavoritesProvider>
             </AuthProvider>

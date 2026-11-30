@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { query, q1 } from '../db.js';
+import { getSetting } from '../lib/settings.js';
 import { requireAuth, revokeUserSessions } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { ROLES, SUPERADMIN_ROLE, isAdminRole, isSuperAdminRole } from '../../../shared/roles.js';
@@ -62,7 +63,7 @@ async function ensureDefaultPlan() {
 }
 
 router.get('/plans', requirePerm('users.manage'), async (req, res) => {
-  const rows = await query('SELECT * FROM plans ORDER BY sort_order ASC, id ASC');
+  const rows = await query('SELECT * FROM plans ORDER BY sort_order ASC, id ASC LIMIT 500');
   res.json({ items: rows.rows.map((r) => ({ ...r, features: normalizePlanFeatures(r.features), price_monthly: Number(r.price_monthly) || 0 })) });
 });
 
@@ -126,7 +127,8 @@ router.delete('/plans/:id', requirePerm('users.manage'), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const existing = await q1('SELECT * FROM plans WHERE id = $1', [id]);
   if (!existing) return res.status(404).json({ error: 'Plan not found' });
-  const inUse = await q1('SELECT COUNT(*)::int AS n FROM users WHERE plan_id = $1', [id]);
+  // ⚠️ LIMIT သည် WHERE နောက်မှ ရမည် — `FROM users LIMIT 1 WHERE …` ဆိုလျှင် syntax error (500)
+  const inUse = await q1('SELECT COUNT(*)::int AS n FROM users WHERE plan_id = $1 LIMIT 1', [id]);
   if (inUse.n > 0) return res.status(409).json({ error: `ဤ Plan ကို Portal အကောင့် ${inUse.n} ခုတွင် သုံးနေသည် — ဦးစွာ အကောင့်များ၏ Plan ကို ပြောင်းပါ` });
   const activeCount = await q1('SELECT COUNT(*)::int AS n FROM plans WHERE active = true');
   if (existing.active && activeCount.n <= 1) return res.status(409).json({ error: 'အနည်းဆုံး ဖွင့်ထားသော Plan တစ်ခု ရှိရမည်' });
@@ -149,7 +151,7 @@ router.get('/groups', requirePerm('groups.manage'), async (req, res) => {
   const rows = await query(
     `SELECT g.id, g.name, g.description, g.permissions, g.created_at, COUNT(u.id)::int AS user_count
      FROM user_groups g LEFT JOIN users u ON u.group_id = g.id
-     GROUP BY g.id ORDER BY g.id`);
+     GROUP BY g.id ORDER BY g.id LIMIT 200`);
   res.json({ items: rows.rows });
 });
 
@@ -203,7 +205,7 @@ router.get('/users', requirePerm('users.manage'), async (req, res) => {
      FROM users u
      LEFT JOIN plans p ON p.id = u.plan_id
      LEFT JOIN user_groups g ON g.id = u.group_id
-     ORDER BY u.id`);
+     ORDER BY u.id LIMIT 5000`);
   res.json({ items: rows.rows });
 });
 
@@ -218,10 +220,10 @@ router.get('/otp-channel-audit', requirePerm('users.manage', 'settings.manage'),
      FROM users WHERE active ORDER BY id`);
   const { sms_enabled, telegram_enabled, mail_enabled, at_risk } = await auditOtpChannels(rows.rows);
   res.json({
-    otp_enabled: (await q1("SELECT value FROM settings WHERE key = 'otp_enabled'"))?.value === '1',
+    otp_enabled: (await getSetting('otp_enabled')) === '1',
     // 📝 အကောင့်အသစ်ဖွင့်ချိန် OTP — Admin ကို "ဖွင့်ထားပြီး code ပို့နိုင်သေးလား" ကို ချက်ချင်း မြင်စေရ
     // (ဖွင့်ထားပြီး Email/SMS လမ်း မရှိလျှင် အကောင့်ဖွင့်ခြင်း fail-closed ပိတ်နေမည် — AdminPanel က သတိပေးသည်)
-    register_otp_enabled: (await q1("SELECT value FROM settings WHERE key = 'register_otp_enabled'"))?.value === '1',
+    register_otp_enabled: (await getSetting('register_otp_enabled')) === '1',
     channels: { email: mail_enabled, sms: sms_enabled, telegram: telegram_enabled },
     total: rows.rows.length,
     at_risk_count: at_risk.length,
@@ -972,8 +974,7 @@ router.post('/inquiries/:id/reply', requirePerm('inquiries.manage'), async (req,
     const p = await q1('SELECT title, code FROM properties WHERE id = $1', [inq.property_id]);
     propTitle = p ? `${p.title}${p.code ? ` (${p.code})` : ''}` : '';
   }
-  const companyRows = await query(`SELECT value FROM settings WHERE key = 'company_name'`);
-  const companyName = companyRows.rows[0]?.value || 'အိမ်ခြံမြေစနစ်';
+  const companyName = (await getSetting('company_name')) || 'အိမ်ခြံမြေစနစ်';
 
   // ✉️ Email — inquiry ၏ email ရှိမှသာ
   if (viaEmail) {
@@ -1020,9 +1021,7 @@ router.post('/inquiries/:id/reply', requirePerm('inquiries.manage'), async (req,
           results.sms_ok = false;
           results.sms_error = 'ဖုန်းနံပါတ် မမှန်ပါ';
         } else {
-          const { query: q2 } = await import('../db.js');
-          const rows2 = await q2(`SELECT value FROM settings WHERE key = 'company_name'`);
-          const smsMsg = `${rows2.rows[0]?.value || 'အိမ်ခြံမြေစနစ်'} — သင့်မေးမြန်းချက်အတွက် ဖြေကြားချက်: ${message.slice(0, 300)}`;
+          const smsMsg = `${(await getSetting('company_name')) || 'အိမ်ခြံမြေစနစ်'} — သင့်မေးမြန်းချက်အတွက် ဖြေကြားချက်: ${message.slice(0, 300)}`;
           // sendOtpSms သည် generic template ကို အသုံးပြုသည် — message placeholder ဖြင့် ပို့နိုင်ရန်
           const url = String(process.env.SMS_HTTP_URL || '')
             .replaceAll('{phone}', encodeURIComponent(phone))
@@ -1265,7 +1264,7 @@ router.get('/db-health', requirePerm('settings.manage'), async (req, res) => {
 
   // ၁) ချိတ်ဆက်မှု + ဆာဗာ version
   try {
-    const v = await q1('SELECT version() AS v');
+    const v = await q1('SELECT version() AS v LIMIT 1');
     add('database', true, String(v?.v || '').split(',')[0]);
   } catch (e) {
     add('database', false, e.message);
@@ -1273,7 +1272,7 @@ router.get('/db-health', requirePerm('settings.manage'), async (req, res) => {
 
   // ၂) migration အခြေအနေ (boot တွင် ဘယ်အထိ ရောက်ပြီးလဲ)
   try {
-    const n = await q1('SELECT COUNT(*)::int AS n FROM schema_migrations');
+    const n = await q1('SELECT COUNT(*)::int AS n FROM schema_migrations LIMIT 1');
     const latest = await q1('SELECT name, applied_at FROM schema_migrations ORDER BY version DESC LIMIT 1');
     add('migrations', true, `${n?.n || 0} applied · latest ${latest?.name || '—'}`);
   } catch (e) {
@@ -1310,9 +1309,9 @@ router.get('/db-health', requirePerm('settings.manage'), async (req, res) => {
 
   // ၅) table အရေအတွက် (အခြေခံ ဒေတာ ကျန်းမာရေး)
   for (const [name, sql] of [
-    ['properties', 'SELECT COUNT(*)::int AS n FROM properties'],
-    ['users', 'SELECT COUNT(*)::int AS n FROM users'],
-    ['property_reports', 'SELECT COUNT(*)::int AS n FROM property_reports'],
+    ['properties', 'SELECT COUNT(*)::int AS n FROM properties LIMIT 1'],
+    ['users', 'SELECT COUNT(*)::int AS n FROM users LIMIT 1'],
+    ['property_reports', 'SELECT COUNT(*)::int AS n FROM property_reports LIMIT 1'],
   ]) {
     try {
       const n = await q1(sql);
@@ -1320,6 +1319,28 @@ router.get('/db-health', requirePerm('settings.manage'), async (req, res) => {
     } catch (e) {
       add(`count ${name}`, false, e.message);
     }
+  }
+
+  // ၆) 🔌 connection အရေအတွက် (B6) — `max_connections` နှင့် နှိုင်းယှဉ်
+  //    instance ၂ ခု (pool ×2) + CPU worker များ ပါလာလျှင် ၁၀၀ ပြည့်နိုင် — SSH/psql မ လိုဘဲ
+  //    ဤစာမျက်နှာတွင် မြင်ရ (PgBouncer ထည့်ရန်/`PG_POOL_MAX` လျှော့ရန် ဆုံးဖြတ်ရန် တိုင်းတာချက်)
+  try {
+    const c = await q1(
+      `SELECT (SELECT COUNT(*)::int FROM pg_stat_activity) AS used,
+              current_setting('max_connections')::int AS max,
+              (SELECT COUNT(*)::int FROM pg_stat_activity WHERE datname = current_database()) AS db_used
+       LIMIT 1`
+    );
+    const used = Number(c?.used) || 0;
+    const max = Number(c?.max) || 0;
+    const pct = max ? Math.round((used / max) * 100) : 0;
+    // ok က “ကျန်နေသေး” ကို သာ ဆိုလိုသည် — ၈၀% ကို ကျော်လျှင် သတိပေးချက်သာ ထည့် (test/dev တွင်
+    // test DB များ များစွာ တစ်ပြိုင်နက် ဖွင့်ထားလျှင် ၈၀% ကျော်နိုင်သဖြင့် health ok ကို မ လွှဲရ)
+    add('connections', used < max,
+      `${used} / ${max} (${pct}%) · ဤ DB ${Number(c?.db_used) || 0}` +
+      (pct >= 80 ? ' — ⚠️ PgBouncer ထည့်ပါ (သို့) PG_POOL_MAX လျှော့ပါ' : ''));
+  } catch (e) {
+    add('connections', false, e.message);
   }
 
   res.json({ ok: checks.every((c) => c.ok), time: new Date().toISOString(), checks });

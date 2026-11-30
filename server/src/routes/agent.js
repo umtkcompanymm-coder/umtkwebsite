@@ -9,6 +9,7 @@ import { Router } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { query, q1 } from '../db.js';
+import { getSetting } from '../lib/settings.js';
 import { store as rateStore } from '../lib/rateLimitStore.js';
 import { requireAuth, requireAgent } from '../middleware/auth.js';
 import { getMonetizationConfig, isEffectivelyPaid, getPlanFeatures, getPlanFeatureValue, accountOverrideFlags } from '../lib/monetization.js';
@@ -469,8 +470,7 @@ router.get('/inquiries', async (req, res) => {
 //     · unlock ပြီးသား lead ကို ပြန်ဖွင့်လျှင် အခမဲ့ (UNIQUE constraint — နှစ်ကြိမ် ပေးချေမိစေရန် မဟုတ်)
 //     · credit မလုံလောက်လျှင် 402 — client က top-up တောင်းခံစာ ပြသည်
 const leadCost = async () => {
-  const row = await q1("SELECT value FROM settings WHERE key = 'lead_unlock_cost'");
-  const n = parseInt(row?.value, 10);
+  const n = parseInt(await getSetting('lead_unlock_cost'), 10);
   return Number.isFinite(n) && n >= 0 ? n : 1;
 };
 

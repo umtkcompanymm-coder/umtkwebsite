@@ -318,6 +318,7 @@ export default function AccountSettings() {
           ) : (
             <div>
               <div className="muted text-sm mb-1">{t('Telegram Bot ဖြင့် OTP code ပို့ရန် link ချိတ်ပါ — Bot ကို /start နှိပ်ရုံဖြင့် ချိတ်ဆက်နိုင်သည်')}</div>
+              <div className="hint" style={{ marginBottom: 8 }}>ℹ️ {t('Telegram Username ထည့်ရန် မလိုပါ — Bot ကို /start နှိပ်လိုက်ချိန်တွင် သင့် chat ကို အလိုအလျောက် ချိတ်သည် (Bot က username ဖြင့် မပို့နိုင်ပါ)')}</div>
               <div className="hint" style={{ marginBottom: 8 }}>ℹ️ {t('ချိတ်ဆက်ရန် user က Telegram ထဲတွင် Bot ကိုဖွင့်ပြီး /start ကို နှိပ်ရန် လိုအပ်သည်')}</div>
               <button className="btn btn-outline" onClick={async () => {
                 try {

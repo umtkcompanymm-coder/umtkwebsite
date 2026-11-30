@@ -18,6 +18,8 @@ import { homeApiPreloadTags } from './home-preloads.js';
 import { ensureSetup } from './lib/ensureSetup.js';
 import { precompressClientAssets, brotliStatic, sendHtmlBrotli } from './brotli-static.js';
 import { ASSET_CACHE_CONTROL } from './lib/cachePolicy.js';
+// 📁 uploads/ တည်နေရာ — `UPLOAD_DIR` env ဖြင့် ပြောင်းနိုင် (instance ၂ ခု shared volume · lib/paths.js)
+import { UPLOAD_DIR, ensureUploadDir } from './lib/paths.js';
 import { cpuPoolStats } from './lib/cpuPool.js';
 import { exportTimingMiddleware } from './lib/exportTiming.js';
 import { requireStrongSecret, requireAuth } from './middleware/auth.js';
@@ -138,6 +140,9 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token'],
   maxAge: 86400,
 }));
+// 📧 AgentMail webhook — Svix signature သည် exact raw body လိုသည် —
+// express.json အလျင် raw parser ဖြင့် ဖမ်းသည် (parse ပြီးသော object ဖြင့် verify မရ)
+app.use('/api/agentmail/webhook', express.raw({ type: 'application/json', limit: '1mb' }));
 app.use(express.json({ limit: '20mb' }));
 // 🔐 M-3 — email unsubscribe confirmation form (application/x-www-form-urlencoded) —
 // public alerts/unsubscribe POST က HTML form မှ လာသဖြင့် JSON parser က ဖမ်းမရ — urlencoded parser ထည့်သည်
@@ -168,8 +173,10 @@ if (trustProxy) {
 app.use(ipBanGuard);
 
 // static files
-const UPLOAD_DIR = path.join(__dirname, '../uploads');
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+ensureUploadDir(UPLOAD_DIR);
+// instance ၂ ခု ဖွင့်လျှင် `UPLOAD_DIR` ကို shared volume/NFS သို့ ညီညွတ်စွာ ထားရမည် —
+// boot log တွင် တကယ် သုံးနေသည့် လမ်းကို ပြသည် (မှားထားလျှင် ဖိုင် တစ်ဖက်တွင် မ ပေါ်)
+console.log(`[uploads] ${UPLOAD_DIR}${process.env.UPLOAD_DIR ? ' (UPLOAD_DIR env)' : ' (default)'}`);
 
 // 🔐 Uploads လုံခြုံရေး — (1) nosniff (MIME sniffing ဖြင့် HTML အတု run မခံရအောင်)
 // (2) ပုံ/ဗီဒီယို မဟုတ်သော ဖိုင်များ (.html/.svg/.js… ) ကို browser ထဲ inline ဖွင့်၍ XSS မဖြစ်စေရန်
@@ -397,6 +404,9 @@ import { runAlertJob } from './lib/propertyAlerts.js';
 import { startViewLogCleanup } from './lib/views.js';
 import { runFollowUpReminders } from './lib/followUpReminders.js';
 import { runPlanExpiryReminders } from './lib/planExpiryReminders.js';
+// 🔒 B3 — scheduler leader-lock + gate (instance ၂ ခု ဖွင့်လျှင် job တစ်ခုတည်း run စေရ)
+import { schedulerLock } from './lib/schedulerLock.js';
+import { createSchedulerGate } from './lib/schedulerGate.js';
 import locationRoutes from './routes/locations.js';
 import agentRoutes from './routes/agents.js';
 import agentPortalRoutes from './routes/agent.js';
@@ -420,6 +430,8 @@ import plotsAdminRoutes, { serveRoutes as plotsServeRoutes } from './routes/plot
 import { plotDataCacheControl } from './lib/publicCache.js';
 import aiRoutes from './routes/ai.js';
 import translationRoutes from './routes/translations.js';
+// 📧 AgentMail — agent ကိုယ်ပိုင် email inbox · webhook (Svix signature စစ်သည်)
+import agentMailRoutes from './routes/agentMail.js';
 
 // 🚫 API responses — **Cache-Control: no-store** (stale UI ကာကွယ်ရန်)
 // ပြဿနာ: /api GET များတွင် Cache-Control မပါသောကြောင့် browser (Chrome) က
@@ -474,6 +486,8 @@ app.use('/api/help', helpRoutes);
 app.use('/api/maps', mapRoutes);
 app.use('/api/boundaries', boundariesRoutes);
 app.use('/api/ai', aiRoutes);
+// 📧 AgentMail — reply များကို signature-verified webhook ဖြင့် လက်ခံ
+app.use('/api/agentmail', agentMailRoutes);
 app.use('/api/plots', plotsAdminRoutes);
 // 🗺 QGIS မြေပုံ layer — Admin မှ တင်ထားသည့် data (DB) ကို ဦးစားပေး၊
 // မရှိလျှင် build-time bundle (client/public/plots/) ကို ကျွေးသည် (express.static(CLIENT_DIST)
@@ -789,6 +803,9 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Server error' });
 });
 
+// 🔒 B3 rollback လမ်း — `SINGLE_INSTANCE=1` ဆိုလျှင် leader-lock ကို လုံးဝ မ စစ်ဘဲ
+// (ယခင် အပြုအမူ အတိုင်း) job တိုင်း run သည်။ Redis ကျ/မရှိ ဖြစ်နေစဉ်လည်း သုံးနိုင်သည်။
+const SCHED_LOCK_OFF = String(process.env.SINGLE_INSTANCE || '') === '1';
 let PORT = parseInt(process.env.PORT || '3001', 10);
 // 🔧 Guard — PORT=0 / မမှန်ကန်တဲ့ တန်ဖိုး (ဥပမာ desktop app environment က inject လုပ်တာ)
 // ဆိုလိုင် server က random port မှာ ပြေးပြီး Vite proxy (localhost:3001) ချိတ်မိမှာ မဟုတ် →
@@ -910,13 +927,30 @@ async function start() {
   // traffic မတိုင်မီ /api/health က 'memory' ပြနေသည့် အခြေအနေ ဖယ်ရန် (ops signal မှန်ရမည်)။
   // Redis မရလျှင် fail-open — boot ကို မ ရပ်ပါ (function ကိုယ်တိုင် catch လုပ်သည်)
   await warmRateLimitStore();
+  // 🔒 B3 — leader-lock အခြေအနေကို boot log တွင် ပြသည် (ops က log မှ သိရန်)
+  // · SINGLE_INSTANCE=1 → lock ပိတ် (instance ၁ ခုသာ ဖွင့်ရမည်)
+  // · REDIS_URL မရှိ → memory mode (instance ၁ ခုသာ) — ယခင် အပြုအမူ အတိုင်း
+  // · REDIS_URL ရှိ → Redis `SET sched:lock:<job> NX PX ttl` ဖြင့် instance တစ်ခုတည်း run
+  if (SCHED_LOCK_OFF) {
+    console.warn('[sched-lock] SINGLE_INSTANCE=1 — leader-lock ပိတ်ထား (instance ၁ ခုသာ ဖွင့်ပါ)');
+  } else if (!String(process.env.REDIS_URL || '').trim()) {
+    console.warn('[sched-lock] REDIS_URL မရှိ — memory mode (instance ၁ ခုသာ ဖွင့်နိုင် · ၎င်းတွင် job အားလုံး ယခုအတိုင်း run မည်)');
+  } else {
+    console.log('[sched-lock] Redis leader-lock ဖွင့်ထား — instance များစွာ ဖွင့်နိုင် (job တစ်ခုကို တစ်ခုတည်း)');
+  }
   app.listen(PORT, () => {
     console.log(`✅ Real Estate API running on http://localhost:${PORT}`);
+    // 🔒 B3 — job တိုင်းကို leader-lock ဖြင့် ပတ်သည် (`SINGLE_INSTANCE=1` ဆိုလျှင် gate က no-op)
+    // TTL ကို interval ထက် ~၂၀% နည်းထားသည် — job တစ်ခု ပြီးဆုံးချိန်နှင့် နောက် tick တွဲ မကျစေရ
+    const gate = createSchedulerGate({ lock: schedulerLock, disabled: SCHED_LOCK_OFF });
+    if (schedulerLock.backend === 'memory' && !SCHED_LOCK_OFF && String(process.env.REDIS_URL || '').trim()) {
+      console.warn('[sched-lock] Redis ချိတ်မ ရသေးပါ — ပထမဆုံး tick တွင် ချိတ်ကြိုးစားမည် (SCHED_LOCK_FAIL=' + schedulerLock.failMode + ')');
+    }
     // Cloud Auto Backup — cloud ကိုပဲ (Telegram/MEGA) — server စတင်ပြီးနောက် ၅ မိနစ်မှ ပထမဆုံးအကြိမ်
-    startCloudAutoBackup();
+    startCloudAutoBackup({ wrap: gate('cloud-auto-backup', 20 * 60 * 60 * 1000) });
     // 🗂️ Temp artifact sweeper — backup ZIP / PDF / report temp များ crash ကြောင့် ကွက်ကျန်ခဲ့ပါက
     // boot ချိန် + ၃ နာရီတစ်ခါ အလိုအလျောက် ရှင်းသည် (uploads/ နှင့် DB ကို လုံးဝ မထိ)
-    startTempSweeper();
+    startTempSweeper({ wrap: gate('temp-sweeper', 150 * 60 * 1000) });
     // 🗂️ QGIS import staging — crash/restart ကြောင့် ကွက်ကျန်ခဲ့သော session ဖိုဒါများကို boot ချိန် တစ်ကြိမ် ရှင်းသည်
     // (အသက်ရှင်နေသော session များကို မထိပါ — TTL ၏ ၂ ဆ ထက် ဟောင်းသည့် ဖိုဒါများသာ)
     sweepOrphanedSessions()
@@ -925,17 +959,20 @@ async function start() {
     // Property Alerts — စာရင်းအသစ် အကြောင်းကြားချက် — ၁၀ မိနစ်တစ်ခါ
     // (server restart ဖြစ်လျှင် ၂၄ နာရီအတွင်း စာရင်းများကို ပြန်စစ်၍ လွတ်သွားသော အကြောင်းကြားချက် ရှိလျှင် ပို့ပေးသည်)
     const ALERT_INTERVAL = 10 * 60 * 1000;
-    runAlertJob().catch(() => {});
-    setInterval(() => runAlertJob().catch(() => {}), ALERT_INTERVAL);
+    const alertsJob = gate('property-alerts', 8 * 60 * 1000)(runAlertJob);
+    alertsJob().catch(() => {});
+    setInterval(alertsJob, ALERT_INTERVAL);
     // Follow-up အလိုအလျောက် သတိပေးချက် — ရက်ကျော်နေသော follow-ups — နာရီတိုင်း
-    runFollowUpReminders().catch(() => {});
-    setInterval(() => runFollowUpReminders().catch(() => {}), 60 * 60 * 1000);
+    const followUpJob = gate('follow-up', 50 * 60 * 1000)(runFollowUpReminders);
+    followUpJob().catch(() => {});
+    setInterval(followUpJob, 60 * 60 * 1000);
     // Plan ကုန်ခါနီး အကြောင်းကြားချက် — portal အကောင့် plan_until မကုန်မီ 30/7/1 ရက်ကျန်ချိန် — နာရီတိုင်း
     // (plan_expiry_notifications ဇယားက duplicate မပို့စေရန် ကာကွယ်သည် — server restart ဖြစ်လျှင်လည်း လွတ်သွားသော သတိပေးချက် ရှိလျှင် ပို့ပေးသည်)
-    runPlanExpiryReminders().catch(() => {});
-    setInterval(() => runPlanExpiryReminders().catch(() => {}), 60 * 60 * 1000);
+    const planExpiryJob = gate('plan-expiry', 50 * 60 * 1000)(runPlanExpiryReminders);
+    planExpiryJob().catch(() => {});
+    setInterval(planExpiryJob, 60 * 60 * 1000);
     // View-log အဟောင်းများ ရှင်းလင်း — ၆ နာရီတစ်ခါ (L-7 — ယခင် 5%-probability နည်း အစား background job)
-    startViewLogCleanup();
+    startViewLogCleanup({ wrap: gate('viewlog-cleanup', 5 * 60 * 60 * 1000) });
   });
   // Graceful shutdown — MEGA session cleanup
   const shutdown = () => {

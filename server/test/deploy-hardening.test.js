@@ -39,7 +39,13 @@ describe('nginx — static assets ကို တိုက်ရိုက် က�
   });
 
   it('HTML/API ကို Node သို့ proxy ဆက်လုပ်ရမည် (index.html ကို DB မှ dynamic ဖြည့်သည်)', () => {
-    assert.match(conf, /location \/ \{[\s\S]*proxy_pass http:\/\/127\.0\.0\.1:3001;/);
+    // အဆင့် ၅ (B1 ချဲ့) — proxy_pass က upstream အမည်သို့ ညွှန်ရမည် (3002 လိုင်း ဖွင့်ရင်
+    // instance ၂ ခုသို့ ဖြန့်နိုင်ရန်) · 3001 သည် upstream ထဲ တကယ် ပါရမည်
+    assert.match(conf, /upstream re_app \{[\s\S]*server 127\.0\.0\.1:3001 max_fails=3 fail_timeout=15s;/);
+    assert.match(conf, /location \/ \{[\s\S]*proxy_pass http:\/\/re_app;/);
+    assert.match(conf, /proxy_next_upstream error timeout http_502 http_504;/);
+    // POST ကဲ့သို့ non-idempotent ကို ပြန်စမ်းခွင့် မ ပေးရ (duplicate create ကာကွယ်)
+    assert.ok(!/proxy_next_upstream[^;]*non_idempotent/.test(conf), 'non_idempotent မ ပါရ');
   });
 
   it('setup.sh ၏ nginx heredoc တွင်လည် static block ပါရမည် (template နှင့် ကိုက်)', () => {
@@ -83,9 +89,13 @@ describe('db.js — pool tuning (env)', () => {
     assert.match(src, /max:\s*POOL_MAX/);
   });
 
-  it('Pool constructor နှစ်ခုလုံး (URL parse / connectionString) POOL_OPTS သုံးရမည်', () => {
-    const uses = src.match(/\.\.\.POOL_OPTS,/g) || [];
-    assert.equal(uses.length, 2, 'Pool နှစ်ခုလုံးတွင် ...POOL_OPTS ဖြန့်ရမည်');
+  // 2026-11-28 — read replica pool တတိယ တစ်ခု တိုးလာသည် ⇒ ကိန်း ကို ကြိုတင် မ သတ်မှတ်တော့ဘဲ
+  // “`new Pool({` တိုင်းတွင် `...POOL_OPTS,` ပါရမည်” ဟု ဆက်စပ် စစ်သည် (ပိုတင်း · pool အသစ် ထပ်တိုးလျှင်လည်း ဖမ်းနိုင်)
+  it('Pool constructor တိုင်း (URL parse / connectionString / replica) POOL_OPTS သုံးရမည်', () => {
+    const pools = (src.match(/new Pool\(\{/g) || []).length;
+    const uses = (src.match(/\.\.\.POOL_OPTS,/g) || []).length;
+    assert.ok(pools >= 2, 'Pool constructor ရှာမတွေ့ပါ');
+    assert.equal(uses, pools, `Pool ${pools} ခုနှင့် POOL_OPTS ဖြန့်မှု ${uses} ခု မ ကိုက်ပါ`);
   });
 
   it('statement_timeout ကို default မ သတ်မှတ်ရ (ရှည်သော report/backup query မ ကျစေရ)', () => {

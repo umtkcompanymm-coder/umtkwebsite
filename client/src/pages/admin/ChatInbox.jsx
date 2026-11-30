@@ -344,6 +344,7 @@ export default function ChatInbox() {
             className="btn btn-sm btn-outline"
             onClick={toggleSound}
             aria-pressed={sound}
+            aria-label={t('အသံ ဖွင့်/ပိတ်')}
             title={t('အသံ ဖွင့်/ပိတ်')}
           >{sound ? '🔊' : '🔇'}</button>
           <button

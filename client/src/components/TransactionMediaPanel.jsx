@@ -74,14 +74,14 @@ export default function TransactionMediaPanel({ transactionId, media = [], onCha
         <div key={m.id} role="button" tabIndex={0} className="gallery-item" onClick={() => setLbIndex(k)} onKeyDown={openOnKey(() => setLbIndex(k))} aria-label={m.original_name || `${t('ဓာတ်ပုံ')} ${k + 1}`}>
           <ImgFallback src={fileUrl(m)} alt="" fallbackClass="gallery-item-fb" />
           <span className="g-zoom" title={t('ချဲ့ကြည့်ရန်')}>🔍</span>
-          {!readOnly && <div className="g-overlay"><button className="del" onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button></div>}
+          {!readOnly && <div className="g-overlay"><button className="del" aria-label={t('ဖျက်ရန်')} onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button></div>}
         </div>
       ))}</div>}
       {videos.length > 0 && <div className="gallery mt-4">{videos.map((m, k) => (
         <div key={m.id} role="button" tabIndex={0} className="gallery-item gallery-item-video" onClick={() => setLbIndex(photos.length + k)} onKeyDown={openOnKey(() => setLbIndex(photos.length + k))} aria-label={m.original_name || t('ဗီဒီယို')}>
           <video src={fileUrl(m)} muted preload="metadata" className="gallery-video-thumb" />
           <span className="g-video"><i>▶</i></span>
-          {!readOnly && <div className="g-overlay"><button className="del" onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button></div>}
+          {!readOnly && <div className="g-overlay"><button className="del" aria-label={t('ဖျက်ရန်')} onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button></div>}
         </div>
       ))}</div>}
       {docs.length > 0 && <div className="doc-list mt-4">{docs.map((m, k) => {

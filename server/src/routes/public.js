@@ -1,7 +1,10 @@
 import { Router } from 'express';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
-import { query, q1 } from '../db.js';
+// 🔁 `readQuery` — SELECT ကို read replica (ရှိလျှင်) သို့ · မ ရှိလျှင် primary အတိုင်း
+// (listing · facets · chatbot chips ကဲ့သို့ cache ရှိပြီး lag ကို လက်ခံနိုင်သည့် ဖတ်မှုများတွင်သာ)
+import { query, q1, readQuery } from '../db.js';
+import { getAllSettings, getSetting, getSettings } from '../lib/settings.js';
 import { getTokenFromReq, getSecret, optionalUser } from '../middleware/auth.js';
 import { sendInquiryEmail, sendInquiryTelegram, SMTP_PRIVATE_KEYS } from '../lib/mail.js';
 import { createAlert, unsubscribeAlert } from '../lib/propertyAlerts.js';
@@ -16,6 +19,8 @@ import { shortCache, memoQuery } from '../lib/publicCache.js';
 import { countPropertyView, countKnowledgeView } from '../lib/views.js';
 import { getContactInfo, buildPhotoDownloadComposites, compositePhotoSafely } from '../lib/images.js';
 import { sendServerError } from '../lib/httpError.js';
+// 📁 uploads/ တည်နေရာ — `UPLOAD_DIR` env ဖြင့် ပြောင်းနိုင် (lib/paths.js က တစ်နေရာတည်းမှ ဆုံးဖြတ်သည်)
+import { UPLOAD_DIR } from '../lib/paths.js';
 // 🔐 M-5 — settings ထဲ စာဝှက်ထားသော secrets ဖြည်ရန်
 import { decryptSecretsInPlace } from '../lib/secretCrypto.js';
 import { getMonetizationConfig, isEffectivelyPaid } from '../lib/monetization.js';
@@ -32,10 +37,6 @@ import {
 import sharp from 'sharp';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const UPLOAD_DIR = path.join(__dirname, '../../uploads');
 
 const router = Router();
 
@@ -57,13 +58,8 @@ router.get('/settings', (req, res, next) => {
   }
   next();
 }, shortCache(30 * 1000, 'settings'), async (req, res) => {
-  const rows = await query('SELECT key, value, i18n FROM settings');
-  const s = {};
-  const i18nByKey = {};
-  for (const r of rows.rows) {
-    s[r.key] = r.value;
-    if (r.i18n && typeof r.i18n === 'object') i18nByKey[r.key] = r.i18n;
-  }
+  const { values, i18nByKey } = await getAllSettings();
+  const s = { ...values };
   // 🌐 ဘာသာပြန် (settings ဇယားတွင် per-key i18n) — မြန်မာ မူရင်း မထိ
   const lang = langOf(req);
   const localized = localizeSettings(s, i18nByKey, lang);
@@ -153,7 +149,7 @@ router.post('/knowledge/:id/view', async (req, res) => {
 
 // ---------------- PUBLIC PROPERTIES LIST ----------------
 
-// 📊 Listing facets — `SELECT DISTINCT township/region/ward/region×township` ၄ ခုသည်
+// 📊 Listing facets — "SELECT DISTINCT township/region/ward/region×township" ၄ ခုသည်
 // **request ၏ filter များနှင့် မသက်ဆိုင်ဘဲ** (`is_active=true AND status='available'` သာ)၊
 // ပြောင်းလဲမှုလည်း ရှားသည် — သို့သော် ယခင် code က ခေါ်တိုင်း ပြန်တွက်ခဲ့သည်
 // (မြေပုံအတွက် `limit=500` ခေါ်ချက်တွင်ပါ အသုံးမပြုဘဲ)။ → 60s TTL memo ဖြင့်
@@ -244,11 +240,11 @@ router.get('/properties', cacheMapViewOnly, async (req, res) => {
     const sql = (extra, l, o) => `SELECT ${cols} FROM properties p WHERE ${where.join(' AND ')}${extra}
        ORDER BY ${orderCol} ${orderDir}, p.id DESC
        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
-    if (!splitFeatured) return (await query(sql('', limit, offset), [...params, limit, offset])).rows;
+    if (!splitFeatured) return (await readQuery(sql('', limit, offset), [...params, limit, offset])).rows;
     const need = offset + limit;
     const [feat, rest] = await Promise.all([
-      query(sql(FEAT, need, 0), [...params, need, 0]),
-      query(sql(NON_FEAT, need, 0), [...params, need, 0]),
+      readQuery(sql(FEAT, need, 0), [...params, need, 0]),
+      readQuery(sql(NON_FEAT, need, 0), [...params, need, 0]),
     ]);
     return [...feat.rows, ...rest.rows].slice(offset, offset + limit);
   };
@@ -269,20 +265,20 @@ router.get('/properties', cacheMapViewOnly, async (req, res) => {
          SELECT township FROM properties WHERE is_active=true AND township <> '' AND status='available'
          UNION
          SELECT township FROM locations WHERE township <> ''
-       ) t ORDER BY township`)),
+       ) t ORDER BY township LIMIT 5000`)),
     memoQuery('facets:regions', FACET_TTL_MS, () => query(
       `SELECT DISTINCT region FROM (
          SELECT region FROM properties WHERE is_active=true AND region IS NOT NULL AND region <> '' AND status='available'
          UNION
          SELECT region FROM locations WHERE region <> ''
-       ) t ORDER BY region`)),
+       ) t ORDER BY region LIMIT 5000`)),
     // ရပ်ကွက်/ကျေးရွာ — flat list + မြို့နယ် → ရပ်ကွက်စာရင်း (မြို့နယ်ရွေးထားလျှင် သက်ဆိုင်ရာ ရပ်ကွက်များသာ ပြရန်)
     memoQuery('facets:wards', FACET_TTL_MS, () => query(
       `SELECT township, ward_village FROM (
          SELECT township, ward_village FROM properties WHERE is_active=true AND status='available' AND ward_village IS NOT NULL AND ward_village <> ''
          UNION
          SELECT township, ward FROM locations WHERE ward IS NOT NULL AND ward <> ''
-       ) t ORDER BY township, ward_village`)),
+       ) t ORDER BY township, ward_village LIMIT 5000`)),
     // ဒေသ → မြို့နယ်စာရင်း (Website မှာ တိုင်းရွေးရင် သက်ဆိုင်ရာ မြို့နယ်များသာ ပြရန် — cascade filter)
     memoQuery('facets:region-township', FACET_TTL_MS, () => query(
       `SELECT region, township FROM (
@@ -290,7 +286,7 @@ router.get('/properties', cacheMapViewOnly, async (req, res) => {
            AND region IS NOT NULL AND region <> '' AND township IS NOT NULL AND township <> ''
          UNION
          SELECT region, township FROM locations WHERE region IS NOT NULL AND region <> '' AND township IS NOT NULL AND township <> ''
-       ) t ORDER BY region, township`)),
+       ) t ORDER BY region, township LIMIT 5000`)),
   ]);
   const allWards = [];
   const wardByTownship = {};
@@ -332,13 +328,10 @@ function queryTokens(q) {
 }
 // public-safe ဆက်တင်များသာ (secrets မပါ)
 async function loadPublicInfo() {
-  const { rows } = await query(
-    `SELECT key, value FROM settings WHERE key = ANY($1::text[])`,
-    [['company_name', 'tagline', 'about', 'phone', 'phone2', 'email', 'address', 'whatsapp', 'viber', 'telegram', 'facebook', 'website']]
-  );
-  const s = {};
-  for (const r of rows) s[r.key] = r.value;
-  return s;
+  return getSettings([
+    'company_name', 'tagline', 'about', 'phone', 'phone2', 'email', 'address',
+    'whatsapp', 'viber', 'telegram', 'facebook', 'website',
+  ]);
 }
 
 // 🏷 အိမ်ခြံမြေများတွင် တကယ် အသုံးပြုနေသော tag များ (အက္ခရာ အစီအစဉ်) — AI Chat အဖြေထဲ
@@ -630,12 +623,12 @@ router.post('/ai/search', aiSearchLimit, async (req, res) => {
 // ("ဆက်သွယ်ရန်" chip ကို client ဘက်တွင် အမြဲ ပထမဆုံး ထည့်ပေးသည်)
 router.get('/chatbot-faqs', shortCache(60 * 1000, 'chatbot-faqs'), async (req, res) => {
   try {
-    const rows = await query(
+    const rows = await readQuery(
       `SELECT id, question, i18n FROM chatbot_faqs WHERE active = true ORDER BY sort_order ASC, id ASC`);
-    const chipRow = await q1(`SELECT value FROM settings WHERE key = $1`, ['chatbot_chips']);
+    const chipValue = await getSetting('chatbot_chips');
     let chips = [];
     try {
-      const a = JSON.parse(chipRow?.value || '[]');
+      const a = JSON.parse(chipValue || '[]');
       if (Array.isArray(a)) chips = a.map((c) => String(c).trim()).filter(Boolean).slice(0, 12);
     } catch {}
     // 🌐 မေးခွန်း chip များ ဘာသာပြန်
@@ -649,7 +642,7 @@ router.get('/chatbot-faqs', shortCache(60 * 1000, 'chatbot-faqs'), async (req, r
 // အိမ်ခြံမြေထဲမှ သုံးထားသော tag များကို chip အဖြစ် ပြရန် — AI Chat Bot မှ နှိပ်၍ ရှာနိုင်ရန်
 router.get('/tags', shortCache(300 * 1000, 'property-tags'), async (req, res) => {
   try {
-    const { rows } = await query(
+    const { rows } = await readQuery(
       `SELECT DISTINCT unnest(tags) AS tag FROM properties
        WHERE is_active = true AND tags IS NOT NULL AND array_length(tags, 1) > 0
        ORDER BY tag`);
@@ -667,7 +660,7 @@ router.get('/ai/township-stats', shortCache(60 * 1000, 'ai-township-stats'), asy
     const params = [];
     let where = `is_active = true AND price IS NOT NULL AND price > 0`;
     if (township) { where += ` AND township = $${params.length + 1}`; params.push(township); }
-    const { rows } = await query(
+    const { rows } = await readQuery(
       `SELECT township,
               COUNT(*)::int AS count,
               ROUND(percentile_cont(0.5) WITHIN GROUP (ORDER BY price)::numeric) AS median_price,
@@ -929,7 +922,7 @@ router.post('/properties/:id/report', reportLimit, async (req, res) => {
 //  PUBLIC PROPERTY DETAIL — view counting (unique visitor)
 // ============================================================
 // 🔐 H-1 — public property payload အတွက် ကော်လံ allow-list (SELECT p.* မသုံး)
-// `SELECT p.*` ဖြင့် ဆွဲလျှင် ဝန်ထမ်းထည့်ထားသော ဆက်သွယ်ရန် (owner_phone/agent_phone/
+// "SELECT p.*" ဖြင့် ဆွဲလျှင် ဝန်ထမ်းထည့်ထားသော ဆက်သွယ်ရန် (owner_phone/agent_phone/
 // agent_phone2) နှင့် စနစ်တွင်းသူ (created_by/updated_by, last_editor_name) သည် login
 // မလိုသော endpoint မှတဆင့် ယိုထွက်ပြီး paid-plan contact gate (:847) ကိုပါ ကျော်သည်။
 // ဤစာရင်းထဲ မပါသော ကော်လံ = public မပေါ် (ကော်လံ အသစ် ထည့်လျှင် ကိုယ်တိုင် ဤစာရင်းသို့
@@ -949,7 +942,7 @@ const PUBLIC_PROPERTY_COLUMNS = [
 ];
 const PUBLIC_PROPERTY_SELECT = PUBLIC_PROPERTY_COLUMNS.map((c) => `p.${c}`).join(', ');
 
-// 🔐 H-1 — public property detail ထဲ ပို့သော media ကော်လံများ (`SELECT *` မသုံး)။
+// 🔐 H-1 — public property detail ထဲ ပို့သော media ကော်လံများ ("SELECT *" မသုံး)။
 // `created_by` (စနစ်တွင်းသူ id) နှင့် `data` (DB base64 — payload ကြီးစေသည် · withUrl က ဖျက်ပြီးသား)
 // မပါ — client က `url`/`filename`/`cover_pos` များသာ သုံးသည်။
 const PUBLIC_PROPERTY_MEDIA_COLUMNS = [
@@ -1058,7 +1051,7 @@ router.get('/summary', shortCache(60 * 1000, 'summary'), async (req, res) => {
 router.get('/location-names', shortCache(300 * 1000, 'location-names'), async (req, res) => {
   const lang = langOf(req);
   if (lang === 'my') return res.json({ labels: {} });
-  const rows = await query('SELECT region, township, ward, i18n FROM locations');
+  const rows = await query('SELECT region, township, ward, i18n FROM locations LIMIT 5000');
   res.json({ labels: locationLabels(rows.rows, lang) });
 });
 
@@ -1331,12 +1324,9 @@ router.post('/alerts/unsubscribe', async (req, res) => {
 // (upload ချိန်တွင် မရိုက်တော့ပါ — မူရင်းပုံ သန့်သန့် သိမ်း၊ website က client overlay ဖြင့် ပြသည်)
 // watermark settings များကို တစ်ကြိမ်တည်း ဖတ်၍ download ရော preview ရော သုံးရန်
 async function readPhotoWmSettings() {
-  const rows = (await query(
-    `SELECT key, value FROM settings WHERE key = ANY($1::text[])`,
-    [['photo_watermark', 'photo_watermark_opacity', 'pdf_watermark_font', 'pdf_watermark_opacity']]
-  )).rows || [];
-  const kv = {};
-  for (const r of rows) kv[r.key] = r.value;
+  const kv = await getSettings([
+    'photo_watermark', 'photo_watermark_opacity', 'pdf_watermark_font', 'pdf_watermark_opacity',
+  ]);
   const wmOpacityNum = parseFloat(kv.photo_watermark_opacity);
   const stripOpNum = parseFloat(kv.pdf_watermark_opacity);
   return {

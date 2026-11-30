@@ -20,7 +20,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MARKET_WATCH = fs.readFileSync(path.join(__dirname, '..', 'pages', 'admin', 'MarketWatch.jsx'), 'utf8');
 const PROPERTY_FORM = fs.readFileSync(path.join(__dirname, '..', 'pages', 'admin', 'PropertyForm.jsx'), 'utf8');
 const TRANSACTIONS = fs.readFileSync(path.join(__dirname, '..', 'pages', 'admin', 'Transactions.jsx'), 'utf8');
-const ADMIN_PANEL = fs.readFileSync(path.join(__dirname, '..', 'pages', 'admin', 'AdminPanel.jsx'), 'utf8');
+// 2026-11-28 — AdminPanel module ခွဲပြီး (2,398 → 88 လိုင်း) "ငွေပမာဏ ပြသယူနစ်" selector သည်
+// `pages/admin/panel/SettingsTab.jsx` (System tab) သို့ ရွှေ့သွားသည် — စစ်ချက် အတူတူ။
+const ADMIN_PANEL = fs.readFileSync(path.join(__dirname, '..', 'pages', 'admin', 'panel', 'SettingsTab.jsx'), 'utf8');
 
 describe('KYAT_UNITS — ယူနစ် ဇယား', () => {
   test('ရွေးနိုင်သည့် ယူနစ် — ကျပ် နှင့် သိန်း သာ (သန်း/ကုဋေ ဖြုတ်ပြီး)', () => {
@@ -159,7 +161,7 @@ describe('ပြသယူနစ် (api) — ကျပ် · သိန်း သ
     setMoneyUnit('lakh');      // ကျန် test များအတွက် မူရင်းသို့ ပြန်ချိန်
   });
 
-  test('Admin ဆက်တင် (ငွေပမာဏ ပြသယူနစ်) တွင်လည်း သန်း/ကုဋေ ရွေးစရာ မပါတော့ပါ', () => {
+  test('Admin ဆက်တင် (ငွေပမာဏ ပြသယူနစ် — panel/SettingsTab) တွင်လည်း သန်း/ကုဋေ ရွေးစရာ မပါတော့ပါ', () => {
     const line = ADMIN_PANEL.split('\n').find((l) => l.includes('money_unit') && l.includes('SearchableSelect'));
     expect(line, 'ပြသယူနစ် selector မတွေ့ပါ').toBeTruthy();
     expect(line).toMatch(/value: 'lakh'/);

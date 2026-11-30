@@ -164,7 +164,7 @@ function AlertBox({ townships, regions, type, purpose, township, region }) {
 }
 
 export default function Listing() {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   // 🌐 နေရာနာမည် ဘာသာပြန် map (တိုင်း/မြို့နယ်/ရပ်ကွက်) — ရွေးသည့် တန်ဖိုးများ မထိ
   const locNames = useLocationLabels();
   const [params, setParams] = useSearchParams();
@@ -233,7 +233,8 @@ export default function Listing() {
       .then((res) => { if (!cancelled) setFeatured(res.items || []); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, []);
+    // 🌐 lang — featured strip ၏ ခေါင်းစဉ်/ဖော်ပြချက် (DB ဘာသာပြန်)
+  }, [lang]);
 
   useEffect(() => {
     (async () => {
@@ -266,7 +267,8 @@ export default function Listing() {
         setTownshipByRegion(res.townshipByRegion || {});
       } catch { setItems([]); } finally { setLoading(false); }
     })();
-  }, [q, type, purpose, land_type, doc_type, project_status, township, region, ward, min_price, max_price, sort]);
+    // 🌐 lang — စာရင်း ဒေတာ (DB ဘာသာပြန်) ကို ဘာသာစကား အလိုက် ပြန်ဆွဲ
+  }, [q, type, purpose, land_type, doc_type, project_status, township, region, ward, min_price, max_price, sort, lang]);
 
   // မြေပုံပေါ်တွင် ပြသရန် — နေရာရှိသော အိမ်ခြံမြေအားလုံး (filter များ လိုက်နာ)
   // ⚡ mapNear ဖြစ်မှသာ ဆွဲသည် — မြေပုံ မမြင်ရသေးလျှင် ဤ query လုံးဝ မခေါ်ပါ
@@ -295,7 +297,7 @@ export default function Listing() {
       } catch { if (!cancelled) setAllMap([]); }
     })();
     return () => { cancelled = true; };
-  }, [mapNear, q, type, purpose, land_type, doc_type, project_status, township, region, ward, min_price, max_price]);
+  }, [mapNear, q, type, purpose, land_type, doc_type, project_status, township, region, ward, min_price, max_price, lang]);
 
   // filter/search ပြောင်းတိုင်း အပေါ်ဆုံးသို့ — ရလဒ်စာရင်း တိုသွားပါက browser က scroll ကို
   // အောက်ဆုံးသို့ clamp လုပ်တတ်သည် (အောက်ရောက်နေချိန် ရှာလျှင် အောက်ဆုံးကို မြင်နေရသည်)

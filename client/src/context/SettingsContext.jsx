@@ -299,7 +299,9 @@ export function SettingsProvider({ children }) {
     prevLangRef.current = lang;
     // ယခင် (ဘာသာစကား မခွဲထားသည့်) cache များကို ဖျက် — 中文 ကျန်ခဲ့သည့် တန်ဖိုး မပြန်လာစေရ
     clearLegacyCaches();
-    load(false, true);
+    // /app တွင် ရှိလျှင် full settings (admin fields ပါ) ကို force ဖြင့် ပြန်ဆွဲ — မဟုတ်လျှင်
+    // (public) cache/memory ကို မယုံဘဲ ပြန်ဆွဲသော်လည်း full payload မလိုပါ။
+    load(location.pathname.startsWith('/app'), true);
   }, [lang]);
 
   useEffect(() => {

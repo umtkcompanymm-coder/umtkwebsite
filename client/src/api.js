@@ -186,7 +186,10 @@ const PDF_TIMEOUT_MS = 120000; // 120s — PDF export / user manual
 // မြန်မာ (default) ဖြစ်လျှင် မထည့် — URL/cache key အတိုင်း ကျန်သည် (backward compatible)။
 // ?lang= တပ်ရမည့် endpoint များ — public data အားလုံး + settings (SettingsContext က သုံးသည် —
 // မူရင်း `/api/public/` prefix ဖြင့် ကန့်သတ်ခဲ့သော်လည်း settings က `/api/settings` တွင် ရှိသည်)
-const PUBLIC_API_RE = /^\/api\/(public\/[^?]*|settings)$/;
+// ⚠️ query string ပါလျှင်လည်း ကိုက်ရမည် — ယခင် `public\/[^?]*$` က `/api/public/properties?…`
+// ကဲ့သို့ query ပါသော (အသုံးအများဆုံး) လမ်းကြောင်းများကို လွတ်သွားစေ၍ `?lang=` မတပ်မိခဲ့ပါ
+// (DB ဘာသာပြန် ဒေတာများ ဘာသာစကား မလိုက်ဘဲ မြန်မာမူရင်း ပြန်လာခဲ့သည်)။
+const PUBLIC_API_RE = /^\/api\/(?:public\/|settings$)/;
 function withLang(path) {
   if (typeof path !== 'string' || !PUBLIC_API_RE.test(path)) return path;
   if (/[?&]lang=/.test(path)) return path;

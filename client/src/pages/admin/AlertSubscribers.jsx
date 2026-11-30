@@ -57,7 +57,7 @@ export default function AlertSubscribersPage() {
                 </div>
                 <div className="row" style={{ gap: 6 }}>
                   <span className={`pill ${a.active ? 'active' : ''}`} style={{ fontSize: 12 }}>{a.active ? t('ဖွင့်ထား') : t('ပိတ်ထား')}</span>
-                  <button type="button" className="btn btn-sm btn-outline" style={{ color: '#dc2626' }} onClick={() => del(a.id)}>🗑</button>
+                  <button type="button" className="btn btn-sm btn-outline" style={{ color: '#dc2626' }} aria-label={t('ဖျက်ရန်')} onClick={() => del(a.id)}>🗑</button>
                 </div>
               </div>
             ))}

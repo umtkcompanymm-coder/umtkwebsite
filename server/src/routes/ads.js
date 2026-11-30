@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { query, q1 } from '../db.js';
+import { getSetting } from '../lib/settings.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
@@ -219,9 +220,9 @@ router.get('/market', requirePerm('properties.view'), async (req, res) => {
      LIMIT 500`,
     params
   );
-  const thRow = await q1(`SELECT value FROM settings WHERE key = 'price_alert_pct'`);
-  const items = withPriceAlert(rows.rows, thRow?.value);
-  res.json({ items, alert_threshold: thRow?.value || 10 });
+  const threshold = await getSetting('price_alert_pct');
+  const items = withPriceAlert(rows.rows, threshold);
+  res.json({ items, alert_threshold: threshold || 10 });
 });
 
 // ရက်စွဲကို YYYY-MM-DD (local timezone) အဖြစ် — toISOString/UTC slice က မြန်မာ (UTC+6:30) တွင် တစ်ရက် နောက်ပြန်ကျတတ်သည်
@@ -380,7 +381,7 @@ router.post('/market/email', requirePerm('properties.export'), async (req, res) 
   const to = String(recipient || '').trim() || cfg.auth.user;
   if (!to) return res.status(400).json({ error: 'လက်ခံမည့် email ထည့်ပါ' });
   const { path: pdfPath, rows, grouped } = await buildMarketPdf(filters, req.user);
-  const company = (await q1(`SELECT value FROM settings WHERE key='company_name'`))?.value || 'အိမ်ခြံမြေစနစ်';
+  const company = (await getSetting('company_name')) || 'အိမ်ခြံမြေစနစ်';
   try {
     await sendMail(cfg, {
       to,

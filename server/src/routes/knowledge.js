@@ -19,7 +19,7 @@ router.get('/', async (req, res) => {
   // i18n ကို ပါ ပြန် — admin UI က ဘာသာပြန် tab များတွင် ပြရန်
   const rows = await query(
     `SELECT id, title, body, sort_order, active, category, pinned, cover_emoji, cover_color, views, created_at, updated_at, i18n
-     FROM knowledge ORDER BY pinned DESC, created_at DESC, id DESC`
+     FROM knowledge ORDER BY pinned DESC, created_at DESC, id DESC LIMIT 2000`
   );
   res.json({ items: rows.rows });
 });

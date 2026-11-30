@@ -2,6 +2,7 @@ import { Router } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { query, q1 } from '../db.js';
+import { getSetting } from '../lib/settings.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
@@ -226,7 +227,7 @@ router.post('/email', requirePerm('agents.manage'), async (req, res) => {
   const to = String(req.body?.recipient || '').trim() || cfg.auth.user;
   if (!to) return res.status(400).json({ error: 'လက်ခံမည့် email ထည့်ပါ' });
   const { path: pdfPath, rows } = await buildAgentsPdf(req.user, req.body || {});
-  const company = (await q1(`SELECT value FROM settings WHERE key='company_name'`))?.value || 'အိမ်ခြံမြေစနစ်';
+  const company = (await getSetting('company_name')) || 'အိမ်ခြံမြေစနစ်';
   try {
     await sendMail(cfg, {
       to,

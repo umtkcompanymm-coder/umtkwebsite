@@ -2,6 +2,7 @@ import pg from 'pg';
 // .env ကို process env ထက် ဦးစားပေး load — pool မဆောက်မီ၊ module အစောဆုံးတွင်
 // (db.js သည် server တစ်ခုလုံး၏ dependency ဖြစ်၍ env override သည် အားလုံးထက် အရင် ပြေးသည်)
 import { loadServerEnv } from './lib/loadEnv.js';
+import { createReadRouter } from './lib/readReplica.js';
 
 loadServerEnv();
 
@@ -71,12 +72,52 @@ export const pool = dbUrl
       ...POOL_OPTS,
     });
 
+// ============================================================
+//  🔁 Read replica (opt-in) — `DATABASE_REPLICA_URL`
+// ------------------------------------------------------------
+//  မ ထားလျှင် **လုံးဝ ဘာ မ ပြောင်း** (replicaPool = null ⇒ readQuery = primary)။
+//  ထားလျှင် `readQuery` / `readQ1` က SELECT (lock မ ပါ) ကို replica သို့ ပို့သည် —
+//  `query` / `q1` ကမူ ယခင်အတိုင်း primary (ရေးမှု + “ရေးပြီးချင်း ဖတ်” လမ်းကြောင်း)။
+//  · `READ_REPLICA=0`  — URL ရှိပါလျက် တမင် ပိတ် (rollback · ကုဒ် မ ပြင်ဘဲ)
+//  · `PG_REPLICA_POOL_MAX` — replica connection အများဆုံး (default 10)
+//  ⚠️ replica lag — သိမ်းပြီးချင်း ပြန်ဖတ်သည့် နေရာတွင် `readQuery` မ သုံးရ (readReplica.js ထိပ်)
+// ============================================================
+const replicaUrl = process.env.READ_REPLICA === '0' ? null : parseDbUrl(process.env.DATABASE_REPLICA_URL);
+export const replicaPool = replicaUrl
+  ? new Pool({
+      ...replicaUrl,
+      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+      ...POOL_OPTS,
+      max: Math.max(1, intEnv('PG_REPLICA_POOL_MAX', 10)),
+    })
+  : null;
+
+const readRouter = createReadRouter({ primary: pool, replica: replicaPool });
+/** SELECT ကို replica (ရှိလျှင်) ဖြင့် — မ ရှိလျှင် primary အတိုင်း */
+export const readQuery = readRouter.query;
+/** `readQuery` ၏ ပထမဆုံး row */
+export const readQ1 = readRouter.q1;
+/** လက်ရှိ mode + ကိန်း (`/api/health` ကဲ့သို့ စစ်ဆေးရန်) */
+export const readReplicaInfo = readRouter.info;
+
+if (replicaPool) {
+  replicaPool.on('error', (err) => console.error('[db] replica pool error', err.message));
+  // 📌 scripts/test များက `pool.end()` ကိုသာ ခေါ်သည် — replica pool ကို လည်း တွဲပိတ်ရန်
+  // (မဟုတ်လျှင် replica connection ရှိနေပါက process မ ကုန်နိုင်)
+  const endPrimary = pool.end.bind(pool);
+  pool.end = async (...a) => {
+    await Promise.allSettled([endPrimary(...a), replicaPool.end()]);
+  };
+}
+
 // boot log — ဘယ် တန်ဖိုးဖြင့် ချိတ်ထားသည် (လျှို့ဝှက် တန်ဖိုး မ ပါ)
 console.log(
   `[db] pool max=${POOL_MAX} idle=${POOL_OPTS.idleTimeoutMillis}ms` +
   ` connTimeout=${POOL_OPTS.connectionTimeoutMillis}ms` +
   (STMT_TIMEOUT > 0 ? ` statement_timeout=${STMT_TIMEOUT}ms` : '')
 );
+
+console.log(`[db] read replica: ${replicaPool ? `on (pool max=${intEnv('PG_REPLICA_POOL_MAX', 10)})` : 'off — SELECT အားလုံး primary'}`);
 
 pool.on('error', (err) => {
   console.error('[db] unexpected pool error', err.message);

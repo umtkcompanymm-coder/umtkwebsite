@@ -2,6 +2,7 @@ import { Router } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { query, q1, pool } from '../db.js';
+import { getSettings } from '../lib/settings.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm, getEffectivePermissions } from '../lib/permissions.js';
 import { isAdminRole } from '../../../shared/roles.js';
@@ -71,21 +72,16 @@ router.post('/property/:propertyId', requirePerm('properties.edit', 'properties.
     // diagonal watermark (logo + company name) ထည့်ပေးသည် (forgery ကာကွယ်ရန်)
     // ဆက်တင်မှ pdf_watermark = '0' ထားလျှင် ပိတ်ထားနိုင်သည်
     if (kind === 'document' && /\.pdf$/i.test(f.originalname || '')) {
-      const pdfWmRow = await q1(`SELECT value FROM settings WHERE key = 'pdf_watermark'`);
-      if (!pdfWmRow || pdfWmRow.value !== '0') {
+      const wm = await getSettings([
+        'pdf_watermark', 'company_name', 'pdf_watermark_opacity', 'pdf_watermark_font', 'pdf_watermark_spacing',
+      ]);
+      if (wm.pdf_watermark !== '0') {
         const logoBuf = await getLogoBuffer();
-        const brandRow = await q1(`SELECT value FROM settings WHERE key = 'company_name'`);
-        const companyName = brandRow?.value || '';
         // watermark အား (opacity/font/spacing) — Admin ဆက်တင်မှ ချိန်နိုင် (မထားလျှင် ပိုခိုင်မာသော default)
-        const wmRows = await Promise.all([
-          q1(`SELECT value FROM settings WHERE key = 'pdf_watermark_opacity'`),
-          q1(`SELECT value FROM settings WHERE key = 'pdf_watermark_font'`),
-          q1(`SELECT value FROM settings WHERE key = 'pdf_watermark_spacing'`),
-        ]);
-        await applyPdfWatermark(f.path, logoBuf, companyName, {
-          opacity: wmRows[0]?.value ? parseFloat(wmRows[0].value) : undefined,
-          font: wmRows[1]?.value ? parseFloat(wmRows[1].value) : undefined,
-          spacing: wmRows[2]?.value ? parseFloat(wmRows[2].value) : undefined,
+        await applyPdfWatermark(f.path, logoBuf, wm.company_name || '', {
+          opacity: wm.pdf_watermark_opacity ? parseFloat(wm.pdf_watermark_opacity) : undefined,
+          font: wm.pdf_watermark_font ? parseFloat(wm.pdf_watermark_font) : undefined,
+          spacing: wm.pdf_watermark_spacing ? parseFloat(wm.pdf_watermark_spacing) : undefined,
         });
       }
     }

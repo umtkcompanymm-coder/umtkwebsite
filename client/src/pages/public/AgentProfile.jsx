@@ -9,7 +9,7 @@ import { EmptyState, ErrorState } from '../../components/EmptyState.jsx';
 // 🏪 Public Agent Profile — Public Marketplace ရှိ ပြင်ပ အကျိုးဆောင်/ကုမ္ပဏီ စာမျက်နှာ
 export default function AgentProfile() {
   const { id } = useParams();
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
@@ -17,7 +17,8 @@ export default function AgentProfile() {
     api.get(`/api/public/agents/${id}`)
       .then(setData)
       .catch((e) => setError(e.message || 'Not found'));
-  }, [id]);
+    // 🌐 lang — agent/နေရာ စာသား (DB ဘာသာပြန်) ပါ ပြန်ဆွဲ
+  }, [id, lang]);
 
   if (error) return (
     <div className="site-container" style={{ padding: '40px 16px' }}>

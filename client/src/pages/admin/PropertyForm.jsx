@@ -132,6 +132,11 @@ export default function PropertyForm({ initial = null, importMode = false, impor
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(isEdit);
+  // 📝 မပြီးသေးသော စာရင်း (draft) — စာရိုက်နေစဉ် တခြား page သို့ သွားလျှင် အလိုအလျောက် သိမ်းပြီး ပြန်လာလျှင် ပြန်ဖြည့်ပေးရန်
+  const draftKey = isEdit ? `umtk:propertyDraft:edit:${id}` : 'umtk:propertyDraft:new';
+  const baselineRef = useRef(null);
+  const [hydrated, setHydrated] = useState(!isEdit);
+  const [pendingDraft, setPendingDraft] = useState(null);
   const [showSocial, setShowSocial] = useState(false); // 📱 Script Studio — FB/TikTok/Video Script ထုတ်ပေးရန်
   const [genDesc, setGenDesc] = useState(false); // ✨ ဖော်ပြချက် auto-generate လုပ်နေချိန်
   // ✨ ဖော်ပြချက် auto-generate — လက်ရှိ form အကွက်များကို အသုံးပြု၍ မြန်မာလို ကြော်ငြာစာသား ထုတ်ပေးသည်
@@ -295,9 +300,86 @@ export default function PropertyForm({ initial = null, importMode = false, impor
         toast(e.message, 'error');
       } finally {
         setLoading(false);
+        setHydrated(true);
       }
     })();
   }, [id, isEdit, toast]);
+
+  // 📝 မပြီးသေးသော စာရင်း (draft) — စာရိုက်နေစဉ် တခြား page သို့ သွားလျှင် အလိုအလျောက် သိမ်းပြီး ပြန်လာလျှင် ပြန်ဖြည့်ပေးရန်
+  const baselineSetRef = useRef(false);
+  useEffect(() => {
+    if (isEdit) return;
+    try {
+      const rawD = localStorage.getItem(draftKey);
+      if (rawD) {
+        const d = JSON.parse(rawD);
+        if (d && d.savedAt) setPendingDraft(d);
+      }
+    } catch { /* ignore */ }
+  }, []);
+  useEffect(() => {
+    if (!isEdit || !hydrated || baselineSetRef.current) return;
+    baselineSetRef.current = true;
+    baselineRef.current = JSON.stringify({ form, i18n, polygon, marker, newOpts, createdId, mediaList });
+    try {
+      const rawD = localStorage.getItem(draftKey);
+      if (rawD) {
+        const d = JSON.parse(rawD);
+        if (d && d.savedAt) setPendingDraft(d);
+      }
+    } catch { /* ignore */ }
+  }, [hydrated, isEdit, form, i18n, polygon, marker, newOpts, createdId, mediaList]);
+
+  // dirty စစ် — ပြင်ဆင်ထားသော အချက်အလက် ရှိမရှိ
+  const isDirtyNow = () => {
+    if (isEdit) {
+      if (!baselineRef.current) return false;
+      return JSON.stringify({ form, i18n, polygon, marker, newOpts, createdId, mediaList }) !== baselineRef.current;
+    }
+    return JSON.stringify(form) !== JSON.stringify(EMPTY) || !!createdId || (mediaList || []).length > 0;
+  };
+  // Autosave draft — debounce 700ms
+  useEffect(() => {
+    if (!hydrated) return;
+    if (!isDirtyNow()) { try { localStorage.removeItem(draftKey); } catch {} return; }
+    const tid = setTimeout(() => {
+      try {
+        localStorage.setItem(draftKey, JSON.stringify({ form, i18n, polygon, marker, newOpts, createdId, mediaList, savedAt: Date.now() }));
+      } catch { /* ignore */ }
+    }, 700);
+    return () => clearTimeout(tid);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form, i18n, polygon, marker, createdId, newOpts, mediaList, hydrated]);
+
+  // Tab/browser ပိတ်ခါနီး သတိပေး
+  useEffect(() => {
+    const h = (e) => {
+      if (!hydrated || !isDirtyNow()) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', h);
+    return () => window.removeEventListener('beforeunload', h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, form, i18n, polygon, marker, createdId, newOpts, mediaList]);
+
+  const restoreDraft = () => {
+    if (!pendingDraft) return;
+    const d = pendingDraft;
+    if (d.form) setForm(d.form);
+    if (d.i18n) setI18n(d.i18n);
+    if (d.polygon !== undefined) setPolygon(d.polygon);
+    if (d.marker !== undefined) setMarker(d.marker);
+    if (d.newOpts) setNewOpts(d.newOpts);
+    if (d.createdId) setCreatedId(d.createdId);
+    if (Array.isArray(d.mediaList)) setMediaList(d.mediaList);
+    setPendingDraft(null);
+    toast(t('မပြီးသေးသော စာရင်း ပြန်ဖြည့်ပြီးပါပြီ'));
+  };
+  const discardDraft = () => {
+    try { localStorage.removeItem(draftKey); } catch {}
+    setPendingDraft(null);
+  };
 
   // ---- မီဒီယာ — edit: ဖျက်ခြင်း / မူလပုံ သတ်မှတ်ခြင်း · အသစ်: ရွေးထားသော ဖိုင်များ စောင့်ခြင်း ----
   const delMedia = async (m) => {
@@ -551,14 +633,17 @@ export default function PropertyForm({ initial = null, importMode = false, impor
         // ဖိုင်ရွေးစဉ် draft ဖန်တီးပြီးသား ဖြစ်၍ ယခု ပြင်ဆင်သိမ်းသည် (မီဒီယာများကို ရွေးချက်ချင်း တင်ပြီးဖြစ်သည်)
         await api.put(EP.one(createdId), body);
         toast(t('အိမ်ခြံမြေ အသစ် ထည့်ပြီးပါပြီ'));
+        try { localStorage.removeItem(draftKey); } catch {}
         goAfterSave(createdId);
         return;
       } else {
         const res = await api.post(EP.create, body);
         toast(t('အိမ်ခြံမြေ အသစ် ထည့်ပြီးပါပြီ'));
+        try { localStorage.removeItem(draftKey); } catch {}
         goAfterSave(res.property.id);
         return;
       }
+      try { localStorage.removeItem(draftKey); } catch {}
       goAfterSave(id);
     } catch (err) {
       toast(err.message, 'error');
@@ -608,6 +693,7 @@ export default function PropertyForm({ initial = null, importMode = false, impor
       refreshSettings();
       loadLocs();
       toast(reset ? t('ပြင်ဆင်ပြီးပါပြီ — Last Update ကို ယခုပြင်ဆင်ချိန်မှ သတ်မှတ်လိုက်ပါပြီ') : t('ပြင်ဆင်ပြီးပါပြီ — Last Update က Data သွင်းသည့်နေ့မှ ဆက်တွက်နေပါမည်'));
+      try { localStorage.removeItem(draftKey); } catch {}
       goAfterSave(id);
     } catch (err) {
       toast(err.message, 'error');
@@ -633,6 +719,17 @@ export default function PropertyForm({ initial = null, importMode = false, impor
         </div>
       </div>
 
+      {pendingDraft && (
+        <Modal open onClose={discardDraft} title={t('မပြီးသေးသော စာရင်း တွေ့ရှိသည်')} size="sm">
+          <p className="text-sm" style={{ whiteSpace: 'pre-line', margin: '0 0 16px', lineHeight: 1.7 }}>
+            {t('စာရိုက်နေစဉ် အလိုအလျောက် သိမ်းထားသော အချက်အလက်များ ရှိသည်။ ပြန်ဖြည့်မည်လား?')}
+          </p>
+          <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+            <button type="button" className="btn btn-ghost" onClick={discardDraft}>{t('မလိုပါ — စတင်မည်')}</button>
+            <button type="button" className="btn btn-primary" onClick={restoreDraft}>{t('ပြန်ဖြည့်မည်')}</button>
+          </div>
+        </Modal>
+      )}
       <div className="card">
         {!importMode && (
         <div className="tabs" style={{ padding: '0 20px' }}>
@@ -657,9 +754,18 @@ export default function PropertyForm({ initial = null, importMode = false, impor
                         <div key={m.id} style={{ width: 118 }}>
                           {m.kind === 'photo' ? (
                             <img src={m.url} alt="" style={{ width: 118, height: 84, objectFit: 'cover', borderRadius: 8, border: m.is_cover ? '2px solid var(--accent, #166534)' : '1px solid var(--border)' }} />
+                          ) : m.kind === 'video' ? (
+                            // 🎬 ဗီဒီယို — icon သာ မပြ၊ ကိုယ်တိုင် ကြည့်နိုင်သည့် preview ပြသည်
+                            // (မှားသည့် ဗီဒီယို ရွေးမိမှန်း တင်ပြီးချင်း သိရအောင်)
+                            <video src={m.url} controls preload="metadata" playsInline
+                              style={{ width: 118, height: 84, borderRadius: 8, border: '1px solid var(--border)', background: '#000', objectFit: 'cover' }} />
                           ) : (
-                            <div style={{ width: 118, height: 84, borderRadius: 8, border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 26, background: 'var(--card-2, #f3f4f6)' }}>
-                              {m.kind === 'video' ? '🎬' : '📄'}
+                            <div style={{ width: 118, height: 84, borderRadius: 8, border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 26, background: 'var(--card-2, #f3f4f6)' }}>📄</div>
+                          )}
+                          {m.kind !== 'photo' && (
+                            // 📄 ဖိုင် အမည် (မူရင်း) — ဘယ်ဖိုင် တင်မိသည်ကို ဖတ်ရအောင်
+                            <div className="text-xs muted" style={{ marginTop: 4, maxWidth: 118, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={m.original_name || m.filename || ''}>
+                              {m.original_name || m.filename || ''}
                             </div>
                           )}
                           <div className="row" style={{ gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
@@ -706,9 +812,18 @@ export default function PropertyForm({ initial = null, importMode = false, impor
                         <div key={m.id} style={{ width: 118 }}>
                           {m.kind === 'photo' ? (
                             <img src={m.url} alt="" style={{ width: 118, height: 84, objectFit: 'cover', borderRadius: 8, border: m.is_cover ? '2px solid var(--accent, #166534)' : '1px solid var(--border)' }} />
+                          ) : m.kind === 'video' ? (
+                            // 🎬 ဗီဒီယို — icon သာ မပြ၊ ကိုယ်တိုင် ကြည့်နိုင်သည့် preview ပြသည်
+                            // (မှားသည့် ဗီဒီယို ရွေးမိမှန်း တင်ပြီးချင်း သိရအောင်)
+                            <video src={m.url} controls preload="metadata" playsInline
+                              style={{ width: 118, height: 84, borderRadius: 8, border: '1px solid var(--border)', background: '#000', objectFit: 'cover' }} />
                           ) : (
-                            <div style={{ width: 118, height: 84, borderRadius: 8, border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 26, background: 'var(--card-2, #f3f4f6)' }}>
-                              {m.kind === 'video' ? '🎬' : '📄'}
+                            <div style={{ width: 118, height: 84, borderRadius: 8, border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 26, background: 'var(--card-2, #f3f4f6)' }}>📄</div>
+                          )}
+                          {m.kind !== 'photo' && (
+                            // 📄 ဖိုင် အမည် (မူရင်း) — ဘယ်ဖိုင် တင်မိသည်ကို ဖတ်ရအောင်
+                            <div className="text-xs muted" style={{ marginTop: 4, maxWidth: 118, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={m.original_name || m.filename || ''}>
+                              {m.original_name || m.filename || ''}
                             </div>
                           )}
                           <div className="row" style={{ gap: 4, marginTop: 4, flexWrap: 'wrap' }}>

@@ -1,0 +1,15 @@
+# UMTK watchdog timer — ၁၀ မိနစ်တစ်ခါ (boot ပြီး ၃ မိနစ်)
+# တပ်ရန်: cp deploy/umtk-watchdog.timer /etc/systemd/system/ && systemctl daemon-reload
+#         systemctl enable --now umtk-watchdog.timer
+[Unit]
+Description=Run UMTK watchdog every 10 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=10min
+RandomizedDelaySec=30
+AccuracySec=30s
+Unit=umtk-watchdog.service
+
+[Install]
+WantedBy=timers.target

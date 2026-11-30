@@ -92,7 +92,7 @@ router.get('/', async (req, res) => {
     `SELECT s.id, s.user_id, u.username, u.full_name, s.user_agent, s.ip, s.last_seen, s.created_at
      FROM user_sessions s
      JOIN users u ON u.id = s.user_id
-     ORDER BY s.created_at DESC`
+     ORDER BY s.created_at DESC LIMIT 2000`
   );
   res.json({ sessions: rows.rows });
 });

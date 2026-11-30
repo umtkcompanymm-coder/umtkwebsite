@@ -60,6 +60,12 @@ export function rateLimitBackend() {
   return backend;
 }
 
+// အခြား module များ (public cache · IP ban cache) အတွက် တူညီသော Redis client။
+// REDIS_URL မရှိ / ချိတ်မရလျှင် `null` ⇒ ထို module များ in-memory ဖြင့် ဆက်သည်။
+export async function getRedisClient() {
+  return ensureRedis();
+}
+
 // 🔴 boot ချိန်တွင် Redis ကို ကြိုချိတ်ရန် — ချိတ်ခြင်းသည် lazy ဖြစ်သဖြင့်
 // (ပထမဆုံး rate-limit request မှ ချိတ်သည်) traffic မတိုင်မီ /api/health က
 // 'memory' ပြနေတတ်သည် — ops က deploy/restart ပြီးချင်း မှားဖတ်နိုင်သည်။

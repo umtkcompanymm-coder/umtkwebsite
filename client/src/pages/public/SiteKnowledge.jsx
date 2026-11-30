@@ -213,7 +213,8 @@ export default function SiteKnowledge() {
     api.get('/api/public/knowledge')
       .then((res) => { setItems(res.items || []); setLoading(false); })
       .catch(() => setLoading(false));
-  }, []);
+    // 🌐 lang — ဆောင်းပါး ခေါင်းစဉ်/စာသား (DB ဘာသာပြန်) ပါ ပြန်ဆွဲ
+  }, [lang]);
 
   // ကဏ္ဍ filter pills — ဆောင်းပါးတစ်ခုခုတွင် ရှိသော ကဏ္ဍများသာ ပြသည်
   const cats = useMemo(() => {

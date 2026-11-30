@@ -2,14 +2,17 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import { UPLOAD_DIR, ensureUploadDir } from '../lib/paths.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const UPLOAD_DIR = path.join(__dirname, '../../uploads');
+// ⚠️ တည်နေရာကို `lib/paths.js` မှ ဆုံးဖြတ်သည် (`UPLOAD_DIR` env · shared volume) —
+// ဤနေရာတွင် hardcode မ လုပ်ရ (instance ၂ ခုတွင် ဖိုင် မမြင်ကြစေရ)
+export { UPLOAD_DIR };
 
 export const KINDS = ['photo', 'video', 'document'];
 
 function ensureDir() {
-  for (const k of KINDS) fs.mkdirSync(path.join(UPLOAD_DIR, k), { recursive: true });
+  ensureUploadDir(UPLOAD_DIR);
 }
 ensureDir();
 

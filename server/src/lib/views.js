@@ -48,14 +48,21 @@ export function runViewLogCleanup() {
     query(`DELETE FROM knowledge_view_log WHERE viewed_at < now() - interval '30 days'`).then((r) => r.rowCount || 0).catch((e) => { console.error('[views] knowledge_view_log cleanup failed:', e.message); return 0; }),
   ]);
 }
-export function startViewLogCleanup() {
+/**
+ * @param {object} [opts]
+ * @param {(fn: Function) => Function} [opts.wrap] — run တိုင်းကို ပတ်ပေးသည်
+ *        (index.js က scheduler leader-lock ဖြင့် ပတ်ရန် ပေးသည် — instance ၂ ခု တွင်
+ *         view-log cleanup နှစ်ခါ run ခြင်းကို ကာသည်)
+ */
+export function startViewLogCleanup({ wrap = null } = {}) {
   // boot ပြီး ၅ မိနစ်အတွင်း ပထမဆုံး ပြေး — boot-time DB setup (AUTO_SETUP စသည်) နှင့် မရှုပ်စေရန်
   // (VIEW_CLEANUP_FIRST_MS — test များအတွက် ချက်ချင်း ပြေးစေရန် override)
   // · timer.unref() — server ကို graceful shutdown မှာ process မဆွဲထားစေရန်
+  const run = wrap ? wrap(runViewLogCleanup) : runViewLogCleanup;
   const firstMs = parseInt(process.env.VIEW_CLEANUP_FIRST_MS || '', 10);
   const first = setTimeout(() => {
-    runViewLogCleanup();
-    setInterval(() => runViewLogCleanup(), CLEANUP_INTERVAL_MS).unref();
+    run();
+    setInterval(() => run(), CLEANUP_INTERVAL_MS).unref();
   }, Number.isFinite(firstMs) && firstMs >= 0 ? firstMs : 5 * 60 * 1000);
   first.unref();
 }

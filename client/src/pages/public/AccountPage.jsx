@@ -111,7 +111,7 @@ export default function AccountPage() {
   const onOtp = async (e) => {
     e.preventDefault();
     setError(''); setBusy(true);
-    try { await completeOtp(otpUser, otpCode.trim(), true); nav('/favorites'); }
+    try { await completeOtp(otpUser, otpCode.trim(), true, otpMethod); nav('/favorites'); }
     catch (err) { setError(err.data?.error || err.message || t('Code မမှန်ပါ')); }
     finally { setBusy(false); }
   };

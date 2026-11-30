@@ -9,7 +9,7 @@ import { testimonialSchema, parseOr400 } from '../../../../shared/schemas.js';
 export default function SiteAbout() {
   const { settings } = useSettings() || {};
   const s = settings || {};
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const [testimonials, setTestimonials] = useState([]);
   const [form, setForm] = useState({ name: '', rating: 5, content: '', hp: '' });
   const [busy, setBusy] = useState(false);
@@ -21,7 +21,8 @@ export default function SiteAbout() {
       .then((res) => { if (on) setTestimonials(res.items || []); })
       .catch(() => {});
     return () => { on = false; };
-  }, []);
+    // 🌐 lang — testimonial စာသား (DB ဘာသာပြန်) ပါ ပြန်ဆွဲ
+  }, [lang]);
 
   const submitReview = async (e) => {
     e.preventDefault();

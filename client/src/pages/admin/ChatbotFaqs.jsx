@@ -188,7 +188,9 @@ export default function ChatbotFaqs() {
             <h2 style={{ marginBottom: 0, fontSize: 15 }}>📚 {t('မဖြေနိုင်သော မေးခွန်းများ')}</h2>
             {unanswered.length > 0 && <span className="badge" style={{ background: 'var(--danger)', color: '#fff' }}>{unanswered.length}</span>}
           </div>
-          <button type="button" className="btn btn-sm btn-outline" onClick={() => setShowLearning((v) => !v)}>{showLearning ? '▴' : '▾'}</button>
+          <button type="button" className="btn btn-sm btn-outline" aria-expanded={showLearning}
+            aria-label={showLearning ? t('ပိတ်မည်') : t('ဖွင့်မည်')}
+            onClick={() => setShowLearning((v) => !v)}>{showLearning ? '▴' : '▾'}</button>
         </div>
         {!showLearning ? null : unanswered.length === 0 ? (
           <div className="text-sm muted" style={{ padding: '6px 2px' }}>🎉 {t('မဖြေနိုင်သော မေးခွန်း မရှိပါ — chatbot က အားလုံးကို ဖြေနိုင်နေပါသည်')}</div>

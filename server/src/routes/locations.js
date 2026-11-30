@@ -16,7 +16,7 @@ router.get('/', async (req, res) => {
   // 🌐 i18n ကိုပါ ပြန် — Administration က နာမည် ဘာသာပြန် ဖည့်ရန် (AdminPanel → နေရာစာရင်း)
   const rows = await query(
     `SELECT id, region, township, ward, i18n FROM locations
-     ORDER BY region NULLS LAST, township NULLS LAST, ward NULLS LAST`
+     ORDER BY region NULLS LAST, township NULLS LAST, ward NULLS LAST LIMIT 5000`
   );
   const regions = new Map(); // region -> { townships: Map<township -> Set<ward> + id> }
   const regionOrder = [];

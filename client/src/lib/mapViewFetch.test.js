@@ -32,8 +32,8 @@ describe('🗺 /properties မြေပုံ data — server load guard', () =>
   it('မြေပုံ data ကို **mapNear** (viewport နီးမှသာ) gate လုပ်ထားသည်', () => {
     // မြေပုံ မမြင်ရသေးလျှင် query လုံးဝ မထွက် (page load server load လျှော့)
     expect(src).toContain('if (!mapNear) return undefined;');
-    // effect deps — filter ပြောင်းလျှင် ပြန်ဆွဲ (mapNear ပါရမည်)
-    expect(src).toContain('[mapNear, q, type, purpose, land_type, doc_type, project_status, township, region, ward, min_price, max_price]');
+    // effect deps — filter ပြောင်းလျှင် ပြန်ဆွဲ (mapNear ပါရမည်) · lang — DB ဘာသာပြန် ပြန်ဆွဲ
+    expect(src).toContain('[mapNear, q, type, purpose, land_type, doc_type, project_status, township, region, ward, min_price, max_price, lang]');
   });
 
   it('map section သည် `allMap` ရှိမှသာ render (SiteMap chunk/leaflet ကို ပထမ paint မစောင့်)', () => {

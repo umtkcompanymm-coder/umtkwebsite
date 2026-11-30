@@ -79,8 +79,15 @@ export async function runFollowUpReminders() {
           if (ad.telegram_chat_id && (await isTelegramEnabled())) { ok = await sendMessage(ad.telegram_chat_id, text); if (ok) break; }
         }
       }
-      await q1(`UPDATE follow_ups SET last_reminded_at = now() WHERE id = $1`, [f.id]);
-      if (ok) sent++;
+      // ⚠️ ပို့ **အောင်မြင်မှ** last_reminded_at တင်သည် — မအောင်လျှင် မ တင်ရ။
+      // ယခင် ကုဒ်က ok မ ခွဲဘဲ အစဉ်လိုက် တင်ခဲ့သဖြင့် email/Telegram ကျချိန်တွင်
+      // ထို follow-up က “သတိပေးပြီး” ဖြစ်သွားပြီး နောက်နေ့မှသာ ထပ်ကြိုးစားနိုင်သည်
+      // (တစ်နေ့တာ သတိပေးချက် တိတ်တဆိတ် လွတ်ကျ)။ ယခု — မ အောင်လျှင် နာရီတိုင်း
+      // retry ဖြစ်မည် (channel မ ပြောင်းမချင်း ထပ်ဆင့် ကြိုးစားခြင်းသာ — data မ ပျက်)။
+      if (ok) {
+        await q1(`UPDATE follow_ups SET last_reminded_at = now() WHERE id = $1`, [f.id]);
+        sent++;
+      }
     }
     return { sent };
   } catch (e) {

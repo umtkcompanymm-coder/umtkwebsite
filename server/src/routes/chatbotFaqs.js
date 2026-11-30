@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { query, q1 } from '../db.js';
+import { getSetting, setSetting } from '../lib/settings.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity, diffFields } from '../lib/audit.js';
@@ -15,7 +16,7 @@ const FIELDS = ['question', 'keywords', 'answer', 'sort_order', 'active'];
 router.get('/', async (req, res) => {
   const rows = await query(
     `SELECT id, question, keywords, answer, sort_order, active, created_at, updated_at, i18n
-     FROM chatbot_faqs ORDER BY sort_order ASC, id ASC`
+     FROM chatbot_faqs ORDER BY sort_order ASC, id ASC LIMIT 2000`
   );
   res.json({ items: rows.rows });
 });
@@ -32,18 +33,13 @@ function parseChips(value) {
 }
 
 router.get('/chips', async (req, res) => {
-  const row = await q1(`SELECT value FROM settings WHERE key = $1`, [CHIPS_KEY]);
-  res.json({ chips: parseChips(row?.value) });
+  res.json({ chips: parseChips(await getSetting(CHIPS_KEY)) });
 });
 
 router.put('/chips', async (req, res) => {
   const b = req.body || {};
   const chips = (Array.isArray(b.chips) ? b.chips : []).map((c) => String(c).trim()).filter(Boolean).slice(0, 12);
-  await q1(
-    `INSERT INTO settings (key, value) VALUES ($1, $2)
-     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
-    [CHIPS_KEY, JSON.stringify(chips)]
-  );
+  await setSetting(CHIPS_KEY, JSON.stringify(chips));
   await logActivity(req.user, 'update_chatbot_chips', 'settings', null, { count: chips.length });
   invalidatePublic('chatbot-faqs');
   res.json({ chips });

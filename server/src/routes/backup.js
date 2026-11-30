@@ -10,6 +10,7 @@ import { ZipWriter, ZipReader, BlobReader, Uint8ArrayWriter, TextReader, configu
 configure({ useWebWorkers: false });
 import { fileURLToPath } from 'url';
 import { query, q1, pool } from '../db.js';
+import { getSetting, getSettings } from '../lib/settings.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
@@ -99,7 +100,7 @@ router.get('/reset-preview', async (req, res) => {
   for (const [key, scope] of Object.entries(RESET_SCOPES)) {
     let count = 0;
     for (const t of scope.tables) {
-      const r = await q1(`SELECT COUNT(*)::int AS n FROM ${t}`);
+      const r = await q1(`SELECT COUNT(*)::int AS n FROM ${t} LIMIT 1`);
       count += r.n;
     }
     scopes[key] = { label: scope.label, desc: scope.desc, count };
@@ -122,11 +123,12 @@ router.post('/reset', async (req, res) => {
     // ဒေတာ scope များ — FK-safe DELETE (child → parent) + serial sequence ပြန်ချိန်
     // (TRUNCATE CASCADE မသုံး — scope တစ်ခုခွဲဖျက်လျှင် အခြားဇယားများကို မတော်တဆ ပါမဖျက်စေရန်)
     const collectMediaRows = async (table) => {
-      const r = await client.query(`SELECT kind, filename FROM ${table}`);
+      // 🗑 reset မတိုင်မီ ဖိုင် **အားလုံး** ကို စုရသည် — LIMIT ထည့်လျှင် ဖိုင် ကျန်မည် (arch:full-scan)
+      const r = await client.query(`SELECT kind, filename FROM ${table} /* arch:full-scan */`);
       r.rows.forEach((row) => { if (row.filename) files.push(path.join(row.kind, row.filename)); });
     };
     const resetSeq = (table) => client.query(
-      `SELECT setval(pg_get_serial_sequence('${table}', 'id'), COALESCE((SELECT MAX(id) FROM ${table}), 0) + 1, false)`
+      `SELECT setval(pg_get_serial_sequence('${table}', 'id'), COALESCE((SELECT MAX(id) FROM ${table}), 0) + 1, false) LIMIT 1`
     );
     const clearTables = async (tables) => {
       for (const t of tables) { await client.query(`DELETE FROM ${t}`); await resetSeq(t); }
@@ -153,7 +155,7 @@ router.post('/reset', async (req, res) => {
     }
 
     if (valid.includes('ads')) {
-      const a = await client.query('SELECT image, video FROM announcements');
+      const a = await client.query('SELECT image, video FROM announcements /* arch:full-scan */');
       a.rows.forEach((r) => {
         for (const u of [r.image, r.video]) {
           if (u && u.startsWith('/uploads/')) files.push(u.replace(/^\/uploads\//, ''));
@@ -166,19 +168,18 @@ router.post('/reset', async (req, res) => {
       await client.query('DELETE FROM user_groups');
       await client.query('DELETE FROM users WHERE id <> $1', [req.user.id]);
       await client.query('UPDATE users SET group_id = NULL, role = $2 WHERE id = $1', [req.user.id, 'admin']);
-      await client.query(`SELECT setval(pg_get_serial_sequence('users', 'id'), COALESCE((SELECT MAX(id) FROM users), 1), false)`);
-      await client.query(`SELECT setval(pg_get_serial_sequence('user_groups', 'id'), 1, false)`);
+      await client.query(`SELECT setval(pg_get_serial_sequence('users', 'id'), COALESCE((SELECT MAX(id) FROM users), 1), false) LIMIT 1`);
+      await client.query(`SELECT setval(pg_get_serial_sequence('user_groups', 'id'), 1, false) LIMIT 1`);
     }
 
     if (valid.includes('settings')) {
-      const s = await client.query("SELECT value FROM settings WHERE key = 'logo'");
-      const logo = s.rows[0]?.value;
+      const logo = await getSetting('logo', { exec: (sql, params) => client.query(sql, params) });
       if (logo && logo.startsWith('/uploads/')) files.push(logo.replace(/^\/uploads\//, ''));
       await client.query('TRUNCATE settings RESTART IDENTITY CASCADE');
     }
 
     if (valid.includes('logs')) {
-      const b = await client.query('SELECT filename FROM backups');
+      const b = await client.query('SELECT filename FROM backups /* arch:full-scan */');
       b.rows.forEach((r) => { if (r.filename) backupFiles.push(path.join(BACKUP_DIR, r.filename)); });
       await client.query('TRUNCATE activity_logs, backups RESTART IDENTITY CASCADE');
     }
@@ -210,7 +211,8 @@ router.post('/reset', async (req, res) => {
 export async function createBackup({ note = '', userId = null, activity = null } = {}) {
   const data = {};
   for (const t of TABLES) {
-    const rows = await query(`SELECT * FROM ${t}`);
+    // 📦 backup သည် ဇယား **အားလုံး** လိုသည် (LIMIT ထည့်လျှင် backup မ ပြည့် · restore တွင် ဒေတာ ပျောက်)
+    const rows = await query(`SELECT * FROM ${t} /* arch:full-scan */`);
     data[t] = rows.rows;
   }
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
@@ -225,8 +227,8 @@ export async function createBackup({ note = '', userId = null, activity = null }
   // နောက်ဆုံး keep ခုသာ သိမ်းမည် — disk ပြည့်မသွားစေရန် (auto_backup_keep ဆက်တင်မှ)
   let keep = 30;
   try {
-    const k = await q1(`SELECT value FROM settings WHERE key = 'auto_backup_keep'`);
-    if (k?.value) keep = Math.max(1, Math.min(500, parseInt(k.value, 10) || 30));
+    const keepVal = await getSetting('auto_backup_keep');
+    if (keepVal) keep = Math.max(1, Math.min(500, parseInt(keepVal, 10) || 30));
   } catch {}
   // နောက်ဆုံး keep ခုသာ သိမ်းမည် — OFFSET (keep-1) ဖြင့် ဖျက်သည်
   // (WHERE id <> $1 က အသစ်ထည့်ထားသော row ကို ဖယ်ထားလို့ — OFFSET keep ဆိုလျှင်
@@ -294,7 +296,8 @@ async function buildFullZipFile({ note = '', password = '' } = {}) {
   const filename = `full-backup_${stamp}.zip`;
   const data = {};
   for (const t of TABLES) {
-    const rows = await query(`SELECT * FROM ${t}`);
+    // 📦 backup သည် ဇယား **အားလုံး** လိုသည် (LIMIT ထည့်လျှင် backup မ ပြည့် · restore တွင် ဒေတာ ပျောက်)
+    const rows = await query(`SELECT * FROM ${t} /* arch:full-scan */`);
     data[t] = rows.rows;
   }
   const files = collectUploadFiles();
@@ -506,16 +509,21 @@ router.post('/create-cloud', async (req, res) => {
 async function cloudAutoConfig() {
   const cfg = { enabled: '0', hours: '24' };
   try {
-    const rows = await query(`SELECT key, value FROM settings WHERE key IN ('cloud_auto_enabled','cloud_auto_hours')`);
-    for (const r of rows.rows) {
-      if (r.key === 'cloud_auto_enabled') cfg.enabled = r.value;
-      if (r.key === 'cloud_auto_hours') cfg.hours = r.value;
-    }
+    const v = await getSettings(['cloud_auto_enabled', 'cloud_auto_hours']);
+    if (v.cloud_auto_enabled !== undefined) cfg.enabled = v.cloud_auto_enabled;
+    if (v.cloud_auto_hours !== undefined) cfg.hours = v.cloud_auto_hours;
   } catch { /* settings table missing / startup race — defaults */ }
   return cfg;
 }
 
-export async function rescheduleCloudAutoBackup({ firstRun = true } = {}) {
+/**
+ * @param {object} [opts]
+ * @param {boolean} [opts.firstRun] boot ပြီး ၅ မိနစ်အကြာ ပထမဆုံး run
+ * @param {((fn: Function) => Function)|null} [opts.wrap] — run တိုင်းကို ပတ်ပေးသည်
+ *        (index.js က scheduler leader-lock ဖြင့် ပတ်ရန် ပေးသည် — instance ၂ ခု ဖွင့်လျှင်
+ *         backup ZIP (၇၆၃ MB အထိ) နှစ်ခု တပြိုင်နက် ဆောက်ခြင်းကို ကာသည်)
+ */
+export async function rescheduleCloudAutoBackup({ firstRun = true, wrap = null } = {}) {
   if (cloudTimer) { clearInterval(cloudTimer); cloudTimer = null; }
   if (cloudFirstRunTimer) { clearTimeout(cloudFirstRunTimer); cloudFirstRunTimer = null; }
   const cfg = await cloudAutoConfig();
@@ -537,25 +545,26 @@ export async function rescheduleCloudAutoBackup({ firstRun = true } = {}) {
       console.error('[cloud-backup] auto push failed:', e.message);
     }
   };
-  cloudTimer = setInterval(run, hours * 60 * 60 * 1000);
+  const gatedRun = wrap ? wrap(run) : run;
+  cloudTimer = setInterval(gatedRun, hours * 60 * 60 * 1000);
   cloudTimer.unref?.();
   // ပထမဆုံးအကြိမ် — server စတင်ပြီး ၅ မိနစ်အကြာတွင် (restart တိုင်း ချက်ချင်း မလုပ်ဘဲ)
   if (firstRun) {
-    cloudFirstRunTimer = setTimeout(run, 5 * 60 * 1000);
+    cloudFirstRunTimer = setTimeout(gatedRun, 5 * 60 * 1000);
     cloudFirstRunTimer.unref?.();
   }
   console.log(`[cloud-backup] auto scheduled — every ${hours}h (cloud only, no local)`);
 }
 
 // backward-compat — index.js မှ ခေါ်သည်
-export function startCloudAutoBackup() {
-  rescheduleCloudAutoBackup();
+export function startCloudAutoBackup({ wrap = null } = {}) {
+  rescheduleCloudAutoBackup({ wrap });
 }
 
 // ---------------- LIST ----------------
 router.get('/', async (req, res) => {
   const rows = await query(
-    `SELECT b.*, u.full_name AS creator_name FROM backups b LEFT JOIN users u ON u.id=b.created_by ORDER BY b.created_at DESC`);
+    `SELECT b.*, u.full_name AS creator_name FROM backups b LEFT JOIN users u ON u.id=b.created_by ORDER BY b.created_at DESC LIMIT 200`);
   res.json({ items: rows.rows });
 });
 
@@ -630,10 +639,10 @@ async function performRestore(backup) {
   try {
     // 🔐 M-1 — wipe မတိုင်မီ လက်ရှိ sessions + remember-device tokens ကို သိမ်းထားသည်
     const keptSessions = (await client.query(
-      `SELECT ${SESSION_COLS.join(', ')} FROM user_sessions`
+      `SELECT ${SESSION_COLS.join(', ')} FROM user_sessions /* arch:full-scan */`
     )).rows;
     const keptDevices = (await client.query(
-      `SELECT ${DEVICE_COLS.join(', ')} FROM device_tokens`
+      `SELECT ${DEVICE_COLS.join(', ')} FROM device_tokens /* arch:full-scan */`
     )).rows;
     // JSONB/json ကော်လံများ — plain-string တန်ဖိုးများကို JSON အနေနှင့် ပြန်ထည့်ရန်
     // (property_history.old_value/new_value ကဲ့သို့ စာသားတန်ဖိုးများ — "invalid input syntax for type json" မဖြစ်စေရန်)
@@ -685,13 +694,13 @@ async function performRestore(backup) {
           [t]
         );
         if (!hasId.rows[0]?.n) continue; // id column မရှိသော ဇယား — ကျော်သည်
-        const s = await client.query(`SELECT pg_get_serial_sequence($1, 'id') AS seq`, [t]);
+        const s = await client.query(`SELECT pg_get_serial_sequence($1, 'id') AS seq LIMIT 1`, [t]);
         const seq = s.rows[0]?.seq;
         if (!seq) continue;
         await client.query('SAVEPOINT seq_reset');
         try {
           await client.query(
-            `SELECT setval($1, COALESCE((SELECT MAX(id) FROM ${t}), 1), (SELECT MAX(id) FROM ${t}) IS NOT NULL)`,
+            `SELECT setval($1, COALESCE((SELECT MAX(id) FROM ${t}), 1), (SELECT MAX(id) FROM ${t}) IS NOT NULL) LIMIT 1`,
             [seq]
           );
           await client.query('RELEASE SAVEPOINT seq_reset');
@@ -702,7 +711,7 @@ async function performRestore(backup) {
     }
     // 🔐 M-1 — wipe မတိုင်မီ သိမ်းထားသော လက်ရှိ sessions + remember-device tokens ပြန်ထည့်
     // (user သည် restore ပြီးနောက် ရှိနေမှသာ — backup ထဲ မပါသော user ၏ row ကို ကျော်)
-    const restoredUserIds = new Set((await client.query('SELECT id FROM users')).rows.map((r) => r.id));
+    const restoredUserIds = new Set((await client.query('SELECT id FROM users /* arch:full-scan */')).rows.map((r) => r.id));
     for (const s of keptSessions) {
       if (!restoredUserIds.has(s.user_id)) continue;
       await client.query(

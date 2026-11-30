@@ -1,0 +1,68 @@
+# ============================================================
+#  systemd template — UMTK Real Estate API instance (port = %i)
+# ------------------------------------------------------------
+#  ဘာကြောင့် လိုသည် — အဆင့် ၅ (B1 ချဲ့)။ Node process ၁ ခုသည် core ၁ ခုသာ
+#  သုံးသဖြင့် vCPU ၄ ကို အသုံးချရန် instance ၂ ခု လိုသည်။ nginx က
+#  `upstream re_app` ဖြင့် နှစ်ခုသို့ ဖြန့်ကျက်သည်။
+#
+#  ⚠️ မတင်မီ လိုအပ်ချက် (မပြည့်လျှင် duplicate email / cache ကွဲ / ပုံ ကျိုး) —
+#    ① အဆင့် ၁ — leader-lock ချိတ်ပြီး ဖြစ်ရ (`REDIS_URL` ထားရမည်)
+#    ② အဆင့် ၄ — listing cache + ipBans ကို Redis သို့ ရွှေ့ပြီး ဖြစ်ရ
+#    ③ အဆင့် ၇ — `uploads/` ကို shared (NFS/R2) သို့ ရွှေ့ပြီး ဖြစ်ရ
+#
+#  တင်ပုံ (instance 3002) —
+#    sudo cp deploy/re-app@.service /etc/systemd/system/re-app@.service
+#    sudo systemctl daemon-reload
+#    sudo systemctl enable --now re-app@3002
+#    curl -fsS http://127.0.0.1:3002/api/health        # ok:true ဖြစ်ရ
+#    # nginx တွင် 3002 လိုင်း ဖွင့် → sudo nginx -t && sudo systemctl reload nginx
+#
+#  ပြန်လမ်း (rollback) —
+#    sudo systemctl disable --now re-app@3002
+#    # nginx တွင် 3002 လိုင်း ပြန် comment → reload
+#
+#  ⚠️ memory — host 3.9 GB တွင် instance ၂ ခု ဖွင့်လျှင် တစ်ခုလျှင်
+#     MemoryHigh 700M / MemoryMax 850M ထားသည် (စုစုပေါင်း ≤ 1.7G · PG 512M ·
+#     Chrome worker ပါဝင်)။ RAM 8 GB host ဖြစ်လျှင် `re-app-limits.conf` ကဲ့သို့
+#     `re-app@3002.service.d/10-limits.conf` ဖြင့် မြှင့်နိုင်သည်။
+# ============================================================
+[Unit]
+Description=UMTK Real Estate API (port %i)
+Documentation=file:/opt/realestate/docs/RUNBOOK-scheduler-lock-staging.md
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=re-app
+Group=re-app
+WorkingDirectory=/opt/realestate/server
+# PORT — `server/.env` ကို loadEnv က ဦးစားပေးသဖြင့် DOTENV_NO_OVERRIDE=1 မဖြစ်မနေ လိုသည်
+# (မပါလျှင် `.env` ထဲက PORT=3001 ကို လွှမ်းမိုးပြီး instance ၂ ခုလုံး 3001 တက်မည် → EADDRINUSE)
+Environment=NODE_ENV=production
+Environment=PORT=%i
+Environment=DOTENV_NO_OVERRIDE=1
+EnvironmentFile=-/opt/realestate/server/.env
+ExecStart=/usr/bin/env node src/index.js
+Restart=always
+RestartSec=3
+# boot ချိန် တစ်ခုနှင့်တစ်ခု တိုက်မ နေစေရ (Chrome warm-up · brotli precompress)
+TimeoutStartSec=180
+
+MemoryHigh=700M
+MemoryMax=850M
+MemorySwapMax=128M
+
+# hardening (re-app.service နှင့် တူ)
+NoNewPrivileges=true
+PrivateTmp=false
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/opt/realestate/server/uploads /opt/realestate/server/backups /opt/realestate/server/tmp
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=re-app-%i
+
+[Install]
+WantedBy=multi-user.target

@@ -15,7 +15,7 @@ router.get('/', requireAuth, requirePerm('testimonials.manage'), async (req, res
     `SELECT t.id, t.name, t.role, t.content, t.rating, t.approved, t.sort_order, t.agent_id,
             t.created_by, t.created_at, a.name AS agent_name, t.i18n
      FROM testimonials t LEFT JOIN agents a ON a.id = t.agent_id
-     ORDER BY t.sort_order DESC, t.id DESC`
+     ORDER BY t.sort_order DESC, t.id DESC LIMIT 2000`
   );
   res.json({ items: rows.rows });
 });

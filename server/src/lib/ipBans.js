@@ -3,15 +3,19 @@
 //
 //  · ဒေတာ — ip_bans ဇယား (migration 035) · expires_at NULL = အမြဲ
 //  · cache — 20 စက္ကန့် (DB ကို request တိုင်း မခေါ်ရ) · ပြောင်းတိုင်း clearIpBanCache()
+//    `REDIS_URL` ရှိလျှင် Redis (instance အားလုံး တူညီသော ban list ကို မြင် —
+//    A တွင် ban လုပ်လျှင် B က ချက်ချင်း ပိတ်သည်) · မရှိလျှင် process-memory
 //  · middleware — index.js တွင် routes အားလုံးအပေါ် တပ်ထားသည်။
 //    `/api/health` နှင့် `/api/security/*` (superadmin-only — ban ဖြုတ်ရန် recovery လမ်း) ကို ကျော်သည်။
 //  · မိမိ IP ကို မိမိ ပိတ်မိခြင်း (lockout) ကို route က ငြင်းပယ်သည်။
 // ============================================================
 import { query, q1 } from '../db.js';
 import { logSecurityEvent } from './audit.js';
+import { createSharedCache } from './sharedCache.js';
 
 const CACHE_TTL_MS = 20 * 1000;
-const cache = { at: 0, rows: [] };
+const ipBanCache = createSharedCache({ ns: 'ipbans', ttlMs: CACHE_TTL_MS, maxEntries: 4 });
+const BANS_KEY = 'active';
 
 function ipv4ToInt(ip) {
   const parts = String(ip).split('.');
@@ -83,25 +87,32 @@ function isExpired(row) {
 }
 
 async function loadActiveBans(force = false) {
-  if (!force && Date.now() - cache.at < CACHE_TTL_MS) return cache.rows;
+  if (!force) {
+    try {
+      const cached = await ipBanCache.get(BANS_KEY);
+      if (Array.isArray(cached)) return cached;
+    } catch { /* cache ဖတ်မ ရ ⇒ DB ဆက် */ }
+  }
   try {
     const r = await query(
       `SELECT id, ip, note, created_by, created_by_name, created_at, expires_at
        FROM ip_bans
        ORDER BY created_at DESC`
     );
-    cache.rows = r.rows.filter((row) => !isExpired(row));
-    cache.at = Date.now();
+    const rows = r.rows.filter((row) => !isExpired(row));
+    Promise.resolve(ipBanCache.set(BANS_KEY, rows)).catch(() => {});
+    return rows;
   } catch (e) {
-    // DB မရနိုင်လျှင် ယခင် cache အတိုင်း ဆက်သည် (fail-open — ban မရှိဟု မယူဆ)
+    // DB မရနိုင်လျှင် — cache တွင် ရှိသေးသည့် အတိုင်း ဆက်သည် (fail-open — ban မရှိဟု မ ယူဆ)
     console.error('[ipBans] load failed:', e.message);
+    const stale = await ipBanCache.get(BANS_KEY).catch(() => null);
+    return Array.isArray(stale) ? stale : [];
   }
-  return cache.rows;
 }
 
-export function clearIpBanCache() {
-  cache.at = 0;
-  cache.rows = [];
+/** ban list ကို ချက်ချင်း သက်တမ်းကုန် — instance အားလုံး (Redis) အတွက် */
+export async function clearIpBanCache() {
+  await ipBanCache.del(BANS_KEY);
 }
 
 export async function listIpBans() {
@@ -133,13 +144,13 @@ export async function addIpBan({ ip, note = '', hours = null, user } = {}) {
      RETURNING id, ip, note, created_by, created_by_name, created_at, expires_at`,
     [rule, String(note || '').slice(0, 300), user?.id ?? null, user?.username ?? '', expiresAt]
   );
-  clearIpBanCache();
+  await clearIpBanCache();
   return row;
 }
 
 export async function removeIpBan(id) {
   const row = await q1('DELETE FROM ip_bans WHERE id = $1 RETURNING id, ip', [Number(id)]);
-  clearIpBanCache();
+  await clearIpBanCache();
   return row;
 }
 

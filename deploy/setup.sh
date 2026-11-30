@@ -298,6 +298,14 @@ if [[ -n "$DOMAIN" ]]; then
   if systemctl list-unit-files 2>/dev/null | grep -q '^clp-nginx'; then NGINX_SVC="clp-nginx"; fi
 
   cat > /etc/nginx/sites-enabled/realestate <<EOF
+# 🚀 upstream — instance ၁ ခု (3001) · instance ၂ ခု လုပ်လျှင် 3002 လိုင်းကို ဖွင့်
+#  (deploy/re-app@.service + `systemctl enable --now re-app@3002`)
+upstream re_app {
+  server 127.0.0.1:3001 max_fails=3 fail_timeout=15s;
+  # server 127.0.0.1:3002 max_fails=3 fail_timeout=15s;
+  keepalive 32;
+}
+
 server {
   listen 80;
   listen [::]:80;   # IPv6 — curl/browser က ::1 သုံးလျှင် listen မရှိလျှင် catch-all 444 ဖမ်းခံရမည်
@@ -336,8 +344,11 @@ server {
   location = /favicon.ico { try_files \$uri =404; expires 7d; access_log off; }
 
   location / {
-    proxy_pass http://127.0.0.1:3001;
+    proxy_pass http://re_app;
     proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_next_upstream error timeout http_502 http_504;
+    proxy_next_upstream_tries 2;
     # ⏱️ Cloud backup အပိုင်း ခွဲပို့ခြင်း ကြာနိုင် — nginx default 60s တွင် 504 မ ပေးစေရ
     proxy_read_timeout 3600s;
     proxy_send_timeout 3600s;
@@ -394,7 +405,9 @@ fi
 mkdir -p /opt/realestate-backups
 cat > /etc/cron.d/realestate-backup <<EOF
 # UMTK Real Estate — daily DB dump + uploads copy (keep 14 days)
-30 2 * * * root pg_dump "postgres://${DB_USER}:${DB_PASS_ENC}@localhost:5432/${DB_NAME}" -F c -f /opt/realestate-backups/db-\$(date +\%F).dump && find /opt/realestate-backups -name 'db-*.dump' -mtime +14 -delete && rsync -a --delete "${APP_DIR}/server/uploads/" /opt/realestate-backups/uploads/
+30 2 * * * root pg_dump "postgres://${DB_USER}:${DB_PASS_ENC}@localhost:5432/${DB_NAME}" -F c -f /opt/realestate-backups/db-\$(date +\%F).dump && # ⚠️ `db-*.dump*` — dump များကို gzip ချ်ထားလျှင် `.gz` ပါ ရှင်းရန် (`.dump` ဖြင့် သာ
+# စစ်လျှင် `.gz` များ မ ရှင်းဘဲ disk တဖြည်းဖြည်း ပြည့်သည် — 2026-11-25 တွင် တွေ့)
+find /opt/realestate-backups -name 'db-*.dump*' -mtime +14 -delete && rsync -a --delete "${APP_DIR}/server/uploads/" /opt/realestate-backups/uploads/
 EOF
 echo "✅ Daily backup cron installed → /opt/realestate-backups"
 

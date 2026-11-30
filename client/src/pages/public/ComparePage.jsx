@@ -32,7 +32,7 @@ function parseIds(param) {
 }
 
 export default function ComparePage() {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const locNames = useLocationLabels(); // 🌐 တိုင်း/မြို့နယ် ဘာသာပြန်
 
   const { ids: favIds } = useFavorites();
@@ -61,7 +61,8 @@ export default function ComparePage() {
       .catch((e) => { if (!cancelled) setError(e.message || 'Error'); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idsParam]);
+    // 🌐 lang — နှိုင်းယှဉ်သည့် အိမ်ခြံမြေ ဒေတာ (DB ဘာသာပြန်) ပါ ပြန်ဆွဲ
+  }, [idsParam, lang]);
 
   // ရွေးရန် စာရင်း (favorites) — ids ရှိသည်ဖြစ်စေ မရှိသည်ဖြစ်စေ ဆွဲထားသည်။
   // ⚠️ ယခင် ကုဒ်က ids မရှိချိန်တွင်သာ ဤစာရင်းကို ဆွဲခဲ့လို့ ၂ ခု ရွေးပြီးသည်နှင့်
@@ -73,7 +74,7 @@ export default function ComparePage() {
       .then((r) => { if (!cancelled) setFavItems(r.items || []); })
       .catch(() => { if (!cancelled) setFavItems([]); });
     return () => { cancelled = true; };
-  }, [favKey]);
+  }, [favKey, lang]);
 
   if (error) return (
     <div className="site-container" style={{ padding: '40px 16px' }}>

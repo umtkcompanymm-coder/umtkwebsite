@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
 
 const AuthContext = createContext(null);
@@ -25,7 +25,10 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener('reauth', onReauth);
   }, []);
 
-  const login = async (username, password) => {
+  // 🔁 callback အားလုံးကို useCallback ဖြင့် တည်ငြိမ်ထားသည် (2026-11-20 · runtime coupling fix) —
+  // မဟုတ်လျှင် render တိုင်း function အသစ် ⇒ provider value အသစ် ⇒ consumer ၃၃ ခု (useAuth) ပြန် render ဖြစ်သည်။
+  // ဤ function များသည် setter (stable) နှင့် api module ကိုသာ မှီသဖြင့် deps အလွတ် ဖြစ်သည်။
+  const login = useCallback(async (username, password) => {
     const res = await api.post('/api/auth/login', { username, password });
     // 🔐 စကားဝှက် အစ/အဆုံးတွင် space ပါနေသဖြင့် padding ဖယ်သည့် ဗားရှင်း ဖြင့် ဝင်ခွင့် ရခဲ့လျှင်
     // (server က အောင်မြင်စေသည်) — ဝင်ပြီးချိန်တွင် သတိပေးချက် ပြရန် flag သိမ်းသည်
@@ -43,32 +46,39 @@ export function AuthProvider({ children }) {
     }
     setUser(res.user);
     return res.user;
-  };
+  }, []);
 
   // OTP/2FA — email code အတည်ပြုပြီး session cookie ရယူ (remember=true — ကိရိယာ 30 ရက် မှတ်မည်)
-  const completeOtp = async (username, code, remember = true) => {
-    const res = await api.post('/api/auth/verify-otp', { username, code, remember });
+  // method — Login screen တွင် ရွေးထားသော channel ('email' | 'sms' | 'telegram' | 'authenticator')
+  // (Authenticator သို့ switch လုပ်ထားလျှင် server က TOTP ဖြင့် စစ်နိုင်ရန်)
+  const completeOtp = useCallback(async (username, code, remember = true, method = '') => {
+    const res = await api.post('/api/auth/verify-otp', { username, code, remember, ...(method ? { method } : {}) });
     setUser(res.user);
     return res.user;
-  };
+  }, []);
 
   // Logout — httpOnly cookie ကို client JS မှ မဖျက်နိုင်သောကြောင့် server ကိုခိုင်းသည်
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try { await api.post('/api/auth/logout'); } catch { /* session မရှိလျှင် ဒုက္ခမရှိ */ }
     setUser(null);
-  };
+  }, []);
 
   // ပရိုဖိုင် ပြောင်းပြီးနောက် user အချက်အလက် အသစ်ပြန်ယူ
-  const refreshUser = async () => {
+  const refreshUser = useCallback(async () => {
     try {
       const res = await api.get('/api/auth/me');
       setUser(res.user);
       return res.user;
     } catch { return null; }
-  };
+  }, []);
+
+  const value = useMemo(
+    () => ({ user, loading, login, completeOtp, logout, refreshUser }),
+    [user, loading, login, completeOtp, logout, refreshUser],
+  );
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, completeOtp, logout, refreshUser }}>
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

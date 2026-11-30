@@ -1,0 +1,16 @@
+# UMTK watchdog — health · disk · access-log freshness · collector · backup · services · traffic (5xx/zero)
+# တပ်ရန်: cp deploy/umtk-watchdog.service /etc/systemd/system/ && systemctl daemon-reload
+[Unit]
+Description=UMTK watchdog (health/disk/log/backup/services/traffic → Telegram)
+Documentation=file:///opt/realestate/docs/RUNBOOK-P0.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# ⚠️ watchdog ကိုယ်တိုင် ကျလျှင် systemd က failed အဖြစ် ပြသည် (systemctl --failed)
+ExecStart=/usr/local/sbin/umtk-watchdog
+Nice=5
+IOSchedulingClass=best-effort
+# network မရ၍ alert မ ပို့နိုင်သည့် အခြေအနေကို 2 မိနစ်အတွင်း ရပ်
+TimeoutStartSec=120

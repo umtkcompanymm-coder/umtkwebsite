@@ -190,7 +190,8 @@ export default function PortalListings() {
                         ? t('⭐ ထိပ်တန်း အများဆုံး ရောက်နေပါပြီ — အခြား စာရင်း ဖြုတ်ပြီး ပြန်စမ်းပါ')
                         : t('⭐ ထိပ်တန်း — Free plan တွင် မပါဝင်ပါ · ⭐ Paid သို့ အဆင့်မြှင့်ပါ')}
                         style={{ display: 'inline-block', marginRight: 6 }}>
-                        <button className="btn btn-sm btn-outline" style={{ opacity: 0.5, cursor: 'not-allowed' }} disabled>⭐</button>
+                        <button className="btn btn-sm btn-outline" style={{ opacity: 0.5, cursor: 'not-allowed' }} disabled
+                          aria-label={t('ထိပ်တန်း သတ်မှတ်မည်')}>⭐</button>
                       </span>
                     ))}
                     {p.featured && (
@@ -200,7 +201,7 @@ export default function PortalListings() {
                       {p.is_active ? t('ပိတ်ရန်') : t('ဖွင့်ရန်')}
                     </button>{' '}
                     <Link to={`/portal/properties/${p.id}/edit`} className="btn btn-sm btn-outline">✏️</Link>{' '}
-                    <button className="btn btn-sm btn-outline" style={{ color: 'var(--danger-readable,#dc2626)' }} onClick={() => del(p)}>🗑</button>
+                    <button className="btn btn-sm btn-outline" style={{ color: 'var(--danger-readable,#dc2626)' }} aria-label={t('ဖျက်ရန်')} onClick={() => del(p)}>🗑</button>
                   </td>
                 </tr>
               ))}

@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { query, q1 } from '../db.js';
+import { query } from '../db.js';
+import { getAllSettings } from '../lib/settings.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
@@ -619,7 +620,7 @@ const CHAPTERS = [
 // Admin က Help စာမျက်နှာမှ တည်းဖြတ်ထားသော အခန်းများကို ဦးစားပေးသည် (overrides)
 async function mergedChapters() {
   try {
-    const rows = (await query('SELECT chapter_key, data FROM help_overrides')).rows;
+    const rows = (await query('SELECT chapter_key, data FROM help_overrides LIMIT 2000')).rows;
     const ov = {};
     for (const r of rows) ov[r.chapter_key] = r.data || {};
     return CHAPTERS.map((c) => {
@@ -731,9 +732,7 @@ router.get('/stats', requireAuth, requirePerm('settings.manage'), async (req, re
 // GET /api/help/manual — အသုံးပြုသူလက်စွဲ PDF ထုတ်ယူရန် (login ဝင်ထားသူ အားလုံး)
 router.get('/manual', requireAuth, async (req, res) => {
   try {
-    const rows = (await query('SELECT key, value FROM settings')).rows;
-    const s = {};
-    for (const r of rows) s[r.key] = r.value;
+    const { values: s } = await getAllSettings();
     // PDF ကို disk ပေါ်သို့ တိုက်ရိုက် ရေးသည် — RAM ထဲ buffer မစု
     const pdfPath = await buildManualPdfFile({
       ...pdfPageOptions(req.query), // ?format=Legal&landscape=1 — မပေးလျှင် A4 · Portrait

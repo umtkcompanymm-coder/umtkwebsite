@@ -939,6 +939,7 @@ const EN_ADMIN = {
   ' · ဖုန်းနံပါတ်ရှိသောကြောင့် OTP ကို SMS ဖြင့် ပို့မည် (default)': ' · OTP will be sent via SMS (default) since a phone number is on file',
   'Telegram Bot ဖြင့် ချိတ်ဆက်မည်': 'Link with Telegram Bot',
   'Telegram Bot ဖြင့် OTP code ပို့ရန် link ချိတ်ပါ — Bot ကို /start နှိပ်ရုံဖြင့် ချိတ်ဆက်နိုင်သည်': 'Link to receive OTP codes via Telegram Bot — just press /start on the Bot',
+  'Telegram Username ထည့်ရန် မလိုပါ — Bot ကို /start နှိပ်လိုက်ချိန်တွင် သင့် chat ကို အလိုအလျောက် ချိတ်သည် (Bot က username ဖြင့် မပို့နိုင်ပါ)': 'No Telegram username needed — pressing /start on the Bot links your chat automatically (a Bot cannot send by username)',
   'ချိတ်ဆက်ရန် user က Telegram ထဲတွင် Bot ကိုဖွင့်ပြီး /start ကို နှိပ်ရန် လိုအပ်သည်': 'To connect, the user must open the Bot in Telegram and press /start',
   '✅ Telegram ချိတ်ပြီးပါပြီ': '✅ Telegram linked',
   'Telegram ဖြင့် ဝင်ရန် ရွေးမည်': 'Switch to Telegram OTP',
@@ -2148,5 +2149,10 @@ const EN_ADMIN = {
   '"ဖွင့်ထား / ပိတ်ထား" dropdown ဖြင့် စာရင်းကို စစ်ထုတ်နိုင်သည်။': 'Use the "Open / Closed" dropdown to filter the list.',
   'မဖတ်ရသေး စကားပြောခန်း ရှိလျှင် sidebar တွင် အနီ badge ပြသည် (၃၀ စက္ကန့်တစ်ချက် ပြန်စစ်သည်)။': 'Unread conversations show a red badge in the sidebar (refreshed every 30 seconds).',
   'Telegram အကြောင်းကြားချက် ဖွင့်ထားလျှင် ဖောက်သည် စာ ပို့တိုင်း (တစ်ခေါ်တွင် တစ်ကြိမ်) ဖုန်းထဲ ရောက်သည်။': 'With Telegram notifications enabled, each new chat burst sends one alert to your phone.',
+  'မပြီးသေးသော စာရင်း တွေ့ရှိသည်': 'Unsaved draft found',
+  'စာရိုက်နေစဉ် အလိုအလျောက် သိမ်းထားသော အချက်အလက်များ ရှိသည်။ ပြန်ဖြည့်မည်လား?': 'There is data saved automatically while you were typing. Restore it?',
+  'မလိုပါ — စတင်မည်': 'No — start fresh',
+  'ပြန်ဖြည့်မည်': 'Restore',
+  'မပြီးသေးသော စာရင်း ပြန်ဖြည့်ပြီးပါပြီ': 'Unsaved draft restored',
 };
 export default EN_ADMIN;

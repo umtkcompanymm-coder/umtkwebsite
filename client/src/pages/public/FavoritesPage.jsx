@@ -10,7 +10,7 @@ import { SkGrid } from '../../components/Skeleton.jsx';
 import { MAX_COMPARE } from '../../lib/compareLimit.js';
 
 export default function FavoritesPage() {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const { ids, clear } = useFavorites();
   const [items, setItems] = useState(null);
 
@@ -24,7 +24,8 @@ export default function FavoritesPage() {
       } catch { if (!cancelled) setItems([]); }
     })();
     return () => { cancelled = true; };
-  }, [ids]);
+    // 🌐 lang — သိမ်းထားသည့် အိမ်ခြံမြေ ဒေတာ (DB ဘာသာပြန်) ပါ ပြန်ဆွဲ
+  }, [ids, lang]);
 
   const list = items === null ? null : items;
 

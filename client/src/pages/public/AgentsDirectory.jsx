@@ -8,7 +8,7 @@ import { EmptyState, ErrorState } from '../../components/EmptyState.jsx';
 // 🏪 Public Agent Directory — Public Marketplace ရှိ အကျိုးဆောင်/ကုမ္ပဏီ အားလုံး စာရင်း
 // (Paid agent ကိုသာ ဖုန်း တိုက်ရိုက် ပြ — Free agent ကို Company မှတဆင့် ဆက်သွယ်ရသည်)
 export default function AgentsDirectory() {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const [items, setItems] = useState(null);
   const [error, setError] = useState('');
   const [tick, setTick] = useState(0);
@@ -29,7 +29,8 @@ export default function AgentsDirectory() {
         .catch((e) => setError(e.message || 'Error'));
     }, q ? 300 : 0); // typing အတွင်း request ဖြုန်မှု ရှောင်ရန် debounce
     return () => clearTimeout(timer);
-  }, [tick, q, verified, sort]);
+    // 🌐 lang — agent နာမည်/နေရာ (DB ဘာသာပြန်) ပါ ပြန်ဆွဲ
+  }, [tick, q, verified, sort, lang]);
 
   const retry = useCallback(() => { setItems(null); setTick((n) => n + 1); }, []);
 

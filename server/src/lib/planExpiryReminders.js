@@ -73,24 +73,26 @@ async function sendAdminEmail(a, u) {
   });
 }
 
-// နာရီတိုင်း run — (user_id, days) ပို့ပြီးသားကို plan_expiry_notifications မှာ မှတ်တမ်းထား၍ မထပ်ပို့
+// နာရီတိုင်း run — (user_id, days) ပို့ပြီးသား ကို plan_expiry_notifications မှာ မှတ်တမ်းထား၍ မထပ်ပို့
 // ပြန်တန်ဖိုး: { sent, notified: [{ username, days_left, plan_until, plan_label, recipients: [...] }] }
-export async function runPlanExpiryReminders() {
+// 🧪 စမ်းသပ်မှု — `deps` ဖြင့် DB (query/q1) နှင့် ပို့ခြင်း (notifyAgent/notifyAdmin) ကို အစားထိုးနိုင်
+// (fake pool ဖြင့် concurrency · rollback အပြုအမူ စစ်ရန် · default မှာ ကုဒ် အတိုင်း)
+export async function runPlanExpiryReminders(deps = {}) {
+  const dbQuery = deps.query || query;
+  const dbQ1 = deps.q1 || q1;
+  const notifyAgent = deps.notifyAgent || sendAgentEmail;
+  const notifyAdmin = deps.notifyAdmin || sendAdminEmail;
   try {
-    const due = await planExpiryDue();
+    const due = deps.due ? await deps.due() : await planExpiryDue();
     if (!due.length) return { sent: 0, notified: [] };
 
     const admins = (
-      await query(`SELECT full_name, email FROM users WHERE role IN ('admin','superadmin') AND active = true AND email IS NOT NULL AND email <> ''`)
+      await dbQuery(`SELECT full_name, email FROM users WHERE role IN ('admin','superadmin') AND active = true AND email IS NOT NULL AND email <> ''`)
     ).rows;
 
     const notified = [];
     let sent = 0;
     for (const u of due) {
-      // duplicate ကာကွယ် — (user_id, days) တွဲ ပို့ပြီးသားဆိုလျှင် ကျော်
-      const ex = await q1('SELECT id FROM plan_expiry_notifications WHERE user_id = $1 AND days = $2', [u.id, Number(u.days_left)]);
-      if (ex) continue;
-
       const recipients = [];
       if (u.email) recipients.push({ kind: 'agent', email: u.email });
       for (const a of admins) {
@@ -100,18 +102,29 @@ export async function runPlanExpiryReminders() {
       }
       if (!recipients.length) continue; // ပို့မည့်သူ မရှိ → မှတ်တမ်းလည်း မတင်း
 
+      // 🔁 idempotency — ယခင် `SELECT` ပြီးမှ `INSERT` လုပ်သည့် check-then-insert သည် race ရှိသည်
+      // (instance ၂ ခု တပြိုင်နက် “မ ရှိ” ဟု မြင်ပြီး နှစ်ခုလုံး ပို့)။ ယခု `ON CONFLICT DO NOTHING RETURNING`
+      // ဖြင့် row ရမှသာ ပို့သည် — INSERT တစ်ခုတည်းက အဆုံးအဖြတ်ခံ ဖြစ်သည်။
+      // ပို့ မ အောင်လျှင် row ကို ပြန် ဖျက်သဖြင့် နောက် run ထပ် ကြိုးစားနိုင်သည် (ဇယားထဲ အောင်မြင်သူသာ ကျန်)။
+      const days = Number(u.days_left);
+      const claim = await dbQ1(
+        `INSERT INTO plan_expiry_notifications (user_id, days) VALUES ($1, $2)
+         ON CONFLICT (user_id, days) DO NOTHING RETURNING id`,
+        [u.id, days]);
+      if (!claim) continue; // ယခင် run / အခြား instance က ပို့ပြီး
+
       let okCount = 0;
       for (const r of recipients) {
         try {
-          if (r.kind === 'agent') await sendAgentEmail(u);
-          else await sendAdminEmail(r, u);
+          if (r.kind === 'agent') await notifyAgent(u);
+          else await notifyAdmin(r, u);
           okCount++;
         } catch (e) {
           console.error('[planExpiry] email failed:', e.message);
         }
       }
       if (okCount > 0) {
-        await q1('INSERT INTO plan_expiry_notifications (user_id, days) VALUES ($1, $2)', [u.id, Number(u.days_left)]);
+        // claim row သည် ယခင်ကတည်းက ကျန်နေသည် (ပို့ အောင်မြင်ခဲ့သည်)
         sent += okCount;
         notified.push({
           username: u.username,
@@ -121,6 +134,9 @@ export async function runPlanExpiryReminders() {
           plan_label: u.plan_label,
           recipients: recipients.map((r) => r.email),
         });
+      } else {
+        // လုံးဝ မ ပို့နိုင် ⇒ ကိုင်ထားသည့် row ကို ဖျက်ပြီး နောက် run တွင် ထပ် ကြိုးစားရန်
+        await dbQ1('DELETE FROM plan_expiry_notifications WHERE id = $1', [claim.id]).catch(() => {});
       }
     }
     return { sent, notified };

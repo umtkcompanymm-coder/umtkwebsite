@@ -58,7 +58,7 @@ function AdPerformancePanel({ id }) {
         <div className="card-title" style={{ margin: 0 }}>📊 {t('ကြော်ငြာ စွမ်းဆောင်ရည်')}
           <span className="text-xs muted" style={{ fontWeight: 400, marginLeft: 8 }}>{t('မေးမြန်းမှု စုစုပေါင်း')}: {st.total_inquiries} · {t('ကြော်ငြာမှ ကိုက်ညီ')}: {st.matched_inquiries}</span>
         </div>
-        <button type="button" className="btn btn-sm btn-ghost" onClick={load}>🔄</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={load} aria-label={t('ပြန်လည် စတင်ရန်')} title={t('ပြန်လည် စတင်ရန်')}>🔄</button>
       </div>
       {!withAds.length ? (
         <div className="text-sm muted">{t('ကြော်ငြာမှတ်တမ်း မရှိသေးပါ — ကြော်ငြာ ထည့်ပြီးပါက ဘယ်ကြော်ငြာက လူမေးလာစေလဲ ဤနေရာတွင် ပြပါမည်')}</div>
@@ -98,7 +98,7 @@ function LeadAttributionPanel({ id }) {
     <div className="card card-pad mb-4">
       <div className="row-between" style={{ marginBottom: 10 }}>
         <div className="card-title" style={{ margin: 0 }}>📈 {t('စွမ်းဆောင်ရည် (Lead Attribution)')}</div>
-        <button type="button" className="btn btn-sm btn-ghost" onClick={load}>🔄</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={load} aria-label={t('ပြန်လည် စတင်ရန်')} title={t('ပြန်လည် စတင်ရန်')}>🔄</button>
       </div>
       <div className="spec-grid">
         {cell(t('စုစုပေါင်း ကြည့်ရှုမှု'), st.views, `(${t('နောက်ဆုံး ၃၀ ရက်')}: ${st.views_last30})`)}
@@ -666,7 +666,7 @@ export default function PropertyDetail() {
                   <div key={m.id} role="button" tabIndex={0} className="gallery-item gallery-item-video" onClick={() => setLbIndex(photos.length + k)} onKeyDown={openOnKey(() => setLbIndex(photos.length + k))} aria-label={m.original_name || t('ဗီဒီယို')}>
                     <video src={fileUrl(m)} muted preload="metadata" className="gallery-video-thumb" />
                     <span className="g-video"><i>▶</i></span>
-                    <div className="g-overlay"><button className="del" onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button></div>
+                    <div className="g-overlay"><button className="del" aria-label={t('ဖျက်ရန်')} onClick={(e) => { e.stopPropagation(); delMedia(m); }}>🗑</button></div>
                   </div>
                 ))}
               </div>

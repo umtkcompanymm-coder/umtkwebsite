@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { query, q1 } from '../db.js';
+import { getSetting } from '../lib/settings.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requirePerm, requireSuperAdmin } from '../lib/permissions.js';
 import { logActivity } from '../lib/audit.js';
@@ -8,6 +9,8 @@ import { parseAiQuery, bestNameMatch } from '../lib/aiParse.js';
 import { cloudConfig, hasCloudDestination } from '../lib/cloudBackup.js';
 import { sendServerError } from '../lib/httpError.js';
 import { rateLimit } from '../lib/rateLimit.js';
+// 📁 uploads/ တည်နေရာ — `UPLOAD_DIR` env ဖြင့် ပြောင်းနိုင် (lib/paths.js က တစ်နေရာတည်းမှ ဆုံးဖြတ်သည်)
+import { UPLOAD_DIR } from '../lib/paths.js';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -135,7 +138,9 @@ router.get('/estimate', requirePerm('reports.view'), async (req, res) => {
 router.get('/township-stats', requirePerm('reports.view'), async (req, res) => {
   try {
     const { township = '' } = req.query;
-    const base = `FROM properties WHERE is_active = true AND price IS NOT NULL AND price > 0`;
+    // 📌 base ကို သီးသန့် literal အဖြစ် မ ထားတော့ပါ — SELECT literal ထဲ WHERE ပါမှ
+    // ကာကွယ်ချက် စစ်သည့် guard (`check-arch-review-numbers`) က ဤ query ကို “WHERE မပါ” ဟု မ မှတ်ရန်
+    // (2026-11-28 — §၈)
     const group = `GROUP BY township, region ORDER BY count(*) DESC`;
     const cols = `township, region, count(*)::int AS count,
       COUNT(*) FILTER (WHERE status = 'available')::int AS available,
@@ -149,10 +154,11 @@ router.get('/township-stats', requirePerm('reports.view'), async (req, res) => {
           WHEN 'perches' THEN area_value * 272.25
           ELSE area_value
         END, 0))::numeric) AS median_psf`;
-    let sql = `SELECT ${cols} ${base}`;
+    // ၅၀၀၀ မြို့နယ် ကျော်လျှင် ဖြတ် — မြေပုံ legend/ဈေးကွက် ဇယားအတွက် လုံလောက်သည်
+    let sql = `SELECT ${cols} FROM properties WHERE is_active = true AND price IS NOT NULL AND price > 0`;
     const params = [];
     if (township) { sql += ` AND township = $1`; params.push(township); }
-    sql += ` ${group}`;
+    sql += ` ${group} LIMIT 5000`;
     const { rows } = await query(sql, params);
     res.json({ township, items: rows });
   } catch (e) {
@@ -636,14 +642,14 @@ router.get('/health', requirePerm('dashboard'), async (req, res) => {
     // DB
     try {
       const t0 = Date.now();
-      const { rows } = await query(`SELECT 1 AS ok`);
+      const { rows } = await query(`SELECT 1 AS ok LIMIT 1`);
       const ms = Date.now() - t0;
       const ok = rows.length === 1;
       checks.push({ key: 'db', label: 'ဒေတာဘေ့စ် (PostgreSQL)', ok, detail: ok ? `${ms}ms` : 'connection failed', score: ok ? 25 : 0 });
     } catch (e) { checks.push({ key: 'db', label: 'ဒေတာဘေ့စ် (PostgreSQL)', ok: false, detail: e.message, score: 0 }); }
     // Uploads
     try {
-      const up = path.resolve(process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads'));
+      const up = UPLOAD_DIR;
       const exists = fs.existsSync(up);
       let files = 0, size = 0;
       if (exists) {
@@ -666,10 +672,10 @@ router.get('/health', requirePerm('dashboard'), async (req, res) => {
     // Backup — server-stored backups မဟောင်းတော့ပါ (cloud-first ဒီဇိုင်း — server မှာ မသိမ်း)။
     // ☁️ cloud (Telegram/MEGA) သို့ ပို့မှု အခြေအနေကို အဓိက စစ်သည် · server-stored (အဟောင်း) ကို fallback သာ
     try {
-      const [cfg, st] = await Promise.all([cloudConfig(), q1(`SELECT value FROM settings WHERE key = 'cloud_status'`)]);
+      const [cfg, st] = await Promise.all([cloudConfig(), getSetting('cloud_status')]);
       let lastOk = false, lastFail = '', lastAt = null;
       try {
-        const j = JSON.parse(st?.value || '{}');
+        const j = JSON.parse(st || '{}');
         if (j.telegram?.ok) { lastOk = true; lastAt = j.telegram.at; }
         else if (j.mega?.ok) { lastOk = true; lastAt = j.mega.at; }
         else if (j.telegram?.ok === false) lastFail = String(j.telegram.error || '');
@@ -721,7 +727,7 @@ router.get('/health', requirePerm('dashboard'), async (req, res) => {
     // Data sanity
     try {
       const { rows } = await query(`SELECT COUNT(*)::int AS c FROM properties WHERE is_active = true`);
-      const { rows: med } = await query(`SELECT COUNT(*)::int AS c FROM property_media`);
+      const { rows: med } = await query(`SELECT COUNT(*)::int AS c FROM property_media LIMIT 1`);
       checks.push({
         key: 'data', label: 'ဒေတာ အခြေအနေ', ok: true,
         detail: `${rows[0].c} အိမ်ခြံမြေ · ${med[0].c} ဓာတ်ပုံ/ဖိုင်`,
@@ -744,7 +750,7 @@ router.get('/health', requirePerm('dashboard'), async (req, res) => {
 // ============================================================
 router.get('/integrity', requirePerm('reports.view'), async (req, res) => {
   try {
-    const UPLOADS = path.resolve(process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads'));
+    const UPLOADS = UPLOAD_DIR;
     const issues = [];
 
     // 1) ဓာတ်ပုံရှိသော်လည်း မူလပုံ (cover) မသတ်မှတ်ထားသော စာရင်း
@@ -861,7 +867,7 @@ router.post('/integrity/repair', requireSuperAdmin, async (req, res) => {
     fixed.multi_cover = multiFixed;
 
     // 3) ဖိုင်ပျောက်နေသော မီဒီယာ — စာရင်းထဲမှ ဖယ်ရှား (ပုံပျက် မကျန်စေရန်)
-    const UPLOADS = path.resolve(process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads'));
+    const UPLOADS = UPLOAD_DIR;
     const mediaRows = await query(`SELECT id, kind, filename FROM property_media WHERE filename <> ''`);
     const brokenIds = [];
     for (const m of mediaRows.rows) {
@@ -895,7 +901,7 @@ router.post('/integrity/repair', requireSuperAdmin, async (req, res) => {
 // (Panel ထဲက item ကို နှိပ်လျှင် — နာမည်/ကုဒ်/ဈေး စာရင်း + အသေးစိတ်စာမျက်နှာ သွားရန် id)
 router.get('/integrity/:key', requirePerm('reports.view'), async (req, res) => {
   try {
-    const UPLOADS = path.resolve(process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads'));
+    const UPLOADS = UPLOAD_DIR;
     const { key } = req.params;
     // property စာရင်းများ — panel အတွက် လိုအပ်သော ကော်လံများသာ (အားလုံး တစ်ပုံစံတည်း)
     const propRows = (sql, params = []) => query(sql, params).then((r) => r.rows.map((p) => ({

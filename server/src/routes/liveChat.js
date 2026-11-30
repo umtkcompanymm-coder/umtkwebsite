@@ -492,7 +492,7 @@ router.get('/analytics', async (req, res) => {
   );
 
   const names = await query(
-    `SELECT id, COALESCE(NULLIF(full_name, ''), username) AS name FROM users`
+    `SELECT id, COALESCE(NULLIF(full_name, ''), username) AS name FROM users LIMIT 5000`
   );
   const nameOf = new Map(names.rows.map((u) => [u.id, u.name]));
 

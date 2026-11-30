@@ -130,6 +130,24 @@ async function completeLogin(req, res, user, extra = {}) {
 // return — { ok:true, method } | { ok:false, error }
 async function sendNewOtp(user, req, prefer = null) {
   const companyName = (await getSetting('company_name')) || '';
+  // 🔐 Authenticator — code ပို့စရာ မလို (ဖုန်းထဲက App မှ ကိုယ်တိုင် ဖတ်သည်) — switch လုပ်ခွင့်
+  if (prefer === 'authenticator') {
+    if (!(user.totp_enabled && user.totp_secret)) {
+      return { ok: false, error: 'ဤအကောင့်တွင် Authenticator မချိတ်ထားပါ — Email/SMS/Telegram OTP ဖြင့် ဝင်ပါ' };
+    }
+    return { ok: true, method: 'authenticator' };
+  }
+  // 📱 Telegram — chat_id (Bot ကို /start နှိပ်၍ ချိတ်ထား) ရှိမှ ပို့နိုင်သည် · username မလို
+  if (prefer === 'telegram') {
+    if (!user.telegram_chat_id) {
+      return { ok: false, error: 'ဤအကောင့်တွင် Telegram မချိတ်ထားပါ — Account Settings → Telegram OTP မှ Bot ကို /start နှိပ်၍ ချိတ်ပါ' };
+    }
+    if (!(await isTelegramOtpEnabled())) return { ok: false, error: 'Telegram OTP ပိတ်ထားပါသည် — Admin ကို ဆက်သွယ်ပါ' };
+    const code = genOtp();
+    await q1("UPDATE users SET otp_code = $1, otp_code_expires = now() + interval '5 minutes', otp_attempts = 0, otp_last_channel = 'telegram' WHERE id = $2", [code, user.id]);
+    if (!(await tgSendOtp(user.telegram_chat_id, code, companyName))) return { ok: false, error: 'Telegram ဖြင့် code ပို့၍မရပါ — Bot ကို စစ်ပါ' };
+    return { ok: true, method: 'telegram', code };
+  }
   // 🔄 switch (SMS⇄Email) — user တောင်းထားသော channel ဖြင့်သာ ပို့သည်
   if (prefer === 'sms' || prefer === 'email') {
     if (prefer === 'sms') {
@@ -198,14 +216,18 @@ async function sendNewOtp(user, req, prefer = null) {
   return { ok: true, method: 'email', code };
 }
 
-// 🔄 SMS default account များအတွက် ရွေးနိုင်သော OTP channels —
-// ဖုန်းရှိ + SMS ဖွင့် → ['sms','email'] · မဟုတ်လျှင် ['email']
-// (preferred — လက်ရှိပို့ထားသော method ကို ရှေ့တင်သည် · authenticator/telegram ရွေးထားသူ → [])
-async function smsDefaultMethods(user, preferred) {
-  if (user.otp_method === 'authenticator' || user.otp_method === 'telegram') return [];
+// 🔄 အကောင့် ချိတ်ဆက်ထားသော OTP channel အားလုံး — Login မှာ တစ်ခု မရလျှင် ကျန်တစ်ခုသို့ ပြောင်းနိုင်ရန်
+// · SMS — ဖုန်းနံပါတ် + SMS ဆက်တင် ဖွင့်ထား
+// · Email — email ရှိ
+// · Telegram — Bot ကို /start ဖြင့် chat_id ချိတ်ထား + Telegram OTP ဖွင့်ထား
+// · Authenticator — TOTP ချိတ်ထား (code ပို့စရာ မလို)
+// preferred — လက်ရှိ ပို့ထားသော method ကို ရှေ့တင်သည် (UI တွင် ပထမ ပြရန်)
+async function otpChannelList(user, preferred) {
   const list = [];
   if (user.phone && (await isSmsEnabled())) list.push('sms');
   if (user.email) list.push('email');
+  if (user.telegram_chat_id && (await isTelegramOtpEnabled())) list.push('telegram');
+  if (user.totp_enabled && user.totp_secret) list.push('authenticator');
   if (!list.length) return [];
   return preferred && list.includes(preferred)
     ? [preferred, ...list.filter((m) => m !== preferred)]
@@ -371,7 +393,8 @@ router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
       const companyName = (await getSetting('company_name')) || '';
       const sent = await tgSendOtp(user.telegram_chat_id, code, companyName);
       if (!sent) return res.status(400).json(authError('otp_send_failed', { detail: 'telegram' }));
-      return res.json({ otp_required: true, method: 'telegram', username: user.username, ...otpAttemptBudget(), ...pwFlag });
+      // 🔄 Telegram မရလျှင် အခြား ချိတ်ထားသည့် channel (email/SMS/authenticator) သို့ ပြောင်းနိုင်ရန်
+      return res.json({ otp_required: true, method: 'telegram', username: user.username, alt_methods: await otpChannelList(user, 'telegram'), ...otpAttemptBudget(), ...pwFlag });
     }
     // SMS default + Email OTP — sendNewOtp() helper သုံးသည် (resend-otp နှင့် တစ်ပြေးညီ ဖြစ်စေရန်)
     const sent = await sendNewOtp(user, req);
@@ -389,7 +412,7 @@ router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
       return completeLogin(req, res, user, { otp_bypassed: true, otp_bypass_reason: 'trusted_ip', ...pwFlag });
     }
     // ရွေးနိုင်သော OTP channels (SMS ⇄ Email switch UI အတွက်) — SMS default account များသာ
-    const alt = await smsDefaultMethods(user, sent.method);
+    const alt = await otpChannelList(user, sent.method);
     return res.json({ otp_required: true, method: sent.method, username: user.username, alt_methods: alt, ...otpAttemptBudget(), ...devOtpEcho(sent.code), ...pwFlag });
   } else if (otpEnabled) {
     // 🛡️ Strict mode (2026-10-04 — user ဆိုချက်) — OTP ဖွင့်ထားသောအခါ **code ပို့မှသာသောလမ်း** ဖြင့်သာ ဝင်ခွင့်ပေးပါမည်။
@@ -424,7 +447,7 @@ router.post('/login', loginIpLimit, loginFailTracker, async (req, res) => {
 
 // OTP code အတည်ပြု → token ထုတ်ပေး (email OTP / Authenticator TOTP / backup code)
 router.post('/verify-otp', otpFailTracker, async (req, res) => {
-  const { username, code, remember } = req.body || {};
+  const { username, code, remember, method } = req.body || {};
   if (!username || !code) return res.status(400).json(authError('otp_fields_required'));
   // 🔑 login ကဲ့သို့ **username · email · ဖုန်း** ဘယ်တစ်ခုဖြင့် မဆို ရှာသည် (space ပါလျှင်လည်း ရှာ)
   // ⚠️ ယခင် `username` column အတိအကျသာ ရှာသဖြင့် **email ဖြင့် login ဝင်သူ** သည် OTP screen တွင်
@@ -433,7 +456,9 @@ router.post('/verify-otp', otpFailTracker, async (req, res) => {
   if (!user) { await otpFailTracker.noteFailure(req); return failResponse(req, res, otpFailTracker, 'otp_invalid'); }
 
   // 📱 Authenticator — code ကို စက်ကိုယ်တိုင် ၃၀ စက္ကန့်တစ်ခါ ပြောင်းသဖြင့် per-code limit မ သက်ဆိုင်ပါ
-  const usesTotp = user.otp_method === 'authenticator' && !!user.totp_enabled && !!user.totp_secret;
+  // 🔐 Authenticator — otp_method မဟုတ်ဘဲ switch (login screen တွင် Authenticator ရွေးထားသူ) ဖြင့်လည်း လက်ခံသည်
+  const usesTotp = !!user.totp_enabled && !!user.totp_secret
+    && (method === 'authenticator' || user.otp_method === 'authenticator');
   // email · SMS · Telegram အားလုံး တူညီသော စစ်ဆေးမှု — ကုဒ် ရှိ · သက်တမ်း မ ကုန် · တူ
   const codeLive = !!user.otp_code && !!user.otp_code_expires && new Date(user.otp_code_expires) >= new Date();
   let valid = false;
@@ -519,7 +544,8 @@ router.post('/verify-otp', otpFailTracker, async (req, res) => {
 router.post('/resend-otp', resendOtpLimit, async (req, res) => {
   const { username, method } = req.body || {};
   if (!username) return res.status(400).json(authError('username_required'));
-  const prefer = method === 'sms' || method === 'email' ? method : null;
+  // 🔄 channel switch — email · sms · telegram · authenticator (အကောင့်တွင် ချိတ်ထားသည့် ဟာသာ)
+  const prefer = ['sms', 'email', 'telegram', 'authenticator'].includes(method) ? method : null;
   // verify-otp နှင့် အတူတူ ရှာသည် — username · email · ဖုန်း ဘယ်တစ်ခုဖြင့် မဆို
   // (username အတိအကျသာ ရှာလျှင် email ဖြင့် ဝင်သူ၏ “ကုဒ် ပြန်ပို့” သည် တိတ်တိတ် ဘာမှ မ လုပ်ဘဲ ok သာ ပြန်)
   const { user } = await findUserByIdentifier(q1, username);
@@ -642,7 +668,7 @@ router.post('/register', registerLimit, async (req, res) => {
       if (sentVia) {
         await logActivity({ id: row.id, username: row.username }, 'register_otp_sent_sms', 'user', row.id);
         // alt_methods — register OTP ကိုလည်း switch လုပ်နိုင်ရန် (SMS ⇄ Email)
-        const alt = await smsDefaultMethods(row, 'sms');
+        const alt = await otpChannelList(row, 'sms');
         return res.status(202).json({ otp_required: true, method: 'sms', username: row.username, register_otp: true, alt_methods: alt, ...otpAttemptBudget(), ...devOtpEcho(code) });
       }
     }
@@ -676,7 +702,7 @@ router.post('/register', registerLimit, async (req, res) => {
       // otp_required — ဤ response တွင် session cookie မပါ (OTP အတည်ပြုမှသာ ရမည်)
       // alt_methods — register OTP ကိုလည်း switch လုပ်နိုင်ရန် (SMS ⇄ Email)
       await logActivity({ id: row.id, username: row.username }, 'register_otp_sent_email', 'user', row.id);
-      const alt = await smsDefaultMethods(row, 'email');
+      const alt = await otpChannelList(row, 'email');
       return res.status(202).json({ otp_required: true, method: 'email', username: row.username, register_otp: true, alt_methods: alt, ...otpAttemptBudget(), ...devOtpEcho(code) });
     }
   }
@@ -711,11 +737,29 @@ router.post('/forgot-password', forgotLimit, async (req, res) => {
     await q1("UPDATE users SET reset_token = $1, reset_token_expires = now() + interval '1 hour' WHERE id = $2", [hash, user.id]);
     const base = (await getSetting('site_url')) || 'http://localhost:5173';
     const link = `${base.replace(/\/$/, '')}/reset-password?token=${token}`;
+    // 📮 Spam ထဲ မရောက်စေရန် — HTML တစ်ခုတည်း (link တစ်ခုတည်း) မပို့ဘဲ စာသားဗားရှင်း တွဲပို့သည် ·
+    // subject တွင် emoji မထည့် · link ကို စာသားအဖြစ်လည်း ဖော်ပြသည် (filter နှစ်ခုစလုံး လျှော့ချ)
+    const company = (await getSetting('company_name')) || 'အိမ်ခြံမြေစနစ်';
+    const who = user.full_name || user.username;
+    const text = [
+      `မင်္ဂလာပါ ${who}၊`,
+      '',
+      `${company} အကောင့်၏ စကားဝှက် ပြန်လည်သတ်မှတ်ရန် တောင်းဆိုချက် ရောက်လာပါသည်။`,
+      'အောက်ပါ link ကို ဖွင့်၍ စကားဝှက်အသစ် သတ်မှတ်ပါ (၁ နာရီ သက်တမ်း):',
+      '',
+      link,
+      '',
+      'သင်မတောင်းခဲ့ပါက ဤ email ကို လျစ်လျူရှုပါ — စကားဝှက် မပြောင်းလဲပါ။',
+      'ဤ link ကို မည်သူ့ကိုမျှ မ မျှဝေပါနှင့်။',
+      '',
+      company,
+    ].join('\n');
     try {
       await sendMail(cfg, {
         to: user.email,
-        subject: `🔑 စကားဝှက် ပြန်လည်သတ်မှတ်ရန် — ${(await getSetting('company_name')) || 'အိမ်ခြံမြေစနစ်'}`,
-        html: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden"><div style="background:#14532d;color:#fff;padding:14px 20px"><b>🔑 စကားဝှက် ပြန်လည်သတ်မှတ်ရန်</b></div><div style="padding:20px"><p>မင်္ဂလာပါ <b>${escapeHtml(user.full_name || user.username)}</b>၊</p><p>အောက်ပါ link ကို နှိပ်၍ စကားဝှက်အသစ် သတ်မှတ်ပါ (၁ နာရီ သက်တမ်း):</p><p><a href="${escapeHtml(link)}" style="background:#14532d;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">စကားဝှက် ပြန်လည်သတ်မှတ်မည်</a></p><p style="color:#64748b;font-size:13px">သင်မတောင်းခဲ့ပါက ဤ email ကို လျစ်လျူရှုပါ။</p></div></div>`,
+        subject: `${company} — စကားဝှက် ပြန်လည်သတ်မှတ်ရန်`,
+        text,
+        html: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden"><div style="background:#14532d;color:#fff;padding:14px 20px"><b>စကားဝှက် ပြန်လည်သတ်မှတ်ရန်</b></div><div style="padding:20px"><p>မင်္ဂလာပါ <b>${escapeHtml(who)}</b>၊</p><p>${escapeHtml(company)} အကောင့်၏ စကားဝှက် ပြန်လည်သတ်မှတ်ရန် တောင်းဆိုချက် ရောက်လာပါသည်။ အောက်ပါ link ကို နှိပ်၍ စကားဝှက်အသစ် သတ်မှတ်ပါ (၁ နာရီ သက်တမ်း):</p><p><a href="${escapeHtml(link)}" style="background:#14532d;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">စကားဝှက် ပြန်လည်သတ်မှတ်မည်</a></p><p style="color:#475569;font-size:12px;word-break:break-all">${escapeHtml(link)}</p><p style="color:#64748b;font-size:13px">သင်မတောင်းခဲ့ပါက ဤ email ကို လျစ်လျူရှုပါ — စကားဝှက် မပြောင်းလဲပါ။ ဤ link ကို မည်သူ့ကိုမျှ မ မျှဝေပါနှင့်။</p><p style="color:#94a3b8;font-size:12px">${escapeHtml(company)}</p></div></div>`,
       });
       await logActivity({ id: user.id, username: user.username }, 'forgot_password', 'user', user.id);
     } catch (e) {

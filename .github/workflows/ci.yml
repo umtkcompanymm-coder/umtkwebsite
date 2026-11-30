@@ -104,6 +104,35 @@ jobs:
           node scripts/check-code-changelog.mjs
           --base=${{ github.event.pull_request.base.sha || github.event.before || 'HEAD~1' }}
 
+  # 🧮 ARCHITECTURE-REVIEW §၁/§၂.၁.៳ ကိန်း guard — `scripts/check-arch-review-numbers.mjs`
+  #   §၁ (coupling/cohesion) ပါ ကိန်း ၅၄ ခု (edge · fan-in/out · table↔route · shared fan-in ·
+  #   ဖိုင် အရွယ် · ချိုးဖောက်မှု) ကို static scan ဖြင့် ပြန်တွက်ပြီး စာတမ်းနှင့် တိုက်စစ်သည်။
+  #   ကုဒ် ပြောင်းပြီး စာတမ်း ကိန်း မ ပြင်လျှင် CI ကျသည် (2026-11-25 မတိုင်မီ တစ်ခါသုံး script
+  #   ဖြင့်သာ စစ်ခဲ့၍ ကုဒ် ပြောင်းတိုင်း ကိန်း ဟောင်းသွားနိုင်သည်)။
+  #   Local: node scripts/check-arch-review-numbers.mjs [--report] [--json] [--self-test]
+  #   ⚠️ anchor တစ်ခုသည် စာတမ်းထဲ တစ်နေရာတည်း ကိုက်ရမည် (နှစ်နေရာ ကိုက်လျှင် FAIL) —
+  #   `--self-test` က ထို ဖမ်းမှု ကိုယ်တိုင် အလုပ် လုပ်ကြောင်း သက်သေ ပြသည်။
+  #   ⚠️ working-tree ရေတွက်သည် — untracked WIP ဖိုင်ပါ ပါသည်; CI တွင် commit ဖြစ်မှ ပေါ်သဖြင့် doc ကိန်းနှင့် အတူ commit ရမည်။
+  arch-review-numbers:
+    if: github.event_name != 'schedule'
+    name: Architecture review numbers (§၁)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Anchor self-test (duplicate anchor ဖမ်းကြောင်း သက်သေ)
+        run: node scripts/check-arch-review-numbers.mjs --self-test
+
+      - name: Check §၁ numbers still match the code
+        run: node scripts/check-arch-review-numbers.mjs
+
   # 🧱 Import boundary guard — အလွှာ (layer) ဖြတ် import ကို စက်က ဖမ်းသည် (deps မလို · ~၂ စက္ကန့်)။
   #   ဥပမာ client/src/lib (pure · test လွယ်) က UI component တစ်ခုကို import လိုက်လျှင် မြေပုံ logic တစ်ခုလုံး
   #   node/jsdom မလိုဘဲ စမ်းလို့ မရတော့ဘဲ အမှား တစ်နေရာမှ အားလုံးသို့ ပျံ့သည် — guard က ထို "မမြင်ဘဲ ကျိုးကျခြင်း" ကို ဖမ်းသည်။
