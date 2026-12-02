@@ -29,7 +29,9 @@ import {
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_ROOT = path.join(here, '..');
+import { readRouteSource } from './routeSource.js';
 const read = (rel) => fs.readFileSync(path.join(SERVER_ROOT, rel), 'utf8');
+// 🧩 R10 — `routes/public.js` ကို `routes/public/` သို့ ခွဲပြီး ⇒ ပေါင်းဖတ်သည်
 
 describe('chatRag — tokenize / score', () => {
   it('မေးခွန်းကို စကားပိုင်းတွေ ပြောင်းပြီး token filter လုပ်သည်', () => {
@@ -190,11 +192,11 @@ describe('askBot — fail-safe guards', () => {
 
 // ⚙️ wiring guard — public.js မှာ AI step ကို ဘယ်လို ခေါ်နေလဲ စစ်သည် (regression ကာကွယ်ရန်)
 describe('public.js — AI step wiring (last resort only)', () => {
-  const src = read('src/routes/public.js');
+  const src = readRouteSource('public');
   const fn = src.slice(src.indexOf('async function searchSiteContent'));
 
   it('chatRag ကို import လုပ်ထားပြီး askBot ကို ခေါ်နေသည်', () => {
-    assert.match(src, /import \{ askBot \} from '\.\.\/lib\/chatRag\.js'/);
+    assert.match(src, /import \{ askBot \} from '(?:\.\.\/)+lib\/chatRag\.js'/);
     assert.match(fn, /await askBot\(/);
   });
 

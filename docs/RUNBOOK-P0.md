@@ -2,6 +2,7 @@
 
 > **အခြေအနေ — 2026-11-30 တွင် P0-1 (restore drill) · P0-3 (crash/restart) · P0-4 (`cloud_auto_*`) · P0-5 (traffic alert) ကို production ပေါ် တကယ် run ပြီး။**
 > **P0-2 (ပြင်ပ UptimeRobot) ကို မ လုပ်ရသေး** — အကောင့်/အီးမေးလ် လိုသဖြင့် လူက ဖွင့်ရမည် (§၂.၂)။
+> **2026-11-30 ထပ်တိုး** — **R4 ✅** DB password rotate + cron credential → `/root/.pgpass` (§၄.၅.၂) · **R2 ✅ (component)** host failover drill — fresh cluster + restore **6s** + boot **17s** = **31s** (§၄.၅.၁) · R1/R3 က ပြင်ပ အကောင့်/key လို (§၂.၂ · `deploy/enable-turnstile.sh`)。
 > ရည်ရွယ်ချက် — production ကို မထိဘဲ (သို့) ထိနည်း သိသိသာသာ ကန့်သတ်ပြီး P0 သုံးခုကို အဆင့်လိုက် လုပ်နိုင်ရန်။
 > ရင်းမြစ် — `docs/ARCHITECTURE-REVIEW.md` §၅ P0 ဇယား (S3 · S5 · S7)။
 
@@ -271,6 +272,10 @@ df -h /
 6. (ရွေးချယ်) **Push monitor** တစ်ခု ဖန်တီး → ရသည့် URL ကို server ပေါ်
    `printf 'HEARTBEAT_URL=%s\n' '<push-url>' > /etc/umtk-alert.env && chmod 0600 /etc/umtk-alert.env`
    ⇒ watchdog ရပ်သွားလျှင် (host မ သေ၊ script သာ ရပ်) ပြင်ပ က သတိပေးမည်။
+7. **စစ်ဆေးရန်** — UptimeRobot → My Settings → API Settings → **Read-Only API Key** ကို
+   `printf 'UPTIMEROBOT_API_KEY=%s\n' '<key>' >> /etc/umtk-alert.env && chmod 0600 /etc/umtk-alert.env`
+   ထို့နောက် `bash deploy/check-external-monitor.sh` ⇒ monitor ≥ ၂ ခု **up** ဖြစ်မှ exit 0
+   (domain အတွက် monitor မ တွေ့လျှင်/ကျလျှင် exit 1 · key မ ရှိလျှင် exit 2 = R1 မ ပြီး)။
 
 ### ၂.၃ ပြည်တွင်း watchdog — ✅ **တပ်ပြီး** (2026-11-25 03:09 UTC)
 
@@ -479,12 +484,141 @@ process.exit(0);
 
 ---
 
+## ၄.၅ R2 — host failover drill · R4 — DB password rotate (2026-11-30)
+
+### ၄.၅.၁ host failover drill — `deploy/host-failover-drill.sh`
+
+"VPS တစ်လုံး လုံး ပျက်လျှင် ဘယ်လို ပြန်ထမည်" ကို **လက် တွင်ရှိသည့် အပိုင်း** ဖြင့် တိုင်းသည် —
+production ကို မ ထိ (prod DB 5432 · app 3001 · uploads ကို မ ရေး)။
+
+```bash
+bash deploy/host-failover-drill.sh          # တိုင်း (~၁ မိနစ်)
+bash deploy/host-failover-drill.sh --keep   # ရှင်းမ လုပ် (စစ်ရန်)
+```
+
+လုပ်သည့် အဆင့် — ① သီးသန့် PG cluster အသစ် (`umtkdrill` :5433) ② backup မှ `pg_restore`
+③ `git archive HEAD` မှ app tree အသစ် (+ `node_modules` hardlink = `npm ci` အစား) ④ port **3101** boot
+⑤ smoke (health · listing · `/` · `/uploads` media) ⑥ ရှင်း (cluster · app tree · uploads မိတ္တူ)။
+Drill app သည် **dummy `SETTINGS_ENCRYPTION_KEY`** သုံးသဖြင့် settings secret မ ဖတ်နိုင် ⇒
+alert/cloud backup မ ပို့ (အစစ်အမှန် သတိပေးချက် မ ထွက်)။
+
+| ရက် (UTC) | dump | fresh cluster | restore | boot→health | စုစုပေါင်း | smoke | ရလဒ် |
+|---|---|---|---|---|---|---|---|
+| **2026-11-30 10:05** | `db-20261130-023001.dump.gz` 4.7 MB | 4s | **6s** (table 52 · index 148) | **17s** | **31s** | 4/4 = 200 | **PASS** |
+
+⚠️ **မ တိုင်းရ** — VPS အသစ် provision (~၁၀ မိနစ်) · OS/base package · DNS A record (TTL ပေါ်)
+· TLS certbot ⇒ ထို အပိုင်း ပါ ပေါင်းလျှင် host-level RTO **ခန့်မှန်း ၃၀–၆၀ မိနစ်** (ခန့်မှန်း သာ · တိုင်းမ ရ)။
+
+### ၄.၅.၂ DB password rotate — `deploy/rotate-db-password.sh`
+
+```bash
+bash deploy/rotate-db-password.sh --dry-run   # ဘာပြောင်းမည်
+bash deploy/rotate-db-password.sh             # တကယ် (restart ပါ ပါ)
+```
+
+- password အသစ် (32 hex · print မ လုပ်) → `ALTER ROLE` → `/root/.pgpass` (600) →
+  **`/etc/pgbouncer/userlist.txt` (640 · `update-pgbouncer-userlist.mjs` · `reload`)** →
+  `/etc/cron.d/realestate-backup` က `PGPASSFILE` ဖြင့် ဖတ် (password မ ပါ · 600) → `.env` URL → restart → စစ်
+  (health · `.pgpass` ဖြင့် `pg_dump` စမ်း · 6432 စမ်း · password အဟောင်း ငြင်းကြောင်း)
+- ⚠️ PgBouncer userlist ကို မ ပြင်လျှင် app က 6432 မှ `fe_sendauth: no password supplied` ဖြင့် ကျမည် (2026-12-02
+  တွင် ထို အဆင့် မပါဘဲ တွေ့သဖြင့် `update-pgbouncer-userlist.mjs` ကို ခွဲထုတ်ပြီး ထည့်သည်)
+- မိတ္တူ — `/root/env-backup-<stamp>` · `/root/cron-backup-<stamp>` · `/root/pgbouncer-userlist-backup-<stamp>` (rollback အတွက်)
+- ⚠️ password အဟောင်းကို မသိဘဲ script မှ ဖန်တီးသဖြင့် **ပြန်လှည့်ရန် = အဟောင်း password မ ရ** —
+  ထို့ကြောင့် run မတိုင်မီ `pg_dump` အသစ် အောင်ကြောင်း စစ်ပါ။
+- ကို run ပြီးသား — 2026-11-30 09:50 UTC (cron `password ပါ` = **0** · `.pgpass` 600 · `.pgpass` dump 5,080,658 bytes · health 200)။
+
+---
+
+## ၄.၆ A1/A2/A4 — instance ၂ · PgBouncer · DB-only off-site (2026-11-30)
+
+| # | အခြေအနေ | အထောက်အထား / ပြန်လမ်း |
+|---|---|---|
+| **A1** | ✅ instance **3001 + 3002** | `UPLOAD_DIR=/opt/realestate/server/uploads` · vhost `upstream re_app` (keepalive 32 · `proxy_next_upstream`) · `systemctl is-active re-app re-app@3002` = active/active · health 200 တူ · nginx 200 |
+| **A2** | ✅ PgBouncer 1.22 · 6432 | `DATABASE_URL` port 6432 · `PG_POOL_MAX=10` · `ss -ltn` 6432 · 6432 transaction စမ်း ✔ · pg_stat_activity **8/100** |
+| **A3** | ⛔ ဒုတိယ host မ ရှိ | ကုဒ္ သက်သေ — `node --test test/read-replica.test.js` **10/10 ✔** (same-host replica က HA အကျိုး မ ရ) |
+| **A4** | ✅ DB-only off-site | `deploy/offsite-db-dump.sh` + cron `10 3 * * *` → Telegram ✅ 4.69 MB · drill PASS 35s (restore 2s · row 52/52 ကိုက်) |
+
+### ၄.၆.၁ ပြန်လမ်း (တစ်ခုချင်း)
+
+```bash
+# A1 — instance ၂ ပိတ် (nginx upstream ပါ ပိတ်ရမည် — မ ပိတ်လျှင် 502)
+bash /opt/realestate/deploy/enable-instance2.sh --rollback
+
+# A2 — bouncer ဖြတ်ခြင်း ရပ် (`.env` ကို 5432 ပြန်) → instance ၂ ခု restart
+cp /root/env-backup-pgbouncer-<stamp> /opt/realestate/server/.env && systemctl restart re-app re-app@3002
+
+# A4 — cron ဖျက် (ဖိုင်များ ကျန်သည်)
+rm -f /etc/cron.d/realestate-offsite-db
+```
+
+### ၄.၆.၂ ⚠️ သတိထားရမည့် အချက်
+
+- **`EnvironmentFile=` ကို `re-app@.service` တွင် မ ထည့်ရ** — systemd က `Environment=` ကို
+  လွှမ်းမိုးသဖြင့် `.env` ထဲက `PORT=3001` က `PORT=%i` ကို ဖျက်သည် ⇒ `EADDRINUSE` crash-loop
+  (2026-11-30 တွင် ၅၃ ကြိမ်)။ `.env` ကို app ကိုယ်တိုင် dotenv ဖြင့် ဖတ်သည်။
+- **migration · backup-restore ကို 5432 တိုက်ရိုက်** ဖြင့် run ပါ (`DATABASE_URL=…:5432/… npm run migrate`) —
+  bouncer transaction mode ဖြင့် DDL/prepared အချို့ အဆင်မ ပြေနိုင်။
+- **off-site cron (03:10) သည် ကိုယ်တိုင် dump ဖန်တီးသည်** — 02:30 local dump ကို မှီခိုသည် မ ဟုတ်။
+- ခဏတာ **ဒုတိယ host မ ရှိသေးမီ A3 ကို မ စရ** — instance ၂ ခုသည် တူ host ဖြစ်သဖြင့် host SPOF မ ပျောက်။
+
+---
+
+## ၄.၇ P1 (R5–R8) — instance ၂ ခု တကယ် စစ်ဆေးမှု (2026-12-01)
+
+| # | အခြေအနေ | အထောက်အထား |
+|---|---|---|
+| **R5** | ✅ ပြီး (= A1) | `re-app` (3001) + `re-app@3002` active · vhost `upstream re_app` (keepalive 32 · `proxy_next_upstream`) · uploads တူ disk (hash တူ) |
+| **R6** | ⛔ **provider console လို** | `nproc` = **2** · RAM **3.9 GB** · `dmidecode`/`sys_vendor` = **OpenStack Nova (KVM)** ⇒ flavor resize ကို hosting console/API မှ သာ လုပ်နိုင် (server အတွင်းမှ မ ရ) |
+| **R7** | ✅ ပြး (= A2) | pgbouncer 1.22 · `127.0.0.1:6432` · `DATABASE_URL` 6432 · `PG_POOL_MAX=10` · PG conn **8/100** |
+| **R8** | ✅ **ပြး (2026-12-01)** | `deploy/two-instance-check.sh` — read-only **PASS** · `--failover` **PASS** (3002 ရပ်ချိန် nginx 200 ×3) |
+
+### ၄.၇.၁ script — `deploy/two-instance-check.sh`
+
+```bash
+bash /opt/realestate/deploy/two-instance-check.sh              # read-only (ဘာမှ မ ပြောင်း)
+bash /opt/realestate/deploy/two-instance-check.sh --failover   # + 3002 ကို ~၂ စက္ကန့် ရပ်စမ်း (trap ဖြင့် ပြန်တင်သည်)
+# exit — 0 = အားလုံး အောင် · 1 = တစ်ခုခု ကျ · 2 = instance မ ရှိ
+```
+
+စစ်သည့် အချက် ၈ မျိုး — ① port ၂ ခု တက်/မ တက် ② `health ok:true` + `rateLimit:"redis"` (shared store) ③ scheduler leader-lock (`REDIS_URL` ရှိ · `SINGLE_INSTANCE` မ ပါ · `createSchedulerGate` ကုဒ်ထဲ ရှိ · boot log) ④ uploads တူ disk (disk sha256 ↔ 3001/3002 `/uploads` sha256) ⑤ auth (`re_csrf` cookie · token မှား ⇒ `{"user":null}`) ⑥ public API body hash တူ ⑦ `NRestarts=0` ⑧ nginx failover (`--failover`)
+
+### ၄.၇.၂ ရလဒ် — 2026-12-01 09:27 UTC
+
+| စစ်ချက် | 3001 | 3002 |
+|---|---|---|
+| health + `rateLimit` | `ok:true` · redis | `ok:true` · redis |
+| leader-lock (boot log + env + code) | ✅ | ✅ |
+| `/uploads/brand/…webp` sha256 (35,292 B) | disk နှင့် တူ | disk နှင့် တူ |
+| `re_csrf` cookie | ✅ | ✅ |
+| `/api/auth/me` (token မှား) | `200 {"user":null}` | `200 {"user":null}` |
+| `/api/public/properties?limit=1` body hash | `02566780…49cdc` | တူ (hash တူ) |
+| `NRestarts` | 0 | 0 |
+
+nginx failover — instance ၂ ခု ဖြင့် `https …/api/health` **200 ×3** → `systemctl stop re-app@3002` → **200 ×3** (3001 သို့ ကူး) → start → health `ok:true`။ redis `sched:lock:*` = **0** (tick အကြား · ephemeral)။
+
+### ၄.၇.၃ ⚠️ မ စစ်နိုင်ချက် (ရိုးသားစွာ)
+
+- **duplicate email (A+B mail count)** — `docs/RUNBOOK-scheduler-lock-staging.md` §၄.၃ အတိုင်း ၂ instance boot ချိန် mail ရေတွက်မှုကို **မ တိုင်းရ** (production တွင် fixture alert + SMTP dummy လိုသဖြင့် မ လုပ်ရ) — သက်သေက **lock ဖွင့်ထား + gate ကုဒ်ထဲ ရှိ** ဆိုသည့် သွယ်ဝိုက် အထောက်အထား သာ။
+- **upload POST end-to-end** — auth (agent/admin) လို ⇒ `/uploads` GET ဖြင့် shared disk သာ စစ်ရ။
+- **staging မ ရှိ** — production host ပေါ် တိုက်ရိုက် စမ်းသည် (read-only + ခဏတာ 3002 stop သာ)။
+- **vCPU 4 · load test** — R6 မ ပြီးသေးသဖြင့် ၂ vCPU ပေါ် သာ တိုင်းသည် (throughput မ တိုင်း)။
+
+### ၄.၇.၄ script ရေးရင်း မိသည့် bug ၂ ခု (ပြင်ပြီး)
+
+| ရောဂါ | အကြောင်း |
+|---|---|
+| `grep -q` + `pipefail` | `journalctl … \| grep -q` သည် grep စောစီး exit လုပ်သဖြင့် ဘယ်ဘက် command က **SIGPIPE (141)** ရ ⇒ `pipefail` အောက်တွင် pipeline ကျသည် (boot log ရှိပါလျက် ❌ ၂ လိုင်း ထွက်ခဲ့သည်) — `grep -q` ကို ဖယ်၍ `>/dev/null` သုံးရ |
+| port 80 က 301 | nginx vhost က `http` → `https` redirect သဖြင့် `http://127.0.0.1/api/health` က **301** ပြန်သည် ⇒ failover probe ကို `--resolve $DOMAIN:443:127.0.0.1 https://$DOMAIN/api/health` ဖြင့် စစ်ရ |
+
+---
+
 ## ၅. ဤ runbook က မ ဖုံးသည့် အရာ
 
 - **PostgreSQL replica / PITR** — မရှိ (S3)၊ ဤ runbook က daily dump အဆင့်သာ ဖုံးသည်
 - **ပြင်ပ service အကောင့် ဖွင့်ခြင်း** — UptimeRobot/Better Stack အကောင့်ကို ဤစာတမ်းတွင် မ ဖွင့်ရသေး
 - **Multi-instance / Redis** — §၂.၅ တွင် ရှင်းထားသည်; ဤ runbook နှင့် သီးခြား
-- **တကယ် လုပ်ဆောင်ချက်** — ဤစာတမ်းသည် အစီအစဉ် သာ; server ပေါ် ဘာမှ မ ပြောင်းရသေး
+- **တကယ် လုပ်ဆောင်ချက်** — P0-1/P0-3/P0-4/P0-5 · R2 (component) · R4 · A1/A2/A4 ကို server ပေါ် တကယ် run ပြီး;
+  P0-2 (ပြင်ပ monitor) · R1/R3 က ပြင်ပ အကောင့်/key လိုသဖြင့် မ ပြီးသေး — script အသင့် ချထားသည်
 
 ---
 

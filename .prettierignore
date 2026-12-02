@@ -1,0 +1,9 @@
+node_modules
+dist
+build
+coverage
+client/public
+server/uploads
+server/backups
+server/test/fixtures
+*.min.js

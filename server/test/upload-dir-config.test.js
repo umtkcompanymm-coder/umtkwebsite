@@ -58,12 +58,14 @@ test('index.js · upload.js · public.js · ai.js အားလုံး paths.js
   const files = {
     'index.js': 'src/index.js',
     'middleware/upload.js': 'src/middleware/upload.js',
-    'routes/public.js': 'src/routes/public.js',
+    // 🧩 R10 — `public.js` ကို `public/` သို့ ခွဲပြီး ⇒ `UPLOAD_DIR` သုံးသည့် ဖိုင် သစ်
+    'routes/public/media.js': 'src/routes/public/media.js',
     'routes/ai.js': 'src/routes/ai.js',
     'lib/tempArtifacts.js': 'src/lib/tempArtifacts.js',
   };
   for (const [label, rel] of Object.entries(files)) {
     const src = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
-    assert.match(src, /from '\.\.?\/lib\/paths\.js'|from '\.\/paths\.js'/, `${label}: lib/paths.js မှ တည်နေရာ ရယူရမည်`);
+    // `../../lib/paths.js` (public/media.js) · `../lib/paths.js` (index.js) · `./paths.js` (lib/tempArtifacts.js)
+    assert.match(src, /from '(?:\.{1,2}\/)*(?:lib\/)?paths\.js'/, `${label}: lib/paths.js မှ တည်နေရာ ရယူရမည်`);
   }
 });

@@ -18,12 +18,17 @@ function readLocal() {
 }
 
 // Provider မရှိဘဲ useFavorites() သုံးသော နေရာ (tests / standalone) — localStorage mode သက်သက်
-function useLocalFavorites() {
-  const [ids, setIds] = useState(() => readLocal());
+// ⚠️ R12 (2026-12-01) — `enabled` ကို ထည့်သည်: `useFavorites()` က ဤ hook ကို **အမြဲ** ခေါ်ရ
+// (React Hook ကို condition ဖြင့် မ ခေါ်ရ စည်းမျဉ်း — `react-hooks/rules-of-hooks`)။
+// Provider ရှိလျှင် (enabled=false) localStorage ဖတ်/ရေး မ လုပ်ဘဲ ဗလာ state သာ ထားသည် ⇒
+// PropCard ကဲ့သို့ component များစွာ ရှိသည့်နေရာတွင် အလုပ် မပို။
+function useLocalFavorites(enabled = true) {
+  const [ids, setIds] = useState(() => (enabled ? readLocal() : []));
 
   useEffect(() => {
+    if (!enabled) return;
     try { localStorage.setItem(KEY, JSON.stringify(ids)); } catch { /* ignore */ }
-  }, [ids]);
+  }, [ids, enabled]);
 
   const has = useCallback((id) => ids.includes(String(id)), [ids]);
   const toggle = useCallback((id) => {
@@ -110,6 +115,7 @@ export function FavoritesProvider({ children }) {
 
 export function useFavorites() {
   const ctx = useContext(FavoritesContext);
-  if (ctx) return ctx;
-  return useLocalFavorites();
+  // hook ကို အမြဲ ခေါ်သည် (order မပြောင်းရ) — provider ရှိလျှင် local က အလုပ် မ လုပ်
+  const local = useLocalFavorites(!ctx);
+  return ctx || local;
 }

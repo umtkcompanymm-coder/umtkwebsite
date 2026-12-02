@@ -18,7 +18,9 @@ import { tagsAnswerText, normalizedTags } from '../src/lib/tagsAnswer.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_ROOT = path.join(here, '..');
+import { readRouteSource } from './routeSource.js';
 const read = (rel) => fs.readFileSync(path.join(SERVER_ROOT, rel), 'utf8');
+// 🧩 R10 — `routes/public.js` ကို `routes/public/` သို့ ခွဲပြီး ⇒ ပေါင်းဖတ်သည်
 
 describe('tagsAnswerText — tag စာရင်းမှ အဖြေ တည်ဆောက်ခြင်း', () => {
   it('ပေးပို့လာသော tag အားလုံး အဖြေထဲ ပါသည် (နှိပ်လို့ရသော chip များနှင့် ကိုက်ညီရန်)', () => {
@@ -58,10 +60,10 @@ describe('tagsAnswerText — tag စာရင်းမှ အဖြေ တည်
 
 // ⚙️ wiring guard — public.js က DB tag စာရင်းကို တကယ် ဆွဲပြီး Tags အဖြေတွင် သုံးကြောင်း
 describe('public.js — Tags အဖြေ wiring (ကုဒ်ထဲ ရေးထားသော ဥပမာ tag များ ပြန်မဖြစ်စေရ)', () => {
-  const src = read('src/routes/public.js');
+  const src = readRouteSource('public');
 
   it('tagsAnswerText ကို import လုပ်ပြီး Tags entry တွင် ခေါ်သည်', () => {
-    assert.match(src, /import \{ tagsAnswerText \} from '\.\.\/lib\/tagsAnswer\.js'/);
+    assert.match(src, /import \{ tagsAnswerText \} from '(?:\.\.\/)+lib\/tagsAnswer\.js'/);
     assert.match(src, /feat\.key === 'tags' \? tagsAnswerText\(await loadTagNames\(\)\)/);
   });
 

@@ -23,7 +23,9 @@ import { applyAccountOverrides, normalizePlanFeatures, accountOverrideFlags } fr
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_ROOT = path.join(here, '..');
+import { readRouteSource } from './routeSource.js';
 const read = (rel) => fs.readFileSync(path.join(SERVER_ROOT, rel), 'utf8');
+// 🧩 R10 — routes/admin.js · routes/public.js ကို <name>/ သို့ ခွဲပြီး ⇒ ပေါင်းဖတ်သည်
 
 const AGENT_EMAIL = 'peracct@example.com';
 const AGENT_USER = 'peracct';
@@ -295,7 +297,7 @@ describe('🔌 per-account override wiring', () => {
   });
 
   it('admin.js — GET /users တွင် column များ + POST/PUT တွင် field ၃ ခု လက်ခံမည်', () => {
-    const src = read('src/routes/admin.js');
+    const src = readRouteSource('admin');
     assert.match(src, /u\.featured_limit, u\.direct_contact, u\.plan_price_monthly/);
     assert.match(src, /function parsePerAccountFields\(b\)/);
     for (const f of ['featured_limit', 'direct_contact', 'plan_price_monthly']) {
@@ -306,7 +308,7 @@ describe('🔌 per-account override wiring', () => {
   });
 
   it('public.js — agent/owner queries တွင် override column များ ပါရမည် (website တွင် အလုပ်လုပ်ရန်)', () => {
-    const src = read('src/routes/public.js');
+    const src = readRouteSource('public');
     const hits = (src.match(/u\.plan_id, u\.direct_contact, u\.featured_limit, u\.plan_price_monthly/g) || []).length;
     assert.ok(hits >= 4, `expected ≥4 queries with the override columns, got ${hits}`);
     // internal တန်ဖိုးများ မပြန်ရ

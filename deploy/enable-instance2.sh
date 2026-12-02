@@ -19,7 +19,11 @@
 # ============================================================
 set -euo pipefail
 
-VHOST="${VHOST:-/etc/nginx/sites-enabled/realestate}"
+# production တွင် ဖိုင် အမည်က `realestate.conf` ဖြစ်သည် — နှစ်မျိုးလုံး ရှာ
+if [ -z "${VHOST:-}" ]; then
+  if [ -f /etc/nginx/sites-enabled/realestate.conf ]; then VHOST=/etc/nginx/sites-enabled/realestate.conf
+  else VHOST=/etc/nginx/sites-enabled/realestate; fi
+fi
 APP_DIR="${APP_DIR:-/opt/realestate}"
 ENV_FILE="$APP_DIR/server/.env"
 UNIT_SRC="$APP_DIR/deploy/re-app@.service"

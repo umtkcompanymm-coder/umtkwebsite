@@ -45,9 +45,13 @@ const DEFAULTS = {
   brand_hero: '0',  // Website Home hero — ကုမ္ပဏီ အမည် + logo + tagline ထင်ရှားစွာ ပြရန် (1 = ပြမည်)
   dropdown_options: '',  // JSON — dropdown စာရင်းများ (Admin မှ ပြင်ဆင်နိုင်)
   pdf_watermark_opacity: '0.14',  // PDF watermark အား (opacity 0.05–0.40) — ပိုထူလေ ဖျက်ရခက်လေ
+  pdf_watermark: '1',  // PDF watermark ဖွင့်/ပိတ် — `routes/media.js` က `!== '0'` ဖြင့် ဖတ်သည် (R11: DEFAULTS တွင် မပါခဲ့)
   pdf_watermark_font: '56',  // PDF watermark company-name font size (pt)
   pdf_watermark_spacing: '140',  // PDF watermark diagonal ကြား အကွာအဝေး (pt — သေးလေ သိပ်လေ)
   photo_watermark_opacity: '1',  // Photo download — ထောင့် logo watermark ထူမှု (opacity 0.1–1.0 — 1 = မူလ အပြည့်)
+  // 🖼️ R11 (2026-12-01) — `PUBLIC_SETTINGS` နှင့် client (`?? '1'`) တွင် သုံးနေပါလျက် ဤ DEFAULTS တွင်
+  // မ ပါခဲ့သဖြင့်၊ settings ဇယားတွင် row မ ရှိသေးခိုက် public payload ၏ တန်ဖိုးသည် `undefined` ဖြစ်ခဲ့သည်။
+  photo_watermark: '1',  // ပုံပြချိန် ထောင့် logo overlay ပြရန် (0 = ပိတ်) — `scripts/check-settings-keys.mjs` က စစ်သည်
   primary_color: '#007a2d',  // မူလအရောင် (ကုမ္ပဏီ အစိမ်းရင့်) — client CSS base (--brand) · shared/themeShades.js · DEFAULT_THEME တို့နှင့် တသမတ်တည်း
   accent_color: '#ef4444',   // accent (red — logo swoosh)
   marker_color_sale: '#16a34a',  // မြေပုံ marker — ရောင်းရန်

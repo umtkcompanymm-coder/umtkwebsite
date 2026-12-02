@@ -23,7 +23,9 @@ import { setupTestDb, dropTestDb, startTestServer, stopTestServer, request, test
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_ROOT = path.join(here, '..');
+import { readRouteSource } from './routeSource.js';
 const read = (rel) => fs.readFileSync(path.join(SERVER_ROOT, rel), 'utf8');
+// 🧩 R10 — `routes/public.js` ကို `routes/public/` သို့ ခွဲပြီး ⇒ shim + ခွဲထားသည့် ဖိုင် ပေါင်းဖတ်
 
 let port;
 
@@ -69,7 +71,7 @@ describe('public AI search — ကြော်ငြာ ကတ်အတွက်
 
 // ⚙️ wiring guard — SELECT နှင့် mapping နှစ်ခုလုံးတွင် link/placement ပါရမည်
 describe('public.js — ကြော်ငြာ mapping wiring', () => {
-  const src = read('src/routes/public.js');
+  const src = readRouteSource('public');
 
   it('ကြော်ငြာ SELECT တွင် link · placement ပါသည်', () => {
     assert.match(src, /SELECT id, title, message, link, placement FROM announcements WHERE active = true/);

@@ -42,7 +42,11 @@ WorkingDirectory=/opt/realestate/server
 Environment=NODE_ENV=production
 Environment=PORT=%i
 Environment=DOTENV_NO_OVERRIDE=1
-EnvironmentFile=-/opt/realestate/server/.env
+# ⚠️ `EnvironmentFile=…/.env` ကို **တမင် မ ထည့်ရ** — systemd ၏ စည်းမျဉ်းအရ
+# EnvironmentFile က `Environment=` ကို **လွှမ်းမိုးသည်** ⇒ `.env` ထဲက `PORT=3001` က
+# `PORT=%i` ကို ဖျက်သဖြင့် instance ၂ ခုလုံး 3001 တက်၍ `EADDRINUSE` ဖြင့်
+# crash-loop ဖြစ်ခဲ့သည် (2026-11-30 တွင် ၅၃ ကြိမ်)။ `.env` ကို app ကိုယ်တိုင်
+# dotenv ဖြင့် ဖတ်ပြီး `DOTENV_NO_OVERRIDE=1` က PORT ကို မ ဖျက်စေရ — ထို့ကြောင့် ဖိုင် မ လိုပါ။
 ExecStart=/usr/bin/env node src/index.js
 Restart=always
 RestartSec=3

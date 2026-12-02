@@ -15,7 +15,7 @@ import { spawn } from 'child_process';
 import { pipeline } from 'stream/promises';
 import { fileURLToPath } from 'url';
 import { isMainThread } from 'node:worker_threads';
-import { logoForPdf } from './images.js';
+import { logoForPdf } from './pdf-logo.js';
 import { runTask, cpuPoolEnabled, shutdownCpuPool, closeWorkerBrowsers } from './cpuPool.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

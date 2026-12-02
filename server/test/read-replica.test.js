@@ -12,6 +12,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readRouteSource } from './routeSource.js';
 import { fileURLToPath } from 'node:url';
 import { createReadRouter, isReadOnlyStatement } from '../src/lib/readReplica.js';
 
@@ -126,7 +127,8 @@ describe('isReadOnlyStatement — အမျိုးအစား ခွဲခြ
 
 describe('wiring — db.js · routes/public.js', () => {
   const db = fs.readFileSync(path.join(SRC, 'db.js'), 'utf8');
-  const pub = fs.readFileSync(path.join(SRC, 'routes', 'public.js'), 'utf8');
+  // 🧩 R10 — `routes/public.js` → `routes/public/*.js` ⇒ ပေါင်းဖတ်သည်
+  const pub = readRouteSource('public');
 
   test('db.js — replica pool + readQuery/readQ1/readReplicaInfo export', () => {
     assert.match(db, /DATABASE_REPLICA_URL/);
@@ -139,7 +141,7 @@ describe('wiring — db.js · routes/public.js', () => {
   });
 
   test('public.js — cache ရှိသော ဖတ်မှုများ readQuery သုံးသည် (write မ ဟုတ်)', () => {
-    assert.match(pub, /import \{[^}]*readQuery[^}]*\} from '\.\.\/db\.js'/);
+    assert.match(pub, /import \{[^}]*readQuery[^}]*\} from '(?:\.\.\/)+db\.js'/);
     const uses = pub.match(/readQuery\(/g) || [];
     assert.ok(uses.length >= 4, `readQuery ခေါ်ချက် ${uses.length} ခု — အနည်းဆုံး ၄ လို`);
   });

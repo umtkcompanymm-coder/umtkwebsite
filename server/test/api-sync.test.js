@@ -155,6 +155,44 @@ function serverRoutes() {
     exportsByFile.set(file, set);
   }
 
+  // 🧩 R9 (2026-12-01) — nested mount: `routes/properties/index.js` က sub-router များကို
+  // တူညီေသာ prefix ဖြင့် `router.use(x)` လုပ်သည်။ မူလ scanner က index.js မှ တိုက်ရိုက်
+  // mount များသာ သိသဖြင့် — ဖိုင် တစ်ခုချင်းစီ၏ prefix ကို အထပ်လိုက် ဖြန့်ပေးသည်။
+  const prefixByFile = new Map();
+  for (const [file, set] of exportsByFile) for (const p of set.values()) prefixByFile.set(file, p);
+  const routeFiles = walkJs(path.join(SERVER_SRC, 'routes'));
+  for (let depth = 0; depth < 5; depth++) {
+    let changed = false;
+    for (const full of routeFiles) {
+      const rel = path.relative(SERVER_SRC, full).split(path.sep).join('/');
+      const parentPrefix = prefixByFile.get(rel);
+      if (!parentPrefix) continue;
+      const src = stripCommentsStrict(fs.readFileSync(full, 'utf8'));
+      // shim/re-export ဖိုင် (`export { default } from './properties/index.js'`) — Router မရှိလျှင်
+      // ေပြာင်းထားသည့် ဖိုင်ကို တူညီေသာ prefix ဖြင့် ဆက်တပ်သည်ဟု မှတ်သည်
+      if (!/Router\s*\(\s*\)/.test(src)) {
+        for (const m of src.matchAll(new RegExp(`from\\s+['"](\\.[^'"]+)['"]`, 'g'))) {
+          const childRel = path.posix.normalize(path.posix.join(path.posix.dirname(rel), m[1]));
+          if (prefixByFile.has(childRel)) continue;
+          prefixByFile.set(childRel, parentPrefix);
+          changed = true;
+        }
+        continue;
+      }
+      const localToRel = new Map();
+      for (const m of src.matchAll(new RegExp(`import\\s+(${ID})\\s+from\\s+['"](\\.[^'"]+)['"]`, 'g'))) {
+        localToRel.set(m[1], path.posix.normalize(path.posix.join(path.posix.dirname(rel), m[2])));
+      }
+      for (const m of src.matchAll(new RegExp(`router\\s*\\.\\s*use\\(\\s*(${ID})`, 'g'))) {
+        const childRel = localToRel.get(m[1]);
+        if (!childRel || prefixByFile.has(childRel)) continue;
+        prefixByFile.set(childRel, parentPrefix);
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+
   // route ဖိုင် တိုင်း — export လုပ်ထားသည့် Router variable မှ methods/paths စုသည်
   const entries = [];
   const filesWithRoutes = new Set();
@@ -171,8 +209,17 @@ function serverRoutes() {
     for (const m of src.matchAll(new RegExp(`export\\s+const\\s+(${ID})\\s*=\\s*(?:express\\.)?Router\\(\\)`, 'g'))) {
       namedVars.add(m[1]);
     }
+    // တစ်ဖိုင်လုံးတွင် router variable ၂ ခု (ဥပမာ `liveChat.js` — default + publicChatRoutes)
+    // ရှိနိုင်သဖြင့် export တစ်ခုချင်းစီ → (variable, prefix) တွဲများ ဖြင့် စစ်သည်
+    const pairs = [];
     for (const [exported, prefix] of exportsByFile.get(rel) || new Map()) {
-      const v = exported === 'default' ? (defVar || 'router') : (namedVars.has(exported) ? exported : null);
+      pairs.push({ v: exported === 'default' ? (defVar || 'router') : (namedVars.has(exported) ? exported : null), prefix });
+    }
+    // nested mount ဖြင့် prefix ရသည့် ဖိုင် (properties/ sub-router) — export မဖြစ်လျှင်လည်း စစ်သည်
+    const nestedPrefix = prefixByFile.get(rel);
+    if (!pairs.length && nestedPrefix) for (const v of routerVars) pairs.push({ v, prefix: nestedPrefix });
+    if (!pairs.length) continue;
+    for (const { v, prefix } of pairs) {
       if (!v || !routerVars.has(v)) continue;
       const re = new RegExp(`${v}\\s*\\.\\s*(get|post|put|patch|delete|all)\\(\\s*['"\`]([^'"\`]*)`, 'g');
       for (const m of src.matchAll(re)) {
@@ -184,6 +231,12 @@ function serverRoutes() {
       }
       filesWithRoutes.add(rel);
     }
+  }
+
+  // `index.js` ထဲ တိုက်ရိုက် သတ်မှတ်သည့် route (`app.get('/api/health', …)`) — မူလ scanner က
+  // `routes/` သာ ဖတ်သဖြင့် လွတ်ခဲ့သည် (2026-12-01 တွင် ဖမ်းမိ) ⇒ ဤနေရာတွင် ထည့်သည်
+  for (const m of idx.matchAll(/app\.\s*(get|post|put|patch|delete|all)\(\s*['"](\/api[^'"]*)['"]/g)) {
+    entries.push({ method: m[1].toUpperCase(), path: m[2].replace(/\/$/, ''), file: 'index.js' });
   }
   return { entries, filesWithRoutes };
 }

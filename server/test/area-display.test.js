@@ -15,7 +15,9 @@
 // ============================================================
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { readRouteSource } from './routeSource.js';
 import { areaDisplay, areaUnitLabel } from '../src/lib/areaDisplay.js';
 import { parseAreaCell } from '../src/lib/importAreaCell.js';
 
@@ -29,7 +31,11 @@ const mapUnit = (u) => {
 };
 
 // Export route files — ဧရိယာ ပြသမှုတွင် areaDisplay သုံးရမည့်နေရာများ
-const EXPORT_ROUTES = ['properties.js', 'ads.js', 'reports.js'];
+// 🧩 R9 (2026-12-01) — `properties.js` ကို `properties/` သို့ ခွဲပြီး ⇒ PDF/Excel export ကုဒ်က
+// `properties/shared.js` ထဲ ရောက်သည် (shim ဖြစ်သည့် `properties.js` တွင် ကုဒ် မ ရှိတော့)။
+const EXPORT_ROUTES = ['properties/shared.js', 'ads.js', 'reports.js'];
+// properties/ ထဲ ရောက်သဖြင့် `../lib/` → `../../lib/` — depth ကို ခွင့်ပြု (ဖိုင် တူမတူ စစ်ဆဲ)
+const AREA_DISPLAY_IMPORT = /import \{ areaDisplay \} from '(?:\.\.\/)+lib\/areaDisplay\.js'/;
 
 describe('areaUnitLabel — DB key → မြန်မာ ယူနစ်အမည်', () => {
   it('canonical keys များ ဘာသာပြန်ပေးသည်', () => {
@@ -127,7 +133,7 @@ describe('wiring guard — export route များတွင် raw DB key ပ�
   it('properties / ads / reports — areaDisplay ကို သုံးထားသည်', () => {
     for (const f of EXPORT_ROUTES) {
       const src = readFileSync(new URL(`../src/routes/${f}`, import.meta.url), 'utf8');
-      assert.match(src, /import \{ areaDisplay \} from '\.\.\/lib\/areaDisplay\.js'/, `${f} — areaDisplay import မရှိ`);
+      assert.match(src, AREA_DISPLAY_IMPORT, `${f} — areaDisplay import မရှိ`);
     }
   });
   it('reports PDF တွင် ဧရိယာ ကော်လံ ထည့်ထားသည်', () => {
@@ -135,7 +141,8 @@ describe('wiring guard — export route များတွင် raw DB key ပ�
     assert.match(src, /header: 'ဧရိယာ', width: \d+, key: 'area'/);
   });
   it('public list / similar / agent listings — dim columns ပို့ပေးသည် (card တွင် "40×60 ပေ" ပြရန်)', () => {
-    const src = readFileSync(new URL('../src/routes/public.js', import.meta.url), 'utf8');
+    // 🧩 R10 — `public.js` ကို `public/` သို့ ခွဲပြီး ⇒ စာသား အားလုံးကို ပေါင်းဖတ်သည်
+    const src = readRouteSource('public');
     // ပြသမည့် query များ (1 စတုရန်းပေ ဈေး တွက်ချက် query များမှလွဲ) — ဧရိယာပါတဲ့တိုင်းး dim လိုသည်
     const lines = src.split('\n').filter((l) => /p\.area_value/.test(l) && !/toSqft|psf/i.test(l));
     assert.ok(lines.length >= 3, `public query များ မပါသေး (${lines.length})`);
@@ -148,7 +155,11 @@ describe('wiring guard — export route များတွင် raw DB key ပ�
 // ⚠️ ဧရိယာ မကိုက်ညီ (dim_length×dim_width ≠ area_value) — စာရင်းတွင် အမှတ်အသား ပြရန် +
 // filter ဖြင့် ရှာနိုင်ရန် ချိတ်ထားသည်။ server SQL နှင့် client helper ကိန်းဂဏန်း ကွဲ (drift) မဖြစ်ရ။
 describe('⚠️ ဧရိယာ မကိုက်ညီ filter — server SQL ↔ client helper', () => {
-  const serverSrc = readFileSync(new URL('../src/routes/properties.js', import.meta.url), 'utf8');
+  // 🧩 R9 — `properties/` ခွဲပြီးနောက် AREA_MISMATCH_SQL က `shared.js`၊ list filter က `list.js` တွင်
+  // ⇒ ဖိုင်များအားလုံးကို ပေါင်းဖတ်သည် (ခွဲမထားသည့် အတိုင်း တင်းကျပ်မှု အတူ)
+  const PROPS_DIR = fileURLToPath(new URL('../src/routes/properties/', import.meta.url));
+  const serverSrc = readdirSync(PROPS_DIR).filter((f) => f.endsWith('.js')).sort()
+    .map((f) => readFileSync(new URL(`../src/routes/properties/${f}`, import.meta.url), 'utf8')).join('\n');
   const clientSrc = readFileSync(new URL('../../client/src/lib/areaMismatch.js', import.meta.url), 'utf8');
 
   it('ကိန်းဂဏန်းများ (sqft အချိုး · ခွင့်လွှတ်မှု 1% / 1 စတုရန်းပေ) နှစ်ဖက်လုံးတွင် တူညီသည်', () => {

@@ -29,6 +29,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readRouteSource } from './routeSource.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROUTES_DIR = path.join(__dirname, '../src/routes');
@@ -40,7 +41,12 @@ const AUTH_MW = new Set(['requireAuth', 'requirePerm', 'requireAgent', 'requireA
   // 🔐 2026-10-23 ownership — requirePerm ပြီးမှ ခေါ်သည် · req.user မရှိလျှင် 403/404 ဖြင့် ပိတ်သည်
   'requireOwnedProperty']);
 // route chain ထဲ တွေ့နိုင်သော်လည်း auth မဟုတ်သည့် `require*` — တွေ့လျှင် ဤစာရင်းထဲ ထည့်ရမည်
-const NON_AUTH_REQUIRE = new Set(['requireStrongSecret']);
+const NON_AUTH_REQUIRE = new Set([
+  'requireStrongSecret',
+  // `deletePropertyGuarded(req, res, row, { requireCode: true })` ၏ **option key** —
+  // middleware မဟုတ် (handler ကိုယ်ထဲ ပါသော identifier; scanner က အလွန်အကျွံ ဖမ်းသည်)
+  'requireCode',
+]);
 // session မလိုသော်လည်း HMAC signature ဖြင့် ကာထားသည် — ဤ guard အတွက် public မဟုတ် (M-2 တွင် ခြေရာခံ)
 const GATED_MW = new Set(['authUnlessSigned']);
 
@@ -363,7 +369,15 @@ function resolveTokens(src, name, seen = new Set()) {
 //  Route တစ်ခုချင်း ခွဲထုတ် + အမျိုးအစားခွဲခြင်း
 // ------------------------------------------------------------
 
-const FILES = fs.readdirSync(ROUTES_DIR).filter((f) => f.endsWith('.js')).sort();
+// 🧩 R10 (2026-12-01) — `public.js` · `admin.js` · `properties.js` ကို `<name>/` သို့ ခွဲပြီး ⇒
+// sub-directory ထဲက route ဖိုင်များကိုပါ စစ်ရသည် (`public/media.js` စသည့် relative path)
+// `properties/` · `public/` · `admin/` ကဲ့သို့ ခွဲထားသည့် အစုများကို **မူလ ဖိုင် တစ်ခုအလား**
+// ပေါင်းစစ်သည် (`<name>/*` ဟု အမည်တပ်) — projection/interpolation ဖြေရှင်းမှု
+// (constant + query က ဖိုင် မတူတော့ဘဲ ကွဲနေလျှင် မဖြေရှင်းနိုင်) မူလအတိုင်း အလုပ်လုပ်ရန်
+const FILES = fs.readdirSync(ROUTES_DIR, { withFileTypes: true }).flatMap((e) => {
+  if (e.isDirectory()) return [`${e.name}/*`];
+  return e.name.endsWith('.js') ? [e.name] : [];
+}).sort();
 
 function lineOf(src, idx) {
   return src.slice(0, idx).split('\n').length;
@@ -374,7 +388,9 @@ function mwNames(text) {
 }
 
 function analyzeFile(file) {
-  const src = blankComments(fs.readFileSync(path.join(ROUTES_DIR, file), 'utf8'));
+  const src = blankComments(file.endsWith('/*')
+    ? readRouteSource(file.slice(0, -2))
+    : fs.readFileSync(path.join(ROUTES_DIR, file), 'utf8'));
   const routers = new Set(['router']);
   for (const m of src.matchAll(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*Router\s*\(\s*\)/g)) routers.add(m[1]);
 
@@ -494,10 +510,11 @@ describe('H-1 — လုံခြုံရေး: login မလိုသော ro
     assert.ok(regs >= 150, `route registration ရှာမတွေ့သလောက် (${regs})`);
     assert.ok(pub >= 10, `public route ရှာမတွေ့သလောက် (${pub}) — auth အမျိုးအစားခွဲခြင်း ပျက်နေသည်`);
     // public ဖြစ်ရမည့် ဖိုင် (H-1 ၏ အိမ်) — မပါလျှင် အမျိုးအစားခွဲခြင်း လွဲနေသည်
-    for (const f of ['public.js', 'auth.js']) {
-      const a = ANALYZED.find((x) => x.file === f);
-      assert.ok(a.pub.length >= 3, `${f} တွင် public route နည်းလွန်းသည် (${a.pub.length})`);
-    }
+    // 🧩 R10 — `public.js` သည် `public/*.js` များအဖြစ် ခွဲထားသဖြင့် ပေါင်းရေတွက်သည်
+    const pubDir = ANALYZED.filter((x) => x.file.startsWith('public/')).reduce((n, a) => n + a.pub.length, 0);
+    assert.ok(pubDir >= 3, `public/ တွင် public route နည်းလွန်းသည် (${pubDir})`);
+    const authFile = ANALYZED.find((x) => x.file === 'auth.js');
+    assert.ok(authFile.pub.length >= 3, `auth.js တွင် public route နည်းလွန်းသည် (${authFile.pub.length})`);
   });
 
   it('route chain ထဲက `require*` middleware တိုင်း အမျိုးအစား သတ်မှတ်ထားရမည် (guard မျက်စိကွယ် မကျစေရ)', () => {

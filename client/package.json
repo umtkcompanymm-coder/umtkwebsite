@@ -17,7 +17,11 @@
     "plots:import": "node scripts/plots-import.mjs",
     "plots:zoom-audit": "node scripts/zoom-audit.mjs",
     "test": "vitest run",
-    "test:ui": "vitest run src/lib/uiRegression.test.js src/lib/mapCornerStackCss.test.js src/lib/mapSearchFocusCss.test.js src/lib/plotLabelCss.test.js src/lib/plotLabelDom.test.js src/lib/zoomAudit.test.js src/lib/iconSizeCss.test.js src/lib/iconSizes.test.js src/components/IconImg.test.jsx src/lib/logoSizeCss.test.js src/lib/propSocialIconCss.test.js src/lib/wmLogoCss.test.js src/lib/specCardCss.test.js"
+    "test:ui": "vitest run src/lib/uiRegression.test.js src/lib/mapCornerStackCss.test.js src/lib/mapSearchFocusCss.test.js src/lib/plotLabelCss.test.js src/lib/plotLabelDom.test.js src/lib/zoomAudit.test.js src/lib/iconSizeCss.test.js src/lib/iconSizes.test.js src/components/IconImg.test.jsx src/lib/logoSizeCss.test.js src/lib/propSocialIconCss.test.js src/lib/wmLogoCss.test.js src/lib/specCardCss.test.js",
+    "lint": "eslint src",
+    "lint:gate": "eslint src --max-warnings 1115",
+    "format": "prettier --write \"src/**/*.{js,jsx,css}\"",
+    "format:check": "prettier --check \"src/**/*.{js,jsx,css}\""
   },
   "dependencies": {
     "@turf/area": "^6.5.0",
@@ -35,8 +39,11 @@
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.6",
     "@vitejs/plugin-react": "^4.3.1",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
     "jsdom": "^30.0.1",
     "msw": "^2.15.0",
+    "prettier": "^3.10.1",
     "vite": "^7.0.0",
     "vitest": "^4.1.10"
   }

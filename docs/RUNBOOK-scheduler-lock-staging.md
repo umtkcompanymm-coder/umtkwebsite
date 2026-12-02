@@ -1,6 +1,10 @@
 # RUNBOOK — scheduler leader-lock (instance ၂ ခု · duplicate email · Redis ကျ)
 
-> **အခြေအနေ — ကုဒ် ချိတ်ပြီး (2026-11-28) · staging တွင် တကယ် မ run ရသေး။** `index.js` က job ၆ ခုကို
+> **အခြေအနေ — ကုဒ် ချိတ်ပြီး (2026-11-28) · ဤ runbook အတိုင်း staging တွင် တကယ် မ run ရသေး။**
+> 🆕 **2026-12-01** — production host ပေါ် instance ၂ ခု (3001/3002) ဖြင့် `deploy/two-instance-check.sh` run:
+> leader-lock ဖွင့်/`createSchedulerGate` ကုဒ်ထဲ ရှိ/`rateLimit=redis`/uploads sha256 တူ/`{user:null}` ——
+> **PASS** (`docs/RUNBOOK-P0.md` §၄.၇)။ **သို့သော်** ဤ runbook §၄.၃ ၏ **duplicate email (A+B mail count)** ကို
+> မ တိုင်းရသေးသဖြင့် “duplicate မ ဖြစ်” ကို တိုက်ရိုက် သက်သေ မ ရသေး (lock/gate ရှိခြင်းက သွယ်ဝိုက် သက်သာ)। `index.js` က job ၆ ခုကို
 > leader-lock ဖြင့် ပတ်ပြီးပါပြီ (`lib/schedulerGate.js` · `SINGLE_INSTANCE=1` rollback ပါ ·
 > `test/scheduler-gate.test.js` 12/12) — ထို့ကြောင့် §၄ သည် baseline မ ဟုတ်တော့ဘဲ **မျှော်မှန်း ၁ လိုင်း** ဖြစ်သည်၊
 > ထို ကိန်းကို staging တွင် တကယ် မ တိုင်းရသေး။

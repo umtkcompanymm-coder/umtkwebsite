@@ -15,6 +15,7 @@ import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
+import { readRouteSource } from './routeSource.js';
 import {
   buildPhotoDownloadComposites,
   buildPhotoWatermarkComposite,
@@ -126,8 +127,9 @@ describe('photo watermark composite — ပုံအသေး မပျက်စ
   });
 
   it('route က compositePhotoSafely ကို သုံးရမည် (အမြဲ 200 · fail-closed မကျိုး)', () => {
-    const src = readFileSync(new URL('../src/routes/public.js', import.meta.url), 'utf8');
-    assert.match(src, /import \{[^}]*compositePhotoSafely[^}]*\} from '\.\.\/lib\/images\.js'/, 'route က compositePhotoSafely ကို import လုပ်ရမည်');
+    // 🧩 R10 — `public.js` ကို `public/` သို့ ခွဲပြီး ⇒ ပေါင်းဖတ်သည် (depth `../../lib/`)
+    const src = readRouteSource('public');
+    assert.match(src, /import \{[^}]*compositePhotoSafely[^}]*\} from '(?:\.\.\/)+lib\/images\.js'/, 'route က compositePhotoSafely ကို import လုပ်ရမည်');
     assert.match(src, /compositePhotoSafely\(filePath, composites, meta\)/, 'route က safe composite helper ကို ခေါ်ရမည်');
     assert.ok(!/sharp\(filePath\)\.composite\(composites\)/.test(src), 'route တွင် raw composite() မ ကျန်ရ — overlay ကြီးလျှင် ပျက်မည်');
     // F-02 — error path မှ မူရင်းကို မ ကျွေးရ (fail-closed ဆက်ရှိရမည်)

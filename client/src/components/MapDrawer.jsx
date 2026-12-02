@@ -240,8 +240,10 @@ if (dta) {
       const icon = marker && marker._icon;
       if (!icon || marker._touchDragStop) return;
       const onStart = (ev) => {
-        editingRef.current = true;
-        loupeFingerRef.current = true;
+        // ⚠️ R12 (2026-12-01) — ဤနေရာသည် **module scope** (component ပြင်ပ) ဖြစ်သဖြင့်
+        // component ၏ `editingRef`/`loupeFingerRef` (line ~478) ကို မမြင်နိုင် — ယခင် ကုဒ်သည်
+        // `ReferenceError` ပစ်သဖြင့် ဖုန်းပေါ်တွင် ထောင့်ဆွဲရွှေ့တိုင်း error ဖြစ်ပြီး
+        // အောက်က `stopPropagation()` ပါ မ ရောက်ခဲ့ပါ (vertex drag ကျိုးနေခဲ့သည်)။
         // map container ၏ touchstart listener များ (loupe / draw touch tracking / map drag)
         // မဖမ်းနိုင်ရန် — marker ရဲ့ ကိုယ်ပိုင် draggable ကသာ drag ကို ထိန်းသည်။
         // preventDefault မလုပ်ရန် (drag အတွက် marker ၏ draggable က ကိုယ်တိုင် လုပ်ပြီးသား —

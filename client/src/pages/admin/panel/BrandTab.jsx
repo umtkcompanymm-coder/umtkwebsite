@@ -7,11 +7,13 @@ import SocialLinks from '../../../components/SocialLinks.jsx';
 import SearchableSelect from '../../../components/SearchableSelect.jsx';
 import SocialEditor, { COMPANY_SOCIAL_ROWS, CONTACT_ROWS } from '../../../components/SocialEditor.jsx';
 import { useLang } from '../../../context/LangContext.jsx';
+import { useToast } from '../../../components/Toast.jsx'; // R12 — `toast(...)` ကို သုံးထားပါလျက် ယခင် မ import ရ
 import { isFullSettings } from './settingsShared.js';
 import { useBrandForm } from './useBrandForm.js';
 
 export function BrandTab() {
   const { t } = useLang();
+  const { toast } = useToast();
   const h = useBrandForm();
   const { settings, form, set, save, uploadLogo, saveColors, applyThemeFromLogo, applyLogoColor, applyWatermark, applyLogoBg, applyLogoStyle, fileRef, logoColors, pwOpen, pwBusy, pwErr, pwVal, setPwVal, confirmPwSubmit, confirmPwCancel } = h;
   if (!isFullSettings(settings)) return <PageSkeleton variant="form" />;

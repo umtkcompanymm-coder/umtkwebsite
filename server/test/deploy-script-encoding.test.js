@@ -531,20 +531,18 @@ describe('🍃 setup.sh — လက်ဖြင့် ရိုက်ထည့်
 describe('🔁 update.sh — restart ကို အာမခံပြီး health မရလျှင် ကျရမည်', () => {
   const src = fs.readFileSync(path.join(DEPLOY_DIR, 'update.sh'), 'utf8');
 
-  it('မျက်ကန်း `pm2 restart re-app` မ ခေါ်ရ — ရှိ/မရှိ ခွဲ၍ start/restart လုပ်ရမည်', () => {
-    assert.equal(
-      /^pm2 restart re-app$/m.test(src),
-      false,
-      'update.sh — `pm2 restart re-app` ကို တိုက်ရိုက် ခေါ်နေသည် — process မရှိလျှင် set -e ကြောင့် deploy တစ်ခုလုံး ရပ်မည်'
-    );
-    assert.match(src, /pm2 describe re-app/, 'update.sh — pm2 process ရှိ/မရှိ စစ်ခြင်း မ ရှိပါ');
-    assert.match(src, /pm2 start src\/index\.js --name re-app/, 'update.sh — app မ ရှိလျှင် ပြန်တင်သည့် (pm2 start) လမ်း မ ရှိပါ');
+  // PM2 ကို 2026-11-20 host မှ လုံးဝ ဖျက်ပြီး (R14) ⇒ update.sh က systemd unit ကိုသာ သုံးရမည်။
+  // unit မ ရှိလျှင် fail-closed ရပ်ရမည် (pm2 ဖြင့် တိတ်တဆိတ် မ ဆက်ရ)။
+  it('pm2 ကို မ ခေါ်ရ — systemd unit ရှိ/မရှိ စစ်ပြီး fail-closed ရပ်', () => {
+    assert.doesNotMatch(src, /pm2/, 'update.sh — PM2 ဖျက်ပြီးဖြစ်သဖြင့် pm2 ခေါ်လျှင် deploy ကျမည်');
+    assert.match(src, /systemctl cat re-app/, 'update.sh — unit ရှိ/မရှိ စစ်ခြင်း မ ရှိပါ');
+    assert.match(src, /systemctl restart re-app/, 'update.sh — systemd restart မ ရှိပါ');
   });
 
   it('/api/health ကို စောင့်စစ်ပြီး မရလျှင် exit 1 ဖြစ်ရမည်', () => {
     assert.match(src, /\/api\/health/, 'update.sh — restart ပြီးနောက် health check မ ရှိပါ (process က ချက်ချင်း သေနိုင်သည်)');
     assert.match(src, /HEALTH_OK/, 'update.sh — health မရလျှင် ကျမှန်း ပြသည့် လမ်း မ ရှိပါ');
-    assert.match(src, /pm2 logs re-app --lines/, 'update.sh — ကျလျှင် pm2 log ကို မ ပြပါ (အကြောင်းရင်း မ သိနိုင်)');
+    assert.match(src, /journalctl -u re-app -n/, 'update.sh — ကျလျှင် journalctl log ကို မ ပြပါ (အကြောင်းရင်း မ သိနိုင်');
   });
 });
 
