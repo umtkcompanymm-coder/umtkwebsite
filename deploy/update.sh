@@ -148,6 +148,14 @@ echo "==> 6/7 database migrations (pending only — idempotent)"
 cd "$APP_DIR/server"
 npm run migrate 2>&1 | tail -20
 
+# 🗂 **instance ၂ (re-app@3002) ၏ ReadWritePaths ဖိုဒါများ** — `server/tmp` · `server/backups` သည်
+#   git တွင် မ ပါသော (empty) ဖိုဒါ ဖြစ်သဖြင့် deploy ၏ reset/clean ကြောင့် ပျောက်နိုင်သည်။
+#   ပျောက်လျှင် systemd က `Failed to set up mount namespacing: … No such file or directory`
+#   (status=226/NAMESPACE) ဖြင့် **instance ၂ မ တက်** — 2026-12-02 တွင် တကယ် ဖြစ်ခဲ့သည်။
+#   ⇒ restart မတိုင်မီ idempotent ဖန်တီး (ပိုင်ရှင် re-app — app က ဤနေရာ ရေးသည်)။
+mkdir -p "$APP_DIR/server/tmp" "$APP_DIR/server/backups"
+chown re-app:re-app "$APP_DIR/server/tmp" "$APP_DIR/server/backups" 2>/dev/null || true
+
 echo "==> 7/7 restart app"
 # 🔁 Update တိုင်း app ကို **တကယ်** restart ဖြစ်ရမည် — restart ကျလျှင် `set -e` က deploy ကို
 #   7/7 တွင် abort စေသည် (site က ကုဒ်အောင်း အတိုင်း ကျန် — တစ်ဝက် တစ်ပြတ် မ ဖြစ်စေရ)။
