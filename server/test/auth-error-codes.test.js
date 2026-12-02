@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { readRouteSource } from './routeSource.js';
 import { AUTH_ERROR_MESSAGES, LOCKED_CODE } from '../src/lib/authErrors.js';
 import { SERVER_ERROR_KEYS } from '../../client/src/lib/serverMessages.js';
 import EN from '../../client/src/context/lang-en.js';
@@ -22,7 +23,9 @@ import ZH from '../../client/src/context/lang-zh.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const AUTH_ROUTE = read('server/src/routes/auth.js');
+// 2026-12-02 — auth.js ကို routes/auth/ ဖိုဒါ အဖြစ် ခွဲထုတ်သဖြင့် ဖိုင်အားလုံး ပေါင်းဖတ်သည်
+// (စစ်ချက် အားလုံး မူလအတိုင်း — အနည်းအကျဉ်း မ လျော့)
+const AUTH_ROUTE = readRouteSource('auth');
 const RATE_LIMIT_SRC = read('server/src/lib/rateLimit.js');
 
 const CODES = Object.keys(AUTH_ERROR_MESSAGES);

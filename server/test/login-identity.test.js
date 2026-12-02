@@ -6,6 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readRouteSource } from './routeSource.js';
 import {
   normalizeIdentifier, identifierLookups, IDENTIFIER_SQL,
   stripEdgePadding, passwordPaddingFix, findUserByIdentifier,
@@ -56,7 +57,8 @@ describe('findUserByIdentifier', () => {
 });
 
 describe('auth.js — padding ကိုက်လျှင် ဝင်ခွင့် (400 ဖြင့် မ တားရ)', () => {
-  const src = fs.readFileSync(new URL('../src/routes/auth.js', import.meta.url), 'utf8');
+  // 2026-12-02 — auth.js ကို routes/auth/ ဖိုဒါ အဖြစ် ခွဲထုတ်သဖြင့် shim + module များ ပေါင်းဖတ်သည်
+  const src = readRouteSource('auth');
 
   it('padding ဖယ်သည့် ဗားရှင်း ကိုက်လျှင် login အောင် + `password_padded` flag ပြန်', () => {
     assert.match(src, /paddedLogin\s*=\s*true/);

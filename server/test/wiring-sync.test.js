@@ -192,14 +192,31 @@ describe('wiring sync — server/src module graph', () => {
     let m;
     while ((m = mountRe.exec(INDEX_SRC))) mounted.add(m[3]);
 
+    // 2026-12-02 — route ဖိုင် များကို ဖိုဒါ အဖြစ် ခွဲပြီး (`routes/plots/*` · `routes/ai/*` …) မိခင်
+    // router က `router.use(sub)` ဖြင့် တပ်သဖြင့် — index.js မှ တိုက်ရိုက် mount မ ဟုတ်ဘဲ
+    // **import ကွင်းဆက်** ဖြင့် ရောက်နိုင်လျှင်လည် mount ဖြစ်သည်ဟု မှတ်သည် (အထပ် ၅ အထိ)။
+    // (route 404 မဖြစ်ကြောင်း api-sync.test.js က path အလိုက် သီးခြား စစ်ဆဲဖြစ်သည်။)
     const indexImports = importsOf(INDEX_SRC);
-    const unmounted = [];
-    for (const rf of ROUTE_FILES) {
-      const binding = indexImports
-        .filter((i) => i.spec.startsWith('.') && resolveInSrc('index.js', i.spec) === rf)
-        .flatMap((i) => i.bindings);
-      if (!binding.some((b) => mounted.has(b))) unmounted.push(rf);
+    const reachable = new Set(
+      indexImports.filter((i) => i.spec.startsWith('.')).map((i) => resolveInSrc('index.js', i.spec)),
+    );
+    for (let depth = 0; depth < 5; depth++) {
+      let added = false;
+      for (const rel of [...reachable]) {
+        const full = path.join(SRC, rel);
+        if (!fs.existsSync(full)) continue;
+        for (const imp of importsOf(fs.readFileSync(full, 'utf8'))) {
+          if (!imp.spec.startsWith('.')) continue;
+          const target = resolveInSrc(rel, imp.spec);
+          if (target && !reachable.has(target)) {
+            reachable.add(target);
+            added = true;
+          }
+        }
+      }
+      if (!added) break;
     }
+    const unmounted = ROUTE_FILES.filter((rf) => !reachable.has(rf));
     assert.deepEqual(
       unmounted,
       [],

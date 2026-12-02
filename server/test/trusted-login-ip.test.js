@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { readRouteSource } from './routeSource.js';
 import {
   normalizeIp, parseTrustedIpList, isTrustedIp,
 } from '../src/lib/trustedLoginIps.js';
@@ -240,7 +241,7 @@ describe('🛡️ e2e — OTP ပို့မှု fail ဖြစ်သည့�
 //  ⑤ Wiring guard
 describe('🔌 trusted-IP fallback wiring', () => {
   it('auth.js — sendNewOtp() ရဲ့ error message မှာ provider internals မပါရ', () => {
-    const src = read('src/routes/auth.js');
+    const src = readRouteSource('auth');
     // `OTP ပို့၍မရပါ: ${e.message}` — raw provider error ကို user ကို ပြနေတယ် (bug)
     assert.ok(!src.includes('OTP ပို့၍မရပါ: ${e.message}'),
       'raw provider error message မရောက်တော့ပါ — sanitize helper သုံးရမည်');
@@ -250,8 +251,9 @@ describe('🔌 trusted-IP fallback wiring', () => {
   });
 
   it('auth.js — OTP fail အခါ trusted IP ကနေသာ fallback · အခြားက 400', () => {
-    const src = read('src/routes/auth.js');
-    assert.match(src, /import \{ isTrustedRequestIp \} from '\.\.\/lib\/trustedLoginIps\.js'/);
+    const src = readRouteSource('auth');
+    // 2026-12-02 — auth/ ဖိုဒါ ခွဲပြီးနောက် shared.js သည် ဖိုဒါ တစ်ထပ် နက်သဖြင့် '../../lib/…'
+    assert.match(src, /import \{ isTrustedRequestIp \} from '(?:\.\.\/)+lib\/trustedLoginIps\.js'/);
     assert.match(src, /const trusted = await isTrustedRequestIp\(req\)/);
     assert.match(src, /if \(!trusted\) return res\.status\(400\)\.json\(\{ \.\.\.authError\('otp_send_failed'\), detail: sent\.error \}\)/);
     // 2026-11-18 — `...pwFlag` (space ပါ စကားဝှက် အသိပေးချက်) ထပ်တိုးလာသဖြင့် အဆုံးကို မ တိတိကျကျ စစ်တော့

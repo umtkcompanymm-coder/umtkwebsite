@@ -345,7 +345,7 @@ router.post('/inquiries/:id/reply', requirePerm('inquiries.manage'), async (req,
     if (!inq.email) return res.status(400).json({ error: 'ဤမေးမြန်းချက်တွင် email မပါပါ — SMS ဖြင့်သာ ဖြေကြားနိုင်သည်' });
     results.email_to = inq.email;
     try {
-      const { sendMail, getSmtpConfig } = await import('../lib/mail.js');
+      const { sendMail, getSmtpConfig } = await import('../../lib/mail.js');
       // MAIL_DEV_CONSOLE=1 — SMTP မရှိသော dev/test အတွက် console transport (register/login flow နှင့် အတူတူ)
       const devMail = process.env.MAIL_DEV_CONSOLE === '1';
       const cfg = devMail ? { kind: 'dev' } : await getSmtpConfig();
@@ -375,7 +375,7 @@ router.post('/inquiries/:id/reply', requirePerm('inquiries.manage'), async (req,
     if (!inq.phone) return res.status(400).json({ error: 'ဤမေးမြန်းချက်တွင် ဖုန်းနံပါတ် မပါပါ — Email ဖြင့်သာ ဖြေကြားနိုင်သည်' });
     results.phone_to = inq.phone;
     try {
-      const { isSmsEnabled, sendOtpSms, normalizeMyanmarPhone } = await import('../lib/sms.js');
+      const { isSmsEnabled, sendOtpSms, normalizeMyanmarPhone } = await import('../../lib/sms.js');
       if (!(await isSmsEnabled())) {
         results.sms_ok = false;
         results.sms_error = 'SMS စနစ် မဖွင့်ရသေးပါ (ဆက်တင် → OTP via SMS)';

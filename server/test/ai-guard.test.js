@@ -12,8 +12,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const AI_PATH = path.join(__dirname, '../src/routes/ai.js');
-const SRC = fs.readFileSync(AI_PATH, 'utf8');
+// 2026-12-02 — `routes/ai.js` ကို `routes/ai/` ဖိုဒါ အဖြစ် ခွဲထုတ်သဖြင့် module ဖိုင်အားလုံးကို
+// ပေါင်းဖတ်သည် (စစ်ချက် အားလုံး မူလအတိုင်း — ဖိုင်တစ်ခုတည်း မ ဟုတ်တော့သည့် အတွက်သာ)
+const AI_DIR = path.join(__dirname, '../src/routes/ai');
+const SRC = fs.readdirSync(AI_DIR)
+  .filter((f) => f.endsWith('.js'))
+  .sort()
+  .map((f) => fs.readFileSync(path.join(AI_DIR, f), 'utf8'))
+  .join('\n');
 
 /** `/integrity/repair` ကို router.<method> ဖြင့် မှတ်သားထားသော လိုင်း */
 function repairRouteLine() {
@@ -59,7 +65,8 @@ describe('H-5 — /api/ai/integrity/repair guard', () => {
   });
 
   it('requireSuperAdmin import ပါရမည် (module ကျရံ boot crash မဖြစ်စေရ)', () => {
-    assert.match(SRC, /import \{[^}]*requireSuperAdmin[^}]*\} from '\.\.\/lib\/permissions\.js'/);
-    assert.match(SRC, /import \{[^}]*logActivity[^}]*\} from '\.\.\/lib\/audit\.js'/);
+    // 2026-12-02 — ဖိုင် ခွဲပြီးနောက် shared.js သည် ဖိုဒါ တစ်ထပ် နက်သဖြင့် '../../lib/…' ဖြစ်သည်
+    assert.match(SRC, /import \{[^}]*requireSuperAdmin[^}]*\} from '(?:\.\.\/)+lib\/permissions\.js'/);
+    assert.match(SRC, /import \{[^}]*logActivity[^}]*\} from '(?:\.\.\/)+lib\/audit\.js'/);
   });
 });

@@ -90,7 +90,7 @@ router.delete('/plans/:id', requirePerm('users.manage'), async (req, res) => {
 
 // Plan ကုန်ခါနီး အကြောင်းကြားချက် — ချက်ချင်း run (နာရီတိုင်း auto လည်း ရှိသည် — ဤသည် manual trigger)
 router.post('/plan-expiry/run', requirePerm('users.manage'), async (req, res) => {
-  const { runPlanExpiryReminders } = await import('../lib/planExpiryReminders.js');
+  const { runPlanExpiryReminders } = await import('../../lib/planExpiryReminders.js');
   const result = await runPlanExpiryReminders();
   await logActivity(req.user, 'run_plan_expiry_reminders', 'system', null, { sent: result.sent, notified: result.notified?.length || 0 });
   res.json({ ok: true, ...result });

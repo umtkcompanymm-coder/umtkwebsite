@@ -25,6 +25,7 @@ import { PLOT_HASH_RE, plotDataCacheControl } from '../src/lib/publicCache.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_ROOT = path.join(here, '..');
+import { readRouteSource } from './routeSource.js';
 const read = (rel) => fs.readFileSync(path.join(SERVER_ROOT, rel), 'utf8');
 
 describe('🗺 plotDataCacheControl — /plots data cache policy', () => {
@@ -47,7 +48,7 @@ describe('🗺 plotDataCacheControl — /plots data cache policy', () => {
 
 describe('🗺 cache policy ချိတ်ဆက်မှု — route များ က ဤ helper ကို သုံးရမည်', () => {
   it('routes/plots.js — geojson route သည် plotDataCacheControl ကို သုံးသည် (no-cache hard-code မကျန်ရ)', () => {
-    const src = read('src/routes/plots.js');
+    const src = readRouteSource('plots');
     const at = src.indexOf("serveRoutes.get('/:file'");
     assert.ok(at > 0, 'geojson route (`/:file`) ရှိရမည်');
     const route = src.slice(at);
@@ -65,7 +66,7 @@ describe('🗺 cache policy ချိတ်ဆက်မှု — route မျ�
   });
 
   it('index.json သည် no-cache ဆက်ဖြစ်ရမည် (Admin ချိန်ညှိချက်/hash အသစ် ချက်ချင်း ရောက်ရန်)', () => {
-    const src = read('src/routes/plots.js');
+    const src = readRouteSource('plots');
     const idxRoute = src.slice(src.indexOf("serveRoutes.get('/index.json'"));
     assert.match(idxRoute.slice(0, idxRoute.indexOf('\n});')), /Cache-Control',\s*'no-cache'/);
   });
