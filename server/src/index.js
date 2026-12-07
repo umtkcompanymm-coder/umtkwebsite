@@ -12,7 +12,7 @@ import { fileURLToPath } from 'url';
 import { loadServerEnv, ENV_PATH } from './lib/loadEnv.js';
 import { query, q1 } from './db.js';
 import { prerenderHomeShell } from './home-shell-parts.js';
-import { themeCssDecls, themeVarMap, DEFAULT_BRAND, DEFAULT_ACCENT } from '../../shared/themeShades.js';
+import { themeCssDecls, DEFAULT_BRAND, DEFAULT_ACCENT } from '../../shared/themeShades.js';
 // ⚡ Homepage API preload (home route သီးသန့်) — စည်းမျဉ်းများ/URL များ: ./home-preloads.js
 import { homeApiPreloadTags } from './home-preloads.js';
 import { ensureSetup } from './lib/ensureSetup.js';
@@ -658,9 +658,13 @@ function renderIndexHtml(brand, isHome = false) {
       });
     }
   } catch { /* ignore */ }
-  // React mount မတိုင်မီ CSS ဟောင်း (cache) ကျန်နေလျှင်ပါ တူညီသော တန်ဖိုး ပြန်ရောက်ရန်
-  const themeVarsJson = JSON.stringify(themeVarMap(primaryColor, accentColor)).replace(/</g, '\\u003c');
-  const themeVarsStyle = `  <script>(function(){try{var r=document.documentElement;var m=${themeVarsJson};for(var k in m)r.style.setProperty(k,m[k]);}catch(e){}})();</script>\n`;
+  // React mount မတိုင်မီ CSS ဟောင်း (cache) ကျန်နေလျှင်ပါ တူညီသော တန်ဖိုး ပြန်ရောက်ရန် — ဤ `<style>` သည်
+  // `</head>` အနီးတွင် (inlined CSS ၏ အောက်) ရောက်သဖြင့် cascade အစဉ်ဖြင့် ဟောင်းတန်ဖိုးကို လွှမ်းသည်။
+  // ⚠️ 2026-12-07 — ယခင် inline `<script>` က `documentElement.style` ကို တိုက်ရိုက် ချိန်ခဲ့သည်။ CSP
+  // (`script-src 'self'`) က ထို inline script ကို **အမြဲ** ပိတ်သဖြင့် စာမျက်နှာ တိုင်းတွင် console error
+  // ထွက်ပြီး Lighthouse best-practices 0.92 (≥0.95 မ မီ) ဖြစ်ခဲ့သည်။ `style-src` တွင် 'unsafe-inline'
+  // ရှိပြီးသား (React style attribute · Leaflet) ဖြစ်သဖြင့် **CSS variable** ဖြင့် လုပ်လျှင် CSP မ ထိ။
+  const themeVarsStyle = `  <style id="brand-flash-vars">:root{${themeCss}}</style>\n`;
   const brandFlashBlock = `  <style id="brand-flash-prevent">:root{${themeCss}}</style>\n`;
   return htmlWithInlineCss
     .replace(/<html([^>]*)>/, `<html$1${darkFirstPaint ? ' class="dark-mode"' : ''}>`)

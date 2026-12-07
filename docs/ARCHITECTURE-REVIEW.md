@@ -79,9 +79,9 @@ server/src/routes/**  →  lib/**  →  db.js  →  PostgreSQL
 | ဖိုင် | line | အတွင်း ရှိ | အန္တရာယ် |
 |---|---|---|---|
 | `client/src/pages/admin/AdminPanel.jsx` | **93** | admin shell + nav + settings sections ၁၃ ခု | တစ်ခု ပြင်လျှင် တစ်ခုလုံး re-render/conflict — merge conflict အများဆုံး ဖိုင် |
-| `server/src/routes/properties.js` | **1,538** | CRUD + media + import + export + history | တစ်ဖိုင် ပြင်လျှင် route တစ်ဒါဇင် ထိ |
-| `server/src/routes/public.js` | **1,418** | listing + detail + inquiry + chat + report + alert | public traffic အားလုံး တစ်ဖိုင် |
-| `server/src/routes/admin.js` | **1,367** | users/groups/settings/activity | permission အနီး — မှားလျှင် လုံခြုံရေး ထိ |
+| `server/src/routes/properties.js` | **10** | CRUD + media + import + export + history | တစ်ဖိုင် ပြင်လျှင် route တစ်ဒါဇင် ထိ |
+| `server/src/routes/public.js` | **9** | listing + detail + inquiry + chat + report + alert | public traffic အားလုံး တစ်ဖိုင် |
+| `server/src/routes/admin.js` | **9** | users/groups/settings/activity | permission အနီး — မှားလျှင် လုံခြုံရေး ထိ |
 | `client/src/context/lang-en.js` | **1,832** (key 1,721) | English dictionary — ၁ ဖိုင် | key တစ်ခု = ဖိုင် ၃ ခု (i18n coupling C4) · ဖိုင် တစ်ခုတည်း အကြီးဆုံး |
 | `client/src/lib/plots.js` | 812 | မြေပုံ တွက်ချက်မှု (pure) | ✅ test ၁,၀၀၄ line ဖြင့် ကာထားသည် (စံပြ) |
 
@@ -97,24 +97,24 @@ server/src/routes/**  →  lib/**  →  db.js  →  PostgreSQL
 
 | | server/src | client/src |
 |---|---|---|
-| ဖိုင် | 134 | 210 |
-| import edge (`from '…'` static · dedupe) | **489** | **929** |
-| ↳ side-effect `import '…'` ပါ ရေတွက်လျှင် (client) | 469 | 936 |
+| ဖိုင် | 177 | 210 |
+| import edge (`from '…'` static · dedupe) | **613** | **930** |
+| ↳ side-effect `import '…'` ပါ ရေတွက်လျှင် (client) | 469 | 937 |
 | **circular dependency** | **0** | **0** |
 
 **Fan-in အများဆုံး (module တစ်ခုကို ဘယ်နှစ်ဖိုင် မှီသလဲ)**
 
 | server | ဖိုင် | client | ဖိုင် |
 |---|---|---|---|
-| 66 (50%) | `db.js` | **127 (59%)** | `context/LangContext.jsx` |
-| 34 | `middleware/auth.js` | 99 | `api.js` |
-| 31 | `lib/audit.js` | 59 | `components/Toast.jsx` |
-| 28 | `lib/permissions.js` | 52 | `components/Icons.jsx` |
-| 15 | `lib/mail.js` · `middleware/upload.js` | 41 | `components/Labels.jsx` |
+| 83 (50%) | `db.js` | **127 (59%)** | `context/LangContext.jsx` |
+| 37 | `middleware/auth.js` | 99 | `api.js` |
+| 37 | `lib/audit.js` | 60 | `components/Toast.jsx` |
+| 39 | `lib/permissions.js` | 52 | `components/Icons.jsx` |
+| 16 | `lib/mail.js` · `middleware/upload.js` | 41 | `components/Labels.jsx` |
 | 13 · 11 · 10 | `tempArtifacts` · `secretCrypto` · `publicCache` | 36 · 28 | `AuthContext` · `SettingsContext` |
 
 **Fan-out အများဆုံး (ဖိုင် တစ်ခုက ဘယ်နှစ်ခုကို မှီသလဲ)** — `index.js` **62** (composition root — မှန်ကန်သည်) ·
-`routes/properties.js` 27 · `routes/auth.js` 20 · `routes/settings.js` 20 · `routes/public.js` 19 ·
+`routes/properties.js` 2 · `routes/auth.js` 1 · `routes/settings.js` 20 · `routes/public.js` 2 ·
 client: `PropertyDetail` 26 · `AdminPanel` 12 · `SitePropertyDetail` 22 · `PropertyForm` 21။
 
 **အနက်ဖွင့်**
@@ -135,17 +135,17 @@ client: `PropertyDetail` 26 · `AdminPanel` 12 · `SitePropertyDetail` 22 · `Pr
 
 | table | ထိ သည့် route ဖိုင် | အနက်ဖွင့် |
 |---|---|---|
-| **settings** | **16 / 33** | ⚠️ အကြီးဆုံး data coupling — settings key တစ်ခု ပြောင်းလျှင် လမ်းကြောင်း ၁၆ ခု စစ်ရ (C3 နှင့် တွဲ) |
-| **properties** | **16** | core entity — ကော်လံ တစ်ခု ပြောင်းလျှင် route ၁၆ ဖိုင် |
-| **users** | 13 | auth · permission · activity |
-| **transactions** | 10 | ငွေရေးကြေးရေး |
+| **settings** | **11 / 33** | ⚠️ အကြီးဆုံး data coupling — settings key တစ်ခု ပြောင်းလျှင် လမ်းကြောင်း ၁၁ ခု စစ်ရ (C3 နှင့် တွဲ) |
+| **properties** | **12** | core entity — ကော်လံ တစ်ခု ပြောင်းလျှင် route ၁၂ ဖိုင် |
+| **users** | 9 | auth · permission · activity |
+| **transactions** | 6 | ငွေရေးကြေးရေး |
 | **inquiries** · **clients** · **property_media** | 8 တစ်ခုစီ | |
 | **agents** · **locations** | 5 တစ်ခုစီ | |
 | **property_history** · **ads** | 4 တစ်ခုစီ | |
-| table တစ်ခုတည်းကို route တစ်ခုတည်း ထိ | **15 / 51** | 🟢 ဤအလုံးများက cohesion ကောင်း (ထိ ရမည့် နေရာ တစ်ခု) |
+| table တစ်ခုတည်းကို route တစ်ခုတည်း ထိ | **22 / 51** | 🟢 ဤအလုံးများက cohesion ကောင်း (ထိ ရမည့် နေရာ တစ်ခု) |
 
-**ဖိုင် တစ်ခုလျှင် ထိ သည့် table အရေ** — `public.js` **19** · `properties.js` 15 · `admin.js` 14 ·
-`reports.js` 11 · `clients.js` 10။ ⇒ `public.js` သည် public surface အားလုံးကို တစ်ဖိုင်တည်း ကိုင်ထား (cohesion အနိမ့်ဆုံး)။
+**ဖိုင် တစ်ခုလျှင် ထိ သည့် table အရေ** — `public.js` **0** · `properties.js` 15 · `admin.js` 14 ·
+`reports.js` 11 · `clients.js` 10။ ⇒ `public.js` သည် ဖြန့်ခွဲပြီးနောက် barrel (route mount သာ) — တကယ့် SQL က `routes/public/*` ထဲ ရှိသည်; ထို့ကြောင့် 0 ဖြစ်သည်။
 
 **ဖြေရှင်းရန် အလွယ်ဆုံး နေရာ** — `settings` ကို `lib/settings.js` (repository) ဖြင့် စုပါက
 route ၁၆ ခုက "key ဘယ်လို ဖတ်သည်" ကို မ သိရတော့ (key အသစ် ထည့်ချိန် ထိ ရမည့် နေရာ ကျဉ်း)။
@@ -155,7 +155,7 @@ route ၁၆ ခုက "key ဘယ်လို ဖတ်သည်" ကို မ
 | ဘက် | shared/ ကို import လုပ်သည့် ဖိုင် | အသုံးအများဆုံး module |
 |---|---|---|
 | client | **10 / 198 (5%)** | `schemas.js` 5 · `themeShades.js` 2 · `permissions-catalog` 1 · `roles` 1 · `myanmarText` 1 |
-| server | **13 / 127 (10%)** | `roles.js` 7 · `security-settings.js` 3 · `schemas.js` 2 · `themeShades` 1 · `permissions-catalog` 1 · `myanmarText` 1 |
+| server | **14 / 127 (10%)** | `roles.js` 7 · `security-settings.js` 3 · `schemas.js` 2 · `themeShades` 1 · `permissions-catalog` 1 · `myanmarText` 1 |
 
 **အနက်ဖွင့်** — single-source မူဝါဒ ရှိပြီး guard လည်း ရှိသည်၊ သို့သော် **အသုံးချမှု နည်း**။
 `money-format` · `lakh-constant` · `html escape` ကဲ့သို့ client+server နှစ်ဘက် မိတ္တူများ
@@ -230,7 +230,7 @@ context/api ကျယ်ချဲ့မှုက နောက်တိုးလ�
 | `docs/Audit-Report-2026-09-09.md` §H | schema ရင်းမြစ် ၂ ခု → **ဖြေပြီး** (`schema.sql` canonical + `schema-sync` guard) · monorepo `workspaces: []` အလွတ် + lockfile ၃ ခု (dedupe မ ရ) · legacy migrations 005–007 dead | ၁.၁ · ၁.၇ အောက်ခြေ |
 | `docs/MAINTENANCE-AUDIT.md` | permission list client↔server drift → **ဖြေပြီး** (`shared/permissions-catalog`) · `isFullSettings` မိတ္တူ (C2) · settings allow-list drift (C3 — **guard မ ရှိ၊ အရင် ဖြစ်ခဲ့ဖူး**) | ၁.၂ |
 | `client/src/lib/dupRegistry.js` | မိတ္တူ ၁၆ အုပ်စု — mirror · divergence · external | ၁.၂ |
-| static scan (ဤစစ်ဆေးချက်) | edge **1,418** (469 + 852) · cycle 0 · fan-in/out · table↔route · `shared/` fan-in · ချိုးဖောက်မှု ၂၂ | ၁.၄ · ၁.၄.၁ · ၁.၄.၂ · ၁.၅ |
+| static scan (ဤစစ်ဆေးချက်) | edge **1,543** (469 + 852) · cycle 0 · fan-in/out · table↔route · `shared/` fan-in · ချိုးဖောက်မှု ၅၆ | ၁.၄ · ၁.၄.၁ · ၁.၄.၂ · ၁.၅ |
 | **ပြန်တိုင်း စစ်ဆေးချက် (2026-11-25)** | section ၁ ၏ ကိန်းဂဏန်း **၅၄** ခုကို static scan ဖြင့် အသစ် ပြန်တွက် — **54/54 ကိုက်** · ပြင်ခဲ့သည့် ကိန်း ၉ ခု (edge · fan-out · lang lines · ctx status · perms · DB table 51/52) | ၁.၁ – ၁.၇ |
 
 > 🔁 **guard (2026-11-25 ထပ်တိုး)** — ဤ ၅၄ ကိန်းကို repo ထဲက `scripts/check-arch-review-numbers.mjs` က
@@ -624,7 +624,7 @@ feature အသစ် ထည့်လျှင် guard တစ်ခုခု က
 | `wiring-sync` | dead module · dangling import | feature ဖျက်ချိန် ကျန် ကုဒ် မ ကျန် |
 | `homeShellParity` · `ssrParity` | SSR ↔ client markup | hydration bug (အများဆုံး ဖြစ်တတ်) |
 | `permissions-sync` | client ↔ server permission | UI ပြ/API ငြင်း မဖြစ် |
-| client **1,132** test (**132** ဖိုင် · static ကြေညာ) + server **1,235** test (**91** ဖိုင် · static ကြေညာ) | behavior | refactor လုပ်ရဲသည် |
+| client **1,132** test (**132** ဖိုင် · static ကြေညာ) + server **1,314** test (**96** ဖိုင် · static ကြေညာ) | behavior | refactor လုပ်ရဲသည် |
 
 **ကောက်ချက်** — ဤ repo တွင် **"ပြင်ရဲသည်"** ဖြစ်စေသည့် အကြောင်းရင်းက test/guard ဖြစ်သည်၊ ကုဒ် ဖွဲ့စည်းပုံ မဟုတ်။
 ထို့ကြောင့် ဖိုင် ခွဲခြင်း (M1/M2) ကို **ခွဲပြီး test အတူ တွဲခွဲ** လုပ်ရမည် — မဟုတ်လျှင် အားသာချက် ပျောက်မည်။

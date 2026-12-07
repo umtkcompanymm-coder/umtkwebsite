@@ -317,9 +317,62 @@ const schedulerTimers = scanSchedulerTimers(readText(path.join(ROOT, 'server/src
 //
 // ⚠️ `WHERE` ကို ကုဒ်ထဲ တွဲ၍ ထည့်သည့် dynamic SQL (`if (x) sql += ' WHERE …'`) သည်
 // static scan တွင် “မ ပါ” ဟု လာနိုင်မည် — ထို case ကို လက်ဖြင့် စစ်ရမည် (ကိန်း မ တိုးစေရုံသာ ကာသည်)။
-function scanUnguardedSelects(src) {
+/**
+ * JS comment များကို **အလျား မ ပြောင်းဘဲ** နေရာလွတ်ဖြင့် ဖုံးသည် (offset ကို ထိန်းရန် — လိုင်း နံပါတ်
+ * ပြနိုင်ရမည်)။
+ *
+ * ဘာကြောင့် — scanner သည် backtick/quote span တိုင်းကို SQL literal အဖြစ် ဖတ်သည်။ ကုဒ် ထဲက
+ * **ရှင်းလင်းချက်** တွင် ပါသော `` `SELECT ${…}` `` ကဲ့သို့ စာသားကို SQL အဖြစ် မှားယွင်း ရေတွက်ခဲ့သည်
+ * (2026-12-07 — `routes/public/listings.js` တွင် “SELECT ${…} interpolation” ဟု ရေးထားသည့် comment
+ * ကြောင့် §၂.၅ ကိန်း 0 → 1 ဖြစ်ခဲ့သည်; တကယ့် query မှာ WHERE/LIMIT ပါသည်)။
+ * template literal အတွင်းရှိ `/* arch:full-scan *\/` marker ကို မ ဖုံးရ — ထို့ကြောင့် string/template
+ * အတွင်းတွင် မည့်သည့် စာလုံးကိုမျှ မ ဖျက်ပါ။
+ */
+function stripJsComments(src) {
+  let out = '';
+  let i = 0;
+  let state = 'code'; // code | line | block | single | double | template
+  while (i < src.length) {
+    const c = src[i];
+    const n = src[i + 1];
+    if (state === 'code') {
+      if (c === '/' && n === '/') { out += '  '; i += 2; state = 'line'; continue; }
+      if (c === '/' && n === '*') { out += '  '; i += 2; state = 'block'; continue; }
+      if (c === "'") state = 'single';
+      else if (c === '"') state = 'double';
+      else if (c === '`') state = 'template';
+      out += c;
+      i += 1;
+      continue;
+    }
+    if (state === 'line') {
+      if (c === '\n') { state = 'code'; out += '\n'; } else out += ' ';
+      i += 1;
+      continue;
+    }
+    if (state === 'block') {
+      if (c === '*' && n === '/') { out += '  '; i += 2; state = 'code'; continue; }
+      out += c === '\n' ? '\n' : ' ';
+      i += 1;
+      continue;
+    }
+    // string/template အတွင်း — မူရင်း အတိုင်း ကူးသည် (escape ကို ခုန်သည်)
+    if (c === '\\' && i + 1 < src.length) { out += c + src[i + 1]; i += 2; continue; }
+    if ((state === 'single' && c === "'") || (state === 'double' && c === '"') || (state === 'template' && c === '`')) {
+      state = 'code';
+    }
+    out += c;
+    i += 1;
+  }
+  return out;
+}
+
+function scanUnguardedSelects(srcRaw) {
   const out = [];
   const blobs = [];
+  // comment ကို အရင် ဖုံး — ကုဒ် ဖတ်သူအတွက် ရေးထားသည့် စာသား SQL အဖြစ် မ ရေတွက်ရ
+  // (offset ကို မ ပြောင်းသဖြင့် လိုင်း နံပါတ် တိတိကျကျ ကျန်)
+  const src = stripJsComments(srcRaw);
   for (const m of src.matchAll(/`([^`]*)`/g)) blobs.push({ text: m[1], base: m.index + 1 });
   for (const m of src.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)) blobs.push({ text: m[1], base: m.index + 1 });
   for (const { text: blob, base } of blobs) {
@@ -867,6 +920,12 @@ if (SELF_TEST) {
   t('subquery ကို သီးခြား မ ခွဲ (1/1)', uq('db.query(`SELECT * FROM (SELECT id FROM t) s`)'), '1/1');
   t('point query (WHERE + LIMIT) → 0/0', uq('db.query(`SELECT * FROM t WHERE id = $1 LIMIT 1`)'), '0/0');
   t('arch:full-scan marker ပါ (backup dump) → မ ရေတွက် (0/0)', uq('db.query(`SELECT * FROM ${t} /* arch:full-scan */`)'), '0/0');
+  // 2026-12-07 — comment ထဲက စာသားကို SQL အဖြစ် မ ဖတ်ရ (routes/public/listings.js ၏ “SELECT ${…}
+  // interpolation” ရှင်းလင်းချက်ကြောင့် §၂.၅ ကိန်း မှား ၁ တိုးခဲ့သည် — ကုဒ်ကို မ ပြင်၊ scanner ကို ပြင်)
+  t('line comment ထဲက backtick SELECT → မ ရေတွက် (0/0)', uq('// `SELECT ${cols} FROM t` — ရှင်းလင်းချက်\ndb.query(`SELECT id FROM t WHERE id = $1`)'), '0/0');
+  t('block comment ထဲက SELECT → မ ရေတွက် (0/0)', uq('/* db.query(`SELECT * FROM t`) */\nconst x = 1;'), '0/0');
+  t('comment ဖုံးလျှင် ပတ်ဝန်းကျင် SQL မ ပျက် (1/1)', uq('// SELECT ${x}\ndb.query(`SELECT * FROM t`)'), '1/1');
+  t("string ထဲက // ကို comment မ မှတ် ('SELECT a FROM t // x' → 1/1)", uq("db.query('SELECT a FROM t -- x')"), '1/1');
   // 🔎 FAIL ချိန် `file:line` ပြနိုင်ရန် — `at` offset ကို လိုင်း နံပါတ်အဖြစ် ပြောင်းသည့် အပိုင်း
   const lineOfAt = (src, at) => src.slice(0, at).split('\n').length;
   const posSrc = 'a();\n\nb(); db.query(`SELECT * FROM t`);';

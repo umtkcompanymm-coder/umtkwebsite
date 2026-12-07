@@ -309,6 +309,13 @@
 .hero-search .select, .hero-search .searchable-select { flex: 1; min-width: 150px; }
 
 .site-section { max-width: var(--site-width, 1200px); margin: 0 auto; padding: 44px 20px; }
+/* ⏳ Route chunk မရောက်သေးချိန် Suspense skeleton (#main > .sk-page) က viewport ကို ဖုံးထားရမည် —
+   မဟုတ်လျှင် footer သည် ပထမ paint တွင် မြင်ရနေပြီး chunk ရောက်လာချိန် content က အောက်သို့
+   တွန်းချသဖြင့် CLS ဖြစ်သည် (2026-12-07 တိုင်းတာချက် — /contact (→ /about) desktop CLS 0.492 ⇒ perf 0.79)။
+   min-height ဖြင့် နေရာ ကြိုယူထားလျှင် footer က ပထမ paint ကတည်းက viewport အောက်၌ ရှိပြီး
+   မြင်ရသည့် element တစ်ခုမှ မ ရွေ့တော့ပါ။ loading state တွင်သာ လွှမ်းသည် — content ရောက်လျှင်
+   React က skeleton ကို အစားထိုးသဖြင့် နောက်ဆုံး layout မ ပြောင်း။ */
+#main > .sk-page { min-height: calc(100vh - 64px); }
 /* below-fold အပိုင်းများ — viewport ပြင်ပတွင် layout/render ကျော်ပြီး main-thread work (TBT) သက်သာစေသည် ·
    contain-intrinsic-size က အမြင့် ကြိုတင်သိမ်းထားသောကြောင့် CLS မဖြစ် */
 .cv-auto { content-visibility: auto; contain-intrinsic-size: auto 700px; }
