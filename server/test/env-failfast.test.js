@@ -24,6 +24,8 @@ import {
   setupTestDb, dropTestDb, startTestServer, stopTestServer, stopNewestTestServer,
   request, login, serverLogs, testDbUrl, freePort,
 } from './helpers.js';
+// 🧩 auth.js ကို routes/auth/ ဖိုဒါအဖြစ် ခွဲပြီး (2026-12-02) ⇒ shim + ဖိုဒါ စာသားကို ပေါင်းစစ်သည်
+import { readRouteSource } from './routeSource.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SERVER_DIR = path.join(ROOT, 'server');
@@ -265,7 +267,7 @@ describe('F-05 — forgot-password enumeration + error-leak guard', () => {
   });
 
   it('source guard: forgot-password handler never interpolates e.message into a response', () => {
-    const src = fs.readFileSync(path.join(SERVER_DIR, 'src', 'routes', 'auth.js'), 'utf8');
+    const src = readRouteSource('auth');
     const handler = src.match(/router\.post\('\/forgot-password'[\s\S]*?\n\}\);/);
     assert.ok(handler, 'forgot-password handler found');
     assert.ok(!/Email ပို့၍မရပါ: \$\{e\.message\}/.test(handler[0]), 'old leak pattern must be gone');
@@ -275,7 +277,7 @@ describe('F-05 — forgot-password enumeration + error-leak guard', () => {
   it('source guard: fail-fast exists for all 4 production flags', () => {
     const idx = fs.readFileSync(path.join(SERVER_DIR, 'src', 'index.js'), 'utf8');
     const csrf = fs.readFileSync(path.join(SERVER_DIR, 'src', 'middleware', 'csrf.js'), 'utf8');
-    const auth = fs.readFileSync(path.join(SERVER_DIR, 'src', 'routes', 'auth.js'), 'utf8');
+    const auth = readRouteSource('auth');
     for (const [src, flag] of [[idx, 'SKIP_RATE_LIMITS'], [idx, 'AUTO_SETUP'], [csrf, 'CSRF_DISABLED'], [auth, 'OTP_DEV_ECHO']]) {
       assert.match(src, new RegExp(`${flag}[^\\n]*[\\s\\S]{0,400}?process\\.exit\\(1\\)`), `${flag} must fail-fast in production`);
     }

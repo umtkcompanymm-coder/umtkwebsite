@@ -32,6 +32,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(here, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const clientRead = (rel) => fs.readFileSync(path.join(ROOT, '..', 'client', rel), 'utf8');
+// 🧩 admin စာသားများကို `lang-<lang>-admin.js` သို့ ခွဲထားသဖြင့် — dict နှစ်ဖိုင် ပေါင်းစစ်သည်
+// (ဖိုင် မရှိသေးလျှင် မူလ dict တစ်ခုတည်း — အားနည်းသွားခြင်း မရှိ)
+const langRead = (lang) => {
+  const parts = [clientRead(`src/context/lang-${lang}.js`)];
+  const adminFile = path.join(ROOT, '..', 'client', 'src', 'context', `lang-${lang}-admin.js`);
+  if (fs.existsSync(adminFile)) parts.push(fs.readFileSync(adminFile, 'utf8'));
+  return parts.join('\n');
+};
 
 // ------------------------------------------------------------
 //  ① pure — IP rule
@@ -486,8 +494,8 @@ describe('🧩 wiring guard — ချိတ်ဆက်မှု မပြတ�
     const labels = clientRead('src/components/Labels.jsx');
     assert.ok(labels.includes('superadmin:'), 'ROLE_LABELS တွင် superadmin မပါ');
 
-    const en = clientRead('src/context/lang-en.js');
-    const zh = clientRead('src/context/lang-zh.js');
+    const en = langRead('en');
+    const zh = langRead('zh');
     for (const key of ['IP ပိတ်ခြင်း (IP Ban)', 'Security Alert ဆက်တင်များ', 'ဆူပါ အက်ဒမင်']) {
       assert.ok(en.includes(`'${key}':`), `lang-en.js တွင် မရှိ — ${key}`);
       assert.ok(zh.includes(`'${key}':`), `lang-zh.js တွင် မရှိ — ${key}`);

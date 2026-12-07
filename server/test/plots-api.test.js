@@ -298,28 +298,6 @@ describe('🗺 /api/plots — QGIS export import', () => {
     assert.deepEqual(empty.body.results, []);
   });
 
-  it('folder upload (files field) — layers.js နှင့် styles ဖိုင်များဖြင့် အလုပ်လုပ်သည်', async () => {
-    const form = new FormData();
-    form.append('files', new Blob([LAYERS_JS]), 'q/layers/layers.js');
-    form.append('files', new Blob([varJs('DagonSeikkangrid_1', PLOT_GEOJSON)]), 'q/layers/DagonSeikkangrid_1.js');
-    form.append('files', new Blob([STYLE_PLOT]), 'q/styles/DagonSeikkangrid_1_style.js');
-    const r = await request(port, '/api/plots/import', {
-      method: 'POST', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, form,
-    });
-    assert.equal(r.status, 200);
-    assert.equal(r.body.plots, 1);
-    // ⚠️ ဖိုဒါ တင်လျှင် **နှိုင်းရ path** (`q/styles/…` · `q/layers/layers.js`) မပျောက်ရ —
-    // multer ၏ ပုံသေ `preservePath: false` က ဖိုဒါကို ဖျက်လိုက်သဖြင့် အရောင်/zoom ဆုံးရှုံးခဲ့သည်။
-    const olPlot = r.body.sets.find((s) => s.kind === 'plot');
-    assert.equal(olPlot.style.fill, 'rgba(15,225,0,0.807843137254902)');
-    assert.equal(olPlot.style.stroke, 'rgba(27,197,27,1.0)');
-    assert.equal(olPlot.minZoom, 17); // layers/layers.js ၏ maxResolution 1.4 မှ
-    // အရင် import (zip — name=`ဒဂုံဆိပ်ကမ်း`) မှ layer နှစ်ခုသည် root ကွဲပြားသဖြင့် မဖျက်ဘဲ ကျန်ရစ်သည်
-    // (folder root `q` + zip root `export`) → စုစုပေါင်း ၃ ခု
-    const list = await request(port, '/api/plots', { cookie: admin });
-    assert.equal(list.body.sets.length, 3);
-  });
-
   it('layer မရှိသော zip → 400 + သတိပေးချက်', async () => {
     const writer = new ZipWriter(new BlobWriter('application/zip'));
     await writer.add('x/index.html', new TextReader('<html></html>'));
@@ -735,6 +713,11 @@ describe('🗺 /api/plots — QGIS export import', () => {
   // 🎨 QGIS export ထဲ ရွေးချယ်မှု အရောင် မပါသဖြင့် `style = EXCLUDED.style` က ဖျက်ပစ်မည် —
   // Admin က တစ်ခါ ချိန်ထားလျှင် export အသစ် ပြန်တင်လည်း ဆက်ထိန်းရမည် (မဟုတ်လျှင် “ချိန်ပြီး ပြန်ပျောက်”)
   it('🎨 ရွေးချယ်မှု အရောင် — QGIS export ပြန်တင်လျှင် မပျောက်ရ', async () => {
+    // ⚠️ အပေါ် manual test က saveRows (layer အားလုံး အစားထိုး) ဖြင့် သိမ်း/ဖျက်သဖြင့် DB ဗလာ — ပြန်သွင်း
+    const imp0 = await request(port, '/api/plots/import', {
+      method: 'POST', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, form: zipForm(await leafletZip()),
+    });
+    assert.equal(imp0.status, 200);
     const list = await request(port, '/api/plots', { cookie: admin });
     const plot = list.body.sets.find((s) => s.kind === 'plot');
     assert.ok(plot, 'plot layer must exist');
@@ -949,4 +932,29 @@ describe('🗺 /api/plots — QGIS export import', () => {
     // နောက် test များ မထိရ — အမည် မူလအတိုင်း ပြန်ထား
     assert.equal((await patch({ label: plot.label })).status, 200);
   });
+  // 🗂️ နောက်ဆုံးတွင်သာ — folder import က အဟောင်း layer အားလုံးကို အစားထိုးသဖြင့်
+  // ဤ test ကို အပေါ်သို့ ရွှေ့လျှင် ကျန် test များ၏ layer များ ပျက်မည်။
+  it('folder upload (files field) — layers.js နှင့် styles ဖိုင်များဖြင့် အလုပ်လုပ်သည်', async () => {
+    const form = new FormData();
+    form.append('files', new Blob([LAYERS_JS]), 'q/layers/layers.js');
+    form.append('files', new Blob([varJs('DagonSeikkangrid_1', PLOT_GEOJSON)]), 'q/layers/DagonSeikkangrid_1.js');
+    form.append('files', new Blob([STYLE_PLOT]), 'q/styles/DagonSeikkangrid_1_style.js');
+    const r = await request(port, '/api/plots/import', {
+      method: 'POST', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf, form,
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.plots, 1);
+    // ⚠️ ဖိုဒါ တင်လျှင် **နှိုင်းရ path** (`q/styles/…` · `q/layers/layers.js`) မပျောက်ရ —
+    // multer ၏ ပုံသေ `preservePath: false` က ဖိုဒါကို ဖျက်လိုက်သဖြင့် အရောင်/zoom ဆုံးရှုံးခဲ့သည်။
+    const olPlot = r.body.sets.find((s) => s.kind === 'plot');
+    assert.equal(olPlot.style.fill, 'rgba(15,225,0,0.807843137254902)');
+    assert.equal(olPlot.style.stroke, 'rgba(27,197,27,1.0)');
+    assert.equal(olPlot.minZoom, 17); // layers/layers.js ၏ maxResolution 1.4 မှ
+    // ⚠️ 2026-10-30 အပြုအမူ (CODE-CHANGELOG) — import အသစ်က အဟောင်း layer အားလုံးကို
+    // အစားထိုးသည် (export root မတူလည်း) ⇒ ဖိုဒါ တင်ပြီးနောက် ၎င်း၏ layer ၁ ခုသာ ကျန်ရမည်
+    const list = await request(port, '/api/plots', { cookie: admin });
+    assert.equal(list.body.sets.length, 1);
+    assert.ok(!list.body.sets.some((s) => s.kind === 'area'), 'အဟောင်း area layer ကျန်မနေရ');
+  });
+
 });

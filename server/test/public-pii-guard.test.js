@@ -69,14 +69,15 @@ const STOP_WORDS = ['from', 'where', 'group', 'order', 'limit', 'offset', 'retur
  */
 const WILDCARD_EXEMPTIONS = [
   {
-    file: 'auth.js',
+    // 🧩 auth.js ကို routes/auth/ ဖိုဒါအဖြစ် ခွဲပြီး (2026-12-02) ⇒ scan အမည်က `auth/*` (ဖိုဒါ ပေါင်းစု)
+    file: 'auth/*',
     // login · verify-otp · resend-otp · forgot-password · reset-password · register · /me · telegram webhook —
     // ကိုယ်တိုင် ဖော်ထုတ်နေသော/ချိတ်ဆက်နေသော အကောင့်၏ **ကိုယ်ပိုင် row** ကိုသာ ဖတ်သည်
     // (password_hash · otp_code · locked_until … အားလုံး လိုသည်)။ row ကို တိုက်ရိုက် ပြန်မပို့ပါ —
     // response ကို `safeUser(row)` (သို့) field တစ်ခုချင်းဖြင့် သာ တည်ဆောက်သည်။
     // `users` row တိုက်ရိုက် ယိုခြင်းကို api.test.js (login/register/OTP payload) က စစ်သည်။
-    // ⚠️ ဤခြွင်းချက်သည် auth.js တစ်ဖိုင်တည်းအတွက်သာ — ဖိုင်တွင်း `SELECT *`/`RETURNING *` အသစ်
-    //    တစ်ခု ထပ်ထည့်လျှင် ဤကွက်လပ်က မဖမ်းတော့ပါ (auth.js ကို ပြင်စဉ် လက်ဖြင့် ပြန်စစ်ပါ)။
+    // ⚠️ ဤခြွင်းချက်သည် auth ဖိုဒါ (`auth/*` ပေါင်းစု) အတွက်သာ — `SELECT *`/`RETURNING *` အသစ်
+    //    တစ်ခု ထပ်ထည့်လျှင် ဤကွက်လပ်က မဖမ်းတော့ပါ (ဖိုင် တစ်ခုချင်း လက်ဖြင့် ပြန်စစ်ပါ)။
     match: /^(select \* from users\b|insert into users [\s\S]*returning \*)/,
     reason: 'မိမိအကောင့် self-lookup (auth/OTP/စကားဝှက် · register · /me · telegram link) — row ကို safeUser() / field တစ်ခုချင်းဖြင့်သာ ပြန်သည်',
   },
@@ -513,7 +514,7 @@ describe('H-1 — လုံခြုံရေး: login မလိုသော ro
     // 🧩 R10 — `public.js` သည် `public/*.js` များအဖြစ် ခွဲထားသဖြင့် ပေါင်းရေတွက်သည်
     const pubDir = ANALYZED.filter((x) => x.file.startsWith('public/')).reduce((n, a) => n + a.pub.length, 0);
     assert.ok(pubDir >= 3, `public/ တွင် public route နည်းလွန်းသည် (${pubDir})`);
-    const authFile = ANALYZED.find((x) => x.file === 'auth.js');
+    const authFile = ANALYZED.find((x) => x.file === 'auth/*');
     assert.ok(authFile.pub.length >= 3, `auth.js တွင် public route နည်းလွန်းသည် (${authFile.pub.length})`);
   });
 

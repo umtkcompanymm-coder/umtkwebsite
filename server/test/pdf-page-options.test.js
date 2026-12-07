@@ -14,6 +14,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { PDF_FORMATS, pdfPageOptions } from '../src/lib/pdf.js';
+// 🧩 R9 — `routes/properties.js` ကို `routes/properties/*.js` ခွဲထားသဖြင့် shim + ဖိုဒါ စာသား ပေါင်းစစ်သည်
+import { readRouteSource } from './routeSource.js';
 
 const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
 const PDF_ENGINE_MISSING = /browser ဖွင့်၍မရ|Could not find|Failed to launch|puppeteer launch failed/i;
@@ -100,10 +102,11 @@ describe('PDF ထုတ်လုပ်မှု — တကယ့် စာမျ
 
 // route များက `pdfPageOptions(src)` ကို ခေါ်ကြောင်း (တစ်နေရာ လွတ်ကျလျှင် ဖမ်းရန်)
 describe('PDF route အားလုံး စာမျက်နှာ ဆက်တင်ကို ဖတ်သည်', () => {
-  const files = ['properties.js', 'reports.js', 'clients.js', 'agents.js', 'ads.js', 'help.js'];
+  // 🧩 `properties` သည် ဖိုဒါ (shim + properties/*) — ကျန်သည် ဖိုင် တစ်ခုတည်း
+  const files = ['properties', 'reports', 'clients', 'agents', 'ads', 'help'];
   it('route တိုင်းတွင် pdfPageOptions ခေါ်ထားသည်', () => {
     for (const f of files) {
-      const src = fs.readFileSync(path.join(SRC, 'routes', f), 'utf8');
+      const src = readRouteSource(f);
       assert.match(src, /pdfPageOptions\(/, `${f} တွင် pdfPageOptions() မခေါ်ရသေးပါ`);
     }
   });
