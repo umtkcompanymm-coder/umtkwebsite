@@ -268,14 +268,13 @@ jobs:
       - name: Install Chrome system deps + sandbox profile (PDF export)
         run: sudo bash deploy/install-chrome-deps.sh
 
-      # --test-force-exit — test အားလုံး ပြီးသည့်နောက် process က leak ကျန်သည့် handle
-      # (test server ၏ Chrome/worker) ကြောင့် မ ထွက်ဘဲ ရှိနေခဲ့သည် → job က timeout အထိ
-      # ဆိုင်းပြီး cancelled ဖြစ်ခဲ့သည် (2026-12-07 · test 65/65 ✔ ပြီးမှ ဆိုင်း)။
-      # Force exit က test ရလဒ်/exit code ကို မ ပြောင်း — ပြီးဆုံးလျှင် ထွက်ခိုင်းရုံသာ။
-      # Local တွင် `cd server && npm test` အတိုင်း (flag မ ပါ) ဆက် run နိုင်
+      # ⚠️ `--test-force-exit` ကို `server/package.json` ၏ `test` script ထဲ (file စာရင်း **မတိုင်မီ**)
+      # ထည့်ထားသည် — `node --test <files> --test-force-exit` ဟု နောက်မှ ထည့်လျှင် Node က မ ဖတ်ပါ
+      # (flag ကို option အဖြစ် မှတ်၍ မ လုပ်ဆောင်)။ ဖိုင်များ ပြီးဆုံးလျှင် process က ထွက်ခိုင်းရုံသာ —
+      # test ရလဒ်/exit code မ ပြောင်း။
       - name: Run full server test suite (auth · permissions · CRUD · schema · i18n …)
         working-directory: server
-        run: npm test -- --test-force-exit
+        run: npm test
 
   # npm audit only needs package.json + package-lock.json (no install), so this
   # job stays fast. The runner script fails on ANY new vulnerability, at any
