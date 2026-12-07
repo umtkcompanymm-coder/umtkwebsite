@@ -174,7 +174,29 @@ jobs:
     if: github.event_name != 'schedule'
     name: Server guard tests (node --test)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 2026-12-07 — `test:guards` ထဲတွင် DB လိုသည့် suite များ (env-failfast · market-trend-units ·
+    # plan-per-account · superadmin-ip-ban …) ပါသဖြင့် Postgres မရှိလျှင် `DATABASE_URL not set`
+    # ဖြင့် ကျသည် — server-tests နှင့် တူညီသော throwaway service DB ကို ချိတ်သည်။
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      JWT_SECRET: ci-server-guards-${{ github.run_id }}-${{ github.run_attempt }}-0123456789abcdef
+      DB_SSL: 'false'
+      SETTINGS_ENCRYPTION_KEY: ci-settings-key-0123456789abcdef0123456789
     steps:
       - name: Checkout
         uses: actions/checkout@v4
