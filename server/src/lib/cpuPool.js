@@ -80,7 +80,8 @@ function cgroupMemMb() {
   try {
     return Math.round(Number(fs.readFileSync(MEM_CGROUP, 'utf8').trim()) / 1048576);
   } catch {
-    return 0;
+    // 🧪 cgroup ဖိုင် မ ရှိ/မဖတ်နိုင် (CI · dev · cgroup v1) — "0MB" ဟု မဆိုနိုင်
+    return null;
   }
 }
 
@@ -104,7 +105,10 @@ function memAllows(job) {
   const now = Date.now();
   if (!memWaits.has(job.id)) memWaits.set(job.id, now);
   const cur = cgroupMemMb();
-  if (cur && cur < memGateMb) return true;
+  // တိုင်းတာမှု မ ရှိလျှင် မ တားရ — ယခင် `cur` 0 ကို "memory များ" ဟု မှားယူပြီး
+  // CI/dev တွင် Chrome task တိုင်း ၅ မိနစ် စောင့်ခဲ့သည် (PDF test 601s → job timeout)
+  if (cur === null) return true;
+  if (cur < memGateMb) return true;
   if (now - memWaits.get(job.id) > memGateMaxWaitMs) return true; // deadlock မ ဖြစ်စေရ
   memGateHits++;
   return false;
@@ -287,7 +291,7 @@ export function cpuPoolStats() {
     queued: queue.length,
     running: Object.fromEntries(running),
     limits: { pdf: PDF_PARALLEL }, // ops — PDF တစ်ချိန်တည်း ကန့်သတ်ချက် မြင်ရန်
-    memMb: cgroupMemMb(), // gate အခြေခံ anon memory (MB) — မဖတ်နိုင်လျှင် 0
+    memMb: cgroupMemMb() ?? 0, // gate အခြေခံ anon memory (MB) — မဖတ်နိုင်လျှင် 0 (gate မ တား)
     memTotalMb: cgroupTotalMb(), // cgroup တစ်ခုလုံး (page cache ပါ)
     memGateMb, // Chrome အလုပ် စတင်ခွင့်ပြုသည့် ကန့်သတ် (0 = ပိတ်)
     memGateHits, // gate ကြောင့် စောင့်ခဲ့သည့် အကြိမ်
