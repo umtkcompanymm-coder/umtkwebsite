@@ -56,8 +56,10 @@ fi
 # ② Ubuntu 23.10+ (`kernel.apparmor_restrict_unprivileged_userns=1`) တွင်
 #    Puppeteer Chrome အတွက် AppArmor `userns` profile (မရှိလျှင် "No usable sandbox!")
 CHROME_ROOT=""
+# · /home/runner/... — GitHub Actions runner (CI တွင် `sudo` ဖြင့် run)
 for d in /opt/puppeteer-cache/chrome /opt/realestate/.cache/puppeteer/chrome \
-         /opt/realestate/server/.cache/puppeteer/chrome /root/.cache/puppeteer/chrome; do
+         /opt/realestate/server/.cache/puppeteer/chrome /root/.cache/puppeteer/chrome \
+         /home/runner/.cache/puppeteer/chrome; do
   [[ -d "$d" ]] && { CHROME_ROOT="$d"; break; }
 done
 

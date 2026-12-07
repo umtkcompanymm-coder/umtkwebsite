@@ -212,7 +212,9 @@ jobs:
     if: github.event_name != 'schedule'
     name: Server full test suite (node --test)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 2026-12-07 — ၁၅ မိနစ်မှ ၂၀ မိနစ်သို့ (PDF စမ်းသပ်ချက် ပါသဖြင့် headroom; Chrome ကို ကြိုတင်
+    # တပ်ပြီးနောက် suite က ~၆ မိနစ်ခန့် ကြာသည် — timeout ကို ကာကွယ်ချက်အဖြစ်သာ ထားသည်)
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16
@@ -255,6 +257,16 @@ jobs:
       - name: Install server deps (sharp, pdf-lib, pg)
         working-directory: server
         run: npm ci
+
+      # 🖨️ PDF export စမ်းသပ်ချက်များသည် Puppeteer Chrome ကို သုံးသည်။ npm ci က puppeteer
+      # postinstall ကို မ run သဖြင့် runner ၏ cache ထဲက Chrome ကို သုံးသည် — သို့သော် Ubuntu 24.04
+      # runner တွင် `kernel.apparmor_restrict_unprivileged_userns=1` ဖြစ်သဖြင့် Chrome က
+      # "No usable sandbox!" ဖြင့် ကျပြီး runtime က Chrome ကို ပြန်တပ်ရင်း ~၅ မိနစ် ကုန်သည်
+      # (job timeout ဖြစ်စေခဲ့သည် — 2026-12-07)။ ဤ script က system libs + AppArmor userns
+      # profile + chrome_sandbox 4755 ကို တပ်ပေးသည် (production နှင့် တူညီသော ဖြေရှင်းချက် ·
+      # `--no-sandbox` မ သုံးရ — H-7 ဆုံးဖြတ်ချက်အတိုင်း sandbox ကို မဖျက်ပါ)။
+      - name: Install Chrome system deps + sandbox profile (PDF export)
+        run: sudo bash deploy/install-chrome-deps.sh
 
       - name: Run full server test suite (auth · permissions · CRUD · schema · i18n …)
         working-directory: server

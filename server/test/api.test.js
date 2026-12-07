@@ -194,7 +194,12 @@ describe('Permission — enforcement', () => {
       body: { title: 'Admin delete target', type: 'land' },
     });
     const id = created.body.property.id;
-    const r = await request(port, `/api/properties/${id}`, { method: 'DELETE', cookie: adminCookie });
+    // 🗑 delete API သည် ကိုယ်ပိုင် စကားဝှက် + အိမ် ကုဒ် အတည်ပြုချက် လိုသည်
+    // (lib/propertyDeletion.js — admin ဆိုလျှင် requireCode: true)
+    const r = await request(port, `/api/properties/${id}`, {
+      method: 'DELETE', cookie: adminCookie,
+      body: { password: 'admin123', code: created.body.property.code },
+    });
     assert.equal(r.status, 200);
     assert.equal(r.body.ok, true);
   });
@@ -545,7 +550,11 @@ describe('Properties — CRUD', () => {
       body: { title: 'Delete me', type: 'land' },
     });
     const id = created.body.property.id;
-    const del = await request(port, `/api/properties/${id}`, { method: 'DELETE', cookie: adminCookie });
+    // ဖျက်ရန် — စကားဝှက် + ကုဒ် အတည်ပြုချက် (admin) ပို့ရသည်
+    const del = await request(port, `/api/properties/${id}`, {
+      method: 'DELETE', cookie: adminCookie,
+      body: { password: 'admin123', code: created.body.property.code },
+    });
     assert.equal(del.status, 200);
     const after = await request(port, `/api/properties/${id}`, { cookie: adminCookie });
     assert.equal(after.status, 404);
@@ -1155,6 +1164,7 @@ describe('Backup & Restore — full round-trip', () => {
   ];
 
   let propId;
+  let propCode;
   let backupId;
   let backupBuf;
 
@@ -1165,6 +1175,7 @@ describe('Backup & Restore — full round-trip', () => {
     });
     assert.equal(p.status, 201);
     propId = p.body.property.id;
+    propCode = p.body.property.code;
 
     const b = await request(port, '/api/backup/create', {
       method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
@@ -1200,6 +1211,7 @@ describe('Backup & Restore — full round-trip', () => {
     // data loss အခြေအနေ — property ဖျက်လိုက်သည်
     const del = await request(port, `/api/properties/${propId}`, {
       method: 'DELETE', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { password: 'admin123', code: propCode },
     });
     assert.equal(del.status, 200);
     const gone = await request(port, `/api/properties/${propId}`, { cookie: adminCookie });

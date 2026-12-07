@@ -243,6 +243,16 @@ async function launchOnce() {
   } catch (err) {
     // ① default cache မှ မတွေ့ပါက system Chrome များကို စမ်းသည်
     console.error('[pdf-html] puppeteer launch failed:', err.message);
+    // 🔐 H-7 — sandbox မ ရခြင်းကို Chrome ထပ် install လုပ်ခြင်းဖြင့် မ ဖြေရှင်းနိုင်ပါ (၅ မိနစ်ခန့်
+    // အလကား ကုန်ဆုံးမည် · CI job timeout ဖြစ်စေသည်)။ ချက်ချင်း ရှင်းသော error ဖြင့် ရပ်သည် —
+    // ဖြေရှင်းချက်မှာ root ဖြင့် `deploy/install-chrome-deps.sh` (AppArmor userns profile) run ခြင်းဖြစ်သည်။
+    if (/no usable sandbox|suid sandbox|namespace sandbox/i.test(err.message || '')) {
+      throw new Error(
+        'PDF export အတွက် Chrome sandbox မ ရပါ — root (sudo) ဖြင့် `bash deploy/install-chrome-deps.sh` ကို run ပါ ' +
+        '(Ubuntu 23.10+ တွင် AppArmor userns profile ကို ဖန်တီးပေးသည်)။\n' +
+        `(detail: ${err.message})`
+      );
+    }
     for (const exe of chromeCandidates()) {
       if (fs.existsSync(exe)) {
         try {
