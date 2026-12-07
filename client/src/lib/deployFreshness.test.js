@@ -13,7 +13,7 @@
 //  ⚠️ dist မရှိလျှင် (fresh clone / CI တွင် build မပြီးမီ) — skip (fail မဖြစ်)။
 //  build ပြီးပြီးချင်း `npm test` (သို့) deploy runbook အဆင့်တွင် run ရန် ရည်ရွယ်သည်။
 // ============================================================
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,12 +22,23 @@ import { extractIndexHash } from './swAssets.js';
 const here = dirname(fileURLToPath(import.meta.url));
 const DIST = resolve(here, '../../dist');
 
-// dist မရှိ → ဤ suite တစ်ခုလုံး skip (build မလုပ်ရသေးသည့် ပတ်ဝန်းကျင်)
-const d = existsSync(DIST);
+// 🐛 2026-12-07 — CI (build မ လုပ်ရ) တွင် `client/dist` ဖိုဒါ ပါလာလျှင် (ဥပမာ gitignored build အကြွင်း)
+//   `existsSync(DIST)` က true ဖြစ်နေသဖြင့် describe body ထဲက top-level `readFileSync(index.html)` က
+//   skip မဖြစ်ဘဲ run မိပြီး `ENOENT: client/dist/index.html` ဖြင့် client suite တစ်ခုလုံး ကျခဲ့သည်။
+//   ⇒ skip ကို **index.html တကယ် ရှိ/မ ရှိ** ဖြင့် ဆုံးဖြတ်သည် (build ပြီးမှ test ရန် ရည်ရွယ်ချက်အတိုင်း)။
+const INDEX_HTML = resolve(DIST, 'index.html');
+const d = existsSync(INDEX_HTML);
 
 describe.skipIf(!d)('deploy freshness — client/dist (local build output)', () => {
-  const indexHtml = readFileSync(resolve(DIST, 'index.html'), 'utf8');
-  const indexHash = extractIndexHash(indexHtml);
+  // ⚠️ vitest က skipIf suite ၏ callback ကို **collect ရန် အမြဲ ခေါ်**သည် — ထို့ကြောင့်
+  //    ဖိုင် ဖတ်ခြင်းကို top-level တွင် မ လုပ်ရ (CI တွင် ENOENT ဖြင့် suite ကျသည်)။
+  //    skip ဖြစ်လျှင် beforeAll မ run သဖြင့် ဖိုင် မ ရှိလည် ဘေး ကင်းသည်။
+  let indexHtml;
+  let indexHash;
+  beforeAll(() => {
+    indexHtml = readFileSync(INDEX_HTML, 'utf8');
+    indexHash = extractIndexHash(indexHtml);
+  });
 
   it('index.html သည် dist ထဲက index-<hash>.js ကို ညွှန်းရမည် (hash ထုတ်နိုင်ရမည်)', () => {
     expect(indexHash, 'index.html ထဲ /assets/index-<hash>.js script tag မတွေ့').not.toBeNull();
