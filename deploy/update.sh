@@ -193,7 +193,56 @@ if [[ "$HEALTH_OK" -ne 1 ]]; then
 fi
 echo "   ✓ app online — health OK (restart ပြီးပါပြီ)"
 
-[[ -n "$SNAP_ID" ]] && record_event deploy "$SNAP_ID" ok "HEAD=$(git -C "$APP_DIR" rev-parse --short HEAD) health=ok"
+# 🧪 post-deploy smoke — health သာမက **လူ မြင်ရသည့် လမ်း ၇ ခု** ကို တကယ် ဆွဲပြီး စစ်သည်
+#  (health 200 ဖြစ်သော်လည်း SPA shell / public API / sitemap / media လမ်း ကျနေနိုင်သည် —
+#   D-3 · runbook တွင် လက်ဖြင့် စစ်ခဲ့ရသည်ကို အလိုအလျောက် ပြောင်း)
+# ⚠️ `set -e` ရှိသဖြင့် curl ကျလျှင် script ကိုယ်တိုင် ရပ်မည် — `|| true` ဖြင့်
+#    status (000) ကို ဖမ်းပြီး smoke ကျလျှင် အောက်တွင် ရှင်းရှင်းလင်းလင်း ရပ်သည်။
+# ⚠️ SITE_URL ကို https ဖြင့် ပို့သည် (nginx + TLS လမ်းပါ စစ်ရန်) — DNS/TLS ကျလျှင် 000 ဖြစ်မည်။
+SITE_URL="${SITE_URL:-https://umtkrealestate.com}"
+# status သာမက body marker ပါ စစ်သည် — nginx error page (200 ဖြင့် ပြန်သည့် ကဲ့သို့) ကို မ လွတ်စေရ
+smoke_check() { # path · expected HTTP · body marker (""=မစစ်) · label
+  local path="$1" expect="$2" marker="${3:-}" label="$4"
+  local code body_file="/tmp/.umtk-smoke.$$"
+  code="$(curl -sS -m 10 -o "$body_file" -w '%{http_code}' "$SITE_URL$path" 2>/dev/null || true)"
+  code="${code:-000}"
+  local ok=1
+  [[ "$code" == "$expect" ]] || ok=0
+  if [[ "$ok" -eq 1 && -n "$marker" ]] && ! grep -qF -- "$marker" "$body_file" 2>/dev/null; then ok=0; fi
+  rm -f "$body_file"
+  if [[ "$ok" -eq 1 ]]; then
+    echo "   ✓ smoke $label ($path) = $code${marker:+ + body '$marker'}"
+  else
+    echo "   ❌ smoke $label ($path) = HTTP $code (expect $expect${marker:+ · body '$marker'})"
+    smoke_fail="$smoke_fail $label:$code"
+  fi
+}
+smoke_fail=""
+# ၁–၃ SPA shell — markup မပါလျှင် (nginx error/blank) ကျ
+smoke_check "/"      "200" 'id="root"' "home"
+smoke_check "/login" "200" 'id="root"' "login shell"
+# ⚠️ admin app ၏ တကယ့် route က **`/app`** ဖြစ်သည် (`client/src/App.jsx` — `RequireAuth`); `/admin` သည်
+#    route မ ရှိပါ (SPA fallback က shell ပြန်သဖြင့် 200 ဖြစ်နေမည် — ထို အတွက် မ စစ်တော့).
+# ⚠️ `/app` ၏ "login သို့ ပြန်ညွှန်" က **client-side** (React Router `<Navigate to="/login">`) ဖြစ်သဖြင့်
+#    HTTP ဖြင့် တိုက်ရိုက် မ တိုင်းနိုင် — redirect ၏ အခြေခံ input (/api/auth/me user:null) နှင့်
+#    admin shell ကို စစ်သည် (shell မ ရလျှင် browser တွင် redirect ပင် မ ဖြစ်နိုင်).
+smoke_check "/app"         "200" 'id="root"'   "admin shell (/app)"
+smoke_check "/api/auth/me" "200" '"user":null' "auth guard (anonymous)"
+smoke_check "/api/public/properties?per_page=1" "200" "" "public listing"
+# SEO — sitemap က DB (properties) ကို ဖတ်သဖြင့် DB ကျလျှင် 500 ဖြစ်မည် (deploy တွင် သိကောင်းသည်)
+smoke_check "/sitemap.xml" "200" '<urlset' "sitemap"
+# 🖼 media (public upload) routing — ဖိုင် မ ရှိသော နာမည်ဖြင့် စစ်သည်: 404 = nginx→Node လမ်း အသက်ရှိပြီး
+#    (502/500/HTML မဟုတ်) · 200 မ ဖြစ်နိုင်ရခြင်း — `server/src/index.js` တွင် SPA fallback က
+#    `/^\/(?!api\/|uploads\/).*/` ဖြစ်သဖြင့် `/uploads/*` ကို shell (200) အဖြစ် မ ဖမ်းပါ;
+#    `express.static(UPLOAD_DIR)` က ဖိုင် မ ရှိလျှင် next() ⇒ Express default **404** ပြန်သည်.
+smoke_check "/uploads/photo/__smoke_missing__.webp" "404" "" "media routing"
+if [[ -n "$smoke_fail" ]]; then
+  echo "❌ post-deploy smoke ကျ (${smoke_fail# }) — rollback လုပ်ရန်:"
+  echo "   bash /root/rollback.sh --with-db --yes   (restore point: ${SNAP_ID:-—})"
+  exit 1
+fi
+
+[[ -n "$SNAP_ID" ]] && record_event deploy "$SNAP_ID" ok "HEAD=$(git -C "$APP_DIR" rev-parse --short HEAD) health=ok smoke=ok"
 
 echo
 echo "✅ Update complete — https://umtkrealestate.com"

@@ -1,0 +1,70 @@
+# ============================================================
+#  UMTK — gitleaks config (`.github/workflows/ci.yml` ၏ `secret-scan` job သုံး)
+# ------------------------------------------------------------
+#  ရည်ရွယ် — default rule အားလုံးကို အတိုင်း ထားပြီး **တိကျသော false positive** ကိုသာ ဖုံးသည်။
+#  ⚠️ `disabledRules` ဖြင့် rule ဖျက်ခြင်း · entropy လျှော့ခြင်း · ဖိုဒါ တစ်ခုလုံး (test/, docs/)
+#     ကို ဖုံးခြင်း **မ လုပ်ရ** — ထို လုပ်ပုံက တကယ့် leak ကို ပါ ဖုံးသွားနိုင်သည်။
+#  ဤဖိုင်၏ entry တိုင်းသည် path **နှင့်** တန်ဖိုး/လိုင်း တစ်ခုတည်း (condition = "AND") ကို တွဲစစ်သည် —
+#  ထို ဖိုင်/တန်ဖိုး မဟုတ်သော secret ဆိုလျှင် ဆက်လက် ဖမ်းနိုင်သည်။
+#
+#  စစ်ရန် (local · gitleaks 8.30.1):
+#    gitleaks git . --config .gitleaks.toml --redact --no-banner --verbose
+#
+#  ⚠️ ဤစာရင်းကို 2026-12-03 တွင် `gitleaks git` (233 commits · 8 findings) run ပြီး
+#     တကယ် တွေ့သည့် finding များမှ သာ ရေးထားသည် — ခန့်မှန်း မ ထည့်ရ။ finding အသစ်
+#     ကို ဤနေရာတွင် မ ဖုံးမီ — `gitleaks:allow` (လိုင်း အနား) သို့ `.gitleaksignore`
+#     (fingerprint) ဖြင့် တိကျစွာ ဖုံးပါ။
+# ============================================================
+title = "UMTK — gitleaks (default rules + precise allowlists)"
+minVersion = "v8.25.0"
+
+[extend]
+useDefault = true
+
+# ① GitHub Actions ၏ CI-only throwaway credentials — `ci-server-tests-*` · `ci-lighthouse-*` ·
+#    `ci-settings-key-*` (server-tests/lighthouse job များ၏ throwaway DB/key သာ).
+#    workflow ဖိုင် ၂ ခု + ထို prefix ရှိသည့် တန်ဖိုး နှစ်ခုလုံး ကိုက်မှ ဖုံးသည်.
+[[allowlists]]
+description = "CI-only throwaway credentials in workflows (ci-server-tests-* · ci-lighthouse-* · ci-settings-key-*)"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^\.github/workflows/(?:ci|lighthouse)\.yml$''']
+regexes = ['''ci-(?:server-tests|lighthouse|settings-key)-''']
+
+# ② server/test ၏ unit-test dummy values — `test-jwt-secret-…` · `test-m5-key-…`
+#    (test subprocess ၏ env သာ · production key မ ဟုတ်). test ဖိုင် ၂ ခုတွင်သာ.
+[[allowlists]]
+description = "Unit-test dummy JWT/encryption keys (test-jwt-secret-* · test-m5-key-*)"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^server/test/(?:env-failfast\.test\.js|helpers\.js)$''']
+regexes = ['''test-(?:jwt-secret|m5-key)-[0-9a-z-]+''']
+
+# ③ api.test.js ၏ register test user password — `routepaid123` (route စမ်းရန် ဖန်တီးသည့်
+#    အကောင့်သာ · DB ကို test တိုင်း ဖျက်သည်). ထို လိုင်း + ထို တန်ဖိုး တိတိကျကျ.
+[[allowlists]]
+description = "api.test.js register test user password 'routepaid123'"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^server/test/api\.test\.js$''']
+regexTarget = "line"
+regexes = ["password: 'routepaid123'"]
+
+# ④ docs/Audit-Report-2026-09-28.md — “optional ZIP password, Telegram/MEGA” ဟူသော စာသားကို
+#    `password, <value>` pattern ဖြင့် မှားဖမ်းခြင်း (token မ ဟုတ် · သာမန် စာသား).
+[[allowlists]]
+description = "Audit report prose 'password, Telegram/MEGA' (false match on wording)"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^docs/Audit-Report-2026-09-28\.md$''']
+regexTarget = "line"
+regexes = ["optional ZIP password, Telegram/MEGA"]
+
+# ⑤ two-instance-check.sh — `Authorization: Bearer invalid.probe.token` (တမင် မှားသော probe
+#    token — route က ငြင်းကြောင်း စမ်းရန်). ဖိုင် တစ်ခု + တန်ဖိုး တစ်ခုတည်း.
+[[allowlists]]
+description = "two-instance-check.sh deliberately invalid probe token 'invalid.probe.token'"
+condition = "AND"
+targetRules = ["curl-auth-header"]
+paths = ['''^deploy/two-instance-check\.sh$''']
+regexes = ['''^invalid\.probe\.token$''']

@@ -80,6 +80,36 @@ describe('pm2 / systemd — memory cap + log rotation', () => {
   });
 });
 
+// ============================================================
+//  R18 (2026-12-03) — DB/pooler crash auto-restart drop-in
+// ------------------------------------------------------------
+//  တကယ့် ချို့ယွင်းချက် — prod တွင် postgresql/pgbouncer ‌နှစ်ခုလုံး `Restart=no`
+//  ဖြစ်ခဲ့သည်။ crash/OOM ဖြစ်လျှင် watchdog က သတိပေးရုံသာ ⇒ လူ မ ရောက်မချင်း
+//  site တစ်ခုလုံး ကျသည်။ ဤ guard က drop-in ပြန်မပျောက်စေရ ကာကွယ်သည်။
+// ============================================================
+describe('systemd — DB/pooler crash အလိုအလျောက် ပြန်ဖွင့် (SPOF)', () => {
+  const src = read('deploy/install-service-restart-policy.sh');
+
+  it('postgresql နှင့် pgbouncer ‌နှစ်ခုလုံးအတွက် Restart=on-failure ရေးရမည်', () => {
+    assert.match(src, /UNITS=\(postgresql pgbouncer\)/);
+    assert.match(src, /Restart=on-failure/);
+    assert.match(src, /RestartSec=5s/);
+    // on-failure ဖြစ်ရမည် — `always` ဆိုလျှင် လက်ဖြင့် stop လုပ်သည်ပင် ပြန်လာမည် (rollback ခဲ့)
+    assert.ok(!/Restart=always/.test(src), 'DB/pooler တွင် Restart=always မ သုံးရ (manual stop ကို မ ပြန်လာစေရ)');
+  });
+
+  it('install လုပ်စဉ် service ကို restart/stop/kill မ လုပ်ရ (လည်ပတ်နေမှုကို မ ထိခိုက်ရ)', () => {
+    // comment များကို ချန် — အကြောင်းရင်း ရှင်းပြချက်ထဲတွင် `systemctl stop` ဟု ရေးထားသည်
+    const code = src.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+    assert.ok(!/systemctl\s+(restart|stop|kill)/.test(code), 'installer က service ကို restart/stop/kill မ လုပ်ရ');
+  });
+
+  it('--check mode နှင့် daemon-reload ပါရမည်', () => {
+    assert.match(src, /--check/);
+    assert.match(src, /systemctl daemon-reload/);
+  });
+});
+
 describe('db.js — pool tuning (env)', () => {
   const src = read('server/src/db.js');
 
@@ -127,5 +157,109 @@ describe('rate-limit store — boot warm-up (T2 · Redis)', () => {
     assert.ok(warmAt > 0, 'warmRateLimitStore() ကို မ ခေါ်ရသေး');
     assert.ok(listenAt > 0, 'app.listen မ တွေ့ရ');
     assert.ok(warmAt < listenAt, 'warm-up သည် listen မတိုင်မီ ဖြစ်ရမည်');
+  });
+});
+
+// ============================================================
+//  🚀 2026-12-03 — deploy pipeline hardening (D-3 · M-2)
+// ------------------------------------------------------------
+//  D-3 — health 200 ဖြစ်သော်လည်း SPA fallback / public listing / nginx လမ်း ကျနေနိုင်သည်။
+//  ယခင် update.sh က `/api/health` သာ စစ်သဖြင့် လူ မြင်ရသည့် လမ်း ကျခြင်းကို မ သိခဲ့ပါ။
+//  M-2 — alert sender က token ကို settings DB မှ ဖတ်သဖြင့် DB ကျချိန် alert ကိုယ်တိုင် မ ပို့နိုင်။
+// ============================================================
+describe('post-deploy smoke — health အပြင် public/login/listing (deploy/update.sh)', () => {
+  const sh = read('deploy/update.sh');
+
+  it('smoke လမ်း ၇ ခု — home · login · admin(/app) · auth · listing · sitemap · media', () => {
+    assert.match(sh, /SITE_URL/);
+    assert.match(sh, /smoke_check "\/"\s+"200" 'id="root"'/);
+    assert.match(sh, /smoke_check "\/login"\s+"200" 'id="root"'/);
+    // admin app ၏ တကယ့် route က `/app` (App.jsx) — `/admin` မ ဟုတ်
+    assert.match(sh, /smoke_check "\/app"\s+"200" 'id="root"'\s+"admin shell \(\/app\)"/);
+    assert.ok(!/smoke_check "\/admin"/.test(sh), '/admin သည် route မ ရှိ — smoke မ လုပ်ရ');
+    assert.match(sh, /smoke_check "\/api\/auth\/me"\s+"200" '"user":null'/);
+    assert.match(sh, /smoke_check "\/api\/public\/properties\?per_page=1"\s+"200"/);
+    assert.match(sh, /smoke_check "\/sitemap\.xml"\s+"200" '<urlset'/);
+  });
+
+  it('media (public upload) လမ်းကို 404 မျှော်လင့်ပြီး · body marker ကို တကယ် စစ်ရမည်', () => {
+    assert.match(sh, /smoke_check "\/uploads\/photo\/__smoke_missing__\.webp"\s+"404"/);
+    assert.match(sh, /grep -qF -- "\$marker"/);
+  });
+
+  it('health ပြီးနောက် smoke ပြီး မှ record_event ဖြစ်ရမည်', () => {
+    const healthAt = sh.indexOf('HEALTH_OK');
+    const smokeAt = sh.indexOf('post-deploy smoke');
+    // ပထမဆုံး `record_event deploy` က trap EXIT ထဲ (line ~35) ဖြစ်သဖြင့် — ေနာက်ဆုံး (ok) ကို ယူသည်
+    const recordAt = sh.lastIndexOf('record_event deploy');
+    assert.ok(healthAt > 0 && smokeAt > healthAt, 'smoke သည် health စစ်ပြီးနောက် ဖြစ်ရမည်');
+    assert.ok(recordAt > smokeAt, 'smoke သည် record_event မတိုင်မီ ဖြစ်ရမည်');
+  });
+
+  it('smoke ကျလျှင် rollback လမ်းညွှန်ဖြင့် ရပ်ရမည် (exit 1)', () => {
+    const at = sh.indexOf('post-deploy smoke ကျ');
+    assert.ok(at > 0, 'smoke ကျသည့် branch မ တွေ့ရ');
+    const after = sh.slice(at);
+    assert.match(after, /rollback\.sh/);
+    assert.match(after, /exit 1/);
+  });
+});
+
+describe('alert sender — DB မမှီခိုသော env လမ်း (M-2)', () => {
+  const src = read('deploy/umtk-alert.mjs');
+
+  it('TG_TOKEN / TG_CHAT_ID ကို env မှ အရင် ဖတ်ရမည်', () => {
+    assert.match(src, /process\.env\.TG_TOKEN/);
+    assert.match(src, /process\.env\.TG_CHAT_ID/);
+  });
+
+  it('env မရှိမှ DB (cloudConfig) သို့ ရောက်ရမည်', () => {
+    const envAt = src.indexOf('process.env.TG_TOKEN');
+    const dbAt = src.indexOf('await cloudConfig()');
+    assert.ok(envAt > 0 && dbAt > envAt, 'DB ကို env ပြီးမှ ဖတ်ရမည်');
+  });
+
+  it('token ကို ဖိုင် 0600 သို့ ရွှေ့သည့် script ရှိရမည် (stdout တွင် token မ ပြရ)', () => {
+    const mig = read('deploy/write-alert-env.mjs');
+    assert.match(mig, /0o600/);
+    assert.match(mig, /TG_TOKEN=/);
+    assert.ok(!/console\.log\([^\n]*\.tg_token/.test(mig), 'token ကို stdout မ ရေးရ');
+  });
+});
+
+// ============================================================
+//  🚀 2026-12-03 — host ပေါ် တင်ရန် ၃ ခုကို တစ်ခုတည်း command (apply script)
+// ------------------------------------------------------------
+//  restart policy · alert env · heartbeat — တစ်ခုချင်း လက်ဖြင့် run ခြင်းကို တစ်ချက်
+//  တည်းသို့ စုသည်။ guard က — ① ၃ ခုလုံး ပါမှု ② `systemctl restart` မ ပါမှု (လည်ပတ်နေမှုကို
+//  မ ထိရ) ③ token/URL ကို stdout တွင် မ ပြမှု (secret မ ရှုတ်ထွက်ရ) တို့ကို ကာသည်။
+// ============================================================
+describe('apply-ops-hardening.sh — host တင်ရန် ၃ ခု တစ်ခုတည်း command', () => {
+  const sh = read('deploy/apply-ops-hardening.sh');
+
+  it('၃ ခုလုံး ပါရမည် (restart policy · write-alert-env · HEARTBEAT_URL)', () => {
+    assert.match(sh, /install-service-restart-policy\.sh/);
+    assert.match(sh, /write-alert-env\.mjs/);
+    assert.match(sh, /HEARTBEAT_URL/);
+  });
+
+  it('service ကို restart/stop/kill မ လုပ်ရ (လည်ပတ်နေမှုကို မ ထိရ)', () => {
+    const code = sh.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+    assert.ok(!/systemctl\s+(restart|stop|kill)/.test(code), 'apply က service ကို restart/stop/kill မ လုပ်ရ');
+  });
+
+  it('root ကိုယ်တိုင် စစ်ပြီး --check mode ရှိရမည်', () => {
+    assert.match(sh, /id -u/);
+    assert.match(sh, /--check/);
+  });
+
+  it('token/URL ကို stdout တွင် မ ပြရ (char count/mask သာ)', () => {
+    assert.ok(!/echo[^\n]*\$HEARTBEAT_URL[^\n]*$/.test(sh), 'HEARTBEAT_URL တန်ဖိုးကို မ ပြရ');
+    assert.match(sh, /\$\{#HEARTBEAT_URL\}/);
+  });
+
+  it('alert env ကို 0600 ဖြင့် ရေးရမည်', () => {
+    assert.match(sh, /-m 0600/);
+    assert.match(sh, /ALERT_ENV/);
   });
 });

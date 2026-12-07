@@ -282,11 +282,11 @@ df -h /
 | အရာ | တန်ဖိုး |
 |---|---|
 | Script | `deploy/umtk-watchdog.sh` → `/usr/local/sbin/umtk-watchdog` (root 0755) |
-| Alert sender | `deploy/umtk-alert.mjs` → `/usr/local/sbin/umtk-alert.mjs` — **DB မှ လက်ရှိ bot token** ဖတ်ပြီး ပို့ (secret ဖိုင် မ လို · app ကျနေလည်း DB ရှိလျှင် ပို့နိုင်) |
+| Alert sender | `deploy/umtk-alert.mjs` → `/usr/local/sbin/umtk-alert.mjs` — **env (`TG_TOKEN`/`TG_CHAT_ID`) ကို အရင် ဖတ်** → မရှိမှ DB (settings) မှ ဖတ် (app ကျနေလည်း · **DB ကျနေလည်း** ပို့နိုင် · §၂.၃.၁) |
 | Timer | `umtk-watchdog.timer` — boot+3min, ထို့နောက် **၁၀ မိနစ်တစ်ခါ** (`RandomizedDelaySec=30`) |
 | State | `/var/lib/umtk-watchdog/<code>` — alert ပြီး **၆ နာရီ** အတွင်း ထပ် မ ပို့ (dedupe) · ပြန်ကောင်းလျှင် **recovery** တစ်ခါ ပို့ |
 | Exit code | ပြဿနာ ရှိလျှင် `exit 1` ⇒ `systemctl --failed` တွင် မြင်ရသည် (ဒုတိယ အချက်ပြ) |
-| Traffic alert | `hourly.tsv` နောက်ဆုံး row မှ **`traffic_5xx`** (5xx ≥ 3 နှင့် ≥ 1%) · **`traffic_zero`** (request 0 / ၂ နာရီ ကျော် row မ ရှိ) — threshold ကို `/etc/umtk-alert.env` (`S5XX_MIN` · `S5XX_PCT` · `TRAFFIC_ZERO_H`) ဖြင့် လဲနိုင် (§၂.၃.၁) |
+| Traffic alert | `hourly.tsv` နောက်ဆုံး row မှ **`traffic_5xx`** (5xx ≥ 3 နှင့် ≥ 1%) · **`traffic_zero`** (request 0 / ၂ နာရီ ကျော် row မ ရှိ) — threshold ကို `/etc/umtk-alert.env` (`S5XX_MIN` · `S5XX_PCT` · `TRAFFIC_ZERO_H`) ဖြင့် လဲနိုင် (§၂.၃.၂) |
 
 ```bash
 /usr/local/sbin/umtk-watchdog --json     # စစ်ချက် အားလုံး (alert မ ပို့)
@@ -297,7 +297,48 @@ systemctl list-timers umtk-watchdog.timer --no-pager
 
 ⚠️ ဤသည် **self-monitor** သာ — host သေ/ကွန်ရက် ပြတ်လျှင် alert မ ပို့နိုင် ⇒ §၂.၂ ကို မဖြစ်မနေ ထပ်တွဲရမည်။
 
-#### ၂.၃.၁ traffic alert — 5xx တက် / request သုည (2026-11-25 ထပ်တိုး · ⏸ ပိတ်ထား)
+#### ၂.၃.၁ Alert ကို DB မမှီခိုစေရန် — `/etc/umtk-alert.env` (2026-12-03 · M-2)
+
+**တစ်ခုတည်း command (① restart policy · ② alert env · ③ heartbeat ကို တစ်ချိန်တည်း):**
+
+```bash
+bash /opt/realestate/deploy/apply-ops-hardening.sh --check                        # အနေအထား သာ
+HEARTBEAT_URL='https://…' bash /opt/realestate/deploy/apply-ops-hardening.sh       # ၃ ခုလုံး တင်
+```
+
+- script က အောက်က step 1–3 ကို idempotent ဖြင့် လုပ်သည် (ထပ် run လျှင် မ ကျ · `TRAFFIC_ALERTS` កဲ့သို့ ကျန်လိုင်း မ ထိ)
+- `HEARTBEAT_URL` မ ပေးလျှင် step ③ သာ skip — ① · ② က တင်ပြီး ဖြစ်မည်
+- `SKIP_RESTART_POLICY=1` ဖြင့် ① ကို ကျော်နိုင်သည်
+- **② alert env ကျလျှင် ③ heartbeat ကို ဆက် လုပ်** — ② က ကျပေမယ့် ③ က အလုပ်လုပ်သည် (ဖိုင် မ ရှိလျှင် ③ က ဖိုင် အသစ် ဖန်တီး) · ဆုံးတွင် ② ကျခဲ့ကြောင်း သတိပေးပြီး `exit 1` ဖြင့် ရပ်သည် (အကြောင်းရင်း စစ်ပြီး ပြန် run ရန်)
+- **`systemctl restart` မ လုပ်** — restart policy က နောက် restart/reboot တွင် သက်ရောက် · alert script က နောက် watchdog run မှ စမည်
+
+အောက်က step များကို လက်ဖြင့် လုပ်လိုလျှင်သာ သုံးပါ:
+
+> **ဘာကြောင့်** — `postgresql`/`pgbouncer` ကျ（OOM/crash）ချိန် alert ကိုယ်တိုင် မ ပို့နိုင်ခဲ့သည်။
+> watchdog က token ကို settings DB မှ ဖတ်သဖြင့် **DB alert ကို DB မှ ပို့ရမည်** ဖြစ်နေသည်။
+> ယခု `umtk-alert.mjs` က env ကို အရင် စစ်ပြီး မရှိမှ DB သို့ ရောက်သည် — ထို့ကြောင့် token ကို
+> ဖိုင်သို့ တစ်ခါ ရွှေ့ထားရုံဖြင့် DB ကျချိန်လည် alert ပို့နိုင်သည်။
+
+```bash
+# 0) ဒီ commit ကို update.sh (bat · လက်ဖြင့်) ဖြင့် deploy ပြီးမှ စရန် — /opt/realestate/deploy/ ထဲ ဖိုင် ၂ ခု ရှိပြီးဖြစ်မည်
+
+# 1) script ၂ ခု တပ် (root 0755)
+install -o root -g root -m 0755 /opt/realestate/deploy/umtk-alert.mjs     /usr/local/sbin/umtk-alert.mjs
+install -o root -g root -m 0755 /opt/realestate/deploy/write-alert-env.mjs /usr/local/sbin/write-alert-env.mjs
+
+# 2) settings (encrypt) မှ token ကို /etc/umtk-alert.env (0600) သို့ ရွှေ့ — token ကို screen ပေါ် မ ပြပါ
+node --env-file=/opt/realestate/server/.env /usr/local/sbin/write-alert-env.mjs
+ls -l /etc/umtk-alert.env        # -rw------- root root
+
+# 3) စစ် — Telegram test
+/usr/local/sbin/umtk-watchdog --test
+```
+
+- ဖိုင် ထဲ ရှိပြီးသား `TRAFFIC_ALERTS` · `HEARTBEAT_URL` · `DISK_WARN` စသည့် လိုင်းများကို **မ ဖျက်**ပါ — script က `TG_TOKEN`/`TG_CHAT_ID` ၂ လိုင်းသာ အစားထိုးသည်။
+- **Bot token rotate** （Admin → Backup → Telegram）တိုင်း step 2 ကို ပြန် run ရမည် — မဟုတ်လျှင် ဖိုင်ထဲက အဟောင်းဖြင့် alert မ ပို့နိုင်တော့ပါ။
+- `/etc/umtk-alert.env` ကို git/repo ထဲ **မ ထည့်ရ** (root 0600 host ပေါ် သာ) · backup မှ token ကို မ ကူးရ။
+
+#### ၂.၃.၂ traffic alert — 5xx တက် / request သုည (2026-11-25 ထပ်တိုး · ⏸ ပိတ်ထား)
 
 > ✅ **2026-11-30 တွင် ပြန်ဖွင့်ပြီ — `TRAFFIC_ALERTS=1` (`/etc/umtk-alert.env` · 0600)။** watchdog `--json` တွင် `traffic_alerts=on` စစ်ပြီး (5xx 0/471)။ မူလ မှတ်ချက် — collector status ဖတ်ပုံ မ မှန်‌သေးသဖြင့် ညဘက် false alert မ ဖြစ်စေရန် `traffic_5xx` · `traffic_zero` alert ၂ ခုကို မ ပို့။ `--json` checks တွင် ကိန်း (`traffic_5xx=…` · `traffic_alerts=off`) ဆက်ပါသည် — စောင့်ကြည့်ရန်။ ပြန်ဖွင့်ရန် `/etc/umtk-alert.env` တွင် `TRAFFIC_ALERTS=1` ထည့်ပါ။
 
@@ -324,7 +365,7 @@ systemctl list-timers umtk-watchdog.timer --no-pager
   TRAFFIC_ALERTS=1 HOURLY=/tmp/t.tsv /usr/local/sbin/umtk-watchdog --json | tr ',' '\n' | grep traffic
   ```
 
-#### ၂.၃.၂ access-log false alert ကာကွယ်ချက် — probe ဖြင့် ခွဲခြား (2026-11-25)
+#### ၂.၃.၃ access-log false alert ကာကွယ်ချက် — probe ဖြင့် ခွဲခြား (2026-11-25)
 
 လက်ရှိ traffic ~0.005 rps ဖြစ်သဖြင့် ညဘက် **၆ နာရီကျော် request လုံးဝ မ ရှိသည့်** အချိန် ရှိသည်။
 ထို အချိန်တွင် access log ဖိုင်၏ mtime မ ပြောင်းခြင်းသည် ပုံမှန် — mtime တစ်ခုတည်းဖြင့်

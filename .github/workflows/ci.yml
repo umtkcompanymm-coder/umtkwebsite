@@ -289,6 +289,46 @@ jobs:
       - name: Audit all dependency trees (root/server/client, with allowlist)
         run: node scripts/audit-allowlist.mjs
 
+  # 🔐 Secret scanning — gitleaks (D-4 · 2026-12-03)
+  #   ဘာကြောင့် — CI တွင် dependency audit (npm audit) သာ ရှိသဖြင့် ကုဒ်/commit ထဲ ပါသွားသော
+  #   token/API key/private key ကို မ ဖမ်းခဲ့ပါ။ ထို အမျိုးအစားကို commit တိုင်း (PR ပါ) စစ်သည်။
+  #   · gitleaks-action ကို မ သုံးဘဲ **release binary ကို တိုက်ရိုက်** တပ်သည် — organization repo
+  #     ဖြစ်လျှင် action က GITLEAKS_LICENSE လိုသဖြင့် CI ကို အမြဲ နီစေနိုင်သည် (CLI က license မ လို)
+  #   · binary ကို checksums.txt ဖြင့် စစ်ပြီးမှ extract လုပ်သည် (supply-chain)
+  #   · `gitleaks git` က **commit history တစ်ခုလုံး** ကို စစ်သည် (working tree သာ မ ဟုတ်) —
+  #     ဖျက်ပြီး ဖိုင် ထဲက token ကို ပါ ရှာနိုင်ရန် · `--redact` ဖြင့် log ထဲ တန်ဖိုး မ ပြရ
+  #   · false positive ကို `.gitleaksignore` (fingerprint) သို့ လိုင်း အနားတွင် `gitleaks:allow`
+  #     ဖြင့် သာ ဖုံးပါ — config ကို အားနည်းအောင် (rule ဖျက်/entropy လျှော့) မ လုပ်ရ
+  #   ⚠️ ဤ job က secret ကို တွေ့လျှင် exit 1 ⇒ CI ကျသည်; repo ထဲ တကယ် ပါပြီးသားဆိုလျှင်
+  #      ထို key ကို **ပြောင်း/revoke** ရမည် (history မှ ဖျက်ရုံဖြင့် မ လုံခြုံ — ဟောင်း clone များ ကျန်)
+  secret-scan:
+    if: github.event_name != 'schedule'
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout (full history — commit ထဲက token ပါ ရှာရန်)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks (pinned · checksum စစ်ပြီးမှ တပ်)
+        env:
+          GITLEAKS_VERSION: '8.30.1'
+        run: |
+          set -euo pipefail
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          curl -fsSLO "$base/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLO "$base/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          sha256sum --check --ignore-missing "gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          tar xzf "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" gitleaks
+          ./gitleaks version
+
+      - name: Scan full git history (leak တွေ့လျှင် exit 1)
+        # `.gitleaks.toml` — default rules အားလုံး + တိကျသော allowlist (CI/test dummy value သာ).
+        # `--config` ဖြင့် တိတိကျကျ ညွှန်သည် (auto-discovery ကို မမှီခိုရ).
+        run: ./gitleaks git . --config .gitleaks.toml --redact --no-banner --verbose
+
   # Audit-report PDF freshness guard: docs/Audit-Report-2026-09-09.md ကို ပြင်ပြီး
   # PDF regenerate မလုပ်ရသေးလျှင် (PDF commit က md commit ထက် အဟောင်းဖြစ်နေလျှင်) CI က ဖမ်းသည်။
   # npm install မလို (node:child_process သာ သုံးသည်) — job တစ်ခုလုံး ~5s။
