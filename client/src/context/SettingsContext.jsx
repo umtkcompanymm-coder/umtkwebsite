@@ -39,7 +39,12 @@ function readBrand(lang = langOf()) {
       // settings နောက်ကျမှ ရောက်လာလျှင် reflow/CLS ဖြစ်သည်)
       return {
         company_name: b.name || '', tagline: b.tagline || '', logo: b.logo || '', primary_color: b.theme || '',
-        about: b.about || '', phone: b.phone || '', phone2: b.phone2 || '', phone3: b.phone3 || '',
+        about: b.about || '',
+        // 🧱 about_trust — /about တြင် ကတ် ၄ ခု၏ စာသား (admin မှ ပြင်နိုင်)။ ဒီ key မပါလျှင်
+        // ပထမ paint တြင် default (တို) ကတ်များ ပေါ်ပြိး /api/settings ရောက်ချိန် စာသား ရှည်လာ၍
+        // footer တွန်းချခံရသည် (CLS 0.49 · /contact perf 0.79 — 2026-12-07 Lighthouse)။
+        about_trust: b.about_trust || '',
+        phone: b.phone || '', phone2: b.phone2 || '', phone3: b.phone3 || '',
         email: b.email || '', open_hours: b.open_hours || '', address: b.address || '',
         whatsapp: b.whatsapp || '', viber: b.viber || '', telegram: b.telegram || '',
         facebook: b.facebook || '', tiktok: b.tiktok || '', youtube: b.youtube || '',

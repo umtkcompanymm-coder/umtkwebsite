@@ -60,7 +60,13 @@ export function FavoritesProvider({ children }) {
     (async () => {
       try {
         const local = readLocal().map(Number).filter((n) => Number.isInteger(n) && n > 0);
-        const res = await api.post('/api/favorites/merge', { ids: local });
+        // ပေါင်းစရာ (anonymous ဘဝက localStorage စာရင်း) မရှိလျှင် merge ကို မ ခေါ်ပါ —
+        // admin/staff အကောင့်တွင် ထို endpoint က 401 ပြန်သဖြင့် Chrome က console error
+        // အဖြစ် မှတ်တမ်းတင်ပြီး Lighthouse best-practices (errors-in-console) ကျသည် (/app · 2026-12-08)။
+        // ဤအခြေအနေတွင် ဖတ်ရန်သာ လိုသဖြင့် GET ကို သုံးသည်။
+        const res = local.length
+          ? await api.post('/api/favorites/merge', { ids: local })
+          : await api.get('/api/favorites');
         if (cancelled) return;
         setIds(res.ids.map(String));
         // merge အောင်ပြီးလျှင် localStorage မလို — server က source of truth

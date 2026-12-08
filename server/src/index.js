@@ -538,7 +538,7 @@ const BRAND_FETCH_TIMEOUT = 2500; // DB နှောင့်နှေး/ချ
 // Website first-paint မှာ footer/contact-card စာသားများ မပြောင်းစေရန် (CLS 0 ထိန်းရန်) —
 // hero (company_name/tagline/logo) သာမက about + ဆက်သွယ်ရန်/social အကွက်အားလုံးပါ
 // meta re-brand ထဲ ထည့်ပေးရန် (client က React mount မတိုင်မီ ဖတ်)
-const BRAND_KEYS = ['company_name', 'tagline', 'primary_color', 'logo', 'about',
+const BRAND_KEYS = ['company_name', 'tagline', 'primary_color', 'logo', 'about', 'about_trust',
   'phone', 'phone2', 'phone3', 'email', 'open_hours', 'address',
   'whatsapp', 'viber', 'telegram', 'facebook', 'tiktok', 'youtube', 'instagram', 'linkedin', 'x', 'website',
   // Public site မှ render လုပ်သော ကျန် keys — meta ထဲ ပါလျှင် /api/settings fetch ပြီးနောက်
