@@ -6,6 +6,12 @@ import ErrorBoundary from './components/ErrorBoundary.jsx';
 
 // Core shell — ပထမဆုံး ပြသရန် လိုအပ်သော အပိုင်းများ (eager)
 import SiteLayout from './pages/public/SiteLayout.jsx';
+// About (/about · /contact → /about#contact) ကို **eager** — ဤစာမျက်နှာကို hash ဖြင့် တိုက်ရိုက်
+// ဖွင့်လျှင် browser က #contact သို့ scroll ဆင်းသဖြင့် footer သည် viewport ထဲ ရှိနေသည်။
+// lazy chunk ဖြစ်နေလျှင် content နောက်မှ ရောက်လာ၍ footer ကို တွန်းချသည် (CLS 0.49 — 2026-12-07
+// Lighthouse · /contact perf 0.79)။ Home ကဲ့သို့ပင် တိုက်ရိုက် render လုပ်လျှင် nav+content+footer
+// သည် ပထမဆုံး commit တည်းက အတူ ပေါ်သဖြင့် ရွေ့ခြင်း မ ရှိတော့ပါ (chunk ~10KB သာ)။
+import SiteAbout from './pages/public/SiteAbout.jsx';
 // Login/Reset — homepage (LCP) မှ မလိုအပ်သော စာမျက်နှာများ — lazy: /login, /reset-password ဝင်မှသာ load
 const Login = lazy(() => import('./pages/Login.jsx'));
 const ResetPassword = lazy(() => import('./pages/ResetPassword.jsx'));
@@ -68,7 +74,6 @@ const SitePropertyDetail = lazy(() => import('./pages/public/SitePropertyDetail.
 const FavoritesPage = lazy(() => import('./pages/public/FavoritesPage.jsx'));
 const AccountPage = lazy(() => import('./pages/public/AccountPage.jsx'));
 
-const SiteAbout = lazy(() => import('./pages/public/SiteAbout.jsx'));
 const SiteWanted = lazy(() => import('./pages/public/SiteWanted.jsx'));
 const PlacementPage = lazy(() => import('./pages/public/PlacementPage.jsx'));
 const SiteKnowledge = lazy(() => import('./pages/public/SiteKnowledge.jsx'));
