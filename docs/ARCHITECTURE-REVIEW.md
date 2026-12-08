@@ -98,8 +98,8 @@ server/src/routes/**  →  lib/**  →  db.js  →  PostgreSQL
 | | server/src | client/src |
 |---|---|---|
 | ဖိုင် | 177 | 210 |
-| import edge (`from '…'` static · dedupe) | **613** | **930** |
-| ↳ side-effect `import '…'` ပါ ရေတွက်လျှင် (client) | 469 | 937 |
+| import edge (`from '…'` static · dedupe) | **613** | **931** |
+| ↳ side-effect `import '…'` ပါ ရေတွက်လျှင် (client) | 469 | 938 |
 | **circular dependency** | **0** | **0** |
 
 **Fan-in အများဆုံး (module တစ်ခုကို ဘယ်နှစ်ဖိုင် မှီသလဲ)**
@@ -230,7 +230,7 @@ context/api ကျယ်ချဲ့မှုက နောက်တိုးလ�
 | `docs/Audit-Report-2026-09-09.md` §H | schema ရင်းမြစ် ၂ ခု → **ဖြေပြီး** (`schema.sql` canonical + `schema-sync` guard) · monorepo `workspaces: []` အလွတ် + lockfile ၃ ခု (dedupe မ ရ) · legacy migrations 005–007 dead | ၁.၁ · ၁.၇ အောက်ခြေ |
 | `docs/MAINTENANCE-AUDIT.md` | permission list client↔server drift → **ဖြေပြီး** (`shared/permissions-catalog`) · `isFullSettings` မိတ္တူ (C2) · settings allow-list drift (C3 — **guard မ ရှိ၊ အရင် ဖြစ်ခဲ့ဖူး**) | ၁.၂ |
 | `client/src/lib/dupRegistry.js` | မိတ္တူ ၁၆ အုပ်စု — mirror · divergence · external | ၁.၂ |
-| static scan (ဤစစ်ဆေးချက်) | edge **1,543** (469 + 852) · cycle 0 · fan-in/out · table↔route · `shared/` fan-in · ချိုးဖောက်မှု ၅၆ | ၁.၄ · ၁.၄.၁ · ၁.၄.၂ · ၁.၅ |
+| static scan (ဤစစ်ဆေးချက်) | edge **1,544** (469 + 852) · cycle 0 · fan-in/out · table↔route · `shared/` fan-in · ချိုးဖောက်မှု ၅၆ | ၁.၄ · ၁.၄.၁ · ၁.၄.၂ · ၁.၅ |
 | **ပြန်တိုင်း စစ်ဆေးချက် (2026-11-25)** | section ၁ ၏ ကိန်းဂဏန်း **၅၄** ခုကို static scan ဖြင့် အသစ် ပြန်တွက် — **54/54 ကိုက်** · ပြင်ခဲ့သည့် ကိန်း ၉ ခု (edge · fan-out · lang lines · ctx status · perms · DB table 51/52) | ၁.၁ – ၁.၇ |
 
 > 🔁 **guard (2026-11-25 ထပ်တိုး)** — ဤ ၅၄ ကိန်းကို repo ထဲက `scripts/check-arch-review-numbers.mjs` က
