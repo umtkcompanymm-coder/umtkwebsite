@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { NavLink, Outlet, useNavigate, Link, useLocation } from 'react-router-dom';
 import '../../styles/admin.css';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -20,10 +20,33 @@ export default function PortalLayout() {
   const [open, setOpen] = useState(false);
   const [me, setMe] = useState(null);
   const [openMobile, setOpenMobile] = useState(false);
+  const burgerRef = useRef(null);
+  const sidebarRef = useRef(null);
 
   useEffect(() => {
     api.get('/api/agent/me').then((r) => setMe(r)).catch(() => {});
   }, []);
+
+  // ♿ Mobile drawer: Escape ပိတ် + focus trap + focus return (burger button)
+  useEffect(() => {
+    if (!openMobile) return;
+    const focusables = () => Array.from(
+      sidebarRef.current?.querySelectorAll('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])') || []
+    ).filter((el) => !el.hasAttribute('disabled') && el.getAttribute('aria-hidden') !== 'true');
+    requestAnimationFrame(() => { focusables()[0]?.focus(); });
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); setOpenMobile(false); burgerRef.current?.focus(); return; }
+      if (e.key === 'Tab') {
+        const items = focusables();
+        if (!items.length) return;
+        const first = items[0]; const last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [openMobile]);
 
   const nav = [
     { to: '/portal', end: true, label: '📊 ဒက်ရှ်ဘုတ်' },
@@ -61,8 +84,8 @@ export default function PortalLayout() {
     <div className="admin-shell portal">
       {/* ♿ Skip link — keyboard ဖြင့် အဓိက အကြောင်းအရာသို့ တိုက်ရိုက် (WCAG 2.4.1) */}
       <a className="skip-link" href="#main">{t('အဓိက အကြောင်းအရာ')}</a>
-      {openMobile && <div className="sidebar-backdrop show" onClick={() => setOpenMobile(false)} />}
-      <aside className={`sidebar ${openMobile ? 'open' : ''}`}>
+      {openMobile && <div className="sidebar-backdrop show" onClick={() => { setOpenMobile(false); burgerRef.current?.focus(); }} />}
+      <aside id="portal-sidebar" ref={sidebarRef} className={`sidebar ${openMobile ? 'open' : ''}`}>
         <div className="sidebar-brand">
           <div className="sidebar-logo">
             {me?.user?.agency_logo
@@ -106,7 +129,7 @@ export default function PortalLayout() {
       </aside>
       <div className="admin-main">
         <header className="admin-topbar">
-          <button className="btn btn-ghost burger" aria-label={t('မီနူး')} aria-expanded={openMobile} onClick={() => setOpenMobile(!openMobile)}>☰</button>
+          <button ref={burgerRef} className="btn btn-ghost burger" aria-label={t('မီနူး')} aria-expanded={openMobile} aria-controls="portal-sidebar" onClick={() => setOpenMobile((v) => !v)}>☰</button>
           <div className="page-title">{t('🏪 ကုမ္ပဏီ/အကျိုးဆောင် Portal')}</div>
           <div className="topbar-user">
             <span className="badge" style={{ background: 'var(--primary,#14532d)', color: '#fff' }}>💳 {me?.plan?.label || 'Free'}</span>

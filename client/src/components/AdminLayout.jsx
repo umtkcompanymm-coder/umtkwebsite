@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 // Admin app စတင်မှသာ load — main bundle တွင် admin.css မပါတော့ (homepage payload သေးရန်)
 import '../styles/admin.css';
@@ -232,6 +232,8 @@ export default function AdminLayout() {
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const drawerH = useVisibleViewportHeight();
+  const burgerRef = useRef(null);
+  const sidebarRef = useRef(null);
 
   // 🗂️ Sidebar module expand/collapse — user ရွေးချယ်မှု မှတ်မိသည် (user scope) ·
   // စတင်စဉ် လက်ရှိ page ရှိသော module ကို auto-expand လုပ်သည်
@@ -281,6 +283,27 @@ export default function AdminLayout() {
   const perms = user?.permissions || [];
   const navCounts = useNavCounts(perms);
 
+  // ♿ Mobile drawer: Escape ပိတ် + focus trap + focus return (burger button)
+  useEffect(() => {
+    if (!open) return;
+    const focusables = () => Array.from(
+      sidebarRef.current?.querySelectorAll('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])') || []
+    ).filter((el) => !el.hasAttribute('disabled') && el.getAttribute('aria-hidden') !== 'true');
+    requestAnimationFrame(() => { focusables()[0]?.focus(); });
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); setOpen(false); burgerRef.current?.focus(); return; }
+      if (e.key === 'Tab') {
+        const items = focusables();
+        if (!items.length) return;
+        const first = items[0]; const last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
+
   // 🔐 စကားဝှက် မပြောင်းရသေးသော အကောင့် — App အားလုံးကို ပိတ်ပြီး ပြောင်းရန် တောင်းဆိုသည်
   // ⚠️ ဤ conditional return သည် hooks အားလုံးပြီးမှသာ ဖြစ်ရမည် (useNavCounts ကို အပေါ်တွင် ခေါ်ထား) —
   //     မဟုတ်လျှင် password ပြောင်းပြီးနောက် "Rendered more hooks" error ဖြစ်သည်
@@ -302,7 +325,7 @@ export default function AdminLayout() {
         {/* ♿ Skip link — keyboard ဖြင့် အဓိက အကြောင်းအရာသို့ တိုက်ရိုက် (WCAG 2.4.1) */}
         <a className="skip-link" href="#main">{t('အဓိက အကြောင်းအရာ')}</a>
         <div className={`sidebar-backdrop ${open ? 'show' : ''}`} onClick={() => setOpen(false)} />
-        <aside className={`sidebar ${open ? 'open' : ''}`} style={drawerH ? { height: drawerH } : undefined}>
+        <aside id="admin-sidebar" ref={sidebarRef} className={`sidebar ${open ? 'open' : ''}`} style={drawerH ? { height: drawerH } : undefined}>
           <div className={`sidebar-brand${settings?.brand_align === 'center' ? ' brand-center' : ''}`}>
             <div className="sidebar-logo">
               {settings?.logo ? <img src={settings.logo} alt="logo" /> : <img src="/icons/umtk-logo.png" alt={settings?.company_name || 'UMTK Real Estate'} />}
@@ -397,7 +420,7 @@ export default function AdminLayout() {
 
         <div className="admin-main">
           <header className="admin-topbar">
-            <button className="icon-btn burger" aria-label={t('မီနူး')} title={t('မီနူး')} onClick={() => setOpen(true)}>
+            <button ref={burgerRef} className="icon-btn burger" aria-label={t('မီနူး')} title={t('မီနူး')} aria-expanded={open} aria-controls="admin-sidebar" onClick={() => setOpen((v) => !v)}>
               <IconMenu />
             </button>
             <div className="page-title">{settings?.company_name || 'Dashboard'}</div>
