@@ -408,6 +408,8 @@ import { sweepOrphanedSessions } from './lib/importSessions.js';
 import { closeMega } from './lib/cloudBackup.js';
 import { runAlertJob } from './lib/propertyAlerts.js';
 import { startViewLogCleanup } from './lib/views.js';
+// 🗄️ activity_logs retention — ကာလကျော် ကိုယ်ရေးမှတ်တမ်း ဖျက်ခြင်း (lib/retention.js)
+import { startAuditLogCleanup } from './lib/retention.js';
 import { runFollowUpReminders } from './lib/followUpReminders.js';
 import { runPlanExpiryReminders } from './lib/planExpiryReminders.js';
 // 🔒 B3 — scheduler leader-lock + gate (instance ၂ ခု ဖွင့်လျှင် job တစ်ခုတည်း run စေရ)
@@ -990,6 +992,8 @@ async function start() {
     setInterval(planExpiryJob, 60 * 60 * 1000);
     // View-log အဟောင်းများ ရှင်းလင်း — ၆ နာရီတစ်ခါ (L-7 — ယခင် 5%-probability နည်း အစား background job)
     startViewLogCleanup({ wrap: gate('viewlog-cleanup', 5 * 60 * 60 * 1000) });
+    // 🗄️ activity_logs အဟောင်း ရှင်းလင်း — ၂၄ နာရီတစ်ခါ (AUDIT_LOG_RETENTION_DAYS — default 365)
+    startAuditLogCleanup({ wrap: gate('auditlog-cleanup', 23 * 60 * 60 * 1000) });
   });
   // Graceful shutdown — MEGA session cleanup
   const shutdown = () => {

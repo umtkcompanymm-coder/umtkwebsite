@@ -12,6 +12,8 @@ import SiteLayout from './pages/public/SiteLayout.jsx';
 // Lighthouse · /contact perf 0.79)။ Home ကဲ့သို့ပင် တိုက်ရိုက် render လုပ်လျှင် nav+content+footer
 // သည် ပထမဆုံး commit တည်းက အတူ ပေါ်သဖြင့် ရွေ့ခြင်း မ ရှိတော့ပါ (chunk ~10KB သာ)။
 import SiteAbout from './pages/public/SiteAbout.jsx';
+// 🔐 ကိုယ်ရေးအချက်အလက် မူဝါဒ — footer လင့်မှ ဝင်သည် (lazy မဟုတ် — /about နည်းတူ သေး၍ CLS မဖြစ်စေရ)
+import SitePrivacy from './pages/public/SitePrivacy.jsx';
 // Login/Reset — homepage (LCP) မှ မလိုအပ်သော စာမျက်နှာများ — lazy: /login, /reset-password ဝင်မှသာ load
 const Login = lazy(() => import('./pages/Login.jsx'));
 const ResetPassword = lazy(() => import('./pages/ResetPassword.jsx'));
@@ -219,6 +221,7 @@ export default function App() {
             လင့်ဟောင်း (Facebook post · email signature စသည်) မကျိုးရန် /contact → /about#contact */}
         <Route path="contact" element={<Navigate to="/about#contact" replace />} />
         <Route path="about" element={<Page><SiteAbout /></Page>} />
+        <Route path="privacy" element={<Page><SitePrivacy /></Page>} />
         <Route path="wanted" element={<Page><SiteWanted /></Page>} />
         <Route path="knowledge" element={<Page><SiteKnowledge /></Page>} />
         <Route path="loan-calculator" element={<Page><LoanCalculator /></Page>} />

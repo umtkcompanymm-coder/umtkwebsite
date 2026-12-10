@@ -217,6 +217,8 @@ export default function SiteLayout() {
             <Link to="/wanted">{t('ဝယ်လိုသည့် စာရင်း')}</Link>
             <Link to="/knowledge">{t('အသိပညာ')}</Link>
             <Link to="/about">{t('အကြောင်း')}</Link>
+            {/* 🔐 ကိုယ်ရေးအချက်အလက် မူဝါါဒ — home-shell-parts.js တွင် ဤလင့်ကို byte-exact mirror လုပ်ထားသည် */}
+            <Link to="/privacy">{t('ကိုယ်ရေးအချက်အလက် မူဝါဒ')}</Link>
             <Link to="/contact">{t('ဆက်သွယ်ရန်')}</Link>
             <Link to="/compare">{t('နှိုင်းယှဉ်ရန်')}</Link>
             <Link to="/loan-calculator">{t('ချေးငွေ/အရစ်ကျ တွက်စက်')}</Link>
