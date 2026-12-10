@@ -243,6 +243,17 @@ export function useBrandForm() {
     } catch (e) { toast(e.message, 'error'); }
   };
 
+  // 🔐 ကိုယ်ရေးအချက်အလက် မူဝါဒ စာမျက်နှာ (/privacy) ဖွင့်/ပိတ် — ချက်ချင်း သိမ်း/သက်ရောက်
+  const applyPrivacyPage = async (on) => {
+    const v = on ? '1' : '0';
+    set('privacy_page_on', v);
+    try {
+      await api.put('/api/settings', { privacy_page_on: v }, { skipGuard: true });
+      toast(on ? 'ကိုယ်ရေးအချက်အလက် မူဝါဒ စာမျက်နှာ ဖွင့်ပြီးပါပြီ — footer လင့် ပြန်ပေါ်ပါမည်' : 'ကိုယ်ရေးအချက်အလက် မူဝါဒ စာမျက်နှာ ပိတ်ပြီးပါပြီ — footer လင့် ဖျောက်ပြီး /privacy သည် မူလစာမျက်နှာသို့ ပြန်ညွှန်မည်');
+      refresh();
+    } catch (e) { toast(e.message, 'error'); }
+  };
+
   // Water Glass Effect (macOS/iOS ပုံစံ) — အသွင်အပြင်ဆက်တင်ဖြစ်၍ password မလို — ဖွင့်/ပိတ် ချက်ချင်း သက်ရောက်သည်
   const applyGlassEffect = async (on) => {
     const v = on ? '1' : '0';
@@ -294,6 +305,6 @@ export function useBrandForm() {
     } catch (e) { toast(e.message, 'error'); }
   };
 
-  return { settings, form, set, dd, setDdList, save, testEmail, uploadLogo, saveColors, applyThemeFromLogo, applyLogoColor, applyPreset, applyFont, applyMoneyUnit, applySiteWidth, applyGlassEffect, applyGlassBlur, applyDarkMode, applyWatermark, applyLogoBg, applyLogoStyle, saveDropdowns, saveMarkerColors, fileRef, logoColors, pwOpen, pwBusy, pwErr, pwVal, setPwVal, confirmPwSubmit, confirmPwCancel };
+  return { settings, form, set, dd, setDdList, save, testEmail, uploadLogo, saveColors, applyThemeFromLogo, applyLogoColor, applyPreset, applyFont, applyMoneyUnit, applySiteWidth, applyPrivacyPage, applyGlassEffect, applyGlassBlur, applyDarkMode, applyWatermark, applyLogoBg, applyLogoStyle, saveDropdowns, saveMarkerColors, fileRef, logoColors, pwOpen, pwBusy, pwErr, pwVal, setPwVal, confirmPwSubmit, confirmPwCancel };
 }
 

@@ -62,6 +62,9 @@ const DEFAULTS = {
   website_chart_year: '',
   price_alert_pct: '10',  // ဈေးကွက် စောင့်ကြည့်မှတ်တမ်း — ယခင်ကြော်ငြာဈေးနှင့် နှိုင်းယှဉ်၍ ဤ % ထက် ကျော်လွန်ပြောင်းလဲပါက သတိပေးချက် (ဥပမာ 10 = ±10%)
   site_width: '1200',  // Website အကြောင်းအရာ အကျယ် — 1200 / 1400 / 1600 / auto (min(94%, 1600px))
+  // 🔐 /privacy စာမျက်နှာ ဖွင့်/ပိတ် — '0' လျှင် footer လင့် ဖျောက်၍ /privacy မှ / သို့ ပြန်ညွှန်သည်
+  // (`!== '0'` ဖြင့် ဖတ်သည် — row မရှိ/ဗလာ = ဖွင့် ဟု ယူ · Admin → စနစ် ဆက်တင်များ တွင် ရွေးသည်)
+  privacy_page_on: '1',
   glass_effect: '0',  // Water Glass Effect (macOS/iOS ပုံစံ) — Login ကတ် / Admin topbar / Website header / Modal / Follow-up panel
   glass_blur: '12',  // Glass blur အား (px)
   dark_mode: '1',  // Dark Mode (အမှောင်ပုံစံ) — Admin ရော Website ရော ချက်ချင်း သက်ရောက်သည်
@@ -163,6 +166,7 @@ const PUBLIC_SETTINGS = [
   'company_name', 'tagline', 'logo', 'logo_bg', 'logo_shape', 'logo_size', 'logo_padding', 'brand_align', 'brand_hero',
   'primary_color', 'accent_color', 'font_scale', 'font_family', 'glass_effect', 'glass_blur', 'dark_mode',
   'money_unit', 'currency', 'site_width', 'dropdown_options',
+  'privacy_page_on', // website footer — ကိုယ်ရေးအချက်အလက် မူဝါဒ လင့် ပြ/ဖျောက် (anonymous ပါ လိုသည်)
   'marker_color_sale', 'marker_color_rent', 'marker_color_both', // public map (SiteMap) — lib/mapMarkers မှ သုံး
   'photo_watermark', // website ပုံပြချိန် client logo overlay ပြရန် (download မှာ server က ရိုက်သည်)
   'photo_watermark_opacity', // photo download ထောင့် logo ထူမှု (Admin slider)

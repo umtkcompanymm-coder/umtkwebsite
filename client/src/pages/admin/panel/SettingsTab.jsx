@@ -30,7 +30,7 @@ export const SETTINGS_TABS = [
 export function SettingsTab() {
   const { t } = useLang();
   const h = useBrandForm();
-  const { settings, form, set, save, saveMarkerColors, applyMoneyUnit, applySiteWidth, applyGlassEffect, applyGlassBlur, applyDarkMode } = h;
+  const { settings, form, set, save, saveMarkerColors, applyMoneyUnit, applySiteWidth, applyPrivacyPage, applyGlassEffect, applyGlassBlur, applyDarkMode } = h;
   // ?tab=api ကဲ့သို့ deep link (API Keys hub မှ အခြား tab သို့ ညွှန်ရန်) — မမှန်လျှင် 'brand'
   const [searchParams, setSearchParams] = useSearchParams();
   const [tab, setTab] = useState(() => {
@@ -107,6 +107,18 @@ export function SettingsTab() {
               <input className="input" type="number" min="1" max="100" value={form.price_alert_pct || 10}
                 onChange={(e) => set('price_alert_pct', e.target.value)} />
               <div className="hint">{t('ကြော်ငြာမှတ်တမ်း (Market Watch) တွင် — ယခင်ကြော်ငြာဈေးနှင့် နှိုင်းယှဉ်၍ ဤ % ထက် ကျော်လွန်ပြောင်းလဲပါက')}<b>{t('▲/▼ သတိပေးချက်')}</b>{t('ပြမည်။ ဥပမာ 10 ထားလျှင် ±10% ပြောင်းလဲမှုကို အလံပြမည်')}</div>
+            </div>
+            {/* 🔐 ကိုယ်ရေးအချက်အလက် မူဝါဒ (/privacy) ဖွင့်/ပိတ် — ချက်ချင်း သိမ်း/သက်ရောက် (password မလို) */}
+            <div className="field">
+              <label className="row" style={{ gap: 8, cursor: 'pointer', alignItems: 'center' }}>
+                <input type="checkbox" checked={String(form.privacy_page_on) !== '0'}
+                  onChange={(e) => applyPrivacyPage(e.target.checked)} style={{ width: 17, height: 17, accentColor: 'var(--brand)' }} />
+                <b>🔐 ကိုယ်ရေးအချက်အလက် မူဝါဒ စာမျက်နှာ ပြမည်</b>
+              </label>
+              <div className="hint">
+                ဖွင့်ထားရင် — ဆိုက် footer တွင် “ကိုယ်ရေးအချက်အလက် မူဝါဒ” လင့် ပေါ်ပြီး /privacy ဖတ်နိုင်သည်။
+                ပိတ်ထားရင် — လင့် ဖျောက်ပြီး /privacy ဖွင့်လျှင် မူလစာမျက်နှာသို့ ပြန်သွားသည်။ ရွေးတာနဲ့ ချက်ချင်း သက်ရောက်သည်။
+              </div>
             </div>
             <div className="field">
               <label>💳 {t('Lead unlock cost — lead တစ်ခု ဖွင့်ရန် credit')}</label>

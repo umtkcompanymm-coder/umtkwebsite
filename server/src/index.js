@@ -368,7 +368,12 @@ app.get('/robots.txt', async (req, res) => {
 
 app.get('/sitemap.xml', async (req, res) => {
   try {
-    const site = (await query('SELECT value FROM settings WHERE key = $1', ['site_url'])).rows[0]?.value || 'http://localhost:5173';
+    // 🔐 site_url + privacy_page_on ကို query တစ်ခုတည်းဖြင့် ဖတ်သည် — `/privacy` ကို Admin က
+    // ဖွင့်ထားမှ (`!== '0'`) sitemap ထဲ ထည့်သည် (ပိတ်ထားစဉ် အဲ့ URL သည် `/` သို့ ပြန်ညွှန်သဖြင့်
+    // sitemap ထဲ ပါလျှင် Google က လင့် အလွဲ အကြံပြုမိနိုင်သည်)
+    const settingRows = (await query('SELECT key, value FROM settings WHERE key = ANY($1::text[])', [['site_url', 'privacy_page_on']])).rows;
+    const kv = Object.fromEntries(settingRows.map((r) => [r.key, r.value]));
+    const site = kv.site_url || 'http://localhost:5173';
     const base = site.replace(/\/$/, '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
     const rows = (await query("SELECT id, updated_at FROM properties WHERE is_active = true ORDER BY id")).rows;
     const lastmod = (d) => (d ? new Date(d).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10));
@@ -379,6 +384,7 @@ app.get('/sitemap.xml', async (req, res) => {
       `<url><loc>${base}/knowledge</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>`,
       `<url><loc>${base}/about</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>`,
       `<url><loc>${base}/contact</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>`,
+      ...(kv.privacy_page_on !== '0' ? [`<url><loc>${base}/privacy</loc><changefreq>monthly</changefreq><priority>0.4</priority></url>`] : []),
       ...rows.map((p) => `<url><loc>${base}/properties/${p.id}</loc><lastmod>${lastmod(p.updated_at)}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`),
     ];
     res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}</urlset>`);
@@ -553,7 +559,10 @@ const BRAND_KEYS = ['company_name', 'tagline', 'primary_color', 'logo', 'about',
   // မလိုအပ်သော app-wide re-render (long task → TBT) ကို client က ရှောင်နိုင်သည်
   'accent_color', 'dropdown_options', 'font_family', 'font_scale', 'glass_blur',
   'logo_bg', 'logo_padding', 'logo_shape', 'logo_size', 'money_unit',
-  'dark_mode', 'glass_effect', 'site_width', 'brand_hero'];
+  'dark_mode', 'glass_effect', 'site_width', 'brand_hero',
+  // 🔐 footer ကိုယ်ရေးအချက်အလက် မူဝါဒ လင့် — SSR shell (home-shell-parts.js) ကလည်း ဖတ်သဖြင့်
+  // meta ထဲ ပါရမည် (မဟုတ်လျှင် server က လင့် ပြ · client က ဖျောက် → hydration mismatch)
+  'privacy_page_on'];
 let brandCache = { at: 0, name: '', tagline: '', theme: '' };
 async function getBrand() {
   const now = Date.now();

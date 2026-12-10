@@ -10,7 +10,7 @@
 //    property_view_log ၃၀ ရက် (server/src/lib/views.js) ·
 //    activity_logs (server/src/lib/retention.js · AUDIT_LOG_RETENTION_DAYS)
 // ============================================================
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { useSettings } from '../../context/SettingsContext.jsx';
 import { useLang } from '../../context/LangContext.jsx';
 
@@ -21,6 +21,11 @@ export default function SitePrivacy() {
   const { settings } = useSettings() || {};
   const s = settings || {};
   const { t } = useLang();
+
+  // 🔐 Admin က ဤစာမျက်နှာကို ပိတ်ထားလျှင် (`privacy_page_on` = '0') — မူလစာမျက်နှာသို့ ပြန်
+  // (footer လင့်ကိုလည်း ဖျောက်ထားသည် — ဤစစ်ချက်သည် တိုက်ရိုက် URL ပါ ဖုံးသည်)
+  // ⚠️ settings မရောက်သေးချိန် (undefined) တွင် ပိတ်ထားဟု မ ယူရ — ဖွင့်ထားသည့်အတိုင်း ပြသည်
+  if (String(s.privacy_page_on) === '0') return <Navigate to="/" replace />;
 
   return (
     <section className="site-section">

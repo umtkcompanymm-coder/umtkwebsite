@@ -70,6 +70,8 @@ export function prerenderHomeShell(brand) {
     : '1200px';
   const s = {
     name, logo, about, tagline,
+    // 🔐 /privacy လင့် ပြ/ဖျောက် — SiteLayout.jsx နှင့် တူညီသော စည်းမျဉ်း (`!== '0'` = ဖွင့်)
+    privacy: String(e.privacy_page_on) !== '0',
     phone: e.phone || '', phone2: e.phone2 || '', phone3: e.phone3 || '',
     email: e.email || '', open_hours: e.open_hours || '', address: e.address || '',
     whatsapp: e.whatsapp || '', viber: e.viber || '', telegram: e.telegram || '',
@@ -168,7 +170,7 @@ const footer = (s, year) => {
     '</div>' +
     '<div>' +
     '<h2>လင့်များ</h2>' +
-    '<a href="/">ပင်မ</a><a href="/properties">အိမ်ခြံမြေများ</a><a href="/agents">အကျိုးဆောင်များ</a><a href="/wanted">ဝယ်လိုသည့် စာရင်း</a><a href="/knowledge">အသိပညာ</a><a href="/about">အကြောင်း</a><a href="/privacy">ကိုယ်ရေးအချက်အလက် မူဝါဒ</a><a href="/contact">ဆက်သွယ်ရန်</a><a href="/compare">နှိုင်းယှဉ်ရန်</a><a href="/loan-calculator">ချေးငွေ/အရစ်ကျ တွက်စက်</a>' + PORTAL_LINK + ADMIN_LINK +
+    '<a href="/">ပင်မ</a><a href="/properties">အိမ်ခြံမြေများ</a><a href="/agents">အကျိုးဆောင်များ</a><a href="/wanted">ဝယ်လိုသည့် စာရင်း</a><a href="/knowledge">အသိပညာ</a><a href="/about">အကြောင်း</a>' + (s.privacy ? '<a href="/privacy">ကိုယ်ရေးအချက်အလက် မူဝါဒ</a>' : '') + '<a href="/contact">ဆက်သွယ်ရန်</a><a href="/compare">နှိုင်းယှဉ်ရန်</a><a href="/loan-calculator">ချေးငွေ/အရစ်ကျ တွက်စက်</a>' + PORTAL_LINK + ADMIN_LINK +
     `<div class="foot-social-block"><h2>ဆိုရှယ်မီဒီယာ</h2>${social}</div>` +
     '</div>' +
     '<div>' +

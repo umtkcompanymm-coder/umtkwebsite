@@ -218,7 +218,8 @@ export default function SiteLayout() {
             <Link to="/knowledge">{t('အသိပညာ')}</Link>
             <Link to="/about">{t('အကြောင်း')}</Link>
             {/* 🔐 ကိုယ်ရေးအချက်အလက် မူဝါါဒ — home-shell-parts.js တွင် ဤလင့်ကို byte-exact mirror လုပ်ထားသည် */}
-            <Link to="/privacy">{t('ကိုယ်ရေးအချက်အလက် မူဝါဒ')}</Link>
+            {/* Admin ၏ `privacy_page_on` = '0' လျှင် လင့် ဖျောက်သည် — shell (home-shell-parts.js) ကလည်း ဖျောက်သည် / ၂ ဖိုင် ကိုက်ရမည် */}
+            {String(s.privacy_page_on) !== '0' ? <Link to="/privacy">{t('ကိုယ်ရေးအချက်အလက် မူဝါဒ')}</Link> : null}
             <Link to="/contact">{t('ဆက်သွယ်ရန်')}</Link>
             <Link to="/compare">{t('နှိုင်းယှဉ်ရန်')}</Link>
             <Link to="/loan-calculator">{t('ချေးငွေ/အရစ်ကျ တွက်စက်')}</Link>
