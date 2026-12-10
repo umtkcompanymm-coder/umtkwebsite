@@ -1,3 +1,8 @@
+# ☑ Repo တစ်လုံး LF checkout — Windows (core.autocrlf=true) clean checkout တွင် CRLF သည်
+# vitest/esbuild transform ကို SyntaxError ဖြင့် ကျစေသည် (5eedacc step-10 clean run တွင် တွေ့:
+# importBoundaries.test.js suite ကျသည် · LF ပြောင်းလျှင် အောင်သည်). Index သည် LF ဖြစ်၍ checkout လည်း LF သာ ယူသည်။
+* text=auto eol=lf
+
 # 🚀 deploy/ scripts များကို Linux server သို့ **byte-for-byte** (SFTP) တင်သည် —
 # Windows checkout တွင် CRLF ဖြစ်နေလျှင် server ပေါ် bash က
 # "$'\r': command not found" ဖြင့် ကျမည် (core.autocrlf=true ကို override လုပ်သည်)
