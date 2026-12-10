@@ -270,12 +270,12 @@ CREATE INDEX IF NOT EXISTS idx_properties_updated_at ON properties (updated_at D
 --   idx_sales_stats_period ⊂ (year, month, region, township) · idx_users_phone ⊂ idx_users_phone_unique
 --   ↩️ 2026-11-27 — migration parity အတွက် ထို ၆ ခုကို ဖိုင် အောက်ဆုံးတွင် ပြန်ထည့်ပြန်သည်
 CREATE INDEX IF NOT EXISTS idx_properties_list ON properties (is_active, status, created_at DESC) WHERE is_active;
--- ⚡ count + facet ၄ ခု (township/region/ward/region×township) ကို Index Only Scan ဖြင့်
--- ဖြေရန် covering index (100k row: count 43.7→8.6 ms · township 53.1→9.2 ms)
-CREATE INDEX IF NOT EXISTS idx_properties_facets ON properties (is_active, status, township, region, ward_village) WHERE is_active;
+-- 🧹 045 — idx_properties_facets (is_active,status,township,region,ward_village) ကို ဖျက်ပြီးဖြစ်သည်
+-- (count/facet များက UNION+DISTINCT · ၃၀ စက္ကန့်/၅ မိနစ် cache — EXPLAIN 2026-12-10 · 50k-row run
+--  တွင် planner က facet များကို Seq Scan ရွေးခဲ့သည်)
 CREATE INDEX IF NOT EXISTS idx_properties_type ON properties (type);
-CREATE INDEX IF NOT EXISTS idx_properties_status ON properties (status);
-CREATE INDEX IF NOT EXISTS idx_properties_township ON properties (township);
+-- 🧹 045 — idx_properties_status (status alone) နှင့် idx_properties_township (township alone) ကို ဖျက်ပြီးဖြစ်သည်
+-- (status သည် idx_properties_list ၏ ၂ ခုမြောက် ကော်လံ · township filter များက ILIKE '%x%' ဖြစ်၍ btree မ သုံးနိုင်)
 CREATE INDEX IF NOT EXISTS idx_properties_purpose ON properties (purpose);
 -- ⚡ 044 — report/agents က `SELECT COUNT(*) FROM properties WHERE is_active AND agent_name = …`
 -- agent တစ်ယောက်စီအတွက် ဖတ်သည် — agent_name တွင် index မ ရှိဘဲ seq scan ဖြစ်ခဲ့သည်
@@ -481,12 +481,10 @@ CREATE INDEX IF NOT EXISTS idx_transactions_dealdate ON transactions (deal_date)
 CREATE INDEX IF NOT EXISTS idx_transactions_status_deal ON transactions (status, deal_date);
 CREATE INDEX IF NOT EXISTS idx_transactions_kind ON transactions (kind);
 -- Properties active-filter aggregates
--- ⚡ 2026-11-11 — `idx_properties_active (is_active)` ဖျက်ပြီ (boolean တစ်ကော်လံသာ ·
--- selectivity မ ရှိ · `idx_properties_list`/`idx_properties_facets` က is_active ဖြင့် စပြီးသား)
--- ↩️ 2026-11-27 — migration parity အတွက် ဖိုင် အောက်ဆုံးတွင် ပြန်ထည့်ပြန်သည်
-CREATE INDEX IF NOT EXISTS idx_properties_region ON properties (region);
+-- 🧹 045 — idx_properties_active/status/facets/street/township/region ကို ဖျက်ပြီးဖြစ်သည်
+-- (EXPLAIN 2026-12-10 — 50k-row run တွင် အမှန်တကယ် သုံးသော index များကိုသာ ထား)
 CREATE INDEX IF NOT EXISTS idx_properties_ward ON properties (ward_village);
-CREATE INDEX IF NOT EXISTS idx_properties_street ON properties (street);
+-- idx_properties_street ကို 045 တွင် ဖျက်ပြီး (ILIKE '%x%' filter — btree မ သုံးနိုင်)
 
 -- Transaction media (contracts, photos, videos attached to a deal)
 -- Client ကို အကျိုးဆောင် (Agent) နှင့် ချိတ်ရန် — agent detail စာမျက်နှာတွင် စုပြရန်
@@ -1100,13 +1098,16 @@ CREATE INDEX IF NOT EXISTS idx_chat_thread_events_thread ON chat_thread_events (
 --  index ၁၀ ကို ဤနေရာတွင် **ပြန်ထည့်**ပြီး လမ်းနှစ်ခု တူညီစေသည်
 --  (`schema-sync` test နှင့် `check-arch-review-numbers` က စစ်သည်)။
 --
---  ⚠️ အပေါ်က “ဖျက်ပြီ” မှတ်ချက်များအတိုင်း ထို ၈ ခုတွင် ဖုံးထားသည့် index ရှိပြီးသား
---  ဖြစ်သဖြင့် အပိုဖြစ်သည် (write cost အနည်းငယ် တိုးမည်)။ ပိုကောင်းသည့်
---  ဖြေရှင်းချက်မှာ migration အသစ်ဖြင့် **ဖျက်၍** လမ်းနှစ်ခုကို အောက်သို့
---  ချိန်ညှိခြင်း ဖြစ်သည် — ဤ ပြင်ဆင်ချက်တွင် မ ပါဝင်။
+--  🧹 045 (2026-12-10) — idx_properties_active ကို ချိန်ညှိပြီးဖြစ်သည်
+--  2026-11-11 အရင် မှတ်ချက်အတိုင်း ဖျက်ရန် ရည်ရွယ်ထားသော်လည်း 2026-11-27 parity
+--  အတွက် ပြန်ထည့်ထားခဲ့သည်။ ယခု 045 migration ဖြင့် ဖျက်၍ လမ်းနှစ်ခုလုံး
+--  ထိုအတိုင်း တူညီစေပြီး · idx_properties_list က is_active ဖြင့် စပြီးသားဖြစ်သည်။
+--  (ကျန်သော parity index ၉ ခုမှာ clients_active · locations_region ·
+--   sales_stats_period · customer_favorites_user · inquiries_routed ·
+--   plan_expiry_user · users_phone · properties_project_status ·
+--   security_alerts_sent_ip)
 -- ============================================================
 CREATE INDEX IF NOT EXISTS idx_clients_active ON clients (is_active);
-CREATE INDEX IF NOT EXISTS idx_properties_active ON properties (is_active);
 CREATE INDEX IF NOT EXISTS idx_locations_region ON locations (region);
 CREATE INDEX IF NOT EXISTS idx_sales_stats_period ON sales_stats (year, month);
 CREATE INDEX IF NOT EXISTS idx_customer_favorites_user ON customer_favorites (user_id);

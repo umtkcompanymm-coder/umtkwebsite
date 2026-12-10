@@ -519,9 +519,27 @@ app.use('/plots', express.static(path.join(__dirname, '../../client/public/plots
 }));
 app.use('/api/translations', translationRoutes);
 
-app.get('/api/health', (req, res) => res.json({
+app.get('/api/health', async (req, res) => {
+  // 🩺 DB readiness — process တက်၍ DB ချိတ်မရ/ကျနေလျှင် site အလုပ် မ လုပ်နိုင်ပါ။
+  // ⚠️ `ok` ကို 200 အတိုင်း ထားသည် — deploy/watchdog က health 200 ကို restart အချက်အလက်
+  //    အဖြစ် သုံးသဖြင့် DB ကျရုံဖြင့် restart loop မ ဖြစ်စေရ။ ပြင်ပ monitor က `db` ကို စစ်ပါ။
+  let db = 'ok';
+  let timer = null;
+  try {
+    await Promise.race([
+      query('SELECT 1'),
+      new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('db ping timeout')), 1500); }),
+    ]);
+  } catch {
+    db = 'down';
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  res.json({
   ok: true,
   time: new Date().toISOString(),
+  // 🩺 DB ping ရလဒ် — 'ok' / 'down' (1.5s ကျော်လျှင် 'down')
+  db,
   // rate-limit backend — 'redis' (multi-instance) / 'memory' (single-instance fallback) —
   // ops က deploy ပြီးနောက် Redis ချိတ်မချိတ် ချက်ချင်း စစ်နိုင်ရန်
   rateLimit: rateLimitBackend(),
@@ -533,7 +551,8 @@ app.get('/api/health', (req, res) => res.json({
   // origin တစ်ခုချင်း စစ်ချင်လျှင် — CORS preflight (OPTIONS + Origin header) ပို့ပြီး
   // Access-Control-Allow-Origin ပြန်လာ/မလာ ကြည့်ပါ (browser behavior အတိုင်း)။
   corsOrigins: ALLOWED_ORIGINS.length,
-}));
+  });
+});
 
 // ---------------- Unknown API path → JSON 404 ----------------
 // ⚠️ ဤနေရာသည် **API route အားလုံး မှတ်ပုံတင်ပြီးနောက်** ဖြစ်ရမည် —

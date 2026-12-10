@@ -292,6 +292,12 @@ function collectUploadFiles() {
 // ထဲတွင် ခေတ္တ ရှိပြီး caller က အသုံးပြုပြီးချင်း ဖျက်သည် — `server/backups/` ထဲ လုံးဝ မဝင်ပါ (cloud-first မူ မပြောင်း)။
 // crash/ကွက်ကျန်ခဲ့လျှင်လည်း temp sweeper က အလိုအလျောက် ရှင်းသည်။
 async function buildFullZipFile({ note = '', password = '' } = {}) {
+  // 🔐 fail-open warning — ZIP password သည် admin စကားဝှက် (settings[zip_password]) မှ လာသည်။
+  // key ပျောက်/ပြောင်းလျှင် getZipPassword() က '' ပြန်သဖြင့် backup သည် **မစာဝှက်** ဖြစ်သွားသည်
+  // (DB + upload ဖိုင် အားလုံး ပါသည်)။ ထို case ကို တိတ်တဆိတ် မ ဖြတ်ရ — ops က log တွင် မြင်ရမည်။
+  if (!password) {
+    console.warn('[backup] ⚠️ ZIP password မရ — ဤ backup ကို စာဝှက် မလုပ်နိုင်ပါ (PII အပြည့် ပါသည်) — settings[zip_password] နှင့် SETTINGS_ENCRYPTION_KEY ကို စစ်ပါ');
+  }
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
   const filename = `full-backup_${stamp}.zip`;
   const data = {};
