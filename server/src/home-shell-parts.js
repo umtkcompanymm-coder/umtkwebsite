@@ -82,7 +82,7 @@ export function prerenderHomeShell(brand) {
   const chartHtml = SHELL_CHART.replaceAll('__YEAR__', String(year));
   // ⚠️ element အကြား whitespace တစ်လုံးမျှ မထည့်ရ (React text-node နှင့် မကိုက်ညီ → hydration mismatch)
   return `<div class="site-page" style="--site-width: ${siteWidth};">` +
-    navHtml + heroHtml + SHELL_BANNER + SHELL_GRID + SHELL_SENTINEL + chartHtml + SHELL_FEATURES + SHELL_NEWS + SHELL_CTA + footHtml +
+    `<a class="skip-link" href="#main">အဓိက အကြောင်းအရာ</a>` + navHtml + heroHtml + SHELL_BANNER + SHELL_GRID + SHELL_SENTINEL + chartHtml + SHELL_FEATURES + SHELL_NEWS + SHELL_CTA + footHtml +
     // SiteLayout.jsx ၏ နောက်ဆုံး — AIChatWidget (FAB) + site-page ပိတ် + ToastProvider ၏ toast-wrap
     `<div class="ai-chat-root">${CHAT_FAB}</div></div><div class="toast-wrap"></div>`;
 }
@@ -185,7 +185,7 @@ const footer = (s, year) => {
 };
 // brandHero=true ဆိုလျှင် — ကုမ္ပဏီ အမည် + logo + tagline ထင်ရှားစွာ (brand_hero ဆက်တင်)
 // ⚠️ element အကြား whitespace တစ်လုံးမျှ မထည့်ရ (Home.jsx ၏ brand hero markup နှင့် byte-exact ဖြစ်ရန်)
-const hero = (select, h1, name, tagline, brandHero, logo) => `<main id="main"><div><section class="site-hero"><div class="site-hero-inner">` +
+const hero = (select, h1, name, tagline, brandHero, logo) => `<main id="main" tabindex="-1"><div><section class="site-hero"><div class="site-hero-inner">` +
   (brandHero
     ? `<div class="brand-hero">${logo ? `<img class="brand-hero-logo" src="${escHtml(logo)}" alt="${escHtml(name)}">` : `<img class="brand-hero-logo" src="/icons/umtk-logo.svg" alt="${escHtml(name)}">`}<h1 class="brand-hero-name">${escHtml(name)}</h1>${tagline ? `<p class="brand-hero-tag">${escHtml(tagline)}</p>` : ''}</div>`
     : `<h1>${h1}</h1>` +

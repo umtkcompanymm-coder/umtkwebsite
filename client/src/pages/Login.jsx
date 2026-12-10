@@ -278,8 +278,11 @@ export default function Login() {
   const h1 = settings?.company_name || 'အိမ်ခြံမြေစနစ်';
 
   return (
-    // Login သည် SiteLayout ပြင်ပ (standalone) — landmark-one-main အတွက် <main> ထည့်သည်
-    <main className="portal-login" id="main">
+    <>
+    {/* ♿ Skip link — keyboard ဖြင့် အဓိက အကြောင်းအရာသို့ တိုက်ရိုက် (WCAG 2.4.1) — <main> ပြင်ပ (ပထမ focusable) */}
+    <a className="skip-link" href="#main">{t('အဓိက အကြောင်းအရာ')}</a>
+    {/* Login သည် SiteLayout ပြင်ပ (standalone) — landmark-one-main အတွက် <main> ထည့်သည် */}
+    <main className="portal-login" id="main" tabIndex={-1}>
       {/* decorative blobs */}
       <div className="pl-blob pl-blob-1" />
       <div className="pl-blob pl-blob-2" />
@@ -688,5 +691,6 @@ export default function Login() {
         </section>
       </div>
     </main>
+    </>
   );
 }

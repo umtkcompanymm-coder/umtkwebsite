@@ -2032,3 +2032,19 @@ pre { max-width: 100%; overflow-x: auto; }
 .lang-switch-item.on { font-weight: 700; color: var(--brand-readable, var(--brand-600)); }
 .dark-mode .lang-switch-item.on { background: var(--brand); color: #fff; }
 .lang-switch-tick { font-weight: 700; }
+/* ♿ Skip link — keyboard/screen-reader သုံးစွဲသူ nav ကျော်ပြီး အဓိက အကြောင်းအရာသို့ တိုက်ရိုက် (WCAG 2.4.1) */
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: -48px;
+  z-index: 1000;
+  padding: 10px 16px;
+  background: var(--brand, #14532d);
+  color: #fff;
+  border-radius: 0 0 8px 8px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: top 0.15s ease;
+}
+.skip-link:focus { top: 0; outline: 2px solid #fff; outline-offset: -4px; }
+main[id="main"]:focus { outline: none; }

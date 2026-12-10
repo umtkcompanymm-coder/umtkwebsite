@@ -299,6 +299,8 @@ export default function AdminLayout() {
   return (
     <ToastProvider>
       <div className="admin-shell admin">
+        {/* ♿ Skip link — keyboard ဖြင့် အဓိက အကြောင်းအရာသို့ တိုက်ရိုက် (WCAG 2.4.1) */}
+        <a className="skip-link" href="#main">{t('အဓိက အကြောင်းအရာ')}</a>
         <div className={`sidebar-backdrop ${open ? 'show' : ''}`} onClick={() => setOpen(false)} />
         <aside className={`sidebar ${open ? 'open' : ''}`} style={drawerH ? { height: drawerH } : undefined}>
           <div className={`sidebar-brand${settings?.brand_align === 'center' ? ' brand-center' : ''}`}>
@@ -413,7 +415,7 @@ export default function AdminLayout() {
               <IconSettings /> <span className="topbar-btn-label">{t('Website')}</span>
             </button>
           </header>
-          <main className="admin-content">
+          <main className="admin-content" id="main" tabIndex={-1}>
             <Outlet />
             {/* 🔔 Live Chat popup — မည်သည့် admin စာမျက်နှာတွင်မဆို (chat.manage ရှိသူ) */}
             <ChatAlerts />

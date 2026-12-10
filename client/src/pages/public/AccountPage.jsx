@@ -156,7 +156,9 @@ export default function AccountPage() {
   // ── Logged in — account summary ──
   if (user) {
     return (
-      <main className="portal-login" id="main">
+      <>
+      <a className="skip-link" href="#main">{t('အဓိက အကြောင်းအရာ')}</a>
+      <main className="portal-login" id="main" tabIndex={-1}>
         <div className="pl-blob pl-blob-1" />
         <div className="pl-blob pl-blob-2" />
         <div className="pl-blob pl-blob-3" />
@@ -245,12 +247,15 @@ export default function AccountPage() {
           </div>
         </div>
       </main>
+      </>
     );
   }
 
   // ── Not logged in — login / register ──
   return (
-    <main className="portal-login" id="main">
+    <>
+    <a className="skip-link" href="#main">{t('အဓိက အကြောင်းအရာ')}</a>
+    <main className="portal-login" id="main" tabIndex={-1}>
       <div className="pl-blob pl-blob-1" />
       <div className="pl-blob pl-blob-2" />
       <div className="pl-blob pl-blob-3" />
@@ -353,5 +358,6 @@ export default function AccountPage() {
         </div>
       </div>
     </main>
+    </>
   );
 }

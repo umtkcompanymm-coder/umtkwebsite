@@ -50,7 +50,9 @@ export default function SearchableSelect({
   const menuRef = useRef(null);
   const triggerRef = useRef(null);
 
-  const close = () => setOpen(false);
+  // ♿ ပိတ်လျှင် focus ကို trigger သို့ ပြန်ပို့ — menu (portal) unmount ဖြစ်ပြီး focus BODY သို့ လွတ်ကျခြင်းကို တား (WCAG 2.4.3)
+  //    Tab နှိပ်သည့် လမ်းကြောင်းတွင် close() ပြီးနောက် focusNextFrom က ဆက်ရွှေ့ပေးသောကြောင့် မထိခိုက်ပါ
+  const close = () => { setOpen(false); triggerRef.current?.focus(); };
 
   // အသစ်ထည့်မည် — စာရိုက်ပြီး Enter နှိပ်ရုံနှင့် တိုက်ရိုက် သိမ်းသည် (add-box နှစ်ဆင့် မပြတော့ပါ —
   // save ပြီးရင် server စာရင်းထဲ ပါသွားမည် · justAdded က မြင်ရစေရန် ခေတ္တ ပြထားသည်)

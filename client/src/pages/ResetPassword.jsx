@@ -33,8 +33,11 @@ export default function ResetPassword() {
   };
 
   return (
-    // Standalone page (SiteLayout ပြင်ပ) — landmark-one-main အတွက် <main> ထည့်သည်
-    <main className="login-wrap" id="main">
+    <>
+    {/* ♿ Skip link — keyboard ဖြင့် အဓိက အကြောင်းအရာသို့ တိုက်ရိုက် (WCAG 2.4.1) — <main> ပြင်ပ (ပထမ focusable) */}
+    <a className="skip-link" href="#main">{t('အဓိက အကြောင်းအရာ')}</a>
+    {/* Standalone page (SiteLayout ပြင်ပ) — landmark-one-main အတွက် <main> ထည့်သည် */}
+    <main className="login-wrap" id="main" tabIndex={-1}>
       <form className="login-card" onSubmit={submit}>
         <div className="login-logo">
           {s.logo ? <img src={s.logo} alt="logo" /> : '🏠'}
@@ -70,5 +73,6 @@ export default function ResetPassword() {
         )}
       </form>
     </main>
+    </>
   );
 }

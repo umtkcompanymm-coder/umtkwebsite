@@ -1119,6 +1119,8 @@ export function LangProvider({ children }) {
     if (!isLang(v)) return;
     try { localStorage.setItem('site_lang', v); } catch { /* private mode */ }
     setLangState(v);
+    // ♿ html lang ကို ချက်ချင်း update — effect မစောင့်ဘဲ screen reader ဘာသာစကား မှန်စေရန် (WCAG 3.1.2)
+    document.documentElement.lang = v;
   }, []);
   // full dictionary (admin strings အပါအဝင်) — သက်ဆိုင်သည့် ဘာသာသို့ ပြောင်းမှသာ lazy ဆွဲ
   const [dicts, setDicts] = useState(() => ({ en: null, zh: null }));

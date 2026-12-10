@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
@@ -26,6 +26,18 @@ export default function LoanCalculator() {
   const qTab = String(qParams.get('tab') || 'loan');
   const validCur = CURRENCIES.includes(qCur) ? qCur : '';
   const [tab, setTab] = useState(['loan', 'tax', 'unit'].includes(qTab) ? qTab : 'loan');
+  const TAB_KEYS = ['loan', 'tax', 'unit'];
+  const tabRefs = useRef({});
+  // ♿ Tab keyboard — ←/→ (wrap) · Home · End — ရွေး + focus ပါ ရွှေ့ (APG roving tabindex)
+  const onTabKey = (e) => {
+    const cur = TAB_KEYS.indexOf(tab);
+    let next = null;
+    if (e.key === 'ArrowRight') next = TAB_KEYS[(cur + 1) % TAB_KEYS.length];
+    else if (e.key === 'ArrowLeft') next = TAB_KEYS[(cur - 1 + TAB_KEYS.length) % TAB_KEYS.length];
+    else if (e.key === 'Home') next = TAB_KEYS[0];
+    else if (e.key === 'End') next = TAB_KEYS[TAB_KEYS.length - 1];
+    if (next) { e.preventDefault(); setTab(next); tabRefs.current[next]?.focus(); }
+  };
   const [currency, setCurrency] = useState(validCur || 'MMK');
   const [price, setPrice] = useState(Number.isFinite(qPrice) && qPrice > 0 ? qPrice : 500000000); // ပမာဏ (ယူနစ်အလိုက်)
   const [downPct, setDownPct] = useState(30);
@@ -76,24 +88,26 @@ export default function LoanCalculator() {
       <h1>💰 {t('အိမ်ခြံမြေ တွက်စက်များ')}</h1>
       <div className="sec-sub">{t('ချေးငွေ · အခွန် · ယူနစ်ပြောင်း — အိမ်ခြံမြေ ဆုံးဖြတ်ချက်ချရန် ကိရိယာများ')}</div>
 
-      {/* Tabs — Loan / Tax / Unit */}
+      {/* ♿ Tabs (APG pattern) — role=tab + aria-selected/aria-controls/tabIndex + panel role=tabpanel/aria-labelledby
+          · Arrow/Home/End ဖြင့် ရွေ့ရန် · automatic activation (focus = ရွေး) */}
       <div className="row" style={{ gap: 8, marginBottom: 18, flexWrap: 'wrap' }} role="tablist" aria-label={t('တွက်စက် အမျိုးအစား')}>
         {[
           ['loan', '💰 ' + t('ချေးငွေ တွက်စက်')],
           ['tax', '🧾 ' + t('အခွန် တွက်စက်')],
           ['unit', '📐 ' + t('ယူနစ် ပြောင်းစက်')],
         ].map(([k, label]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k}
+          <button key={k} type="button" role="tab" id={`loan-tab-${k}`} aria-selected={tab === k}
+            aria-controls={`loan-panel-${k}`} tabIndex={tab === k ? 0 : -1} ref={(el) => { tabRefs.current[k] = el; }}
             className={`btn ${tab === k ? 'btn-primary' : 'btn-ghost'}`}
             style={{ borderRadius: 999, padding: '7px 16px' }}
-            onClick={() => setTab(k)}>
+            onClick={() => setTab(k)} onKeyDown={onTabKey}>
             {label}
           </button>
         ))}
       </div>
 
       {tab === 'loan' && (
-        <>
+        <div role="tabpanel" id="loan-panel-loan" aria-labelledby="loan-tab-loan" tabIndex={0}>
           {/* ရင်းနှီးလွယ်ရန် — ဘယ်လိုသုံးလဲ ပြချက် */}
           <div className="foot-trust" style={{ marginBottom: 20 }}>
             <span className="ft-item"><span className="ft-ico">🏠</span>{t('ဈေး ထည့်ပါ')}</span>
@@ -105,27 +119,27 @@ export default function LoanCalculator() {
           <div className="card card-pad" style={{ marginBottom: 18 }}>
             <div className="grid grid-2">
               <div className="field" style={{ gridColumn: '1 / -1' }}>
-                <label>{t('ငွေကြေးယူနစ်')}</label>
-                <select className="input" value={currency} onChange={(e) => setCurrency2(e.target.value)}>
+                <label htmlFor="loan-currency">{t('ငွေကြေးယူနစ်')}</label>
+                <select id="loan-currency" className="input" value={currency} onChange={(e) => setCurrency2(e.target.value)}>
                   {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </div>
               <div className="field" style={{ gridColumn: '1 / -1' }}>
-                <label>{t('အိမ်ခြံမြေဈေး')} <span className="muted text-xs">({currency === 'MMK' ? t('ကျပ်') : currency})</span></label>
-                <input className="input" type="number" min="0" value={price || ''} onChange={(e) => setPrice(Number(e.target.value) || 0)} aria-label={t('အိမ်ခြံမြေဈေး')} />
+                <label htmlFor="loan-price"><span id="loan-price-label">{t('အိမ်ခြံမြေဈေး')}</span> <span className="muted text-xs">({currency === 'MMK' ? t('ကျပ်') : currency})</span></label>
+                <input id="loan-price" className="input" type="number" min="0" value={price || ''} onChange={(e) => setPrice(Number(e.target.value) || 0)} aria-labelledby="loan-price-label" />
               </div>
               <div className="field">
-                <label>{t('ငွေသွင်း (%)')}</label>
-                <input className="input" type="number" min="0" max="100" value={downPct} onChange={(e) => setDownPct(Math.min(100, Math.max(0, Number(e.target.value) || 0)))} />
-                <input type="range" min="0" max="100" step="1" value={downPct} onChange={(e) => setDownPct(Number(e.target.value))} style={{ width: '100%', accentColor: 'var(--brand)' }} aria-label={t('ငွေသွင်း (%)')} />
+                <label htmlFor="loan-down">{t('ငွေသွင်း (%)')}</label>
+                <input id="loan-down" className="input" type="number" min="0" max="100" value={downPct} onChange={(e) => setDownPct(Math.min(100, Math.max(0, Number(e.target.value) || 0)))} />
+                <input id="loan-down-range" type="range" min="0" max="100" step="1" value={downPct} onChange={(e) => setDownPct(Number(e.target.value))} style={{ width: '100%', minHeight: 24, accentColor: 'var(--brand)' }} aria-label={t('ငွေသွင်း (%)')} />
               </div>
               <div className="field">
-                <label>{t('သက်တမ်း (နှစ်)')}</label>
-                <input className="input" type="number" min="1" max="40" value={years} onChange={(e) => setYears(Math.min(40, Math.max(1, Number(e.target.value) || 1)))} />
+                <label htmlFor="loan-years">{t('သက်တမ်း (နှစ်)')}</label>
+                <input id="loan-years" className="input" type="number" min="1" max="40" value={years} onChange={(e) => setYears(Math.min(40, Math.max(1, Number(e.target.value) || 1)))} />
               </div>
               <div className="field">
-                <label>{t('အတိုးနှုန်း (%/နှစ်)')}</label>
-                <input className="input" type="number" min="0" max="40" step="0.5" value={rate} onChange={(e) => setRate(Math.min(40, Math.max(0, Number(e.target.value) || 0)))} />
+                <label htmlFor="loan-rate">{t('အတိုးနှုန်း (%/နှစ်)')}</label>
+                <input id="loan-rate" className="input" type="number" min="0" max="40" step="0.5" value={rate} onChange={(e) => setRate(Math.min(40, Math.max(0, Number(e.target.value) || 0)))} />
               </div>
             </div>
           </div>
@@ -149,12 +163,20 @@ export default function LoanCalculator() {
 
           {/* 🆕 CTA — ဤအိမ်ခြံမြေကို မေးမြန်းရန် (inquiry → admin inbox) */}
           <LoanInquiryCta currency={currency} price={price} monthly={monthly} years={years} rate={rate} downPct={downPct} />
-        </>
+        </div>
       )}
 
-      {tab === 'tax' && <TaxCalculator t={t} fmt={fmt} />}
+      {tab === 'tax' && (
+        <div role="tabpanel" id="loan-panel-tax" aria-labelledby="loan-tab-tax" tabIndex={0}>
+          <TaxCalculator t={t} fmt={fmt} />
+        </div>
+      )}
 
-      {tab === 'unit' && <UnitConverter t={t} />}
+      {tab === 'unit' && (
+        <div role="tabpanel" id="loan-panel-unit" aria-labelledby="loan-tab-unit" tabIndex={0}>
+          <UnitConverter t={t} />
+        </div>
+      )}
 
       {tab === 'loan' && (
         <div className="muted text-sm" style={{ marginTop: 14 }}>

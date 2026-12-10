@@ -59,6 +59,8 @@ export default function PortalLayout() {
 
   return (
     <div className="admin-shell portal">
+      {/* ♿ Skip link — keyboard ဖြင့် အဓိက အကြောင်းအရာသို့ တိုက်ရိုက် (WCAG 2.4.1) */}
+      <a className="skip-link" href="#main">{t('အဓိက အကြောင်းအရာ')}</a>
       {openMobile && <div className="sidebar-backdrop show" onClick={() => setOpenMobile(false)} />}
       <aside className={`sidebar ${openMobile ? 'open' : ''}`}>
         <div className="sidebar-brand">
@@ -111,7 +113,7 @@ export default function PortalLayout() {
             <Link to="/portal/settings" className="btn-link">{me?.user?.full_name || user?.full_name || ''}</Link>
           </div>
         </header>
-        <main className="admin-content" id="main">
+        <main className="admin-content" id="main" tabIndex={-1}>
           <ToastProvider>
             <Outlet />
           </ToastProvider>

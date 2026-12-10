@@ -119,7 +119,7 @@ function ArticleCard({ a, open, onToggle, featured = false }) {
         <div className="kn-card-top">
           <span className="kn-tile" style={{ background: `color-mix(in srgb, ${topic.color} 14%, transparent)`, color: topic.color }}>{topic.icon}</span>
           <div className="kn-card-head">
-            <h3 className="kn-title">{a.title}</h3>
+            <h2 className="kn-title">{a.title}</h2>
             <span className="kn-date">{fmtDate(a.created_at, lang)}</span>
             <span className="kn-badges">
               {a.pinned && (

@@ -201,20 +201,20 @@ export default function Lightbox({ items, index = 0, onClose }) {
 
       {/* Controls */}
       <div className="lb-controls">
-        {n > 1 && <button className="lb-btn lb-big" title={t("ရှေ့သို့ (←)")} onClick={() => goTo(i - 1)}>‹</button>}
+        {n > 1 && <button className="lb-btn lb-big" title={t("ရှေ့သို့ (←)")} aria-label={t("ရှေ့သို့ (←)")} onClick={() => goTo(i - 1)}>‹</button>}
         {isPhoto && (
           <div className="lb-zooms">
-            <button className="lb-btn" title={t("ချုံ့ (–)")} onClick={() => setZoom((z) => Math.max(1, +(z - 0.25).toFixed(2)))} disabled={zoom <= 1}>−</button>
-            <button className="lb-btn lb-zoom-val" title={t("မူလအရွယ်သို့ (1:1)")} onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>{Math.round(zoom * 100)}%</button>
-            <button className="lb-btn" title={t("ချဲ့ (+)")} onClick={() => setZoom((z) => Math.min(4, +(z + 0.25).toFixed(2)))} disabled={zoom >= 4}>+</button>
+            <button className="lb-btn" title={t("ချုံ့ (–)")} aria-label={t("ချုံ့ (–)")} onClick={() => setZoom((z) => Math.max(1, +(z - 0.25).toFixed(2)))} disabled={zoom <= 1}>−</button>
+            <button className="lb-btn lb-zoom-val" title={t("မူလအရွယ်သို့ (1:1)")} aria-label={t("မူလအရွယ်သို့ (1:1)")} onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>{Math.round(zoom * 100)}%</button>
+            <button className="lb-btn" title={t("ချဲ့ (+)")} aria-label={t("ချဲ့ (+)")} onClick={() => setZoom((z) => Math.min(4, +(z + 0.25).toFixed(2)))} disabled={zoom >= 4}>+</button>
           </div>
         )}
         {(isPhoto || (isDoc && !canPreview)) && (
           isDoc
-            ? <button className="lb-btn" title={t("ဒေါင်းလုဒ်")} onClick={() => openSignedDoc(item, true)}>⬇</button>
-            : <a className="lb-btn" title={t("ဒေါင်းလုဒ်")} href={downloadUrl(item)} download={isPhoto ? (item.original_name || item.filename) : undefined} target="_blank" rel="noreferrer">⬇</a>
+            ? <button className="lb-btn" title={t("ဒေါင်းလုဒ်")} aria-label={t("ဒေါင်းလုဒ်")} onClick={() => openSignedDoc(item, true)}>⬇</button>
+            : <a className="lb-btn" title={t("ဒေါင်းလုဒ်")} aria-label={t("ဒေါင်းလုဒ်")} href={downloadUrl(item)} download={isPhoto ? (item.original_name || item.filename) : undefined} target="_blank" rel="noreferrer">⬇</a>
         )}
-        {n > 1 && <button className="lb-btn lb-big" title={t("နောက်သို့ (→)")} onClick={() => goTo(i + 1)}>›</button>}
+        {n > 1 && <button className="lb-btn lb-big" title={t("နောက်သို့ (→)")} aria-label={t("နောက်သို့ (→)")} onClick={() => goTo(i + 1)}>›</button>}
       </div>
 
       {/* Thumbnails */}
@@ -226,6 +226,8 @@ export default function Lightbox({ items, index = 0, onClose }) {
               className={'lb-thumb' + (k === i ? ' active' : '')}
               onClick={() => goTo(k)}
               title={m.original_name || ''}
+              aria-label={m.original_name || `${t('မီဒီယာ ကြည့်ရှုရန်')} ${k + 1}`}
+              aria-current={k === i ? 'true' : undefined}
             >
               {m.kind === 'photo' ? (
                 <ImgFallback src={thumbUrl(fileUrl(m))} alt="" fallback="🏠" fallbackClass="lb-thumb-fb" />

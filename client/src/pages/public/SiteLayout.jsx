@@ -62,11 +62,31 @@ export default function SiteLayout() {
   // stopPropagation ဖြင့် button ၏ click ကို ဤ listener သို့ လုံးဝ မရောက်အောင် တားထားသည်။
   useEffect(() => {
     if (!menuOpen) return;
+    const focusables = () => Array.from(
+      menuRef.current?.querySelectorAll('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])') || []
+    ).filter((el) => !el.hasAttribute('disabled') && el.getAttribute('aria-hidden') !== 'true');
+    // mobile menu ပွင့်လာလျှင် ပထမ link သို့ focus ပို့ (keyboard user အတွက်)
+    requestAnimationFrame(() => { focusables()[0]?.focus(); });
     const onDoc = (e) => {
       if (isInsideRefs(e, [menuBtnRef, menuRef])) return;
       setMenuOpen(false);
+      menuBtnRef.current?.focus();
     };
-    const onKey = (e) => { if (e.key === 'Escape') setMenuOpen(false); };
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        menuBtnRef.current?.focus();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const items = focusables();
+        if (!items.length) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
     document.addEventListener('click', onDoc);
     document.addEventListener('keydown', onKey);
     return () => {
@@ -76,6 +96,8 @@ export default function SiteLayout() {
   }, [menuOpen]);
   return (
     <div className="site-page" style={{ '--site-width': SITE_WIDTHS[s.site_width] || '1200px' }}>
+      {/* ♿ Skip link — keyboard ဖြင့် nav လင့်များ ကျော်ပြီး အဓိက အကြောင်းအရာသို့ (WCAG 2.4.1) */}
+      <a className="skip-link" href="#main">{t('အဓိက အကြောင်းအရာ')}</a>
       <nav className="site-nav">
         <div className="site-nav-inner">
           <Link to="/" className="site-logo">
@@ -145,7 +167,7 @@ export default function SiteLayout() {
       </nav>
 
       {/* main landmark — Lighthouse accessibility (screen reader အတွက် page content နေရာ) */}
-      <main id="main">
+      <main id="main" tabIndex={-1}>
         <Outlet />
       </main>
 
