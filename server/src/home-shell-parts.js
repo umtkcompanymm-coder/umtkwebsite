@@ -84,7 +84,7 @@ export function prerenderHomeShell(brand) {
   return `<div class="site-page" style="--site-width: ${siteWidth};">` +
     `<a class="skip-link" href="#main">အဓိက အကြောင်းအရာ</a>` + navHtml + heroHtml + SHELL_BANNER + SHELL_GRID + SHELL_SENTINEL + chartHtml + SHELL_FEATURES + SHELL_NEWS + SHELL_CTA + footHtml +
     // SiteLayout.jsx ၏ နောက်ဆုံး — AIChatWidget (FAB) + site-page ပိတ် + ToastProvider ၏ toast-wrap
-    `<div class="ai-chat-root">${CHAT_FAB}</div></div><div class="toast-wrap"></div>`;
+    `<div class="ai-chat-root">${CHAT_FAB}</div></div><div aria-atomic="false" aria-live="polite" class="toast-wrap"></div>`;
 }
 
 // intlPhone — ChatButtons.jsx နှင့် တူညီ (09… → 95… · + ရှိလျှင် ဖယ်)

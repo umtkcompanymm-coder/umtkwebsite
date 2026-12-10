@@ -70,7 +70,7 @@ export default function SiteWanted() {
           <h2>{t('ဝယ်လိုသည့် စာရင်း အချက်အလက်')}</h2>
           {sent ? (
             <div className="col" style={{ gap: 14 }}>
-              <div className="bold" style={{ color: 'var(--brand-600)' }}>✅ {t('စာရင်း တင်ပြီးပါပြီ')}</div>
+              <div className="bold" role="status" aria-live="polite" style={{ color: 'var(--brand-600)' }}>✅ {t('စာရင်း တင်ပြီးပါပြီ')}</div>
               <div className="text-sm muted">{t('အကျိုးဆောင် အဖွဲ့က ကိုက်ညီသော စာရင်း ရှာပြီး မကြာမီ ဆက်သွယ်ပါမည် — စာရင်း ထပ်တင်လိုလျှင် အောက်မှ ပြန်တင်နိုင်သည်')}</div>
               <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
                 <Link className="btn btn-primary" to="/properties">{t('လက်ရှိ စာရင်းများ ကြည့်ရန်')}</Link>

@@ -35,11 +35,12 @@ export default function AuthLimitNotice({ lim, onExpire }) {
   }, [lim]);
 
   if (!lim) return null;
+  // ♿ WCAG 4.1.3 — lock ချိန်ကို ကြေညာ; attempts ကို polite ဖြင့် ကြေညာ (countdown ကို ထပ်ခါ မကြေညာရ)
   if (lim.lockUntil) {
-    return <div className="pl-error">🔒 {t('ထပ်စမ်းရန် ကျန်')} <b>{fmt(left)}</b></div>;
+    return <div className="pl-error" role="alert">🔒 {t('ထပ်စမ်းရန် ကျန်')} <b>{fmt(left)}</b></div>;
   }
   if (lim.attempts != null) {
-    return <div className="pl-error" style={{ color: 'var(--warning, #d97706)' }}>⏳ {t('ကြိုးစားခွင့် ကျန်')}: <b>{lim.attempts}</b></div>;
+    return <div className="pl-error" role="status" aria-live="polite" style={{ color: 'var(--warning, #d97706)' }}>⏳ {t('ကြိုးစားခွင့် ကျန်')}: <b>{lim.attempts}</b></div>;
   }
   return null;
 }

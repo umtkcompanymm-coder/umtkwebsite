@@ -341,9 +341,10 @@ export default function Login() {
               : t('⚙️ ဝင်ရန်')}
           </h2>
 
-          {error && <div className="pl-error">⚠️ {error}</div>}
+          {/* ♿ WCAG 4.1.3 — error/success ကို screen reader က ကြေညာရမည် (role=alert/status) */}
+          {error && <div className="pl-error" role="alert">⚠️ {error}</div>}
           <AuthLimitNotice lim={lim} onExpire={() => setLim(null)} />
-          {msg && <div className="pl-error" style={{ color: 'var(--success-readable, var(--success, #16a34a))' }}>✅ {msg}</div>}
+          {msg && <div className="pl-error" role="status" aria-live="polite" style={{ color: 'var(--success-readable, var(--success, #16a34a))' }}>✅ {msg}</div>}
 
           <form onSubmit={mode === 'otp' ? submitOtp : mode === 'forgot' ? submitForgot : mode === 'register' ? submitRegister : submit} noValidate>
             {mode === 'login' && (

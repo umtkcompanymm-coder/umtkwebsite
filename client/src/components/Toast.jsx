@@ -39,10 +39,11 @@ export function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={{ toast: push, push }}>
       {children}
-      <div className="toast-wrap">
+      <div className="toast-wrap" aria-live="polite" aria-atomic="false">
         {toasts.map((t) => (
           <div
             key={t.id}
+            role={t.type === 'error' ? 'alert' : undefined}
             className={`toast toast-${t.type}${t.to ? ' toast-link' : ''}`}
             title={t.to ? T('နှိပ်၍ သွားရန်') : undefined}
             onClick={() => {

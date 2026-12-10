@@ -113,7 +113,7 @@ export default function SiteAbout() {
           <h3>{t('ထင်မြင်ချက် ရေးပေးပါ')}</h3>
           <div className="about-testimonial-note">{t('သင်၏ အတွေ့အကြုံကို မျှဝေပေးပါ — အတည်ပြုပြီးမှ ဤစာမျက်နှာတွင် ပြသပါမည်')}</div>
           {sent ? (
-            <div className="about-testimonial-ok">✅ {t('ချီးကျူးစာ ပေးပို့ပြီးပါပြီ — အတည်ပြုပြီးမှ ပြသပါမည်')}</div>
+            <div className="about-testimonial-ok" role="status" aria-live="polite">✅ {t('ချီးကျူးစာ ပေးပို့ပြီးပါပြီ — အတည်ပြုပြီးမှ ပြသပါမည်')}</div>
           ) : (
             <form onSubmit={submitReview}>
               {/* Honeypot — bot များကို ထောင်ချောက်ဆင်ရန် (လူများ မမြင်ရ) */}

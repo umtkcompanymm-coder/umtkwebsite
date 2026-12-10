@@ -35,7 +35,8 @@ export default function InquiryForm({ idPrefix = 'inq' }) {
   if (sent) {
     return (
       <div className="col" style={{ gap: 12 }}>
-        <div className="bold" style={{ color: 'var(--brand-600)' }}>✅ {t('ပေးပို့ပြီးပါပြီ — မကြာမီ ဆက်သွယ်ပါမည်')}</div>
+        {/* ♿ WCAG 4.1.3 — ပို့ပြီး ကြေညာချက် */}
+        <div className="bold" role="status" aria-live="polite" style={{ color: 'var(--brand-600)' }}>✅ {t('ပေးပို့ပြီးပါပြီ — မကြာမီ ဆက်သွယ်ပါမည်')}</div>
         <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
           <button type="button" className="btn btn-outline btn-sm" onClick={() => setSent(false)}>{t('နောက်တစ်ခု ပို့ရန်')}</button>
         </div>

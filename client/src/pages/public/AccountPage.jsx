@@ -296,8 +296,9 @@ export default function AccountPage() {
             </button>
           </div>
 
-          {msg && <div className="pl-ok">{msg}</div>}
-          {error && <div className="pl-error">{error}</div>}
+          {/* ♿ WCAG 4.1.3 — screen reader ကို ကြေညာပါ */}
+          {msg && <div className="pl-ok" role="status" aria-live="polite">{msg}</div>}
+          {error && <div className="pl-error" role="alert">{error}</div>}
 
           {mode === 'otp' ? (
             <form onSubmit={onOtp} noValidate>

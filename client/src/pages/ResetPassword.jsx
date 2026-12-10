@@ -64,7 +64,8 @@ export default function ResetPassword() {
               <input id="rp-pw2" className="input" type="password" value={pw2}
                 onChange={(e) => setPw2(e.target.value)} placeholder={t('ထပ်ရိုက်ပါ')} />
             </div>
-            {error && <div className="error-box">{error}</div>}
+            {/* ♿ WCAG 4.1.3 — error ကို screen reader ကို ကြေညာပါ */}
+            {error && <div className="error-box" role="alert">{error}</div>}
             <button className="btn btn-primary btn-lg btn-block" disabled={busy || !pw || !pw2} type="submit">
               {busy ? t('လုပ်ဆောင်နေသည်…') : t('🔑 စကားဝှက် ပြောင်းမည်')}
             </button>
