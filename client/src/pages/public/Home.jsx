@@ -478,11 +478,33 @@ function BannerSlider({ items }) {
   const [brokenMedia, setBrokenMedia] = useState(() => new Set());
   const markBroken = (id) => setBrokenMedia((s) => (s.has(id) ? s : new Set(s).add(id)));
   const go = (i) => setIdx(((i % items.length) + items.length) % items.length);
+  // ♿ WCAG 2.2.2 — auto-advance ကို ရပ်နိုင်ရမည်: pause ခလုတ် + hover/focus တွင် ယာယီရပ် +
+  // `prefers-reduced-motion` ရှိလျှင် လုံးဝ auto-advance/video motion မလုပ်ရ
+  const [userPaused, setUserPaused] = useState(false);
+  const [interacting, setInteracting] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(
+    () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+  );
+  const stageRef = useRef(null);
   useEffect(() => {
-    if (items.length < 2) return undefined;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e) => setReducedMotion(e.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
+  const autoPaused = userPaused || interacting || reducedMotion;
+  useEffect(() => {
+    if (items.length < 2 || autoPaused) return undefined;
     const t = setInterval(() => setIdx((i) => (i + 1) % items.length), 5500);
     return () => clearInterval(t);
-  }, [items.length]);
+  }, [items.length, autoPaused]);
+  // ဗီဒီယို — pause/reduced-motion တွင် ရပ်၊ ပြန်ဖွင့်လျှင် ဆက်ဖွင့် (slide advance ရပ်ခြင်းနှင့် အပြိုင်)
+  useEffect(() => {
+    stageRef.current?.querySelectorAll('video').forEach((v) => {
+      if (autoPaused) v.pause();
+      else v.play?.().catch?.(() => {});
+    });
+  }, [autoPaused, idx]);
   if (!items.length) return null;
   const cur = items[Math.min(idx, items.length - 1)];
   const isInternal = cur.link && cur.link.startsWith('/');
@@ -494,7 +516,14 @@ function BannerSlider({ items }) {
   };
   return (
     <section className="site-banners">
-      <div className="banner-stage">
+      <div
+        className="banner-stage"
+        ref={stageRef}
+        onMouseEnter={() => setInteracting(true)}
+        onMouseLeave={() => setInteracting(false)}
+        onFocusCapture={() => setInteracting(true)}
+        onBlurCapture={() => setInteracting(false)}
+      >
         {items.map((b, i) => {
           // 🛟 မီဒီယာ မရသေးသော slide — `banner-grad` (brand အရောင်) သို့ ကျသည်
           const dead = brokenMedia.has(b.id);
@@ -521,6 +550,15 @@ function BannerSlider({ items }) {
           <>
             <button className="banner-arrow prev" aria-label={t('ရှေ့ကတစ်ခု')} onClick={() => go(idx - 1)}>‹</button>
             <button className="banner-arrow next" aria-label={t('နောက်တစ်ခု')} onClick={() => go(idx + 1)}>›</button>
+            <button
+              type="button"
+              className="banner-pause"
+              aria-label={userPaused ? t('ဆက်ဖွင့်မည်') : t('ခဏရပ်မည်')}
+              aria-pressed={userPaused}
+              onClick={() => setUserPaused((p) => !p)}
+            >
+              <span aria-hidden="true">{userPaused ? '▶' : '⏸'}</span>
+            </button>
             <div className="banner-dots">
               {items.map((b, i) => (
                 <button key={b.id} className={`banner-dot ${i === idx ? 'on' : ''}`} aria-label={`Slide ${i + 1}`} onClick={() => go(i)} />

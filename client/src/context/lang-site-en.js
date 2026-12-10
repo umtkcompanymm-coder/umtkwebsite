@@ -89,6 +89,8 @@ const SITE_EN = {
   'ကြည့်ရန် →': 'View →',
   'ရှေ့ကတစ်ခု': 'Previous',
   'နောက်တစ်ခု': 'Next',
+  'ခဏရပ်မည်': 'Pause',
+  'ဆက်ဖွင့်မည်': 'Play',
   'အိမ်ခြံမြေစာရင်း': 'Property Listings',
   'ရရှိနိုင်သော အိမ်ခြံမြေ': 'Available properties',
   'ခု': '',

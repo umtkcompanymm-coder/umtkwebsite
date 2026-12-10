@@ -1048,6 +1048,15 @@
   padding: 6px 8px 6px 16px;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
   color: var(--text-3);
+  /* ♿ WCAG 2.4.7 — input outline ကို ဖယ်ထားသဖြင့် wrap ပေါ်တွင် မြင်သာသော focus ring ထားသည် */
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: outline-color 0.15s ease, box-shadow 0.15s ease;
+}
+/* ♿ keyboard focus တွင် သာ မြင်သာသော ring (mouse click တွင် မပေါ်ရ) — input က outline:0 ဖြစ်သဖြင့် wrap က ပြပေးသည် */
+.kn-search:focus-within {
+  outline-color: var(--brand, #007a2d);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22), 0 0 0 4px color-mix(in srgb, var(--brand, #007a2d) 22%, transparent);
 }
 .kn-search input {
   flex: 1;
@@ -1650,6 +1659,27 @@
   transition: width 0.2s ease, background 0.2s ease;
 }
 .banner-dot.on::before { width: 22px; background: #fff; }
+/* ♿ WCAG 2.2.2 — auto-advance pause/play ခလုတ် (ညာဘက်အောက် · arrows/dots နှင့် မထပ်ရ) — touch target ≥32px */
+.banner-pause {
+  position: absolute; right: 14px; bottom: 14px;
+  z-index: 4;
+  width: 38px; height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(15, 23, 42, 0.35);
+  color: #fff;
+  font-size: 14px; line-height: 1;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  backdrop-filter: blur(4px);
+}
+.banner-pause:hover { background: rgba(15, 23, 42, 0.6); }
+.banner-pause:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+/* ♿ prefers-reduced-motion — Ken Burns zoom ကို ရပ် (slide transition သာ ကျန်သည်) */
+@media (prefers-reduced-motion: reduce) {
+  .banner-slide.on .banner-bg,
+  .banner-slide.on .banner-video { animation: none; }
+}
 
 /* ---- Website သတင်းနှင့် ကြေညာချက်များ ---- */
 .news-grid {
