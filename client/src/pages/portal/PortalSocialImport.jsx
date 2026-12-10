@@ -3,7 +3,7 @@ import { api } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import ImportConfidence from '../../components/ImportConfidence.jsx';
-import { perSqftText, areaText } from '../../components/Labels.jsx';
+import { perSqftText, areaText, KYAT_PER_LAKH } from '../../components/Labels.jsx';
 import PropertyForm from '../admin/PropertyForm.jsx';
 
 // ============================================================
@@ -34,10 +34,9 @@ export default function PortalSocialImport() {
     finally { setBusy(false); }
   };
 
-  const LAKH = 100000;
   // parser ဖမ်းမိသော field များအတွက် confidence items
   const confItems = parsed?.confidence ? [
-    { label: `${t('ဈေး')}${parsed.price != null ? ` — ${Math.round(parsed.price / LAKH).toLocaleString()} ${t('သိန်း')}` : ''}`, level: parsed.confidence.price || 'med', value: parsed.price != null },
+    { label: `${t('ဈေး')}${parsed.price != null ? ` — ${Math.round(parsed.price / KYAT_PER_LAKH).toLocaleString()} ${t('သိန်း')}` : ''}`, level: parsed.confidence.price || 'med', value: parsed.price != null },
     { label: t('အမျိုးအစား'), level: parsed.confidence.type || 'med', value: !!parsed.type },
     { label: t('ရောင်း/ငှား'), level: parsed.confidence.purpose || 'med', value: !!parsed.purpose },
     { label: `${t('မြေအမျိုးအစား')}${parsed.land_type ? ` — ${parsed.land_type}` : ''}`, level: parsed.confidence.land_type || 'med', value: !!parsed.land_type },

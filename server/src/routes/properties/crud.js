@@ -13,6 +13,8 @@ import { notifySavedSearchMatches } from '../../lib/propertyAlerts.js';
 import { insertPropertyRow, codeAssignSql } from '../../lib/propertyInsert.js';
 import { getDeleteImpact, deletePropertyGuarded } from '../../lib/propertyDeletion.js';
 import { MERGEABLE_COLUMNS, MERGE_NUM_COLUMNS, applyNewAgent, applyNewLocation, applyNewOptions, applyPolygonAreas, dupMsg, findDuplicateProperty, pickProperty, syncPropertyAds } from './shared.js';
+// ⚡ C-1 နောက်ဆက်တွဲ — property အသစ် ထည့်/ပြင်/ဖျက်လျှင် `/locations` memo ကို ချက်ချင်း ဖျက်ရန်
+import { invalidateMemo } from '../../lib/publicCache.js';
 const router = Router();
 
 
@@ -139,6 +141,9 @@ router.post('/', requirePerm('properties.create'), async (req, res) => {
   await logActivity(req.user, 'create_property', 'property', row.id, { code: row.code, title: row.title });
   // 🔔 Saved-search matching — ကိုက်ညီသော saved searches ရှင်များထံ in-app notification (best-effort · response မနှောင့်)
   notifySavedSearchMatches(row).catch(() => {});
+  invalidateMemo('properties:locations').catch(() => {}); // 🏙 filter datalist — ချက်ချင်း အသစ်
+  invalidateMemo('count:').catch(() => {}); // 🔢 listing total (C-2) — ချက်ချင်း အသစ်
+  invalidateMemo('search-terms').catch(() => {}); // 🔎 key-search datalist (C-4) — ချက်ချင်း အသစ်
   res.status(201).json({ property: row });
 });
 
@@ -204,6 +209,9 @@ router.put('/:id', requirePerm('properties.edit'), async (req, res) => {
 
   await recordPropertyChanges(id, existing, row, req.user);
   await logActivity(req.user, 'update_property', 'property', id, { code: row.code });
+  invalidateMemo('properties:locations').catch(() => {}); // 🏙 filter datalist — ချက်ချင်း အသစ်
+  invalidateMemo('count:').catch(() => {}); // 🔢 listing total (C-2) — ချက်ချင်း အသစ်
+  invalidateMemo('search-terms').catch(() => {}); // 🔎 key-search datalist (C-4) — ချက်ချင်း အသစ်
   res.json({ property: row });
 });
 
@@ -378,6 +386,9 @@ router.post('/merge', requirePerm('properties.delete'), async (req, res) => {
     await client.query('DELETE FROM properties WHERE id = ANY($1::int[])', [mergeIds]);
 
     await client.query('COMMIT');
+    invalidateMemo('properties:locations').catch(() => {}); // 🏙 filter datalist — ချက်ချင်း အသစ်
+    invalidateMemo('count:').catch(() => {}); // 🔢 listing total (C-2) — ချက်ချင်း အသစ်
+    invalidateMemo('search-terms').catch(() => {}); // 🔎 key-search datalist (C-4) — ချက်ချင်း အသစ်
     await logActivity(req.user, 'merge_property', 'property', primaryId, { into: primary.code, merged: mergedCodes });
     const fresh = await q1('SELECT * FROM properties WHERE id = $1', [primaryId]);
     res.json({ ok: true, property: fresh, merged: mergedCodes });

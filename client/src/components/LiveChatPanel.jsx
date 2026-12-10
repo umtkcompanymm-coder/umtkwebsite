@@ -81,8 +81,14 @@ export default function LiveChatPanel({ onBack }) {
   useEffect(() => {
     if (!stored) return undefined;
     poll();
-    const id = setInterval(poll, POLL_MS);
-    return () => clearInterval(id);
+    // ⚡ 2026-12-03 (performance အဆင့် ၅) — tab ကို နောက်ခံ ထားလျှင် ၃ စက္ကန့်တိုင်း မ ခေါ်ရ
+    //    (၃s poll သည် အိပ်ထားသည့် tab တွင်လည် ဆက်ပြေးလျှင် server load · battery ပို) —
+    //    server ၏ chat-presence heartbeat (အွန်လိုင်း/အော့ဖ်လိုင်း) က သီးခြား ဆက်လုပ်သည် ·
+    //    tab ပြန် ပေါ်လာချိန်တွင် ချက်ချင်း poll (visibilitychange)
+    const id = setInterval(() => { if (!document.hidden) poll(); }, POLL_MS);
+    const onVis = () => { if (!document.hidden) poll(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVis); };
   }, [stored, poll]);
 
   useEffect(() => {

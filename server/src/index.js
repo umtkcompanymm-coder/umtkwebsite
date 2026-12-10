@@ -28,6 +28,8 @@ import { csrfProtect } from './middleware/csrf.js';
 import { rateLimitBackend, warmRateLimitStore } from './lib/rateLimitStore.js';
 // 🔐 M-5/H-2 — settings secrets encryption-at-rest (boot fail-fast + plaintext စစ်ဆေးချက်)
 import { encryptionKeyConfigured, encryptionKeyProblem, plaintextSecretKeys, SECRET_KEYS } from './lib/secretCrypto.js';
+// 🌐 S-R4 — TRUST_PROXY ကို hop အရေအတွက်/subnet အနေနှင့်သာ ယုံရန် (lib/trustProxy.js ဖတ်ပါ)
+import { parseTrustProxy } from './lib/trustProxy.js';
 // 🔐 M-11 — register CAPTCHA (boot warning အတွက်)
 import { captchaEnabled } from './lib/captcha.js';
 
@@ -160,10 +162,14 @@ app.use(csrfProtect);
 // Reverse proxy (nginx/caddy) နောက်တွင်ရှိလျှင် — real client IP ရရှိစေရန်
 // TRUST_PROXY=1 (သို့) TRUST_PROXY=2 … စသည်ဖြင့် .env တွင် ထည့်ပါ
 // (proxy မရှိဘဲ ဖွင့်ထားပါက X-Forwarded-For အတုထည့်ပြီး limit ကို ကျော်နိုင်သည် — proxy ရှိမှသာ ဖွင့်ပါ)
+// 🔐 S-R4 — `true` ကို hop 1 အဖြစ်သာ ယုံသည် (ယခင် `true` က hop အားလုံး ယုံသဖြင့်
+//     client ပေးပို့သော XFF အတုက req.ip ဖြစ်လာ ⇒ rate limit · IP ban · trusted-IP OTP ကျော်နိုင်ခဲ့)
+//     · hop အရေအတွက် · subnet စာရင်း (lib/trustProxy.js) · test/trust-proxy.test.js
 const trustProxy = process.env.TRUST_PROXY;
 if (trustProxy) {
-  app.set('trust proxy', trustProxy === 'true' ? true : parseInt(trustProxy, 10) || 1);
-  console.log(`[rate-limit] trust proxy = ${trustProxy}`);
+  const trustProxySetting = parseTrustProxy(trustProxy);
+  app.set('trust proxy', trustProxySetting);
+  console.log(`[rate-limit] trust proxy = ${trustProxy} (${JSON.stringify(trustProxySetting)})`);
 }
 
 // 🚫 IP Ban — ဆူပါ အက်ဒမင် (Admin Panel → Super Admin → Security) က ပိတ်ထားသော IP/CIDR
@@ -779,6 +785,13 @@ if (fs.existsSync(CLIENT_DIST)) {
   //    နာမည်ဟောင်း ဆွဲချိန်တွင်လည် ဖြစ်သည်)။ 404 ဖြစ်လျှင် ErrorBoundary က chunk error
   //    အဖြစ် မှတ်ပြီး တိတ်တဆိတ် တစ်ကြိမ် reload လုပ်သည် (အမှား screen မ ပေါ်)။
   app.use(['/assets', '/plots'], (req, res) => res.status(404).type('text/plain').send('Not found'));
+  // 🔁 `/contact` → `/about#contact` — **server-side** 301
+  // ဘာကြောင့် — ယခင် client-side `<Navigate>` ဖြင့် လုပ်ခဲ့သဖြင့် ပထမ paint တွင် layout ဗလာ (header+footer)
+  // ဖြစ်ပြီး About content ဝင်လာချိန် footer ကို 543px (desktop) / 729px (mobile) တွန်းချခဲ့သည် —
+  // Lighthouse `/contact` CLS 0.495 ၏ အဓိက အကြောင်းရင်း (တိုင်းတာချက် — server/tmp-cls-throttled.mjs:
+  // footer.site-foot dy=+543/729 · testimonials fetch က +80px သာ · hero logo 0.002)။
+  // Redirect ဖြင့် Lighthouse သည် `/about` ကို တိုက်ရိုက် တိုင်းတာသည် (CLS 0.011 · mobile 0.000)။
+  app.get(['/contact', '/contact/'], (req, res) => res.redirect(301, '/about#contact'));
   app.get(/^\/(?!api\/|uploads\/).*/, async (req, res, next) => {
     if (req.method !== 'GET') return next();
     try {

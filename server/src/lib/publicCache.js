@@ -13,6 +13,7 @@
 //  · store တစ်ခုစီကို entry ၁၀၀ ဖြင့် ကန့်သတ်ထားသည် (memory မပေါက်စေရန်)
 // ============================================================
 import { createSharedCache } from './sharedCache.js';
+import { getRedisClient } from './rateLimitStore.js';
 
 const caches = new Map(); // prefix -> shared cache (Redis + memory)
 
@@ -97,6 +98,12 @@ const memos = new Map();
  * @param {() => Promise<any>} fn — cache miss တွင်သာ ခေါ်မည့် loader (query)
  */
 export function memoQuery(key, ttlMs, fn) {
+  // filter key အလိုက် memo (C-2 count) သုံးလျှင် key အရေအတွက် ကြီးလာနိုင်သဖြင့်
+  // သက်တမ်းကုန်ပြီးသား entry များကို ၂၀၀ ကျော်လျှင် ရှင်းသည် (memory မ ပေါက်စေရ)
+  if (memos.size > 200) {
+    const t = Date.now();
+    for (const [k, v] of memos) if (t - v.at >= 5 * 60 * 1000) memos.delete(k);
+  }
   const hit = memos.get(key);
   if (hit && Date.now() - hit.at < ttlMs) return hit.promise;
   // `REDIS_URL` ရှိလျှင် ရလဒ်ကို Redis တွင်လည်း သိမ်းသည် — instance တစ်ခုစီ
@@ -123,6 +130,42 @@ export function memoQuery(key, ttlMs, fn) {
  * (Admin မှ settings/announcements ပြောင်းလဲချိန်တွင် ခေါ်ရန်)
  * @param {string} prefix
  */
+/**
+ * `memoQuery` ဖြင့် သိမ်းထားသော entry များကို prefix အလိုက် ချက်ချင်း ဖျက်သည် —
+ * (ဥပမာ property အသစ် ထည့်/ပြင်/ဖျက်လျှင် `properties:locations` ကို ဖျက်ရ)
+ *
+ * ⚠️ ယခင် မူ — local `memos` Map ထဲ ရှိသည့် key များကိုသာ ဖျက်ခဲ့သည် ⇒ **instance အခြား**
+ * တွင် ကိုယ်တိုင် မ တွက်ရသေးသော key ရှိလျှင် ထို instance ၏ Redis memo က ၆၀s အထိ
+ * ကျန်နိုင်သည် (invalidation က locally မ မြင်သော key)။
+ * ယခု — local memory ကို ဖျက်ပြီး **Redis ကို prefix pattern ဖြင့် SCAN + UNLINK** လုပ်သည်
+ * (`cache:memo:<prefix>*`) ⇒ instance အားလုံး (local map ထဲ key မရှိသော instance ပါ)
+ * ချက်ချင်း အသစ်ဆုံး ပြန်ဖတ်သည်။ Redis မရှိ/ကျလျှင် local memory ဖျက်ခြင်းဖြင့် ဆက် (fail-open)။
+ * @param {string} prefix — memo key ၏ အစ (e.g. `properties:locations`)
+ * @param {() => Promise<any>} [getRedis] — စမ်းသပ်ရန် inject (default = rateLimitStore client)
+ * @returns {Promise<number>} Redis မှ ဖျက်လိုက်သည့် key အရေအတွက်
+ */
+export async function invalidateMemo(prefix, getRedis = getRedisClient) {
+  for (const key of [...memos.keys()]) if (key.startsWith(prefix)) memos.delete(key);
+
+  let r = null;
+  try { r = await getRedis(); } catch { return 0; } // Redis မရ — memory ဖျက်ပြီးသား (fail-open)
+  if (!r) return 0;
+  let removed = 0;
+  try {
+    // memoQuery ၏ Redis key = `cache:memo:<memoKey>:v` (sharedCache keyOf)
+    let cursor = '0';
+    do {
+      const [next, keys] = await r.scan(cursor, 'MATCH', `cache:memo:${prefix}*`, 'COUNT', 200);
+      cursor = next;
+      if (keys && keys.length) {
+        await r.unlink(...keys);
+        removed += keys.length;
+      }
+    } while (cursor !== '0');
+  } catch { /* Redis op error — local memory ဖျက်ပြီးသား */ }
+  return removed;
+}
+
 export function invalidatePublic(prefix) {
   const c = caches.get(prefix);
   if (!c) return Promise.resolve(0);

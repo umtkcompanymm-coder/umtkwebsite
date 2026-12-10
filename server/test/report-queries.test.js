@@ -14,6 +14,10 @@ import assert from 'node:assert/strict';
 import {
   SUMMARY_SQL, BREAKDOWN_SQL,
   timelineQuery, timelineFormat, regionTrendQuery, inventoryReportQuery, reportRowsQuery,
+  // R13 ေနာက်ဆက်တွဲ
+  geoReportQueries, propertyTimelineQueries, timelineExportQueries, EXPORT_TAB_SQL,
+  // ⚡ performance အဆင့် ၃ — export row ကန့်သတ်ချက်
+  EXPORT_MAX_ROWS, TIMELINE_ENTRY_PROPS_SQL,
 } from '../src/lib/reportQueries.js';
 
 /** SQL ထဲက `$n` အားလုံး → n အမြင့်ဆုံး */
@@ -175,5 +179,116 @@ describe('R13 — SUMMARY_SQL · BREAKDOWN_SQL (params မလို)', () => {
     assert.match(SUMMARY_SQL.revenue, /deals_completed/);
     assert.match(SUMMARY_SQL.recentTransactions, /client_photo/);
     assert.match(SUMMARY_SQL.followUps, /due_date < CURRENT_DATE/);
+  });
+});
+
+// ============================================================
+//  R13 ေနာက်ဆက်တွဲ (2026-12-02) — /geo · /property-timeline · export/PDF tab SQL
+// ============================================================
+describe('R13 ေနာက်ဆက်တွဲ — geoReportQueries (/geo drill-down)', () => {
+  const keys = ['byTownship', 'byRegion', 'years', 'byTownshipYear', 'byRegionYear', 'regions', 'byTownshipMonth', 'byRegionMonth'];
+
+  it('query ၈ ခုလုံး ရှိ · param index မှန် (from/to ရှိ/မရှိ)', () => {
+    assert.deepEqual(Object.keys(geoReportQueries()), keys);
+    for (const withRange of [false, true]) {
+      const q = withRange ? geoReportQueries({ from: '2026-01-01', to: '2026-12-31' }) : geoReportQueries();
+      for (const k of keys) assertParamShape(q[k], `geo.${k}${withRange ? ' (range)' : ''}`);
+      // ရက်စွဲ filter ပါသော query များ — params ၂ ခု
+      for (const k of ['byTownship', 'byRegion']) {
+        assert.equal(q[k].params.length, 2, `geo.${k}: from/to param ၂ ခု`);
+      }
+      // နှစ်/လ/ဒေသစာရင်း — param မ လိုပါ
+      for (const k of ['years', 'byTownshipYear', 'byRegionYear', 'regions', 'byTownshipMonth', 'byRegionMonth']) {
+        assert.equal(q[k].params.length, 0, `geo.${k}: param မ လိုပါ`);
+      }
+    }
+  });
+
+  it('sentinel — မြို့နယ် LIMIT 15 · ဒေသ LIMIT 12 · sales_stats union · township မရှိသော manual စာရင်း ချန်', () => {
+    const q = geoReportQueries();
+    assert.match(q.byTownship.sql, /LIMIT 15/);
+    assert.match(q.byRegion.sql, /LIMIT 12/);
+    for (const k of ['byTownshipYear', 'byRegionYear', 'byTownshipMonth', 'byRegionMonth']) {
+      assert.match(q[k].sql, /FROM sales_stats ss/, `${k}: manual စာရင်း (sales_stats) ပါရမည်`);
+      assert.match(q[k].sql, /UNION ALL/);
+    }
+    assert.match(q.byTownshipYear.sql, /COALESCE\(ss\.township,''\), ''\) <> ''|COALESCE\(ss\.township,''\) <> ''/);
+    assert.match(q.years.sql, /SELECT year AS y FROM sales_stats/);
+  });
+});
+
+describe('R13 ေနာက်ဆက်တွဲ — propertyTimelineQueries (/property-timeline)', () => {
+  it('property_id မရှိ — limit က $1 · ကျန် query param မ လို', () => {
+    const q = propertyTimelineQueries();
+    assertParamShape(q.properties, 'tl.properties');
+    assertParamShape(q.history, 'tl.history');
+    assertParamShape(q.transactions, 'tl.transactions');
+    assertParamShape(q.ads, 'tl.ads');
+    assert.deepEqual(q.history.params, [500]);
+    assert.deepEqual(q.transactions.params, []);
+    assert.deepEqual(q.ads.params, []);
+    assert.match(q.history.sql, /1=1 ORDER BY ph\.changed_at DESC LIMIT \$1/);
+  });
+
+  it('property_id ရှိ — $1 = property_id · limit = $2 (history)', () => {
+    const q = propertyTimelineQueries({ propertyId: '42', limit: 200 });
+    assert.deepEqual(q.history.params, [42, 200]);
+    assert.deepEqual(q.transactions.params, [42]);
+    assert.deepEqual(q.ads.params, [42]);
+    assert.match(q.history.sql, /ph\.property_id = \$1 ORDER BY ph\.changed_at DESC LIMIT \$2/);
+    assert.match(q.transactions.sql, /t\.property_id = \$1/);
+    assert.match(q.ads.sql, /a\.property_id = \$1/);
+    for (const k of ['properties', 'history', 'transactions', 'ads']) assertParamShape(q[k], `tl.${k} (pid)`);
+  });
+
+  it('q filter — properties query တြင္ title/code/township တူညီသော index', () => {
+    const q = propertyTimelineQueries({ q: 'အိမ္' });
+    assert.deepEqual(q.properties.params, ['%အိမ္%']);
+    assert.match(q.properties.sql, /\(p\.title ILIKE \$1 OR p\.code ILIKE \$1 OR p\.township ILIKE \$1\)/);
+    assertParamShape(q.properties, 'tl.properties (q)');
+  });
+});
+
+describe('R13 ေနာက်ဆက်တွဲ — timelineExportQueries (Excel/PDF timeline)', () => {
+  it('param index မှန် · ASC အစီအစဉ် (ဇယားတြင္ အဟောင်း → အသစ္)', () => {
+    for (const pid of [undefined, '7']) {
+      const q = timelineExportQueries({ propertyId: pid });
+      for (const k of ['history', 'transactions', 'ads']) assertParamShape(q[k], `export.${k}${pid ? ' (pid)' : ''}`);
+      assert.match(q.history.sql, /ORDER BY ph\.changed_at ASC/);
+      assert.match(q.transactions.sql, /ORDER BY t\.deal_date ASC/);
+      assert.match(q.ads.sql, /ORDER BY a\.ad_date ASC/);
+    }
+    assert.deepEqual(timelineExportQueries({ propertyId: '7' }).history.params, [7]);
+  });
+});
+
+describe('R13 ေနာက်ဆက်တွဲ — EXPORT_TAB_SQL (PDF/Excel tab queries)', () => {
+  it('tab ၃ ခု · $n မ ပါ (param မ ပို့) · sentinel ကော်လံများ', () => {
+    assert.deepEqual(Object.keys(EXPORT_TAB_SQL), ['agents', 'clients', 'ads']);
+    for (const [k, sql] of Object.entries(EXPORT_TAB_SQL)) {
+      assert.equal(maxParam(sql), 0, `EXPORT_TAB_SQL.${k} တြင္ $n ပါေနသည္`);
+      assert.ok(sql.length > 100, `EXPORT_TAB_SQL.${k} ဗလာ`);
+    }
+    // ⚡ C-3 — scalar subquery အစား aggregate join (GROUP BY တွင် join အဟုတ်များ ပါ)
+    assert.match(EXPORT_TAB_SQL.agents, /GROUP BY a\.id, la\.n, adx\.n ORDER BY deals DESC, revenue DESC/);
+    assert.match(EXPORT_TAB_SQL.clients, /WHERE c\.is_active = true GROUP BY c\.id, fu\.pend, fu\.over/);
+    assert.match(EXPORT_TAB_SQL.ads, /FROM ads GROUP BY 1 ORDER BY ads DESC/);
+  });
+});
+
+// ⚡ performance အဆင့် ၃ — export (Excel/PDF) SQL တိုင်းတွင် row ကန့်သတ်ချက် ရှိရမည်
+// (မရှိလျှင် row အားလုံး array အဖြစ် RAM ထဲ ⇒ row ၁၀၀k တွင် memory ကျယ်)
+describe('⚡ export query — row ကန့်သတ်ချက် (`LIMIT`)', () => {
+  it('EXPORT_MAX_ROWS ရှိ · export SQL အားလုံးတွင် LIMIT ပါ', () => {
+    assert.ok(Number.isInteger(EXPORT_MAX_ROWS) && EXPORT_MAX_ROWS > 0, 'EXPORT_MAX_ROWS မ ရှိ');
+    const lim = new RegExp(`LIMIT ${EXPORT_MAX_ROWS}$`);
+    assert.match(reportRowsQuery({}).sql, lim, 'reportRowsQuery LIMIT မ ပါ');
+    assert.match(TIMELINE_ENTRY_PROPS_SQL, lim, 'TIMELINE_ENTRY_PROPS_SQL LIMIT မ ပါ');
+    assert.match(EXPORT_TAB_SQL.agents, lim, 'agents LIMIT မ ပါ');
+    assert.match(EXPORT_TAB_SQL.ads, lim, 'ads LIMIT မ ပါ');
+    const ex = timelineExportQueries({});
+    for (const k of ['history', 'transactions', 'ads']) {
+      assert.match(ex[k].sql, lim, `timelineExportQueries.${k} LIMIT မ ပါ`);
+    }
   });
 });

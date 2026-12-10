@@ -652,6 +652,16 @@
   line-height: 1.6;
 }
 /* About page — hero + company story + trust cards */
+/* 📐 CLS ကာကွယ်ချက် — route content (lazy/Suspense) မရောက်သေးချိန်တွင် <main> ဗလာဖြစ်ပြီး footer သည် header
+   အောက်တွင် ချက်ချင်း ပေါ်နေသည်။ content ဝင်လာသည့်အခါ footer ကို 542px (desktop) / 729px (mobile) တွန်းချသဖြင့်
+   Lighthouse `/contact` CLS 0.495 ဖြစ်ခဲ့သည် (တိုင်းတာချက် — server/tmp-cls-throttled.mjs · layout-shift source = FOOTER.site-foot).
+   main ကို viewport အမြင့် ကြိုတင်သတ်မှတ်ထားလျှင် footer သည် first paint မှစ၍ viewport အောက်တွင် ရှိပြီး
+   content ဝင်လာချိန် မြင်ကွင်းထဲရှိ အရာများ မ ရွေ့တော့ပါ (65px = header အမြင့်)။ */
+#main {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
 .about-hero {
   text-align: center;
   padding: 8px 0 26px;
@@ -660,6 +670,9 @@
   display: flex;
   justify-content: center;
   margin-bottom: 12px;
+  /* 📐 logo ပုံ load ချိန် အတင်းအမြင့် မ ပြောင်းစေရ (ပုံ 96px အထိ) — ယခင် logo load က hero ကို 73px တွန်းချသည် */
+  min-height: 96px;
+  align-items: center;
 }
 .about-hero-logo img {
   /* ⬛ icon-size system — 192px logo PNG က 96px အထိ ကျုံ့ · သေးသော PNG က မူရင်းအတိုင်း (ဆွဲချဲ့ မခံရ) */
@@ -798,7 +811,7 @@
 @media (max-width: 640px) {
   .about-page { padding: 26px 14px 34px; }
   .about-hero { padding: 2px 0 18px; }
-  .about-hero-logo { margin-bottom: 8px; }
+  .about-hero-logo { margin-bottom: 8px; min-height: 76px; }
   .about-hero-logo img { max-width: 76px; max-height: 76px; }
   .about-hero-tagline { font-size: calc(14px * var(--font-scale)); }
   .about-block { margin-top: 22px; }

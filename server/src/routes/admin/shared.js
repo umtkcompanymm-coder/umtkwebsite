@@ -15,8 +15,6 @@ import { normalizePlanFeatures } from '../../lib/monetization.js';
 // ---------------- PLANS (Admin-defined — coding မလို) ----------------
 // Plan = feature entitlements စာရင်း — { direct_contact, listing_limit, featured_limit }
 // (listing_limit / featured_limit: null = အကန့်အသတ်မဲ့)
-export const PLAN_FEATURE_KEYS = ['direct_contact', 'listing_limit', 'featured_limit'];
-
 export function slugify(s) {
   return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || null;
 }

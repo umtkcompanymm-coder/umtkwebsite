@@ -277,6 +277,10 @@ CREATE INDEX IF NOT EXISTS idx_properties_type ON properties (type);
 CREATE INDEX IF NOT EXISTS idx_properties_status ON properties (status);
 CREATE INDEX IF NOT EXISTS idx_properties_township ON properties (township);
 CREATE INDEX IF NOT EXISTS idx_properties_purpose ON properties (purpose);
+-- ⚡ 044 — report/agents က `SELECT COUNT(*) FROM properties WHERE is_active AND agent_name = …`
+-- agent တစ်ယောက်စီအတွက် ဖတ်သည် — agent_name တွင် index မ ရှိဘဲ seq scan ဖြစ်ခဲ့သည်
+-- (partial: query အားလုံးက `is_active = true` ဖြင့် စသည်)
+CREATE INDEX IF NOT EXISTS idx_properties_agent_name ON properties (agent_name) WHERE is_active;
 
 -- Property media (photos / videos / documents)
 CREATE TABLE IF NOT EXISTS property_media (
@@ -438,6 +442,10 @@ CREATE TABLE IF NOT EXISTS follow_ups (
 CREATE INDEX IF NOT EXISTS idx_followups_due ON follow_ups (due_date);
 CREATE INDEX IF NOT EXISTS idx_followups_assigned ON follow_ups (assigned_to, status);
 CREATE INDEX IF NOT EXISTS idx_followups_status ON follow_ups (status);
+-- ⚡ 044 — client report/page က `WHERE f.client_id = c.id AND f.status='pending'` ဖြင့်
+-- client row တစ်ခုစီအတွက် ဖတ်သည် — အပေါ် index ၃ ခုက client_id ဖြင့် မ စသဖြင့်
+-- seq scan ဖြစ်ခဲ့သည် ⇒ (client_id, status) ဖြင့် စသော index
+CREATE INDEX IF NOT EXISTS idx_followups_client_status ON follow_ups (client_id, status);
 -- ⚡ 2026-11-11 — `idx_clients_active (is_active)` ဖျက်ပြီ (boolean တစ်ကော်လံ · selectivity မ ရှိ ·
 -- clients သည် row နည်းသေးသည် · filter များက clients_pkey/agent_name ဖြင့် ရသည်)
 -- ↩️ 2026-11-27 — migration parity အတွက် ဖိုင် အောက်ဆုံးတွင် ပြန်ထည့ပြန်သည်
@@ -624,6 +632,9 @@ CREATE TABLE IF NOT EXISTS ads (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_ads_property ON ads (property_id, ad_date DESC, id DESC);
+-- ⚡ 044 — report/agents က `SELECT COUNT(*) FROM ads WHERE agent_name = …` — agent တစ်ယောက်စီအတွက်
+-- ဖတ်သည် (idx_ads_property က property_id သာ ⇒ agent_name ဖြင့် seq scan ဖြစ်ခဲ့)
+CREATE INDEX IF NOT EXISTS idx_ads_agent_name ON ads (agent_name);
 
 -- ဒေသအလိုက် Line ဇယား (region-trend) အတွက် နှစ်ဟောင်း/လက်စွဲ စာရင်း
 -- ရောင်း/ဝယ်/ငှား အကွက်အရေအတွက် — လ/နှစ် + ဒေသ (+ မြို့နယ် optional) + အရေအတွက် + ငွေပမာဏ (optional)

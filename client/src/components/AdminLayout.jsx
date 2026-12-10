@@ -204,8 +204,12 @@ function useNavCounts(perms) {
       Promise.all(tasks).then(() => { if (alive) setCounts({ inquiries: 0, followups: 0, wanted: 0, chat: 0, ...ready }); });
     };
     load();
-    const t = setInterval(load, 30000); // ၃၀ စက္ကန့်တိုင်း refresh
-    return () => { alive = false; clearInterval(t); };
+    // ⚡ 2026-12-03 (performance အဆင့် ၅) — tab ကို နောက်ခံ ထားလျှင် ၃၀ စက္ကန့်တိုင်း မ ခေါ်ရ
+    //    (query ၄ ခု × hidden tab · battery/CPU · server load) — tab ပြန် ပေါ်လာချိန်တွင် ချက်ချင်း refresh
+    const t = setInterval(() => { if (!document.hidden) load(); }, 30000); // ၃၀ စက္ကန့်တိုင်း refresh (မြင်နေမှ)
+    const onVis = () => { if (!document.hidden) load(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', onVis); };
   }, [perms]); // eslint-disable-line react-hooks/exhaustive-deps
   return counts;
 }
@@ -398,9 +402,6 @@ export default function AdminLayout() {
             <div className="nav-label">{t('အကူအညီ')}</div>
             <NavLink to="/app/help" className="nav-item" onClick={() => setOpen(false)}>
               <IconHelp /> <span>{t('လမ်းညွှန် (Help)')}</span>
-            </NavLink>
-            <NavLink to="/" className="nav-item" onClick={() => setOpen(false)}>
-              <IconDoc /> <span>{t('ဖောက်သည် မြင်ကွင်း')}</span>
             </NavLink>
           </nav>
 

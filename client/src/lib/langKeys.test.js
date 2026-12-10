@@ -4,19 +4,25 @@
 //       အောင်သည် — ရှေးဦးစွာ ရေးထားသည့် ဘာသာပြန်က တိတ်တဆိတ် သေသွားသည်။ ဥပမာ 'ဖွင့်ထား'/'ပိတ်ထား' ကို
 //       'Active'/'Inactive' ဟု ရေးပြီးမှ 'Open'/'Closed' ဟု ထပ်ရေးမိလို့ အကောင့် status badge က
 //       English UI တွင် "Open"/"Closed" ဖြစ်နေခဲ့သည်။
-//   ၂။ LangContext.jsx ထဲက EN_SITE (အလွယ် ဆွဲထားသည့် သေးငယ်သော dict) နှင့် lang-en.js (lazy ဆွဲသည့်
-//       အပြည့် dict) နှစ်ခု **တန်ဖိုး မတူ** ဖြစ်နေလျှင် — page ပထမဆုံး ပေါ်ချိန် (EN_SITE) နှင့်
-//       dict ဆွဲပြီးချိန် (lang-en) တွင် စာသား ပြောင်းသွားသည်။ t() က `enFull || EN_SITE` ဖြစ်လို့
-//       lang-en.js က ဦးစားပေးသည် — ထို့ကြောင့် EN_SITE သည် lang-en.js ၏ subset ဖြစ်ရမည်။
+//   ၂။ first-paint dict (lang-site-en.js) နှင့် lazy dict (lang-en.js) နှစ်ခု **တန်ဖိုး မတူ** ဖြစ်နေလျှင် —
+//       page ပထမဆုံး ပေါ်ချိန် (SITE_EN) နှင့် dict ဆွဲပြီးချိန် (lang-en) တွင် စာသား ပြောင်းသွားသည်။
+//       t() က `dicts[lang] || SITE_DICTS[lang]` ဖြစ်လို့ lang-en.js က ဦးစားပေးသည် —
+//       ထို့ကြောင့် SITE_EN ၏ key/tန်ဖိုးသည် lang-en.js ၏ runtime dict နှင့် ကိုက်ရမည်။
+//       R17 (2026-12-02) — ယခု lang-en.js ကိုယ်တိုင် `...SITE_EN` ဖြင့် ပေါင်းသဖြင့်
+//       တစ်နေရာတည်း အရင်းအမြစ် ဖြစ်သည် (ဤ test က ခွဲထွက်မှုကို ဆက်ကာကွယ်သည်)။
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import EN from '../context/lang-en.js';
+import ZH from '../context/lang-zh.js';
+// R17 (2026-12-02) — first-paint dict များကို LangContext.jsx မှ ခွဲထုတ်ပြီး module သီးသန့် ဖြစ်သည်
+// (lang-en.js/lang-zh.js က `...SITE_EN`/`...SITE_ZH` ဖြင့် ပေါင်းသဖြင့် key တစ်ခုလျှင် နေရာ တစ်ခုတည်း)
+import SITE_EN from '../context/lang-site-en.js';
+import SITE_ZH from '../context/lang-site-zh.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CONTEXT_DIR = resolve(here, '../context');
-const LANG_CONTEXT = resolve(CONTEXT_DIR, 'LangContext.jsx');
 
 // `  'မြန်မာ': 'English',` — dictionary ထဲက entry တစ်ခု
 // indent ကို ၂ ကွက် ဟု တင်းကြပ် မစစ်ပါ — ၁ ကွက် (သို့) tab ဖြစ်နေသည့် key ကို guard က
@@ -51,39 +57,33 @@ function parseDictionary(source, label) {
 
 const langFiles = readdirSync(CONTEXT_DIR).filter((f) => /^lang-.*\.js$/.test(f)).sort();
 
-/** EN_SITE / ZH_SITE object body — LangContext.jsx မှ (line number ကို hard-code မလုပ်ပါ) */
-function readSiteDictionary(name = 'EN_SITE') {
-  const src = readFileSync(LANG_CONTEXT, 'utf8');
-  const start = src.indexOf(`const ${name} = {`);
-  expect(start, `LangContext.jsx တွင် \`const ${name} = {\` ကို ရှာမတွေ့ပါ`).toBeGreaterThan(-1);
-  const end = src.indexOf('\n};', start);
-  expect(end, `${name} object ရဲ့ အဆုံး \`};\` ကို ရှာမတွေ့ပါ`).toBeGreaterThan(start);
-  return src.slice(start, end);
-}
-
-// ဘာသာစကား တစ်ခုစီရဲ့ first-paint dict (LangContext.jsx) ↔ lazy dict (lang-*.js) တွဲ
+// ဘာသာစကား တစ်ခုစီရဲ့ first-paint dict (module) ↔ lazy dict (lang-*.js) တွဲ
 const SITE_DICT_BY_FILE = {
-  'lang-en.js': { site: 'EN_SITE', minEntries: 1000 },
+  'lang-en.js': { site: 'lang-site-en.js', siteDict: SITE_EN, full: EN, minEntries: 1000 },
   // 中文 — ဘာသာပြန် တစ်ခုချင်း ထည့်နေဆဲ ဖြစ်လို့ EN ထက် နည်းသည် (မပါသေး key → English fallback)
-  'lang-zh.js': { site: 'ZH_SITE', minEntries: 150 },
+  'lang-zh.js': { site: 'lang-site-zh.js', siteDict: SITE_ZH, full: ZH, minEntries: 150 },
 };
 
 /** client/src ရှိ ဖိုင်အားလုံးထဲတွင် ထို စာသားကို တကယ် သုံးနေသလား (typo/dead key ဖမ်းရန်) */
 function usedStrings() {
   const CLIENT_SRC = resolve(here, '..');
+  // server/src နှင့် shared/ ကိုပါ ဖတ်သည် — Help လက်စွဲ (steps/tips/warnings) စာသားများသည်
+  // server/src/routes/help.js တွင် ရှိပြီး client က server မှ ရလာသည့် စာသားကို t() ဖြင့် ဘာသာပြန်သည်။
+  // ထို key များကို မစစ်လျှင် မှန်ကန်သည့် ဘာသာပြန်ကို "dead key" ဟု မှားပြီး ကျမည်။
+  const ROOTS = [CLIENT_SRC, resolve(here, '../../../server/src'), resolve(here, '../../../shared')];
   const out = [];
   const walk = (dir) => {
     for (const ent of readdirSync(dir, { withFileTypes: true })) {
       const p = resolve(dir, ent.name);
       if (ent.isDirectory()) walk(p);
-      else if (/\.(jsx?|mjs)$/.test(ent.name)) {
+      else if (/\.(jsx?|mjs|sql)$/.test(ent.name)) {
         // dictionary ဖိုင်များ ကိုယ်တိုင်နှင့် test ဖိုင်များကို ချန် (ကိုယ့်ကိုယ်ကို သက်သေမပြစေရ)
         if (/^lang-.*\.js$/.test(ent.name) || /\.test\./.test(ent.name)) continue;
         out.push(readFileSync(p, 'utf8'));
       }
     }
   };
-  walk(CLIENT_SRC);
+  ROOTS.forEach(walk);
   return out.join('\n');
 }
 
@@ -127,30 +127,33 @@ describe('lang dictionary guard', () => {
     const parsed = parseDictionary(readFileSync(resolve(CONTEXT_DIR, 'lang-en.js'), 'utf8'), 'lang-en.js').entries;
     // `import EN` သည် duplicate key များကို ပေါင်းပြီး တကယ့် key အရေအတွက် ပေးသည် —
     // source scan က ထိုအရေအတွက်အောက် နည်းနေလျှင် format အသစ် တစ်မျိုးကို scanner က မဖတ်နိုင်ခြင်း ဖြစ်သည်
-    expect(parsed.size).toBe(Object.keys(EN).length);
+    // lang-en.js သည် site dict ကို spread လုပ်သဖြင့် runtime key = ဖိုင် ထဲက key + site key
+    expect(parsed.size + Object.keys(SITE_EN).length).toBe(Object.keys(EN).length);
   });
 
-  it('EN_SITE (LangContext.jsx) ထဲတွင် duplicate key မရှိရ', () => {
-    const { entries } = parseDictionary(readSiteDictionary(), 'LangContext.jsx');
-    const duplicates = [...entries]
-      .filter(([, hit]) => hit.lines.length > 1)
-      .map(([key, hit]) => `${key}  →  lines ${hit.lines.join(', ')}`);
-    expect(duplicates).toEqual([]);
-  });
+  for (const file of ['lang-site-en.js', 'lang-site-zh.js']) {
+    it(`${file} ထဲတွင် duplicate key မရှိရ`, () => {
+      const { entries } = parseDictionary(readFileSync(resolve(CONTEXT_DIR, file), 'utf8'), file);
+      const duplicates = [...entries]
+        .filter(([, hit]) => hit.lines.length > 1)
+        .map(([key, hit]) => `${key}  →  lines ${hit.lines.join(', ')}`);
+      expect(duplicates).toEqual([]);
+    });
+  }
 
   for (const [file, cfg] of Object.entries(SITE_DICT_BY_FILE)) {
-    const full = parseDictionary(readFileSync(resolve(CONTEXT_DIR, file), 'utf8'), file).entries;
-    const site = parseDictionary(readSiteDictionary(cfg.site), 'LangContext.jsx').entries;
+    const full = cfg.full;
+    const site = cfg.siteDict;
 
     it(`${cfg.site} ၏ key တိုင်း ${file} တွင် ပါရမည် (လွဲချော်လျှင် ${cfg.site} UI တွင် မြန်မာစာ ကျန်နေမည်)`, () => {
-      const missing = [...site.keys()].filter((key) => !full.has(key));
+      const missing = Object.keys(site).filter((key) => !Object.prototype.hasOwnProperty.call(full, key));
       expect(missing).toEqual([]);
     });
 
     it(`${cfg.site} နှင့် ${file} — key တူလျှင် တန်ဖိုးလည်း တူရမည် (first paint ↔ lazy dict ကွဲသွားမည်)`, () => {
-      const mismatch = [...site]
-        .filter(([key, hit]) => full.has(key) && full.get(key).value !== hit.value)
-        .map(([key, hit]) => `${key}\n    LangContext.jsx (${cfg.site}): ${hit.value}\n    ${file}: ${full.get(key).value}`);
+      const mismatch = Object.entries(site)
+        .filter(([key, value]) => Object.prototype.hasOwnProperty.call(full, key) && full[key] !== value)
+        .map(([key, value]) => `${key}\n    ${cfg.site} (module): ${value}\n    ${file} (runtime): ${full[key]}`);
       expect(mismatch).toEqual([]);
     });
   }

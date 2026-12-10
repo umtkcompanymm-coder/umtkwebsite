@@ -11,6 +11,8 @@ import { query, q1 } from '../db.js';
 import { UPLOAD_DIR } from '../middleware/upload.js';
 import { safeUnlink } from './tempArtifacts.js';
 import { logActivity } from './audit.js';
+// ⚡ C-1 နောက်ဆက်တွဲ — ဖျက်ပြီးတာနှင့် `/locations` memo ကို ချက်ချင်း ဖျက်ရန်
+import { invalidateMemo } from './publicCache.js';
 
 export const DELETE_BLOCKED_MSG = 'ဤစာရင်းတွင် အရောင်းအဝယ်/ရောင်း/ငှား မှတ်တမ်း ရှိနေသဖြင့် ဖျက်၍ မရပါ — Status ကို “မရောင်းတော့ (withdrawn)” ပြောင်းပါ';
 export const DELETE_NEED_PASSWORD_MSG = 'အတည်ပြုရန် ကိုယ်ပိုင် စကားဝှက် ရိုက်ထည့်ပါ';
@@ -41,6 +43,9 @@ export async function deletePropertyRow(req, row, auditAction = 'delete_property
     if (kind === 'photo') safeUnlink(path.join(UPLOAD_DIR, 'photo', `thumb-${m.filename}.webp`));
   }
   await q1('DELETE FROM properties WHERE id = $1', [row.id]);
+  invalidateMemo('properties:locations').catch(() => {}); // 🏙 filter datalist — ချက်ချင်း အသစ်
+  invalidateMemo('count:').catch(() => {}); // 🔢 listing total (C-2) — ချက်ချင်း အသစ်
+  invalidateMemo('search-terms').catch(() => {}); // 🔎 key-search datalist (C-4) — ချက်ချင်း အသစ်
   await logActivity(req.user, auditAction, 'property', row.id, {
     code: row.code, title: row.title, media_files: media.rowCount,
   });

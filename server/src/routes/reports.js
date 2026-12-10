@@ -15,6 +15,9 @@ import { addPhase } from '../lib/exportTiming.js';
 // 📊 R13 — report/dashboard SQL ကို `lib/` သို့ ရွှေ့ပြီး (HTTP/DB မလိုဘဲ စမ်းနိုင်)
 import {
   SUMMARY_SQL, BREAKDOWN_SQL, timelineQuery, regionTrendQuery, inventoryReportQuery, reportRowsQuery,
+  // R13 ေနာက်ဆက်တွဲ (2026-12-02) — /geo · /property-timeline · export/PDF tab SQL
+  geoReportQueries, propertyTimelineQueries, timelineExportQueries, EXPORT_TAB_SQL,
+  TIMELINE_ENTRY_PROPS_SQL, TIMELINE_ENTRY_ONE_SQL, EXPORT_MAX_ROWS,
 } from '../lib/reportQueries.js';
 
 const router = Router();
@@ -99,134 +102,19 @@ router.get('/geo/region-trend', async (req, res) => {
 });
 
 router.get('/geo', async (req, res) => {
+  // R13 — query ၈ ခုကို `lib/reportQueries.js` (geoReportQueries) တွင် ထိန်းသည်
+  // (param အစီအစဉ် · year/month ဇယား အားလုံး တစ်နေရာတည်းတွင် — pure test ဖြင့် စစ်ထားသည်)
   const { from, to } = req.query;
-  const where = `t.status='completed' AND t.deal_date IS NOT NULL
-    AND ($1::date IS NULL OR t.deal_date >= $1::date)
-    AND ($2::date IS NULL OR t.deal_date <= $2::date)`;
-  const params = [from || null, to || null];
-  // Year-comparison rows (township/region × year) — always ALL years, so the user can see
-  // "which township sold best in which year" at a glance regardless of the date filter.
-  const yearWhere = `t.status='completed' AND t.deal_date IS NOT NULL`;
+  const q = geoReportQueries({ from, to });
   const [byTownship, byRegion, years, byTownshipYear, byRegionYear, regions, byTownshipMonth, byRegionMonth] = await Promise.all([
-    query(
-    `SELECT COALESCE(NULLIF(p.township,''),'(မသိရသေး)') AS label,
-       COUNT(*) FILTER (WHERE t.kind='sale')::int AS sale_count,
-       COUNT(*) FILTER (WHERE t.kind='rent')::int AS rent_count,
-       COUNT(*)::int AS total,
-       COALESCE(SUM(CASE WHEN t.kind='sale' THEN COALESCE(t.price,0) END),0) AS sale_amount,
-       COALESCE(SUM(CASE WHEN t.kind='rent' THEN COALESCE(t.price,0) END),0) AS rent_amount
-     FROM transactions t LEFT JOIN properties p ON p.id = t.property_id
-     WHERE ${where}
-     GROUP BY 1 ORDER BY total DESC, sale_amount DESC LIMIT 15`, params),
-    query(
-      `SELECT COALESCE(NULLIF(p.region,''),'(မသိရသေး)') AS label,
-       COUNT(*) FILTER (WHERE t.kind='sale')::int AS sale_count,
-       COUNT(*) FILTER (WHERE t.kind='rent')::int AS rent_count,
-       COUNT(*)::int AS total,
-       COALESCE(SUM(CASE WHEN t.kind='sale' THEN COALESCE(t.price,0) END),0) AS sale_amount,
-       COALESCE(SUM(CASE WHEN t.kind='rent' THEN COALESCE(t.price,0) END),0) AS rent_amount
-       FROM transactions t LEFT JOIN properties p ON p.id = t.property_id
-       WHERE ${where}
-       GROUP BY 1 ORDER BY total DESC, sale_amount DESC LIMIT 12`, params),
-    query(
-      `SELECT DISTINCT y FROM (
-         SELECT EXTRACT(YEAR FROM deal_date)::int AS y FROM transactions WHERE deal_date IS NOT NULL
-         UNION
-         SELECT year AS y FROM sales_stats
-       ) t ORDER BY y DESC`),
-    query(
-      `SELECT label, year, SUM(total)::int AS total, SUM(sale_count)::int AS sale_count,
-         SUM(rent_count)::int AS rent_count, SUM(sale_amount) AS sale_amount,
-         SUM(rent_amount) AS rent_amount, SUM(total_amount) AS total_amount
-       FROM (
-         SELECT COALESCE(NULLIF(p.township,''),'(မသိရသေး)') AS label,
-          EXTRACT(YEAR FROM t.deal_date)::int AS year,
-          COUNT(*)::int AS total,
-          COUNT(*) FILTER (WHERE t.kind='sale')::int AS sale_count,
-          COUNT(*) FILTER (WHERE t.kind='rent')::int AS rent_count,
-          COALESCE(SUM(CASE WHEN t.kind='sale' THEN COALESCE(t.price,0) END),0) AS sale_amount,
-          COALESCE(SUM(CASE WHEN t.kind='rent' THEN COALESCE(t.price,0) END),0) AS rent_amount,
-          COALESCE(SUM(COALESCE(t.price,0)),0) AS total_amount
-         FROM transactions t LEFT JOIN properties p ON p.id = t.property_id
-         WHERE ${yearWhere}
-         GROUP BY 1, 2
-         UNION ALL
-         SELECT ss.township AS label, ss.year AS year,
-          ss.count::int AS total, 0 AS sale_count, 0 AS rent_count,
-          0 AS sale_amount, 0 AS rent_amount, COALESCE(ss.amount,0) AS total_amount
-         FROM sales_stats ss
-         WHERE COALESCE(ss.township,'') <> '' -- မြို့နယ်မရှိသော manual စာရင်း (ဒေသအဆင့်သာ) — မြို့နယ်ဇယားထဲ မဝင်ရ
-       ) x GROUP BY 1, 2`),
-    query(
-      `SELECT label, year, SUM(total)::int AS total, SUM(sale_count)::int AS sale_count,
-         SUM(rent_count)::int AS rent_count, SUM(sale_amount) AS sale_amount,
-         SUM(rent_amount) AS rent_amount, SUM(total_amount) AS total_amount
-       FROM (
-         SELECT COALESCE(NULLIF(p.region,''),'(မသိရသေး)') AS label,
-          EXTRACT(YEAR FROM t.deal_date)::int AS year,
-          COUNT(*)::int AS total,
-          COUNT(*) FILTER (WHERE t.kind='sale')::int AS sale_count,
-          COUNT(*) FILTER (WHERE t.kind='rent')::int AS rent_count,
-          COALESCE(SUM(CASE WHEN t.kind='sale' THEN COALESCE(t.price,0) END),0) AS sale_amount,
-          COALESCE(SUM(CASE WHEN t.kind='rent' THEN COALESCE(t.price,0) END),0) AS rent_amount,
-          COALESCE(SUM(COALESCE(t.price,0)),0) AS total_amount
-         FROM transactions t LEFT JOIN properties p ON p.id = t.property_id
-         WHERE ${yearWhere}
-         GROUP BY 1, 2
-         UNION ALL
-         SELECT ss.region AS label, ss.year AS year,
-          ss.count::int AS total, 0 AS sale_count, 0 AS rent_count,
-          0 AS sale_amount, 0 AS rent_amount, COALESCE(ss.amount,0) AS total_amount
-         FROM sales_stats ss
-       ) x GROUP BY 1, 2`),
-    query(
-      `SELECT DISTINCT region FROM (
-         SELECT region FROM properties
-         WHERE is_active = true AND region IS NOT NULL AND region <> ''
-         UNION
-         SELECT region FROM sales_stats
-         WHERE region IS NOT NULL AND region <> ''
-       ) r ORDER BY region`),
-    // လအလိုက် (label × year × month) — heatmap ရဲ့ tooltip အတွက် အသေးစိတ်
-    query(
-      `SELECT label, year, month, SUM(total)::int AS total, SUM(sale_count)::int AS sale_count,
-         SUM(rent_count)::int AS rent_count, SUM(total_amount) AS total_amount
-       FROM (
-         SELECT COALESCE(NULLIF(p.township,''),'(မသိရသေး)') AS label,
-          EXTRACT(YEAR FROM t.deal_date)::int AS year,
-          EXTRACT(MONTH FROM t.deal_date)::int AS month,
-          COUNT(*)::int AS total,
-          COUNT(*) FILTER (WHERE t.kind='sale')::int AS sale_count,
-          COUNT(*) FILTER (WHERE t.kind='rent')::int AS rent_count,
-          COALESCE(SUM(COALESCE(t.price,0)),0) AS total_amount
-         FROM transactions t LEFT JOIN properties p ON p.id = t.property_id
-         WHERE ${yearWhere}
-         GROUP BY 1, 2, 3
-         UNION ALL
-         SELECT COALESCE(NULLIF(ss.township,''),'(မသိရသေး)') AS label, ss.year AS year, ss.month AS month,
-          ss.count::int AS total, 0 AS sale_count, 0 AS rent_count, COALESCE(ss.amount,0) AS total_amount
-         FROM sales_stats ss
-         WHERE COALESCE(ss.township,'') <> '' -- မြို့နယ်မရှိသော manual စာရင်း — မြို့နယ်ဇယားထဲ မဝင်ရ
-       ) x GROUP BY 1, 2, 3`),
-    query(
-      `SELECT label, year, month, SUM(total)::int AS total, SUM(sale_count)::int AS sale_count,
-         SUM(rent_count)::int AS rent_count, SUM(total_amount) AS total_amount
-       FROM (
-         SELECT COALESCE(NULLIF(p.region,''),'(မသိရသေး)') AS label,
-          EXTRACT(YEAR FROM t.deal_date)::int AS year,
-          EXTRACT(MONTH FROM t.deal_date)::int AS month,
-          COUNT(*)::int AS total,
-          COUNT(*) FILTER (WHERE t.kind='sale')::int AS sale_count,
-          COUNT(*) FILTER (WHERE t.kind='rent')::int AS rent_count,
-          COALESCE(SUM(COALESCE(t.price,0)),0) AS total_amount
-         FROM transactions t LEFT JOIN properties p ON p.id = t.property_id
-         WHERE ${yearWhere}
-         GROUP BY 1, 2, 3
-         UNION ALL
-         SELECT ss.region AS label, ss.year AS year, ss.month AS month,
-          ss.count::int AS total, 0 AS sale_count, 0 AS rent_count, COALESCE(ss.amount,0) AS total_amount
-         FROM sales_stats ss
-       ) x GROUP BY 1, 2, 3`),
+    query(q.byTownship.sql, q.byTownship.params),
+    query(q.byRegion.sql, q.byRegion.params),
+    query(q.years.sql, q.years.params),
+    query(q.byTownshipYear.sql, q.byTownshipYear.params),
+    query(q.byRegionYear.sql, q.byRegionYear.params),
+    query(q.regions.sql, q.regions.params),
+    query(q.byTownshipMonth.sql, q.byTownshipMonth.params),
+    query(q.byRegionMonth.sql, q.byRegionMonth.params),
   ]);
   res.json({
     by_township: byTownship.rows, by_region: byRegion.rows,
@@ -252,19 +140,25 @@ router.get('/properties', async (req, res) => {
 
 // ---------------- AGENT PERFORMANCE REPORT ----------------
 router.get('/agents', async (req, res) => {
+  // ⚡ 2026-12-03 (C-3) — agent တစ်ခုစီအတွက် scalar subquery (row တိုင်း ထပ် scan) အစား
+  //    aggregate join (properties/ads ကို တစ်ကြိမ်သာ GROUP BY) — scan ၁ ကြိမ်စီသာ
   const rows = await query(
     `SELECT COALESCE(NULLIF(a.name,''), '(မသတ်မှတ်ရသေး)') AS name,
        COALESCE(NULLIF(a.phone,''), '') AS phone,
-       (SELECT COUNT(*)::int FROM properties p2 WHERE p2.is_active=true AND p2.agent_name = a.name) AS listings,
+       COALESCE(la.n, 0) AS listings,
        COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed') AS deals,
        COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed' AND t.kind='sale') AS sales,
        COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed' AND t.kind='rent') AS rentals,
        COALESCE(SUM(t.price) FILTER (WHERE t.status='completed'), 0) AS revenue,
        COALESCE(SUM(t.commission) FILTER (WHERE t.status='completed'), 0) AS commission,
-       (SELECT COUNT(*)::int FROM ads ad WHERE ad.agent_name = a.name) AS ads
+       COALESCE(adx.n, 0) AS ads
      FROM agents a
      LEFT JOIN transactions t ON t.agent_name = a.name
-     GROUP BY a.id
+     LEFT JOIN (SELECT p2.agent_name, COUNT(*)::int AS n FROM properties p2
+                WHERE p2.is_active = true GROUP BY p2.agent_name) la ON la.agent_name = a.name
+     LEFT JOIN (SELECT ad.agent_name, COUNT(*)::int AS n FROM ads ad
+                GROUP BY ad.agent_name) adx ON adx.agent_name = a.name
+     GROUP BY a.id, la.n, adx.n
      ORDER BY deals DESC, revenue DESC`
   );
   res.json({ items: rows.rows });
@@ -272,16 +166,22 @@ router.get('/agents', async (req, res) => {
 
 // ---------------- CLIENT CRM REPORT ----------------
 router.get('/clients', async (req, res) => {
+  // ⚡ 2026-12-03 (C-3) — client တစ်ခုစီအတွက် scalar subquery ၂ ခု (row တိုင်း ထပ် scan) အစား
+  //    follow_ups ကို တစ်ကြိမ်သာ GROUP BY လုပ်သော aggregate join — scan ၁ ကြိမ်သာ
   const rows = await query(
     `SELECT c.id, c.name, c.phone, c.type, c.lead_source AS source, c.status,
        COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed') AS deals,
        COALESCE(SUM(t.price) FILTER (WHERE t.status='completed'), 0) AS revenue,
-       (SELECT COUNT(*)::int FROM follow_ups f WHERE f.client_id = c.id AND f.status='pending') AS pending_followups,
-       (SELECT COUNT(*)::int FROM follow_ups f2 WHERE f2.client_id = c.id AND f2.status='pending' AND f2.due_date < CURRENT_DATE) AS overdue_followups
+       COALESCE(fu.pend, 0) AS pending_followups,
+       COALESCE(fu.over, 0) AS overdue_followups
      FROM clients c
      LEFT JOIN transactions t ON t.client_id = c.id
+     LEFT JOIN (SELECT client_id,
+                  COUNT(*) FILTER (WHERE status='pending')::int AS pend,
+                  COUNT(*) FILTER (WHERE status='pending' AND due_date < CURRENT_DATE)::int AS over
+                FROM follow_ups GROUP BY client_id) fu ON fu.client_id = c.id
      WHERE c.is_active = true
-     GROUP BY c.id
+     GROUP BY c.id, fu.pend, fu.over
      ORDER BY deals DESC, revenue DESC
      LIMIT 100`
   );
@@ -352,56 +252,14 @@ router.get('/property-timeline', async (req, res) => {
   const { property_id, q, kind, limit = 500 } = req.query;
   const kindWanted = TIMELINE_KINDS.includes(kind) ? kind : '';
 
-  // ၁) အိမ်ခြံမြေစာရင်း (timeline ရှိသော အိမ်ခြံမြေများ ရွေးရန် + အကျဉ်း)
-  const pWhere = ['1=1'];
-  const pParams = [];
-  if (q) { pWhere.push(`(p.title ILIKE $${pParams.length+1} OR p.code ILIKE $${pParams.length+1} OR p.township ILIKE $${pParams.length+1})`); pParams.push(`%${q}%`); }
-  const propRows = await query(
-    `SELECT p.id, p.code, p.title, p.type, p.status, p.purpose, p.currency, p.price, p.township, p.region,
-       p.entry_date, p.updated_at, p.views,
-       (SELECT COUNT(*)::int FROM transactions t WHERE t.property_id = p.id AND t.status='completed') AS deals,
-       (SELECT COUNT(*)::int FROM property_history h WHERE h.property_id = p.id) AS changes,
-       (SELECT COUNT(*)::int FROM ads a WHERE a.property_id = p.id) AS ad_count
-     FROM properties p WHERE ${pWhere.join(' AND ')} ORDER BY p.updated_at DESC`,
-    pParams
-  );
-
-  // ၂) property_history — ပြောင်းလဲမှုတိုင်း (ဈေး/အခြေအနေ/ခေါင်းစဉ် ...)
-  let hWhere = '1=1';
-  const hParams = [];
-  if (property_id) { hWhere = `ph.property_id = $1`; hParams.push(parseInt(property_id, 10)); }
-  const histRows = await query(
-    `SELECT ph.*, p.code, p.title, p.township, p.region
-     FROM property_history ph LEFT JOIN properties p ON p.id = ph.property_id
-     WHERE ${hWhere} ORDER BY ph.changed_at DESC LIMIT $${hParams.length + 1}`,
-    [...hParams, parseInt(limit, 10) || 500]
-  );
-
-  // ၃) transactions — အရောင်း/ငှား ဖြစ်ရပ်များ
-  let tWhere = "t.status = 'completed'";
-  const tParams = [];
-  if (property_id) { tWhere += ` AND t.property_id = $${tParams.length + 1}`; tParams.push(parseInt(property_id, 10)); }
-  const txnRows = await query(
-    `SELECT t.id, t.property_id, t.kind, t.deal_date, t.price, t.currency, t.commission, t.notes,
-       p.code, p.title, p.township, p.region, c.name AS client_name
-     FROM transactions t
-     LEFT JOIN properties p ON p.id = t.property_id
-     LEFT JOIN clients c ON c.id = t.client_id
-     WHERE ${tWhere} ORDER BY t.deal_date DESC NULLS LAST, t.id DESC`,
-    tParams
-  );
-
-  // ၄) ads — ကြော်ငြာဈေးနှုန်းသမိုင်း (ဈေးပြောင်းလဲမှု နောက်တစ်မျိုး)
-  let aWhere = '1=1';
-  const aParams = [];
-  if (property_id) { aWhere = `a.property_id = $1`; aParams.push(parseInt(property_id, 10)); }
-  const adRows = await query(
-    `SELECT a.id, a.property_id, a.ad_id, a.ad_website, a.agent_name, a.ad_date, a.price, a.currency, a.status,
-       p.code, p.title, p.township, p.region
-     FROM ads a LEFT JOIN properties p ON p.id = a.property_id
-     WHERE ${aWhere} ORDER BY a.ad_date DESC NULLS LAST, a.id DESC`,
-    aParams
-  );
+  // R13 — SQL ၄ ခုကို `lib/reportQueries.js` (propertyTimelineQueries) မှ (param အစီအစဉ် တစ်နေရာတည်း)
+  const tq = propertyTimelineQueries({ propertyId: property_id, q, limit });
+  const [propRows, histRows, txnRows, adRows] = await Promise.all([
+    query(tq.properties.sql, tq.properties.params),
+    query(tq.history.sql, tq.history.params),
+    query(tq.transactions.sql, tq.transactions.params),
+    query(tq.ads.sql, tq.ads.params),
+  ]);
 
   // ၅) ဖြစ်ရပ်အားလုံးကို ရက်စွဲအလိုက် ပေါင်းစည်း
   // event: { date, kind, detail, by, code, title }
@@ -505,7 +363,8 @@ async function fetchTabRows(tab, req) {
          p.township, p.region, p.agent_name, p.entry_date, p.updated_at, p.views,
          (SELECT COUNT(*)::int FROM transactions t WHERE t.property_id = p.id AND t.status='completed') AS deals,
          (SELECT COUNT(*)::int FROM property_media m WHERE m.property_id = p.id) AS media_count
-       FROM properties p WHERE ${where.join(' AND ')} ORDER BY p.updated_at DESC`, params);
+       FROM properties p WHERE ${where.join(' AND ')} ORDER BY p.updated_at DESC
+       LIMIT $${params.length + 1}`, [...params, EXPORT_MAX_ROWS]);
     return rows.rows.map((r) => ({
       code: r.code, title: r.title, type: r.type, status: r.status, purpose: r.purpose, currency: r.currency,
       price: r.price, rent_price: r.rent_price,
@@ -518,40 +377,15 @@ async function fetchTabRows(tab, req) {
     }));
   }
   if (tab === 'agents') {
-    const rows = await query(
-      `SELECT COALESCE(NULLIF(a.name,''), '(မသတ်မှတ်ရသေး)') AS name, COALESCE(NULLIF(a.phone,''), '') AS phone,
-         (SELECT COUNT(*)::int FROM properties p2 WHERE p2.is_active=true AND p2.agent_name = a.name) AS listings,
-         COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed') AS deals,
-         COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed' AND t.kind='sale') AS sales,
-         COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed' AND t.kind='rent') AS rentals,
-         COALESCE(SUM(t.price) FILTER (WHERE t.status='completed'), 0) AS revenue,
-         COALESCE(SUM(t.commission) FILTER (WHERE t.status='completed'), 0) AS commission,
-         (SELECT COUNT(*)::int FROM ads ad WHERE ad.agent_name = a.name) AS ads
-       FROM agents a LEFT JOIN transactions t ON t.agent_name = a.name
-       GROUP BY a.id ORDER BY deals DESC, revenue DESC`);
+    const rows = await query(EXPORT_TAB_SQL.agents);
     return rows.rows;
   }
   if (tab === 'clients') {
-    const rows = await query(
-      `SELECT c.name, c.phone, c.type, c.lead_source AS source, c.status,
-         COUNT(DISTINCT t.id) FILTER (WHERE t.status='completed') AS deals,
-         COALESCE(SUM(t.price) FILTER (WHERE t.status='completed'), 0) AS revenue,
-         (SELECT COUNT(*)::int FROM follow_ups f WHERE f.client_id = c.id AND f.status='pending') AS pending_followups,
-         (SELECT COUNT(*)::int FROM follow_ups f2 WHERE f2.client_id = c.id AND f2.status='pending' AND f2.due_date < CURRENT_DATE) AS overdue_followups
-       FROM clients c LEFT JOIN transactions t ON t.client_id = c.id
-       WHERE c.is_active = true GROUP BY c.id ORDER BY deals DESC, revenue DESC LIMIT 100`);
+    const rows = await query(EXPORT_TAB_SQL.clients);
     return rows.rows;
   }
   if (tab === 'ads') {
-    const rows = await query(
-      `SELECT COALESCE(NULLIF(ad_website,''), '(မသတ်မှတ်ရသေး)') AS website,
-         COUNT(*)::int AS ads, COUNT(*) FILTER (WHERE status='active')::int AS active_ads,
-         COUNT(*) FILTER (WHERE status='superseded')::int AS superseded_ads,
-         MIN(ad_date) AS first_date, MAX(ad_date) AS last_date,
-         COALESCE(AVG(price) FILTER (WHERE price IS NOT NULL), 0) AS avg_price,
-         MAX(price) FILTER (WHERE price IS NOT NULL) AS max_price,
-         COUNT(DISTINCT property_id)::int AS properties
-       FROM ads GROUP BY 1 ORDER BY ads DESC`);
+    const rows = await query(EXPORT_TAB_SQL.ads);
     return rows.rows.map((r) => ({
       website: r.website, ads: r.ads, active_ads: r.active_ads, superseded_ads: r.superseded_ads,
       first_date: r.first_date ? fmtYmd(r.first_date) : '', last_date: r.last_date ? fmtYmd(r.last_date) : '',
@@ -565,29 +399,23 @@ async function fetchTabRows(tab, req) {
 // Timeline rows for export — flatten events to [code, title, date, kind, detail, by]
 async function fetchTimelineRows(req) {
   const { property_id } = req.query;
-  let hWhere = '1=1', tWhere = "t.status = 'completed'", aWhere = '1=1';
-  const hParams = [], tParams = [], aParams = [];
-  if (property_id) {
-    const pid = parseInt(property_id, 10);
-    hWhere = 'ph.property_id = $1'; hParams.push(pid);
-    tWhere += ` AND t.property_id = $1`; tParams.push(pid);
-    aWhere = 'a.property_id = $1'; aParams.push(pid);
-  }
+  // R13 — export timeline SQL ကို `lib/reportQueries.js` (timelineExportQueries) မှ
+  const ex = timelineExportQueries({ propertyId: property_id });
   const [histRows, txnRows, adRows] = await Promise.all([
-    query(`SELECT ph.*, p.code, p.title, p.township, p.region FROM property_history ph LEFT JOIN properties p ON p.id = ph.property_id WHERE ${hWhere} ORDER BY ph.changed_at ASC`, hParams),
-    query(`SELECT t.*, p.code, p.title, p.township, p.region, c.name AS client_name FROM transactions t LEFT JOIN properties p ON p.id = t.property_id LEFT JOIN clients c ON c.id = t.client_id WHERE ${tWhere} ORDER BY t.deal_date ASC`, tParams),
-    query(`SELECT a.*, p.code, p.title, p.township, p.region FROM ads a LEFT JOIN properties p ON p.id = a.property_id WHERE ${aWhere} ORDER BY a.ad_date ASC`, aParams),
+    query(ex.history.sql, ex.history.params),
+    query(ex.transactions.sql, ex.transactions.params),
+    query(ex.ads.sql, ex.ads.params),
   ]);
 
   const out = [];
   if (!property_id) {
-    const propRows = await query(`SELECT id, code, title, township, region, entry_date, updated_at FROM properties WHERE is_active = true`);
+    const propRows = await query(TIMELINE_ENTRY_PROPS_SQL);
     for (const p of propRows.rows) {
       const day = p.entry_date || p.updated_at;
       if (day) out.push({ code: p.code, title: p.title, date: fmtYmd(day), kind: 'Data သွင်း', detail: 'စာရင်းအသစ် ထည့်သွင်း', by: '' });
     }
   } else {
-    const p = await q1(`SELECT code, title, entry_date, updated_at FROM properties WHERE id = $1`, [parseInt(property_id, 10)]);
+    const p = await q1(TIMELINE_ENTRY_ONE_SQL, [parseInt(property_id, 10)]);
     if (p) {
       const day = p.entry_date || p.updated_at;
       if (day) out.push({ code: p.code, title: p.title, date: fmtYmd(day), kind: 'Data သွင်း', detail: 'စာရင်းအသစ် ထည့်သွင်း', by: '' });

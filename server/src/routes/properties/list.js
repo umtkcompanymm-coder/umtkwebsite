@@ -5,7 +5,33 @@ import { query, q1 } from '../../db.js';
 import { requirePerm } from '../../lib/permissions.js';
 import { PHOTOS_COL, COVER_POS_COL, COVER_ZOOM_COL } from '../../lib/media.js';
 import { AREA_ACRES_SQL, AREA_MISMATCH_SQL, locationsGuard } from './shared.js';
+// ⚡ 2026-12-03 (performance C-1) — `/locations` ၏ `DISTINCT` query ၃ ခုကို ၆၀s memo
+import { memoQuery } from '../../lib/publicCache.js';
 const router = Router();
+
+// 🧾 admin list — `p.*` အစား ကော်လံ တိတိကျကျ (⚡ အဆင့် ၂)
+// ------------------------------------------------------------
+//  ဘာကြောင့်လဲ — ယခင် `SELECT p.*` သည် row တိုင်း၏ **`polygon` (GeoJSON ကွက် ကြီး)** ကို
+//  ပါ ပို့ခဲ့သည် — `per_page` 500 အထိ ဖြစ်သဖြင့် စာမျက်နှာ တစ်ခုလျှင် payload ကြီး၊
+//  client ကိုယ်တိုင်က ထို ကွက်ကို list တွင် **မ သုံးပါ** (`Properties.jsx` က
+//  `polygon_area_acres` သာ ပြသည်)။
+//  ဖြေ — ထို ကော်လံ ၁ ခုကို ချန်ထားပြီး ကျန်ကော်လံ အားလုံး အတိုင်း ပို့သည်
+//  (`polygon` ကို `GET /api/properties/:id` — `crud.js` ၏ `p.*` — မှသာ ဆွဲသည်;
+//   PropertyForm · မြေပုံ editor တို့က ထို detail ကို သုံးသည်)။
+//  ⚠️ ကော်လံ အသစ် ထည့်လျှင် ဤစာရင်းတွင်လည် ထည့်ရ — CSV/PDF ကော်လံ ရွေးချယ်မှုက
+//  row ၏ field အားလုံးကို ဖတ်နိုင်သဖြင့် (ချန်ထားလျှင် export တွင် ဗလာ ဖြစ်မည်)။
+const ADMIN_LIST_COLS = `p.id, p.code, p.title, p.type, p.status, p.purpose,
+  p.price, p.rent_price, p.currency, p.area_value, p.area_unit, p.area_computed, p.area_computed_unit,
+  p.description, p.address, p.township, p.region, p.latitude, p.longitude, p.google_map_url,
+  p.polygon_area_acres, p.polygon_area_sqft, p.polygon_area_sqm,
+  p.bedrooms, p.bathrooms, p.floors, p.facing, p.owner_name, p.owner_phone,
+  p.agent_name, p.agent_phone, p.agent_phone2, p.building_name, p.ward_village, p.street,
+  p.lot_no, p.parcel_no, p.land_type, p.doc_type, p.owner_status,
+  p.dim_length, p.dim_width, p.frontage_ft, p.price_per_sqft, p.tags, p.features,
+  p.project_status, p.payment_plan, p.entry_date,
+  p.fb_url, p.tiktok_url, p.youtube_url, p.instagram_url, p.linkedin_url, p.x_url,
+  p.views, p.is_active, p.created_by, p.updated_by, p.owner_user_id, p.featured_until,
+  p.created_at, p.updated_at, p.i18n`;
 
 
 // ---------------- LIST ----------------
@@ -56,7 +82,7 @@ router.get('/', requirePerm('properties.view'), async (req, res) => {
   );
 
   const rows = await query(
-    `SELECT p.*, u.full_name AS creator_name,
+    `SELECT ${ADMIN_LIST_COLS}, u.full_name AS creator_name,
        COALESCE((SELECT full_name FROM users WHERE id = p.updated_by), (SELECT full_name FROM users WHERE id = p.created_by), '') AS last_editor_name,
        (SELECT COUNT(*)::int FROM transactions t WHERE t.property_id = p.id) AS transaction_count,
        (SELECT ${PHOTOS_COL('m')} FROM property_media m WHERE m.property_id = p.id AND m.kind='photo') AS photos,
@@ -78,17 +104,24 @@ router.get('/', requirePerm('properties.view'), async (req, res) => {
 });
 
 router.get('/locations', locationsGuard, async (req, res) => {
-  const rows = await query(
+  // ⚡ 2026-12-03 (performance C-1) — filter datalist (တိုင်း/မြို့နယ်/ရပ်ကွက်) သည်
+  //   admin property form ဖွင့်တိုင်း ဇယားတစ်ခုလုံးကို `DISTINCT` ၃ ခုဖြင့် ကင်ခဲ့သည်
+  //   (properties table scan × 3 · locations table scan × 1 · land_type scan × 1)။
+  //   ထို စာရင်းများသည် **ပြောင်းလဲမှု ရှားသည်** ⇒ ၆၀ စက္ကန့် memo (တစ်ချိန်တည်း ခေါ်သူ
+  //   များလည်း query တစ်ခုသာ ပြေး · Redis ရှိလျှင် instance များ အကြားလည်း share) —
+  //   TTL ကုန်လျှင် ပထမ ခေါ်သူက ပြန်ဆွဲသည် (ဒေတာ အသစ်ဆုံး ၆၀s အတွင်း ပြန် ပါလာမည်)
+  const LOC_TTL_MS = 60 * 1000;
+  const rows = await memoQuery('properties:locations:base', LOC_TTL_MS, () => query(
     `SELECT DISTINCT region, township, ward_village FROM properties
      WHERE (region IS NOT NULL AND region <> '')
         OR (township IS NOT NULL AND township <> '')
         OR (ward_village IS NOT NULL AND ward_village <> '')
      ORDER BY 1, 2, 3`
-  );
-  const managed = await query(
+  ));
+  const managed = await memoQuery('properties:locations:managed', LOC_TTL_MS, () => query(
     `SELECT DISTINCT region, township, ward FROM locations
      WHERE region <> '' OR township <> '' OR ward <> ''`
-  );
+  ));
   const regions = new Set();
   const townships = new Set();
   const wards = new Set();
@@ -112,7 +145,9 @@ router.get('/locations', locationsGuard, async (req, res) => {
     addT(r.region, r.township);
     addW(r.township, r.ward);
   }
-  const lt = await query(`SELECT DISTINCT land_type FROM properties WHERE land_type IS NOT NULL AND land_type <> '' ORDER BY 1`);
+  const lt = await memoQuery('properties:locations:land', LOC_TTL_MS, () => query(
+    `SELECT DISTINCT land_type FROM properties WHERE land_type IS NOT NULL AND land_type <> '' ORDER BY 1`
+  ));
   for (const r of lt.rows) if (r.land_type) landTypes.add(r.land_type);
   const sortMy = (a, b) => a.localeCompare(b, 'my');
   const mapObj = (m) => Object.fromEntries([...m.entries()].map(([k, v]) => [k, [...v].sort(sortMy)]));
@@ -132,11 +167,15 @@ router.get('/search-terms', requirePerm('properties.view'), async (req, res) => 
   const cap = Math.min(Math.max(parseInt(req.query.limit, 10) || 200, 10), 500);
   // SQL တွင် ကန့်သတ် — ဇယားတစ်ခုလုံး စကင်လုပ်နေခြင်းကို ရှောင်သည်
   // (JS cap သည် အတူတူပင် — အသစ်ဆုံး cap ခုမှ ဖတ်သည်နှင့် တူညီ)
-  const rows = await query(
+  // ⚡ 2026-12-03 (performance C-4) — admin key-search datalist သည် form ဖွင့်တိုင်း
+  //   ဇယားကို `ORDER BY updated_at DESC` ဖြင့် ပြန်ဖတ်ခဲ့သည် ⇒ ၆၀s memo (cap အလိုက် key)။
+  //   ဒေတာ ပြောင်းလဲမှု သည် ရှားသဖြင့် ၆၀s အတွင်း အသစ်ဆုံး/မြို့နယ် အနည်းငယ် နောက်ကျခြင်း
+  //   လက်ခံနိုင် — property mutation တွင် `invalidateMemo('search-terms')` ဖြင့် ချက်ချင်း ဖျက်သည်
+  const rows = await memoQuery(`search-terms:${cap}`, 60 * 1000, () => query(
     `SELECT title, code, owner_name, township FROM properties
      ORDER BY updated_at DESC LIMIT $1`,
     [cap]
-  );
+  ));
   const titles = new Set();
   const codes = new Set();
   const owners = new Set();

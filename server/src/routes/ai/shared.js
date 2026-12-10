@@ -211,7 +211,6 @@ export const TONE_META = {
 };
 // script_type အုပ်စု — output shape ကွဲသည်
 export const SOCIAL_TYPES = new Set(['facebook', 'tiktok']);
-export const STORY_TYPES = new Set(['youtube', 'radio', 'company', 'realestate']);
 // tone နာမည် (မြန်မာ) — ကြော်ငြာ စာသားထဲ ထည့်ရန်
 export function toneName(t) { return (TONE_META[t] || TONE_META.professional).icon + ' ' + t; }  // topic → မြန်မာလို ကြော်ငြာခေါင်းစဉ် ဖော်မတ် (topic ထဲ purpose ပါနေလျှင် ထပ်မထည့်)
 export function topicTitle(topic, purpose) {

@@ -9,8 +9,8 @@
 //  ဘာကို ရှာသည်လဲ —
 //   (က) `t('…')` / `tr('…')` / `T('…')` ကဲ့သို့ ဘာသာပြန် ဖွင့်သည့် ခေါ်မှု အားလုံးထဲက
 //       **မြန်မာစာ literal** (နောက်ထပ် `+` ဖြင့် ဆက်ထားသည့် partial များ ချန်)
-//   (ခ) ဘာသာပြန် အဘိဓာန် key များ — lang-en.js · lang-zh.js (lazy) + LangContext.jsx
-//       ထဲက EN_SITE · ZH_SITE (first paint)။ Runtime က `dicts[lang] → SITE_DICTS[lang]`
+//   (ခ) ဘာသာပြန် အဘိဓာန် key များ — lang-en.js · lang-zh.js (lazy) + lang-site-en.js ·
+//       lang-site-zh.js (first paint · R17 နောက်ပိုင်း module သီးသန့်)။ Runtime က `dicts[lang] → SITE_DICTS[lang]`
 //       အစီအစဉ်အတိုင်း ရှာသဖြင့် နှစ်ခုလုံးကို ပေါင်းစည်းစစ်သည်။
 //
 //  ⚠️ alias — `const { t: tr } = useLang()` ဖြင့် နာမည်ပြောင်းထားသည့် ခေါ်မှု (510 ×
@@ -229,26 +229,20 @@ export function dictionaryKeys(source) {
   return keys;
 }
 
-/** LangContext.jsx ထဲက `const NAME = { … };` block (line number ကို hard-code မလုပ်ပါ) */
-export function siteDictSource(src, name) {
-  const start = src.indexOf(`const ${name} = {`);
-  if (start < 0) throw new Error(`LangContext.jsx တွင် \`const ${name} = {\` ကို ရှာမတွေ့ပါ`);
-  const end = src.indexOf('\n};', start);
-  if (end < start) throw new Error(`${name} object ရဲ့ အဆုံး \`};\` ကို ရှာမတွေ့ပါ`);
-  return src.slice(start, end);
-}
-
-/** runtime က ရှာသည့် နေရာ အားလုံး (lazy dict + first-paint dict) */
+/**
+ * runtime က ရှာသည့် နေရာ အားလုံး (lazy dict + first-paint dict)။
+ * R17 (2026-12-02) — first-paint dict များသည် LangContext.jsx မှ မဟုတ်ဘဲ
+ * `lang-site-en.js` / `lang-site-zh.js` module သီးသန့် ဖြစ်သည် (lang-*.js က spread လုပ်သည်)။
+ */
 export function readDictionaries() {
   const read = (f) => fs.readFileSync(path.join(CONTEXT_DIR, f), 'utf8');
-  const ctx = read('LangContext.jsx');
   // English dict က ၂ ပိုင်း ခွဲထားသည် (lang-en.js = website · lang-en-admin.js = admin/portal)
   // — runtime တွင် provider က ပေါင်းသဖြင့် coverage စစ်ချိန်တွင်လည်း ပေါင်းစည်းစစ်ရသည်
   const en = dictionaryKeys(read('lang-en.js'));
   for (const k of dictionaryKeys(read('lang-en-admin.js'))) en.add(k);
   const zh = dictionaryKeys(read('lang-zh.js'));
-  for (const k of dictionaryKeys(siteDictSource(ctx, 'EN_SITE'))) en.add(k);
-  for (const k of dictionaryKeys(siteDictSource(ctx, 'ZH_SITE'))) zh.add(k);
+  for (const k of dictionaryKeys(read('lang-site-en.js'))) en.add(k);
+  for (const k of dictionaryKeys(read('lang-site-zh.js'))) zh.add(k);
   return { en, zh };
 }
 

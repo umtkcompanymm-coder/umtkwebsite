@@ -97,8 +97,15 @@ router.get('/properties', cacheMapViewOnly, async (req, res) => {
 
   // round-trip နှေးခြင်းကို လျှော့ရန် — query ၅ ခုလုံး parallel (Promise.all) ပြေးသည်
   // (အရင်က count → rows → townships → regions → wardRows ဆင့်ပြေးလို့ listing တစ်ခုတည်းက 5× ကြာခဲ့သည်)
+  // ⚡ 2026-12-03 (performance C-2) — `COUNT(*)` သည် filter တစ်မျိုးစီအတွက် ဇယားကို
+  //   ထပ်မံ ရေတွက်ခဲ့သည် (payload မကြီးသော်လည် query တိုင်း scan · စာမျက်နှာ တစ်ခုလျှင်
+  //   1 ကြိမ် => ၃၀s အတွင်း filter တူသူ များစွာ ဆိုလျှင် ထပ် မ ရေတွက်တော့)။
+  //   စာရင်း **row များ** ကို cache မ ခံရ (`test/public-map-view.test.js ⑦` အတိုင်း —
+  //   admin အသစ်ထည့်လျှင် ချက်ချင်း ပေါ်ရမည်) · property mutation တွင် `count:` ကို ဖျက်သည်
+  //   (crud.js · propertyDeletion.js) ⇒ total လည် ၃၀s ထက် ပို stale မ ဖြစ်ရ
+  const countKey = `count:${where.join(' AND ')}:${JSON.stringify(params)}`;
   const [count, rows, townships, regions, wardRows, regionTownshipRows] = await Promise.all([
-    q1(`SELECT COUNT(*)::int AS n FROM properties p WHERE ${where.join(' AND ')}`, params),
+    memoQuery(countKey, 30 * 1000, () => q1(`SELECT COUNT(*)::int AS n FROM properties p WHERE ${where.join(' AND ')}`, params)),
     pageRows('list', lim, off).then((r) => ({ rows: r })),
     // ရှိပြီးသား အိမ်ခြံမြေဒေတာ + Administration မှ စီမံထားသော စာရင်း နှစ်မျိုးလုံး (ကြိုထည့်ထားသော မြို့နယ်များ မပေါ်ဘဲ မနေစေရန်)
     memoQuery('facets:townships', FACET_TTL_MS, () => query(

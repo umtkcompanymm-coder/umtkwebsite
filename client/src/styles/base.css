@@ -259,8 +259,12 @@ button { font-family: inherit; }
 .btn-danger-outline { border-color: #fecaca; color: var(--danger); background: var(--danger-50); }
 .btn-danger-outline:hover { background: #fee2e2; }
 .btn-sm { padding: 5px 10px; font-size: calc(12.5px * var(--font-scale)); border-radius: 7px; }
-/* btn-sm (outline/ghost/plain) အတွက်လည်း တူညီသော bubble hover — နောက်ထပ် modifier မလို */
-.btn-sm:hover:not(.btn-primary):not(.btn-accent):not(.btn-danger) {
+/* btn-sm (outline/ghost/plain) အတွက်လည်း တူညီသော bubble hover — နောက်ထပ် modifier မလို
+   ⚠️ `.btn-brand` (ရွေးထားသည့်/active ခလုတ်) ကို ချွင်းချက်ထားရသည် —
+   မထားလျှင် ဤ rule ၏ specificity (:not ၄ ခု) က .btn-brand ကို ဖုံးသဖြင့်
+   "ရောင်း/ငှား" ကဲ့သို့ toggle ကို နှိပ်ပြီးချိန် (mouse ခလုတ်ပေါ် ရှိနေချိန်) မှာ
+   အရောင် မ​ပြောင်းဘဲ ဘေးသို့ ဖယ်မှ ရွေးထားသည့် အရောင် ပေါ်လာသည် (2026-12-08 တိုင်းတာ)။ */
+.btn-sm:hover:not(.btn-primary):not(.btn-accent):not(.btn-danger):not(.btn-brand) {
   background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 12%, var(--surface)) 0%, color-mix(in srgb, var(--brand) 5%, var(--surface-2)) 100%);
   color: var(--brand-readable);
   box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.65), inset 0 -1px 0 rgba(15, 23, 42, 0.06), var(--shadow);

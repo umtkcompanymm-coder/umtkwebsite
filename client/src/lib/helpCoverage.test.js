@@ -23,9 +23,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_SRC = path.join(__dirname, '..');
 const HELP_PAGE = path.join(CLIENT_SRC, 'pages', 'admin', 'HelpPage.jsx');
 const ADMIN_LAYOUT = path.join(CLIENT_SRC, 'components', 'AdminLayout.jsx');
-const SERVER_HELP = path.join(CLIENT_SRC, '..', '..', 'server', 'src', 'routes', 'help.js');
+const SERVER_HELP = path.join(CLIENT_SRC, '..', '..', 'shared', 'help-chapters.js');
 
 const read = (f) => fs.readFileSync(f, 'utf8');
+
+// Help စာသား (steps · tips · warnings) ၏ တစ်ခုတည်း အရင်းအမြစ် — server (PDF/api) နှင့် client နှစ်ခုလုံး ဤဖိုင်ကို ဖတ်သည်
+import { CHAPTERS } from '../../../shared/help-chapters.js';
 
 // ---------- ၁။ HELP_SECTIONS key များ (HelpPage.jsx) ----------
 const helpSrc = read(HELP_PAGE);
@@ -103,6 +106,20 @@ describe('Help လမ်းညွှန် — လွတ်ကျမှု က�
     ).toEqual([]);
   });
 
+  it('server shared CHAPTERS တွင် ရှိပြီး client HELP_SECTIONS တွင် မပါသည့် အပိုင်း မရှိရ (တစ်ခုတည်း အရင်းအမြစ် ဖြစ်ရမည်)', () => {
+    const onlyServer = SERVER_KEYS.filter((k) => !CLIENT_KEYS.includes(k));
+    expect(onlyServer, `Help စာမျက်နှာတွင် မ​ပေါ်သည့် အခန်းများ: ${onlyServer.join(', ')}`).toEqual([]);
+  });
+
+  it('client HELP_SECTIONS key တိုင်းတွင် shared CHAPTERS ၏ steps ရှိရမည် (ဗလာ card မ​ဖြစ်စေရ)', () => {
+    const byKey = new Map(CHAPTERS.map((c) => [c.key, c]));
+    const bad = CLIENT_KEYS.filter((k) => {
+      const c = byKey.get(k);
+      return !c || !Array.isArray(c.steps) || c.steps.length === 0;
+    });
+    expect(bad, `shared/help-chapters.js တွင် steps မ​ရှိသည့် အပိုင်းများ: ${bad.join(', ')}`).toEqual([]);
+  });
+
   it('Help key များ ထပ်နေခြင်း မရှိရ (အပိုင်း နှစ်ခု တူညီသည့် key)', () => {
     expect(CLIENT_KEYS.filter((k, i) => CLIENT_KEYS.indexOf(k) !== i)).toEqual([]);
   });
@@ -110,7 +127,7 @@ describe('Help လမ်းညွှန် — လွတ်ကျမှု က�
   it('Help အပိုင်း တိုင်းတွင် label · icon · steps ရှိရမည် (ဗလာ card မဖြစ်စေရ)', () => {
     const blocks = sectionsSrc.split(/^ {4}key: /m).slice(1);
     const bad = blocks
-      .filter((b) => !/label: '/.test(b) || !/icon: '/.test(b) || !/steps: \[/.test(b))
+      .filter((b) => !/label: '/.test(b) || !/icon: '/.test(b) || !/steps: chapter\('/.test(b))
       .map((b) => (b.match(/^'([^']+)'/) || [, '?'])[1]);
     expect(bad, `label/icon/steps မပြည့်စုံသည့် အပိုင်းများ: ${bad.join(', ')}`).toEqual([]);
   });

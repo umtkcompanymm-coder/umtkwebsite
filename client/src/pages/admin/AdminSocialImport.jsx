@@ -3,7 +3,7 @@ import { api } from '../../api.js';
 import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import ImportConfidence from '../../components/ImportConfidence.jsx';
-import { perSqftText, areaText } from '../../components/Labels.jsx';
+import { perSqftText, areaText, KYAT_PER_LAKH } from '../../components/Labels.jsx';
 import PropertyForm from './PropertyForm.jsx';
 
 // ============================================================
@@ -11,8 +11,6 @@ import PropertyForm from './PropertyForm.jsx';
 //  **Admin PropertyForm (အိမ်ခြံမြေအသစ်ထည့်ရန် Form — အပြည့်အစုံ)** ကို
 //  parse ရလဒ်ဖြင့် ဖြည့်ပြပေးသည် — form နှစ်ခု မရှိတော့ပဲ တစ်ခုတည်း။
 // ============================================================
-const LAKH = 100000;
-
 export default function AdminSocialImport() {
   const { t } = useLang();
   const toast = useToast();
@@ -38,7 +36,7 @@ export default function AdminSocialImport() {
   // parser ဖမ်းမိသော field များအတွက် confidence items (formValues နှင့် ကိုက်ညီစေရန်)
   // level: 'high' (တိကျ) | 'med' (ခန့်မှန်း) | 'low' (မသေချာ → အဝါရောင်)
   const confItems = parsed?.confidence ? [
-    { label: `${t('ဈေး')}${parsed.price != null ? ` — ${Math.round(parsed.price / LAKH).toLocaleString()} ${t('သိန်း')}` : ''}`, level: parsed.confidence.price || 'med', value: parsed.price != null },
+    { label: `${t('ဈေး')}${parsed.price != null ? ` — ${Math.round(parsed.price / KYAT_PER_LAKH).toLocaleString()} ${t('သိန်း')}` : ''}`, level: parsed.confidence.price || 'med', value: parsed.price != null },
     { label: t('အမျိုးအစား'), level: parsed.confidence.type || 'med', value: !!parsed.type },
     { label: t('ရောင်း/ငှား'), level: parsed.confidence.purpose || 'med', value: !!parsed.purpose },
     { label: `${t('မြေအမျိုးအစား')}${parsed.land_type ? ` — ${parsed.land_type}` : ''}`, level: parsed.confidence.land_type || 'med', value: !!parsed.land_type },

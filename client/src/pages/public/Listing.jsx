@@ -237,6 +237,11 @@ export default function Listing() {
   }, [lang]);
 
   useEffect(() => {
+    // 🏁 2026-12-03 (⚡ performance အဆင့် ၄) — filter/search ကို အလျင်အမြန် ပြောင်းလျှင် request ၂–၃ ခု
+    //    ပြိုင်တူ ပြေးပြီး နောက်ဆုံး ပြန်လာသူက အနိုင်ရသည် (အဟောင်း response က အသစ်ကို လွှမ်းမိုးခြင်း =
+    //    "ရွေးထားသည့် filter နှင့် မကိုက်သည့် စာရင်း" stale UI)။ AbortController ဖြင့် filter ပြောင်းတိုင်း
+    //    အဟောင်း request ကို ရပ်သည် — effect cleanup တွင် abort() + setters ကို abort စစ်ပြီးမှ ခေါ်သည်။
+    const ctrl = new AbortController();
     (async () => {
       setLoading(true);
       setPage(1);
@@ -257,7 +262,8 @@ export default function Listing() {
       if (sort === 'price_low') { p.set('sort', 'price'); p.set('dir', 'asc'); }
       if (sort === 'price_high') { p.set('sort', 'price'); p.set('dir', 'desc'); }
       try {
-        const res = await api.get(`/api/public/properties?${p}`);
+        const res = await api.get(`/api/public/properties?${p}`, { signal: ctrl.signal });
+        if (ctrl.signal.aborted) return; // unmount/အသစ် effect ကို မထိရ
         setItems(res.items);
         setTotal(res.total);
         setTownships(res.townships);
@@ -265,8 +271,9 @@ export default function Listing() {
         setWards(res.wards || []);
         setWardByTownship(res.wardByTownship || {});
         setTownshipByRegion(res.townshipByRegion || {});
-      } catch { setItems([]); } finally { setLoading(false); }
+      } catch { if (!ctrl.signal.aborted) setItems([]); } finally { if (!ctrl.signal.aborted) setLoading(false); }
     })();
+    return () => ctrl.abort();
     // 🌐 lang — စာရင်း ဒေတာ (DB ဘာသာပြန်) ကို ဘာသာစကား အလိုက် ပြန်ဆွဲ
   }, [q, type, purpose, land_type, doc_type, project_status, township, region, ward, min_price, max_price, sort, lang]);
 

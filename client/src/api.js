@@ -234,6 +234,15 @@ async function request(path, options = {}) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, 2000)); // backoff — ဆာဗာ နိုးနိုင်ရန် ခဏစောင့်
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    // 🏁 2026-12-03 (⚡ performance အဆင့် ၄) — ခေါ်သူ၏ AbortController (component unmount /
+    //    filter ပြောင်း) ကို ဤ request ၏ abort နှင့် ချိတ်ပြီ — အဟောင်း response က အသစ်ကို
+    //    မ လွှမ်းမိုးနိုင်တော့ (timeout timer က မူလအတိုင်း ကျန်)
+    const ext = options.signal;
+    const onExtAbort = ctrl && ext ? () => ctrl.abort() : null;
+    if (onExtAbort) {
+      if (ext.aborted) ctrl.abort();
+      else ext.addEventListener('abort', onExtAbort);
+    }
     try {
       // credentials: 'include' — httpOnly session cookie (re_session) ကို တွဲပို့သည်
       // 🚫 cache: 'no-store' — API GET များကို browser cache ထဲမှ ပြန်မကောက်စေရ
@@ -253,6 +262,7 @@ async function request(path, options = {}) {
       }
     } finally {
       if (timer) clearTimeout(timer);
+      if (onExtAbort) ext.removeEventListener('abort', onExtAbort);
     }
   }
   const type = res.headers.get('content-type') || '';

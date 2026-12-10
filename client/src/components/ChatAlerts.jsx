@@ -113,7 +113,9 @@ export default function ChatAlerts() {
     });
     const tick = async () => {
       if (!alive) return;
-      await poll();
+      // ⚡ 2026-12-03 (performance အဆင့် ၅) — tab ကို နောက်ခံ ထားလျှင် alerts ကို မ ဆွဲရ
+      //    (ယခင် tick သည် hidden tab တွင်လည် `/alerts` ကို ခေါ်ခဲ့) — visibilitychange တွင် ချက်ချင်း poll
+      if (!document.hidden) await poll();
       if (!alive) return;
       // 🎲 tab များ တစ်ချိန်တည်း poll မ ဖြစ်စေရန် jitter (claim race ကို လျှော့)
       const base = document.hidden ? POLL_HIDDEN_MS : POLL_VISIBLE_MS;
