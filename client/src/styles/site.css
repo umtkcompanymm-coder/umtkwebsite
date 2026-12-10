@@ -727,7 +727,7 @@
 .about-testimonial-grid {
   display: grid;
   gap: 14px;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
 }
 .about-testimonial-card {
   background: var(--bg-2);
@@ -990,7 +990,7 @@
 .contact-grid { display: grid; gap: 24px; grid-template-columns: 1fr 1fr; align-items: start; }
 @media (max-width: 800px) { .contact-grid { grid-template-columns: 1fr; } }
 
-.knowledge-grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.knowledge-grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
 .knowledge-grid .card { transition: transform .18s ease, box-shadow .18s ease; }
 .knowledge-grid .card:hover { transform: translateY(-3px); box-shadow: var(--shadow); }
 
@@ -1081,7 +1081,7 @@
 .kn-stat-dot { opacity: 0.5; }
 
 .kn-featured-wrap { margin-bottom: 24px; }
-.kn-grid { display: grid; gap: 20px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+.kn-grid { display: grid; gap: 20px; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
 
 .kn-card {
   display: flex;
@@ -1684,7 +1684,8 @@
 /* ---- Website သတင်းနှင့် ကြေညာချက်များ ---- */
 .news-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  /* 320px reflow: 300px fixed min က viewport ထက် ကျော်နိုင်သဖြင့် min(300px,100%) သုံး */
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
   gap: 18px;
 }
 .news-card {

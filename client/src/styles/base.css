@@ -177,7 +177,10 @@ button { font-family: inherit; }
   font-weight: 600;
   cursor: pointer;
   transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease, opacity 0.18s ease;
-  white-space: nowrap;
+  /* 320px/200% zoom reflow တွင် ရှည်သော label များ မပေါ်ဘဲ ပျက်မသွားစေရန် wrap ခွင့်ပြု (text-align center က icon+text ကို ညီစေ) */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
   background: var(--surface);
   color: var(--text);
   text-decoration: none;

@@ -1038,7 +1038,7 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
    Entry တစ်ခုစီကို သီးခြား card အဖြစ် ခွဲပြီး wrap လုပ်ကာ စာသားမထပ်အောင် break-word ထားသည် */
 .timeline.tl-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 10px;
   align-items: stretch;
   padding-left: 0;
@@ -1500,7 +1500,7 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 }
 
 /* ---- Placement ရွေးစရာများ (Announcements) ---- */
-.placement-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.placement-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 10px; }
 .placement-opt {
   display: flex; align-items: center; gap: 10px;
   padding: 10px 12px; border: 1.5px solid var(--line, #e2e8f0); border-radius: 10px;
@@ -1977,7 +1977,7 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 .seg-btn.on { background: var(--brand, #1d4ed8); border-color: var(--brand, #1d4ed8); color: #fff; }
 .seg-count { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(127, 127, 127, 0.18); }
 .seg-btn.on .seg-count { background: rgba(255, 255, 255, 0.25); }
-.ai-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; }
+.ai-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 16px; align-items: start; }
 .ai-grid > * { min-width: 0; width: 100%; } /* grid ကလေး — ကျယ်သော table/row များက ဘောင်ကျော် (overflow) မဖြစ်စေရန် · track အပြည့် ဆန့်ရန် */
 /* AiPage ထဲက ကားဒ်အားလုံး (grid အတွင်း + အောက်က wide card များ) —
    site.css ရဲ့ chat-widget .ai-card (display:flex; padding:8px) ဝင်မဖျက်ရန် သေချာ scope */
