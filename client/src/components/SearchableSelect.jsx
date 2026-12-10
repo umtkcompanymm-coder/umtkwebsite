@@ -49,10 +49,18 @@ export default function SearchableSelect({
   const ref = useRef(null);
   const menuRef = useRef(null);
   const triggerRef = useRef(null);
+  // open ကို document handler (stale closure မဖြစ်စေရန်) မှ ဖတ်ရန် ref
+  const openRef = useRef(false);
+  openRef.current = open;
 
   // ♿ ပိတ်လျှင် focus ကို trigger သို့ ပြန်ပို့ — menu (portal) unmount ဖြစ်ပြီး focus BODY သို့ လွတ်ကျခြင်းကို တား (WCAG 2.4.3)
   //    Tab နှိပ်သည့် လမ်းကြောင်းတွင် close() ပြီးနောက် focusNextFrom က ဆက်ရွှေ့ပေးသောကြောင့် မထိခိုက်ပါ
-  const close = () => { setOpen(false); triggerRef.current?.focus(); };
+  // ⚠️ focus ကို တကယ် ရွှေ့သင့်ချိန်သာ ရွှေ့ပါ — trigger/menu အပြင်ကို pointer ဖြင့် နှိပ်ချိန် focus() က
+  //    trigger (စာမျက်နှာ အပေါ်ပိုင်း filter) သို့ ဆွဲတင်သွားသဖြင့် map/မြင်ကွင်း အောက်ပိုင်းကို နှိပ်တိုင်း
+  //    စာမျက်နှာ အပေါ်သို့ ပြန်ရောက်ပြီး scroll ပျောက်တတ်သည် (2026-12-10 တိုင်ချက်)။ ထို့ကြောင့်:
+  //    · explicit close လုပ်ချိန် (Enter/Escape/select/tab) — focus ပြန်ပို့/ဆက်ရွှေ့မှု (မူလ အပြုအမူ)
+  //    · အပြင်ဘက် mousedown ဖြင့် ပိတ်ချိန် — focus ကို မထိရ (pointer ရည်ရွယ်ချက်/scoll ကို မနှောက်ယှက်ရ)
+  const close = (focusTrigger = true) => { setOpen(false); if (focusTrigger) triggerRef.current?.focus(); };
 
   // အသစ်ထည့်မည် — စာရိုက်ပြီး Enter နှိပ်ရုံနှင့် တိုက်ရိုက် သိမ်းသည် (add-box နှစ်ဆင့် မပြတော့ပါ —
   // save ပြီးရင် server စာရင်းထဲ ပါသွားမည် · justAdded က မြင်ရစေရန် ခေတ္တ ပြထားသည်)
@@ -113,9 +121,13 @@ export default function SearchableSelect({
 
   useEffect(() => {
     // menu သည် portal ထဲ ရောက်နေသောကြောင့် outside-click စစ်ရာတွင် menu ကိုပါ ထည့်စဉ်းစားသည်
+    // ⚠️ အပြင်ဘက် mousedown တွင် focus မရွှေ့ပါ (close(false)) — မြေပုံကို နှိပ်တိုင်း အပေါ်သို့ ပြန် မရောက်စေရန်
+    // ⚠️ menu ပွင့်နေချိန်သာ လုပ်ပါ — မပွင့်ဘဲ close() ခေါ်လျှင် စာမျက်နှာပေါ်ရှိ Select အားလုံးက
+    //    focus/scroll ကို နှောင့်ယှက်ပြီး (ဥပမာ မြေပုံ နှိပ်တိုင်း) အပေါ်သို့ ပြန်ခုန်စေသည်
     const onDoc = (e) => {
+      if (!openRef.current) return;
       if (ref.current && (ref.current.contains(e.target) || menuRef.current?.contains(e.target))) return;
-      close();
+      close(false);
     };
     document.addEventListener('mousedown', onDoc);
     return () => document.removeEventListener('mousedown', onDoc);
