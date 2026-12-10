@@ -1823,7 +1823,7 @@ pre { max-width: 100%; overflow-x: auto; }
 .pl-terms svg { flex: 0 0 auto; margin-top: 1px; color: var(--success); }
 
 .pl-note { display: flex; justify-content: center; gap: 10px; margin-top: 18px; font-size: 12.5px; }
-.pl-note-link { color: var(--text-3); text-decoration: none; }
+.pl-note-link { color: var(--text-3); text-decoration: none; display: inline-flex; align-items: center; min-height: 28px; } /* a11y WCAG 2.5.8 target size (min 24px) — Login register button 23px → 28px fix */
 .pl-note-link:hover { color: var(--brand); text-decoration: underline; }
 
 /* dark mode */
