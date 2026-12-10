@@ -348,8 +348,8 @@
   /* drawer — 100dvh သည် URL bar ပေါ်/ပိတ် လှုပ်ရှားနေစဉ် (scroll ဆွဲချိန်) အဆင့်တိုင်း လိုက်ပြောင်းသည်။
      top/bottom ထောက်ထားလျှင် layout viewport ကို လိုက်သည့်အတွက် URL bar animation ပြီးမှသာ ပြောင်းပြီး
      scroll ချိန် user အောက်မှာ ခေတ္တ အလွတ် ပေါ်တတ်သည် — ထို့ကြောင့် height:100dvh သုံးသည်။ */
-  .sidebar { position: fixed; left: 0; top: 0; height: 100vh; height: 100dvh; transform: translateX(-105%); }
-  .sidebar.open { transform: translateX(0); box-shadow: var(--shadow-lg); }
+  .sidebar { position: fixed; left: 0; top: 0; height: 100vh; height: 100dvh; transform: translateX(-105%); visibility: hidden; transition: transform 0.25s ease, visibility 0s linear 0.25s; }
+  .sidebar.open { transform: translateX(0); box-shadow: var(--shadow-lg); visibility: visible; transition: transform 0.25s ease, visibility 0s linear 0s; }
   .sidebar-backdrop.show { display: block; }
   .burger { display: inline-flex; }
   .admin-content { padding: 16px; }

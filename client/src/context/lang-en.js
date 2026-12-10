@@ -191,6 +191,7 @@ const EN = {
   'ချီးကျူးစာ': 'Testimonial',
   'တည်းဖြတ်ရန်': 'Edit',
   'ဆိုရှယ်မီဒီယာ': 'Social Media',
+  'အဓိက အကြောင်းအရာ': 'Skip to main content',
   'မီနူး': 'Menu',
   'ဘာသာစကား': 'Language',
   'သင်လိုချင်သော အိမ်၊ ခြံ၊ မြေ — ဤနေရာတွင် ရှာဖွေပါ': 'Find the home, compound & land you want — right here',
