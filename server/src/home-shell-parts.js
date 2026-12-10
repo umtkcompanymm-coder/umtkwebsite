@@ -185,7 +185,7 @@ const footer = (s, year) => {
 };
 // brandHero=true ဆိုလျှင် — ကုမ္ပဏီ အမည် + logo + tagline ထင်ရှားစွာ (brand_hero ဆက်တင်)
 // ⚠️ element အကြား whitespace တစ်လုံးမျှ မထည့်ရ (Home.jsx ၏ brand hero markup နှင့် byte-exact ဖြစ်ရန်)
-const hero = (select, h1, name, tagline, brandHero, logo) => `<main id="main" tabindex="-1"><div><section class="site-hero"><div class="site-hero-inner">` +
+const hero = (select, h1, name, tagline, brandHero, logo) => `<span aria-live="polite" aria-atomic="true" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;"></span><main id="main" tabindex="-1"><div><section class="site-hero"><div class="site-hero-inner">` +
   (brandHero
     ? `<div class="brand-hero">${logo ? `<img class="brand-hero-logo" src="${escHtml(logo)}" alt="${escHtml(name)}">` : `<img class="brand-hero-logo" src="/icons/umtk-logo.svg" alt="${escHtml(name)}">`}<h1 class="brand-hero-name">${escHtml(name)}</h1>${tagline ? `<p class="brand-hero-tag">${escHtml(tagline)}</p>` : ''}</div>`
     : `<h1>${h1}</h1>` +

@@ -488,8 +488,9 @@
    အနည်းငယ် ရှင်းစေမှုဖြင့်သာ focus ရှိကြောင်း ပြသည် (အဖြူ box ပေါ် အနက်ဘောင် ကြီးကြီး
    မမြင်ရစေရန် စာလုံးရောင် အတိုင်း အစိမ်း မဟုတ်သော slate အရောင် သုံးသည်)။ */
 .map-search-input-wrap:focus-within {
-  border-color: #94a3b8;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.3);
+  /* ♿ WCAG 1.4.11/2.4.7 — #94a3b8 သည် အဖြူပေါ် 2.56:1 သာ ရှိ၍ မြင်ရခက် → #64748b (+1px outline) */
+  border-color: #64748b;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.3), 0 0 0 1px #64748b;
 }
 /* Search box သည် အမြဲ အဖြူ (light) ဖြစ်သည် — dark mode တွင် စာလုံးများ
    အဖြူပေါ် အဖြူ မဖြစ်စေရန် ဤအတွင်းရှိ စာလုံးအရောင်များကို မည်းသောအရောင်များ ပုံသေ သတ်မှတ်သည် */
@@ -504,7 +505,8 @@
   font-size: calc(13px * var(--font-scale));
   color: #0f172a;
 }
-.map-search-input::placeholder { color: #94a3b8; }
+/* ♿ WCAG 1.4.3 — placeholder က အဖြူပေါ် 2.56:1 မှ #64748b 4.76:1 သို့ (ဖတ်သာစေရန်) */
+.map-search-input::placeholder { color: #64748b; opacity: 1; }
 .map-search-input::-webkit-search-cancel-button { display: none; }
 /* ⌨️⚠️ cascade bug (၂၀၂၆-၁၀-၁၃ ပြန်တိုင်လာသည်) — base.css ၏ universal
    `:focus-visible { outline: 2px solid …var(--brand)… }` သည် specificity (0,1,0) ဖြစ်သဖြင့်
@@ -526,14 +528,22 @@
   color: #64748b;
   cursor: pointer;
   font-size: 11px;
-  width: 22px;
-  height: 22px;
+  /* ♿ WCAG 2.5.8 — touch target 22px မှ 28px (WCAG 2.5.8 AA အနည်း 24px ကျော်ရန်) */
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
   flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
   border-radius: 50%;
   transition: background 0.15s ease, color 0.15s ease;
+}
+.map-search-clear:focus-visible {
+  outline: 2px solid #64748b;
+  outline-offset: 1px;
 }
 .map-search-clear:hover { color: #0f172a; background: #f1f5f9; }
 .map-search-loading {

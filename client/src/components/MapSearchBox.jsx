@@ -548,6 +548,10 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
           onKeyDown={onKey}
           placeholder={ph}
           aria-label={t('နေရာရှာရန်')}
+          role="combobox"
+          aria-expanded={open}
+          aria-controls="map-search-results-list"
+          aria-autocomplete="list"
         />
         {loading && <span className="map-search-loading" aria-hidden="true" />}
         {q && (
@@ -557,7 +561,8 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
         )}
       </div>
       {open && (
-        <div className="map-search-results">
+        // ♿ WCAG 4.1.3 — ရလဒ် အရေအတွက်/error ကို screen reader က ကြေညာပေးရန် (ရလဒ်မရှိ/error/ရလဒ်ရှိ)
+        <div className="map-search-results" id="map-search-results-list" role="listbox" aria-live="polite">
           {/* ရှာနေစဉ် — စာသား ပြသည် (spinner တစ်ခုတည်း ဖြစ်လျှင် "မလုပ်တော့ဘူးလား" ထင်ရသည်) */}
           {!error && loading && !results && !local.length && <div className="map-search-msg">{t('ရှာနေသည်…')}</div>}
           {error && <div className="map-search-msg">{error}</div>}
@@ -574,6 +579,8 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
               <div key={`q-${r.setId}-${r.field}-${r.value}-${i}`} className="map-search-item-wrap">
                 <button
                   type="button"
+                  role="option"
+                  aria-selected="false"
                   className="map-search-item"
                   onClick={() => pick(r)}
                 >
@@ -595,6 +602,8 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
                       <button
                         key={w.name}
                         type="button"
+                        role="option"
+                        aria-selected="false"
                         className="map-search-ward"
                         // ထို ရပ်ကွက် ၏ ring များသာ ပေး — `pick` က fit အလုပ် ဆက် လုပ်သည်
                         onClick={() => pick({ ...r, rings: w.rings })}
@@ -616,7 +625,7 @@ export default forwardRef(function MapSearchBox({ mapRef, zoom = 15, placeholder
             const main = parts[0] || '';
             const sub = parts.slice(1, 3).join('၊ ');
             return (
-              <button key={r.osm_id || `${r.lat}-${r.lon}-${i}`} type="button" className="map-search-item" onClick={() => pick(r)}>
+              <button key={r.osm_id || `${r.lat}-${r.lon}-${i}`} type="button" role="option" aria-selected="false" className="map-search-item" onClick={() => pick(r)}>
                 <span className="msi-pin" aria-hidden="true">{r.kind === 'hn' ? '🏠' : '📍'}</span>
                 <span className="msi-text">
                   <span className="msi-main">{main}</span>

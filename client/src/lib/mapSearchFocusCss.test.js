@@ -21,6 +21,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MAP_CSS = fs
   .readFileSync(path.join(__dirname, '..', 'styles', 'map.css'), 'utf8')
   .replace(/\/\*[\s\S]*?\*\//g, '');
+const MAP_SEARCH_JSX = fs.readFileSync(path.join(__dirname, '..', 'components', 'MapSearchBox.jsx'), 'utf8');
+const SITE_LAYOUT_JSX = fs.readFileSync(path.join(__dirname, '..', 'pages', 'public', 'SiteLayout.jsx'), 'utf8');
 
 /** selector တစ်ခု၏ ပထမဆုံး declaration block */
 function blockOf(selector) {
@@ -78,5 +80,42 @@ describe('🔍 ရှာဖွေရေး ဝင်း — focus လုပ်�
     for (const sel of ['.map-nav-btn:focus-visible', '.map-marker-popup .mm-nav:focus-visible']) {
       expect(blockOf(sel), `${sel} ရှိရမည်`).toBeTruthy();
     }
+  });
+
+  // ♿ P2 contrast/target (WCAG 1.4.11/1.4.3/2.5.8) — #94a3b8 (အဖြူပေါ် 2.56:1) ကို #64748b (4.76:1) သို့
+  it('♿ :focus-within ဘောင် — အဖြူပေါ် ≥3:1 (#64748b) ဖြစ်ရမည် · မမြင်ရသော #94a3b8 မဟုတ်ရ', () => {
+    const block = blockOf('.map-search-input-wrap:focus-within');
+    expect(hasDecl(block, /^border-color\s*:\s*#64748b/)).toBe(true);
+    expect(block).not.toMatch(/#94a3b8/);
+  });
+
+  it('♿ placeholder — အဖြူ/background ပေါ် ≥4.5:1 (#64748b) · #94a3b8 မဟုတ်ရ', () => {
+    const block = blockOf('.map-search-input::placeholder');
+    expect(block, '.map-search-input::placeholder ရှိရမည်').toBeTruthy();
+    expect(hasDecl(block, /^color\s*:\s*#64748b/)).toBe(true);
+    expect(block).not.toMatch(/#94a3b8/);
+  });
+
+  it('♿ clear ခလုတ် — touch target ≥24px (28px) + focus-visible ring ရှိရမည် (WCAG 2.5.8)', () => {
+    const clear = blockOf('.map-search-clear');
+    expect(clear, '.map-search-clear ရှိရမည်').toBeTruthy();
+    expect(hasDecl(clear, /^width\s*:\s*28px/)).toBe(true);
+    expect(hasDecl(clear, /^height\s*:\s*28px/)).toBe(true);
+    expect(blockOf('.map-search-clear:focus-visible'), '.map-search-clear:focus-visible ရှိရမည်').toBeTruthy();
+  });
+});
+
+describe('♿ aria-live — map ရလဒ် + route ပြောင်းခြင်း (WCAG 4.1.3)', () => {
+  it('MapSearchBox — combobox/listbox/option + aria-expanded/controls ရှိရမည်', () => {
+    expect(MAP_SEARCH_JSX).toMatch(/role="combobox"/);
+    expect(MAP_SEARCH_JSX).toMatch(/aria-expanded=\{open\}/);
+    expect(MAP_SEARCH_JSX).toMatch(/aria-controls="map-search-results-list"/);
+    expect(MAP_SEARCH_JSX).toMatch(/id="map-search-results-list" role="listbox" aria-live="polite"/);
+    expect(MAP_SEARCH_JSX).toMatch(/role="option"/);
+  });
+
+  it('SiteLayout — route announce aria-live region ရှိရမည်', () => {
+    expect(SITE_LAYOUT_JSX).toMatch(/aria-live="polite" aria-atomic="true"/);
+    expect(SITE_LAYOUT_JSX).toMatch(/routeAnnouncement/);
   });
 });

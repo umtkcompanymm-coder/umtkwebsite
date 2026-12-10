@@ -45,6 +45,13 @@ export default function SiteLayout() {
   useEffect(() => { setPersonalScope?.(user ? String(user.id) : 'guest'); }, [user?.id]);
   // စာမျက်နှာ ပြောင်းတိုင်း menu ပိတ်သည် (link click ဖြင့် navigate ဖြစ်သောအခါ)
   useEffect(() => { setMenuOpen(false); }, [location.pathname]);
+  // ♿ WCAG 4.1.3 — route ပြောင်းတိုင်း document.title ကို aria-live region သို့ ကြေညာ
+  // (SPA navigation တွင် screen reader က စာမျက်နှာ ပြောင်းကြောင်း မသိရသဖြင့်)
+  const [routeAnnouncement, setRouteAnnouncement] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setRouteAnnouncement(document.title || ''), 50);
+    return () => clearTimeout(t);
+  }, [location.pathname]);
   // ⚡ တူညီသော route chunk များကို ကြိုဆွဲထားသည် (မြေပုံ — leaflet ~216KB + map.css)။
   // ဖုန်းတွင် hover မရှိ၍ link intent မရနိုင်သဖြင့် — မူလစာမျက်နှာ (/) တွင် ခဏနေသူသည်
   // စာရင်းကြည့်ရန် နှိပ်လျှင် ချက်ချင်း ပေါ်သည်။ Data Saver/2G ဖြစ်လျှင် မဆွဲပါ (routePrefetch)
@@ -165,6 +172,11 @@ export default function SiteLayout() {
           </div>
         </div>
       </nav>
+
+      {/* ♿ WCAG 4.1.3 — route ပြောင်းတိုင်းတွင် စာမျက်နှာခေါင်းစဉ်ကို screen reader က ကြေညာရန် */}
+      <span aria-live="polite" aria-atomic="true" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>
+        {routeAnnouncement}
+      </span>
 
       {/* main landmark — Lighthouse accessibility (screen reader အတွက် page content နေရာ) */}
       <main id="main" tabIndex={-1}>
