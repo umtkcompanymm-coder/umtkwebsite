@@ -17,4 +17,4 @@ export function can(perms, perm) {
   if (!perms) return false;
   if (Array.isArray(perm)) return perm.some((p) => perms.includes(p));
   return perms.includes(perm);
-}
+}

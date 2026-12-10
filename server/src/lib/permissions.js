@@ -63,4 +63,4 @@ export function requireSuperAdmin(req, res, next) {
     return res.status(403).json({ error: 'ဤလုပ်ဆောင်ချက်ကို ဆူပါ အက်ဒမင် (Super Admin) သာ လုပ်နိုင်ပါသည်' });
   }
   next();
-}
+}

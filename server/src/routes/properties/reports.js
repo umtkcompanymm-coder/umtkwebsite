@@ -7,7 +7,7 @@ import { listPropertyReports } from '../../lib/propertyReports.js';
 import { getDeleteImpact, deletePropertyRow } from '../../lib/propertyDeletion.js';
 
 const router = Router();
-// ============================================================
+// ============================================================
 //  🚩 Listing reports (scam/spam ကာကွယ်ရေး)
 //  Website 🚩 Report ခလုတ်မှ ဝင်လာသော သတင်းပို့ချက်များကို
 //  admin မှ ကြည့် → ဖြေရှင်း (resolve) သို့မဟုတ် စာရင်း ဖျက် (takedown)
@@ -61,4 +61,3 @@ router.delete('/reports/:id', requirePerm('properties.edit'), async (req, res) =
 });
 
 export default router;
-
