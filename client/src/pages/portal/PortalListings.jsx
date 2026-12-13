@@ -65,6 +65,9 @@ export default function PortalListings() {
     setBusyId(p.id);
     try {
       await api.patch(`/api/agent/properties/${p.id}/active`, { is_active: !p.is_active });
+      // 💳 Quota ပြန်ဖတ်ပါ — ပိတ်လိုက်လျှင် atLimit banner → one-left hint သို့ ချက်ချင်း ပြောင်းနိုင်ရန်
+      // (မပြင်လျှင် `me` သည် mount အချိန်က used တန်ဖိုးဖြင့်သာ ကျန်နေ၍ hint/banner မပြောင်းလဲ)
+      api.get('/api/agent/me').then(setMe).catch(() => {});
       toast(t('အခြေအနေ ပြောင်းပြီးပါပြီ'));
       load();
     } catch (e) { toast(e.message, 'error'); }
@@ -116,7 +119,7 @@ export default function PortalListings() {
       </div>
 
       {atLimit && (
-        <div style={{ background: 'var(--warning-50)', color: 'var(--warning-readable)', border: '1px solid var(--warning)', borderRadius: 10, padding: '10px 14px', marginBottom: 12 }}>
+        <div className="portal-limit-banner" style={{ background: 'var(--warning-50)', color: 'var(--warning-readable)', border: '1px solid var(--warning)', borderRadius: 10, padding: '10px 14px', marginBottom: 12 }}>
           <IconAlert /> {t('စာရင်း အများဆုံး')} {listingLimit} {t('ခု ရောက်နေပါပြီ')} — {t('ထပ်တင်ရန် Paid သို့ အဆင့်မြှင့်ရန် Company ကို ဆက်သွယ်ပါ သို့မဟုတ် စာရင်းဟောင်း ပိတ်/ဖျက်ပါ')}
         </div>
       )}
