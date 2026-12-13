@@ -1,4 +1,4 @@
-import { themeVarMap, deriveShades, isHex } from '../../../shared/themeShades.js';
+import { themeVarMap, deriveShades, isHex, DEFAULT_SECONDARY } from '../../../shared/themeShades.js';
 
 // အရောင် တွက်ချက်မှု အားလုံး `shared/themeShades.js` မှ — server first paint နှင့်
 // ဤနေရာ မတူလျှင် `--brand` / `--brand-50…800` ကွဲပြီး အရောင် ၂ မျိုး ရော ပေါ်သည်
@@ -80,10 +80,11 @@ export function loadImage(url) {
 
 // App ၏ မူလအရောင် (Default) — CSS base --brand · shared/themeShades.js · server DEFAULTS တို့နှင့် တသမတ်တည်း
 // "မူလအရောင် ပြန်ထားမည်" ခလုတ်အတွက် သုံးသည် — အရောင် တစ်ခုတည်း (အစိမ်းရင့်) ဖြစ်ရမည်
-export const DEFAULT_THEME = { primary: '#007a2d', accent: '#ef4444' };
+export const DEFAULT_THEME = { primary: '#007a2d', accent: '#ef4444', secondary: DEFAULT_SECONDARY };
 
 // One-click theme presets
 export const PRESET_THEMES = [
+  { name: 'UMTK Premium (Logo)', primary: '#007a2d', secondary: '#0077b6', accent: '#e11d48' },   // First Primary အစိမ်း + Second Primary အပြာ (#00B0FF ရင့်သောအသံ) + logo အနီ premium
   { name: 'UMTK', primary: '#14532d', accent: '#ef4444' },   // deep green (default) + logo red
   { name: 'UMTK (Classic)', primary: '#107c2a', accent: '#ef4444' },   // vibrant green + logo red
   { name: 'အစိမ်း', primary: '#14532d', accent: '#0ea5e9' },
@@ -99,8 +100,8 @@ export const PRESET_THEMES = [
 // Apply a full theme (primary + accent + derived shades) to the document root.
 // တန်ဖိုးအားလုံး ရင်းမြစ် တစ်ခုတည်း (`shared/themeShades.js`) မှ — `--brand` နှင့်
 // `--brand-50…800` တူညီသော အရောင် အုပ်စုတည်း ဖြစ်ရမည် (`--brand-readable` ပါ)
-export function applyThemeVars(root, primary, accent) {
-  for (const [k, v] of Object.entries(themeVarMap(primary, accent))) {
+export function applyThemeVars(root, primary, accent, secondary) {
+  for (const [k, v] of Object.entries(themeVarMap(primary, accent, secondary))) {
     root.style.setProperty(k, v);
   }
 }

@@ -237,6 +237,7 @@ function KnowledgeFormModal({ open, onClose, editing, existingFiles = [], onDele
           onClick={() => inputRef.current?.click()}
           role="button"
           tabIndex={0}
+          aria-label={t('ဖိုင်ရွေးရန်')}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inputRef.current?.click(); } }}
         >
           <div className="kn-drop-ico">{dragging ? '📥' : '📁'}</div>

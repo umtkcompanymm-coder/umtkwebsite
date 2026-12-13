@@ -88,8 +88,8 @@ CREATE TABLE IF NOT EXISTS plans (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 INSERT INTO plans (key, label, description, price_monthly, features, is_default, sort_order) VALUES
-  ('free', 'Free', 'အခြေခံ — ဖောက်သည်က Company မှတဆင့်သာ ဆက်သွယ်နိုင် · စာရင်း ၃ ခုအထိ', 0,
-   '{"direct_contact": false, "listing_limit": 3, "featured_limit": 0}', true, 0),
+  ('free', 'Free', 'အခြေခံ — ဖောက်သည်က Company မှတဆင့်သာ ဆက်သွယ်နိုင် · စာရင်း အကန့်အသတ်မဲ့ (Admin က Plan မှ ကန့်သတ်နိုင်သည်)', 0,
+   '{"direct_contact": false, "listing_limit": null, "featured_limit": 0}', true, 0),
   ('paid', '⭐ Paid', 'အဆင့်မြင့် — ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင် · စာရင်း အကန့်အသတ်မဲ့ · Featured ရ', 0,
    '{"direct_contact": true, "listing_limit": null, "featured_limit": null}', false, 1)
 ON CONFLICT (key) DO NOTHING;

@@ -51,7 +51,7 @@ function readBrand(lang = langOf()) {
         instagram: b.instagram || '', linkedin: b.linkedin || '', x: b.x || '', website: b.website || '',
         // Public site မှ render လုပ်သော ကျန် keys — meta ထဲ ပါ၍ fetch ပြီးနောက် မလိုအပ်ဘဲ
         // app-wide re-render မဖြစ်စေရန် ကနဦး settings တွင် ပြည့်စုံစွာ ထည့်ထားသည်
-        accent_color: b.accent_color || '', dropdown_options: b.dropdown_options || '',
+        accent_color: b.accent_color || '', secondary_color: b.secondary_color || b.extra?.secondary_color || '', dropdown_options: b.dropdown_options || '',
         font_family: b.font_family || '', font_scale: b.font_scale || '', glass_blur: b.glass_blur || '',
         logo_bg: b.logo_bg || '', logo_padding: b.logo_padding || '', logo_shape: b.logo_shape || '',
         logo_size: b.logo_size || '', money_unit: b.money_unit || '',
@@ -136,6 +136,9 @@ export function SettingsProvider({ children }) {
   // ကနဦး settings — ထို ဘာသာစကား၏ short-TTL cache လတ်ဆတ်နေလျှင် အပြည့်အစုံ (dropdowns/အရောင်များ ပါ)
   // ချက်ချင်း ရသည် (fetch ပြီးမှသာ အပြည့်အစုံ ရမည့် ယခင်နည်းထက် ပထမဆုံး render တည်းက မှန်သည်)
   const [settings, setSettings] = useState(() => readCachedSettings(false, lang) || readBrand(lang));
+  // admin full settings ဆွဲယူ၍ မရချိန် error စာ — SettingsGate က ErrorState + retry ပြရန် သုံးသည်
+  // (ယခင်က Skeleton ထာဝရ လည်နေပြီး user က "အကြာကြီးပဲ" ဖြစ်နေခဲ့သည် — error ကို surface မလုပ်ခဲ့ခြင်းကြောင့်)
+  const [settingsError, setSettingsError] = useState(null);
   // dropdown စာရင်းများ (Admin မှ ပြင်ဆင်နိုင်) — settings နှင့် အတူ ဖြည့်ပေး
   const dropdowns = settings ? mergeDropdowns(settings.dropdown_options) : null;
   // scope — logged-in user id (admin) သို့မဟုတ် 'guest' (website visitor)
@@ -192,11 +195,11 @@ export function SettingsProvider({ children }) {
     writePref('glass', val);
     setPersonalGlassState(val);
   };
-  // ကိုယ်ပိုင် Theme အရောင် — v: { primary, accent } | null
+  // ကိုယ်ပိုင် Theme အရောင် — v: { primary, accent, secondary } | null
   const setPersonalTheme = (v) => {
     if (v === null) writePref('theme', null);
-    else writePref('theme', JSON.stringify({ primary: v.primary, accent: v.accent }));
-    setPersonalThemeState(v === null ? null : { primary: v.primary, accent: v.accent });
+    else writePref('theme', JSON.stringify({ primary: v.primary, accent: v.accent, secondary: v.secondary }));
+    setPersonalThemeState(v === null ? null : { primary: v.primary, accent: v.accent, secondary: v.secondary });
   };
 
   // full (admin) settings ကို memory ထဲ ခဏသိမ်း — /app ထပ်ဝင်တိုင်း (website ↔ admin ကူးပြောင်း)
@@ -235,7 +238,9 @@ export function SettingsProvider({ children }) {
     try {
       // api.js က လက်ရှိ ဘာသာစကားကို ?lang= အဖြစ် တပ်ပေးသည် (i18nRuntime ၏ currentLangCode မှ —
       // localStorage မဟုတ်သဖြင့် ဘာသာစကား ပြောင်းပြီးချိန် အဟောင်း မဖတ်မိ)
-      const res = await api.get('/api/settings');
+      // timeout 15s — မူလ 40s × 2 attempts (api retry) ဆိုလျှင် error surface ဖြစ်ချိန် ~82s ကြာသည်;
+      // 15s ဆိုလျှင် ~32s တွင် ErrorState/ပြန်ကြိုးစား ပြနိုင်ပြီး နောက်ကွယ်တွင် auto-retry ဆက်သွားသည်
+      const res = await api.get('/api/settings', { timeout: 15000 });
       // ⚠️ /app (force) တွင် admin-သာ fields (smtp_enabled/notify_email) မပါသော payload လက်ခံမရ —
       // session cookie မမှန်/သက်တမ်းကုန် ဖြစ်နေလျှင် ဆာဗာက anonymous (ဖြတ်ထားသော) settings ပြန်ပို့သည်။
       // ထိုသို့ ဖြစ်လျှင် isFullSettings=false → AdminPanel က skeleton ပြမည် — ဒါကို ပျက်ကွက်မှု
@@ -261,14 +266,20 @@ export function SettingsProvider({ children }) {
         });
       }
       writeCachedSettings(res.settings, lang);
+      setSettingsError(null); // အောင်ပြီ — error state ရှင်း
       cancelRetry(); // အောင်ပြီ — pending retry ရှိလျှင် ရပ်
-    } catch {
+    } catch (e) {
       // network ပြဿနာ / full payload မရ — ရှိပြီးသား full settings ကို မဖျက်ပါ ({ } ဖြင့် အစားမထိုး —
       // ထိုသို့ဆိုလျှင် AdminPanel က skeleton ပြနေမည်) · သက်တမ်းကုန်နေသော cache ရှိလျှင် ၎င်းဖြင့် ပြန်ပြ
       setSettings((prev) => (isFullSettings(prev) ? prev : (readCachedSettings(true, lang) || prev)));
       // /app (full settings လို) ဆိုလျှင် — ၁၀ စက္ကန့်စောင့်ပြီး ပြန်ကြိုးစား (self-heal —
       // skeleton မှာ ထာဝရ ရစ်နေမည့်အစား ဆာဗာ ပြန်ရလျှင် အလိုအလျောက် ပေါ်လာသည်)
       if (force) {
+        // 🔴 Skeleton ထာဝရ မဖြစ်စေရန် — ပထမ fail ချိန်မှာတင် error ပြပါ (auto-retry က နောက်ကွယ်တွင် ဆက်သွားပြီး
+        // အောင်လျှင် gate က form သို့ အလိုအလျောက် ပြောင်းသည်)
+        setSettingsError(e?.message && e.message !== 'admin settings incomplete'
+          ? e.message
+          : 'စနစ် ဆက်တင်များ ဆွဲယူ၍ မရပါ — အင်တာနက်/ဆာဗာ ချိတ်ဆက်မှု စစ်ပြီး ပြန်ကြိုးစားကြည့်ပါ');
         if (retryRef.current) return;
         retryRef.current = setTimeout(() => { retryRef.current = null; load(true, true); }, 10000);
       }
@@ -317,7 +328,8 @@ export function SettingsProvider({ children }) {
     // ကိုယ်ပိုင် Theme အရောင် ရှိလျှင် ၎င်းက စနစ်ဆက်တင်ကို လွှမ်းမိုးသည် (User အလိုက်)
     const primary = personalTheme?.primary || settings.primary_color;
     const accent = personalTheme?.accent || settings.accent_color;
-    applyThemeVars(root, primary, accent);
+    const secondary = personalTheme?.secondary || settings.secondary_color;
+    applyThemeVars(root, primary, accent, secondary);
     const scale = parseFloat(settings.font_scale) || 1;
     root.style.setProperty('--font-scale', scale);
     root.style.setProperty('--app-font', FONT_STACKS[settings.font_family] || FONT_STACKS.pyidaungsu);
@@ -368,6 +380,7 @@ export function SettingsProvider({ children }) {
       // address/open_hours များကို ပထမ paint တွင် ပြန်မယူစေရ (reload ပြီးလည်း မကျန်စေရ)
       localStorage.setItem(BRAND_CACHE_KEY(lang), JSON.stringify({
         name: settings.company_name || '', tagline: settings.tagline || '', theme: primary || '',
+        accent_color: accent || '', secondary_color: secondary || '', extra: { primary_color: primary || '', accent_color: accent || '', secondary_color: secondary || '' },
         logo: settings.logo || '', about: settings.about || '',
         phone: settings.phone || '', phone2: settings.phone2 || '', phone3: settings.phone3 || '',
         email: settings.email || '', open_hours: settings.open_hours || '', address: settings.address || '',
@@ -389,11 +402,11 @@ export function SettingsProvider({ children }) {
   // value ကို memo လုပ်ထားသည် — settings မပြောင်းသရွေ့ consumer အားလုံး re-render မဖြစ်စေရန်
   // (setPersonalScope/setPersonalDark ၃ ခုသည် scope ကိုသာ သုံး၍ deps တွင် scope ပါ — အမြဲ fresh ဖြစ်သည်)
   const value = useMemo(() => ({
-    settings, dropdowns, refresh,
+    settings, settingsError, dropdowns, refresh,
     setPersonalScope, personalDark, personalGlass, setPersonalDark, setPersonalGlass,
     personalTheme, setPersonalTheme,
     effDark, effGlass,
-  }), [settings, dropdowns, scope, personalDark, personalGlass, personalTheme]);
+  }), [settings, settingsError, dropdowns, scope, personalDark, personalGlass, personalTheme]);
   return (
     <SettingsContext.Provider value={value}>
       {children}

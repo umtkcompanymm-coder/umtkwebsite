@@ -96,11 +96,11 @@ export function PlanModal({ user, onClose, onSaved }) {
             onChange={(e) => setForm({ ...form, listing_limit: e.target.value })} placeholder={t('Plan အတိုင်း')} aria-label={t('စာရင်း Limit')} />
           <span className="text-sm muted">
             {form.listing_limit === ''
-              ? t('Plan အတိုင်း (Free=၃ · ⭐Paid=အကန့်အသတ်မဲ့)')
+              ? t('Plan အတိုင်း (Free=အကန့်အသတ်မဲ့ · ⭐Paid=အကန့်အသတ်မဲ့)')
               : t('ကိုယ်တိုင် သတ်မှတ်ထားသည်')}
           </span>
         </div>
-        <div className="hint">{t('ဗလာထားပါက Plan အတိုင်း (Free=၃ · Paid=အကန့်အသတ်မဲ့) — ဂဏန်းထည့်ပါက ထိုအကောင့်အတွက် အများဆုံး တက်ကြွစာရင်း အရေအတွက် သတ်မှတ်သည် (Plan ကို ကျော်လွှားနိုင်)')}</div>
+        <div className="hint">{t('ဗလာထားပါက Plan အတိုင်း (Free=အကန့်အသတ်မဲ့ · Paid=အကန့်အသတ်မဲ့) — ဂဏန်းထည့်ပါက ထိုအကောင့်အတွက် အများဆုံး တက်ကြွစာရင်း အရေအတွက် သတ်မှတ်သည် (Plan ကို ကျော်လွှားနိုင်သည်)')}</div>
       </div>
       {mcfg && (
         <div className="hint" style={{ marginTop: 8, padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface-2, #f8fafc)' }}>

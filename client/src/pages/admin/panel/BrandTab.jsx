@@ -1,7 +1,7 @@
 // 🎨 Brand (Logo · ကုမ္ပဏီ) tab
 import { api } from '../../../api.js';
 import Modal from '../../../components/Modal.jsx';
-import { PageSkeleton } from '../../../components/Skeleton.jsx';
+import { SettingsGate } from './SettingsGate.jsx';
 import { isHex, deriveShades } from '../../../lib/theme.js';
 import SocialLinks from '../../../components/SocialLinks.jsx';
 import SearchableSelect from '../../../components/SearchableSelect.jsx';
@@ -16,7 +16,7 @@ export function BrandTab() {
   const { toast } = useToast();
   const h = useBrandForm();
   const { settings, form, set, save, uploadLogo, saveColors, applyThemeFromLogo, applyLogoColor, applyWatermark, applyLogoBg, applyLogoStyle, fileRef, logoColors, pwOpen, pwBusy, pwErr, pwVal, setPwVal, confirmPwSubmit, confirmPwCancel } = h;
-  if (!isFullSettings(settings)) return <PageSkeleton variant="form" />;
+  if (!isFullSettings(settings)) return <SettingsGate />;
 
   return (
     <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', alignItems: 'start' }}>

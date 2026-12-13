@@ -22,8 +22,10 @@ const dbName = url.pathname.slice(1);
 const adminUrl = new URL(DATABASE_URL);
 adminUrl.pathname = '/postgres';
 
-// Cloud DB (Render/Supabase/Neon) များအတွက် SSL — server/.env တွင် DB_SSL=true ထည့်ပါ
-const SSL = process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false;
+// Cloud DB (Render/Supabase/Neon) များအတွက် SSL — server/.env တွင် DB_SSL=true
+// 🔐 certificate စစ်ဆေးသည် (lib/dbSsl.js · DB_SSL_INSECURE=1 ကိုယ်တိုင် ဖွင့်မှသာ ပိတ်)
+import { pgSslOptions } from './lib/dbSsl.js';
+const SSL = pgSslOptions();
 
 async function main() {
   // 1) try to create target db if missing — cloud DBs (Neon/Supabase) usually

@@ -36,7 +36,7 @@ export const PLAN_DEFS = {
     label: 'Free',
     features: {
       direct_contact: false,   // ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်မှု (phone/email ပြ) — မရလျှင် Company မှတဆင့်
-      listing_limit: 3,        // တက်ကြွသော စာရင်း အများဆုံး ၃ ခု
+      listing_limit: Infinity, // လက်ရှိ Unlimited — Admin က Plan မှ ကန့်သတ်ချင်ချိန်တွင် ဂဏန်း သတ်မှတ်နိုင်သည်
       featured_limit: 0,       // featured စာရင်း မရ
     },
   },

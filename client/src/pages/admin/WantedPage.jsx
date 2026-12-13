@@ -117,7 +117,10 @@ export default function WantedPage() {
             <thead><tr>
               <th>{t('အချိန်')}</th>
               <th>{t('အမည်')}</th>
-              <th>{t('လိုချင်သော အိမ်ခြံမြေ')}</th>
+              <th>{t('ဖုန်း')}</th>
+              <th>{t('အီးမေးလ်')}</th>
+              <th>{t('အမျိုးအစား')}</th>
+              <th>{t('ရည်ရွယ်ချက်')}</th>
               <th>{t('နေရာ')}</th>
               <th>{t('ဘတ်ဂျက်')}</th>
               <th>{t('တွဲထားသော စာရင်း')}</th>
@@ -130,9 +133,11 @@ export default function WantedPage() {
                   <td style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(w.created_at)}</td>
                   <td className="bold">
                     <button className="link-btn" onClick={() => setView({ ...w })} style={{ textDecoration: 'none' }}>{w.name}</button>
-                    {w.phone && <div className="text-xs muted">{w.phone}</div>}
                   </td>
-                  <td className="text-sm">{TYPE_LABELS[w.property_type] || w.property_type || '—'}{w.purpose === 'rent' ? ` · ${t('ငှားရန်')}` : w.purpose === 'both' ? ` · ${t('နှစ်မျိုးလုံး')}` : ` · ${t('ဝယ်ရန်')}`}</td>
+                  <td className="text-sm" style={{ whiteSpace: 'nowrap' }}>{w.phone || '—'}</td>
+                  <td className="text-sm">{w.email || '—'}</td>
+                  <td className="text-sm">{TYPE_LABELS[w.property_type] || w.property_type || '—'}</td>
+                  <td className="text-sm">{w.purpose === 'rent' ? t('ငှားရန်') : w.purpose === 'both' ? t('နှစ်မျိုးလုံး') : t('ဝယ်ရန်')}</td>
                   <td className="text-sm">{[w.region, w.township].filter(Boolean).join('၊ ') || '—'}</td>
                   <td className="text-sm">{budgetText(w)}</td>
                   <td className="text-sm">{w.matched_property_code ? `${w.matched_property_code}${w.matched_property_title ? ` · ${w.matched_property_title}` : ''}` : '—'}</td>
@@ -167,7 +172,8 @@ export default function WantedPage() {
             <div className="grid grid-2">
               <div className="field"><label>{t('ဖုန်း')}</label><div className="text-sm">{view.phone || '—'}</div></div>
               <div className="field"><label>{t('အီးမေးလ်')}</label><div className="text-sm">{view.email || '—'}</div></div>
-              <div className="field"><label>{t('လိုချင်သော အိမ်ခြံမြေ')}</label><div className="text-sm">{TYPE_LABELS[view.property_type] || view.property_type || '—'} · {view.purpose === 'rent' ? t('ငှားရန်') : view.purpose === 'both' ? t('နှစ်မျိုးလုံး') : t('ဝယ်ရန်')}</div></div>
+              <div className="field"><label>{t('အမျိုးအစား')}</label><div className="text-sm">{TYPE_LABELS[view.property_type] || view.property_type || '—'}</div></div>
+              <div className="field"><label>{t('ရည်ရွယ်ချက်')}</label><div className="text-sm">{view.purpose === 'rent' ? t('ငှားရန်') : view.purpose === 'both' ? t('နှစ်မျိုးလုံး') : t('ဝယ်ရန်')}</div></div>
               <div className="field"><label>{t('နေရာ')}</label><div className="text-sm">{[view.region, view.township].filter(Boolean).join('၊ ') || '—'}</div></div>
               <div className="field"><label>{t('ဘတ်ဂျက်')}</label><div className="text-sm">{budgetText(view)}</div></div>
               <div className="field"><label>{t('အချိန်')}</label><div className="text-sm">{fmtDateTime(view.created_at)}</div></div>

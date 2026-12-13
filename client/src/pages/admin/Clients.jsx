@@ -191,6 +191,7 @@ export default function Clients() {
                     {(c.budget_min || c.budget_max) && (
                       <div className="text-xs muted mt-2">💰 {c.budget_min ? `${fmtNum(c.budget_min, 'MMK')}–` : '…'}{c.budget_max ? fmtNum(c.budget_max, 'MMK') : '…'}</div>
                     )}
+                    <button type="button" className="btn-link text-xs" aria-label={`${t('အသေးစိတ် ကြည့်ရန်')}: ${c.name || ''}`} onClick={(e) => { e.stopPropagation(); openDetail(c); }}>{t('အသေးစိတ် ကြည့်ရန်')} →</button>
                     {c.assigned_name && <div className="text-xs muted mt-1">👤 {c.assigned_name}</div>}
                     {c.agent_name && <div className="text-xs muted mt-1">💼 {c.agent_name}</div>}
                   </div>
@@ -208,7 +209,8 @@ export default function Clients() {
                 <div className="row-between">
                   <div className="row" style={{ gap: 8 }}>
                     <input type="checkbox" checked={sel.has(c.id)} onChange={() => toggleSel(c.id)} onClick={(e) => e.stopPropagation()}
-                      style={{ width: 16, height: 16, accentColor: 'var(--brand)', cursor: 'pointer' }} />
+                      aria-label={`${t('အသေးစိတ် ကြည့်ရန်')}: ${c.name || ''} ${t('ရွေးရန်')}`}
+              style={{ width: 16, height: 16, accentColor: 'var(--brand)', cursor: 'pointer' }} />
                     <ClientAvatar src={c.photo} name={c.name} size={44} iconSize={24} bg={STATUS_COLORS[c.status] || 'var(--brand)'} />
                   </div>
                   <div className="row" style={{ gap: 5 }} onClick={(e) => e.stopPropagation()}>
@@ -230,6 +232,7 @@ export default function Clients() {
                 </div>
                 {c.assigned_name && <div className="text-xs muted mt-2">👤 {c.assigned_name}</div>}
                 {c.agent_name && <div className="text-xs muted mt-1">💼 {c.agent_name}</div>}
+                <button type="button" className="btn-link text-xs" aria-label={`${t('အသေးစိတ် ကြည့်ရန်')}: ${c.name || ''}`} onClick={(e) => { e.stopPropagation(); openDetail(c); }}>{t('အသေးစိတ် ကြည့်ရန်')} →</button>
               </div>
             ))}
           </div>

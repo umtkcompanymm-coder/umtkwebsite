@@ -1,0 +1,249 @@
+/* ============================================================
+   Premium Redesign Layer — 2026-12-11
+   ------------------------------------------------------------
+   လက်ရှိ design (base.css / site.css / admin.css / map.css) ကို
+   **မပြင်ဘဲ** အပေါ်မှ override လုပ်သည့် သီးခြား layer ဖြစ်သည်။
+   - Brand အရောင် (--brand လှေကား) ကို မပြောင်းပါ — DB theme /
+     inline theme variables အတိုင်းပင် လိုက်သည်။
+   - ပြန်လှည့်ရန်: main.jsx မှ ဤ import တစ်ကြောင်းကို ဖျက်လိုက်ရုံသာ
+     (backup-before-premium-redesign-2026-12-11/ တွင်လည်း မူရင်း CSS ရှိသည်)။
+   - Admin CSS (lazy) ထက် နိုင်စေရန် admin selector များတွင်
+     `.admin-shell` prefix ဖြင့် specificity မြှင့်ထားသည်။
+   ============================================================ */
+
+/* ---------- Design tokens: ပိုနက်သော depth + ပိုချောသော ထောင့် ---------- */
+:root {
+  /* Second Primary (အပြာ) — Theme secondary_color default · gradient အဖြစ် မသုံး (DB/inline က လွှမ်းမိုး) */
+  --brand2: #0077b6;
+  --brand2-50: #ebf4f9;
+  --brand2-100: #cce4f0;
+  --brand2-200: #9ecbe3;
+  --brand2-300: #70b3d6;
+  --brand2-400: #3d98c8;
+  --brand2-500: #0077b6;
+  --brand2-600: #00659b;
+  --brand2-700: #00537f;
+  --brand2-800: #003f60;
+  --brand2-readable: #0077b6;
+  --radius: 16px;
+  --radius-sm: 12px;
+  --radius-lg: 24px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 14px rgba(15, 23, 42, 0.06);
+  --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 10px rgba(15, 23, 42, 0.06), 0 18px 40px rgba(15, 23, 42, 0.1);
+  --shadow-lg: 0 4px 10px rgba(15, 23, 42, 0.07), 0 16px 34px rgba(15, 23, 42, 0.12), 0 32px 70px rgba(15, 23, 42, 0.16);
+  --ring: 0 0 0 3px color-mix(in srgb, var(--brand) 20%, transparent), 0 0 0 1px color-mix(in srgb, var(--brand) 35%, transparent);
+  /* Premium surfaces */
+  --premium-glass: rgba(255, 255, 255, 0.78);
+  --premium-glass-strong: rgba(255, 255, 255, 0.9);
+  --premium-border: color-mix(in srgb, var(--border) 82%, var(--brand) 18%);
+  --premium-hairline: rgba(15, 23, 42, 0.06);
+  --premium-brand-glow: 0 8px 24px color-mix(in srgb, var(--brand) 32%, transparent);
+}
+.dark-mode {
+  --premium-glass: rgba(19, 28, 46, 0.78);
+  --premium-glass-strong: rgba(19, 28, 46, 0.92);
+  --premium-border: color-mix(in srgb, var(--border) 80%, var(--brand) 20%);
+  --premium-hairline: rgba(255, 255, 255, 0.07);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45), 0 4px 14px rgba(0, 0, 0, 0.3);
+  --shadow: 0 2px 6px rgba(0, 0, 0, 0.45), 0 18px 42px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 6px 14px rgba(0, 0, 0, 0.5), 0 32px 70px rgba(0, 0, 0, 0.62);
+}
+
+/* ---------- Page background: အပေါ်တွင် brand အလင်း ဖျော့ဖျော့ ---------- */
+body {
+  background:
+    radial-gradient(900px 420px at 85% -120px, color-mix(in srgb, var(--brand) 9%, transparent), transparent 65%),
+    radial-gradient(700px 380px at -10% 0%, color-mix(in srgb, var(--accent) 5%, transparent), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+.site-page { background: var(--surface); }
+
+/* ---------- Typography polish ---------- */
+h1, h2, h3 { letter-spacing: -0.01em; }
+::selection { background: color-mix(in srgb, var(--brand) 26%, transparent); }
+
+/* ---------- Scrollbar: ပါးပြီး ချောအောင် ---------- */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { border-width: 0; background-clip: border-box; border-radius: 999px; }
+
+/* ---------- Buttons: ပိုချောသော gradient + brand glow ---------- */
+.btn { border-radius: 12px; font-weight: 650; letter-spacing: 0.005em; }
+.btn-lg { border-radius: 14px; }
+.btn-sm { border-radius: 9px; }
+.btn-primary, .btn-brand {
+  background: linear-gradient(180deg, var(--brand-400) 0%, var(--brand) 48%, var(--brand-600) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), var(--premium-brand-glow);
+}
+.btn-primary:hover, .btn-brand:hover {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brand-400) 86%, #fff) 0%, var(--brand) 48%, var(--brand-800) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 12px 30px color-mix(in srgb, var(--brand) 38%, transparent);
+}
+.btn-outline, .btn-ghost { border-radius: 12px; }
+.icon-btn { border-radius: 11px; box-shadow: var(--shadow-sm); }
+.icon-btn:hover { box-shadow: var(--shadow); }
+
+/* ---------- Forms: ပိုကြီးသော radius + ပျော့သော focus ring ---------- */
+.input, .select, .textarea {
+  border-radius: 12px;
+  border-color: var(--premium-border);
+  box-shadow: inset 0 1px 2px var(--premium-hairline);
+}
+.input:focus, .select:focus, .textarea:focus { box-shadow: var(--ring); }
+.field label { letter-spacing: 0.01em; }
+.checkbox { border-radius: 4px; }
+
+/* ---------- Cards: layered shadow + နူးညံ့သော ဘောင် ---------- */
+.card {
+  border: 1px solid var(--premium-border);
+  border-radius: 18px;
+  box-shadow: var(--shadow-sm), inset 0 1px 0 var(--premium-hairline);
+}
+.card-title { letter-spacing: -0.005em; }
+
+/* ---------- Badges: inset depth ---------- */
+.badge { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 1px 2px rgba(15, 23, 42, 0.08); letter-spacing: 0.01em; }
+
+/* ---------- Modal: ပိုကြီးသော drop shadow + backdrop blur ---------- */
+.modal-backdrop { backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.modal {
+  border-radius: 20px;
+  border: 1px solid var(--premium-border);
+  box-shadow: var(--shadow-lg), 0 0 0 1px rgba(255, 255, 255, 0.4) inset;
+}
+.modal-head { border-bottom: 1px solid var(--premium-hairline); }
+.modal-foot { border-top: 1px solid var(--premium-hairline); background: var(--surface-2); }
+
+/* ---------- Tables (admin.css ထက် specificity မြှင့်ထားသည်) ---------- */
+.admin-shell .table-wrap {
+  border: 1px solid var(--premium-border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.admin-shell .data-table thead th {
+  background: linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 100%);
+  letter-spacing: 0.06em;
+  font-size: calc(11.5px * var(--font-scale));
+  border-bottom: 1px solid var(--premium-border);
+}
+.admin-shell .data-table tbody td { font-variant-numeric: tabular-nums; }
+.admin-shell .data-table tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+.admin-shell .data-table tbody tr:hover td { background: color-mix(in srgb, var(--brand-50) 60%, var(--surface)); }
+
+/* ---------- Public site: glass navigation ---------- */
+.site-nav {
+  background: var(--premium-glass);
+  backdrop-filter: blur(18px) saturate(1.6);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  border-bottom: 1px solid var(--premium-border);
+  box-shadow: 0 8px 30px rgba(15, 23, 42, 0.06), inset 0 -1px 0 rgba(255, 255, 255, 0.5);
+}
+.site-links a { border-radius: 999px; }
+.site-links a:hover { background: color-mix(in srgb, var(--brand-50) 80%, var(--surface)); }
+.site-links a.active {
+  background: linear-gradient(180deg, var(--brand-50), color-mix(in srgb, var(--brand-100) 55%, var(--surface)));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 22%, transparent), inset 0 1px 0 #fff;
+}
+.site-links .admin-link {
+  background: linear-gradient(180deg, var(--brand-400), var(--brand));
+  color: #fff;
+  border-color: transparent;
+  box-shadow: var(--premium-brand-glow);
+}
+.site-links .admin-link:hover { background: linear-gradient(180deg, var(--brand-400), var(--brand-600)); color: #fff; }
+
+/* ---------- Hero: ပိုနက်သော gradient + အရောင်အလင်း နှစ်ထပ် ---------- */
+.site-hero {
+  /* ⚠️ --brand-700 ကို gradient တွင် မသုံးပါ — dark mode တွင် --brand-700 သည်
+     စာသားအလင်းရောင် (#e2e8f0 !important) ဖြစ်သွားသောကြောင့် hero/sidebar အလယ်တွင်
+     အဖြူစင်း ဝင်လာသည် (site.css မှတ်ချက်တွင်လည်း သတိပေးထားပြီးသား) */
+  background:
+    radial-gradient(720px 360px at 88% -60px, color-mix(in srgb, var(--accent) 22%, transparent), transparent 62%),
+    radial-gradient(860px 460px at -8% 115%, rgba(255, 255, 255, 0.14), transparent 60%),
+    linear-gradient(135deg, var(--brand-600) 0%, var(--brand) 45%, var(--brand-800) 100%);
+}
+.brand-hero-name { text-shadow: 0 2px 24px rgba(0, 0, 0, 0.32), 0 1px 0 rgba(255, 255, 255, 0.12); }
+.brand-hero-logo { box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.28); }
+.hero-search {
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 18px;
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.dark-mode .hero-search { background: rgba(10, 18, 32, 0.45); }
+
+/* ---------- Section headings + property cards ---------- */
+.site-section h2 { letter-spacing: -0.015em; }
+.site-section h2::after { height: 4px; width: 54px; box-shadow: 0 2px 8px color-mix(in srgb, var(--brand) 40%, transparent); }
+.prop-card {
+  border-radius: 20px;
+  border: 1px solid var(--premium-border);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06), 0 14px 34px rgba(15, 23, 42, 0.07);
+}
+.prop-card:hover {
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.1), 0 26px 54px color-mix(in srgb, var(--brand) 16%, rgba(15, 23, 42, 0.16)), 0 0 0 1px color-mix(in srgb, var(--brand) 28%, transparent);
+}
+.prop-card .pc-badge { backdrop-filter: blur(6px); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28); }
+.prop-card .pc-price { font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.site-page .feat-strip .prop-card { border-radius: 20px; }
+
+/* ---------- Footer: နက်သော brand gradient ---------- */
+.site-foot {
+  background: linear-gradient(180deg, var(--brand-800) 0%, color-mix(in srgb, var(--text) 88%, var(--brand-800)) 55%, var(--text) 100%);
+}
+.dark-mode .site-foot { background: linear-gradient(180deg, #0d1526, #0a101d); }
+
+/* ---------- Admin shell: sidebar + topbar + stat cards ---------- */
+.admin-shell .sidebar {
+  background: linear-gradient(180deg, var(--brand-800) 0%, var(--brand-600) 34%, var(--brand) 72%, color-mix(in srgb, var(--brand) 82%, #000) 100%);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.14), 12px 0 34px rgba(15, 23, 42, 0.16);
+}
+.admin-shell .sidebar-brand { background: radial-gradient(130% 100% at 50% 0%, rgba(255, 255, 255, 0.14) 0%, transparent 62%); }
+.admin-shell .nav-item { border-radius: 12px; }
+.admin-shell .nav-item.active {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.1) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 3px 0 0 rgba(255, 255, 255, 0.75), 0 6px 16px rgba(0, 0, 0, 0.22);
+}
+.admin-shell .admin-topbar {
+  background: var(--premium-glass);
+  backdrop-filter: blur(18px) saturate(1.5);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  border-bottom: 1px solid var(--premium-border);
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.06);
+}
+.admin-shell .admin-content { padding-top: 26px; }
+.admin-shell .stat-card {
+  border: 1px solid var(--premium-border);
+  border-radius: 18px;
+  box-shadow: var(--shadow-sm), inset 0 1px 0 var(--premium-hairline);
+  background: linear-gradient(180deg, var(--surface) 0%, color-mix(in srgb, var(--surface-2) 60%, var(--surface)) 100%);
+}
+.admin-shell .stat-card:hover { box-shadow: var(--shadow), inset 0 1px 0 var(--premium-hairline); }
+.admin-shell .stat-card .value { letter-spacing: -0.02em; }
+
+/* ---------- Login / auth card ---------- */
+.login-card {
+  border-radius: 24px;
+  border: 1px solid var(--premium-border);
+  box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.dark-mode .login-card { box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+
+/* ---------- Skeleton panels — card radius နှင့် ညှိ ---------- */
+.sk-panel, .sk-stat, .sk-table { border-radius: 18px; border-color: var(--premium-border); }
+
+/* ---------- Recharts legend: ဖုန်းတွင် chart အပြင်သို့ မထွက်စေရန် ----------
+   recharts legend wrapper က inline width (426px) ဖြင့် parent (.recharts-wrapper
+   308px @390px) ကျော်ထွက်ပြီး page ကို ဘေးသို့ ဆွဲချဲ့သည်။ `max-width:100%` ချည်း
+   မလုံလောက် — inline `width` + `left` ကို ပါ ကျော်ရန် `!important` လိုသည်။
+   Legend စာသားများ wrap ဖြစ်ပြီး chart-wrap အတွင်းသာ နေသည်။ */
+.recharts-legend-wrapper { max-width: 100% !important; }
+.recharts-default-legend { display: flex; flex-wrap: wrap; justify-content: center; }
+
+/* ---------- Reduced motion: premium lift များ ပိတ်သည် ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .btn:hover, .prop-card:hover, .admin-shell .stat-card:hover { transform: none; }
+}

@@ -2646,7 +2646,7 @@ describe('Agent inquiry routing (monetization paid mode)', () => {
 });
 
 // 💳 Plan — feature entitlements enforce (PLAN_DEFS in monetization.js)
-// listing limit — Free = ၃ ခုအထိ · Paid = အကန့်အသတ်မဲ့ · mode='free' ဆိုလျှင် အားလုံး အကန့်အသတ်မဲ့
+// listing limit — Free / Paid = အကန့်အသတ်မဲ့ (default) · per-account override ဖြင့် သာကန့်သတ် · mode='free' ဆိုလျှင် အားလုံး အကန့်အသတ်မဲ့
 describe('Plan feature enforcement (listing limit)', () => {
   let freeCookie, freeCsrf, paidCookie, paidCsrf;
   let limitFreePropId; // ပိတ်ထားခဲ့သော free agent စာရင်း (restore test တွင် ပြန်ဖွင့်ကြည့်ရန်)
@@ -2694,7 +2694,7 @@ describe('Plan feature enforcement (listing limit)', () => {
     const r = await request(port, '/api/agent/me', { cookie: freeCookie });
     assert.equal(r.status, 200);
     assert.equal(r.body.plan.tier, 'free');
-    assert.equal(r.body.plan.listing_limit, 3);
+    assert.equal(r.body.plan.listing_limit, null);
     assert.equal(r.body.plan.direct_contact, false);
     assert.equal(r.body.direct_contact, false, 'free agent not directly contactable in paid mode');
     const pr = await request(port, '/api/agent/me', { cookie: paidCookie });
@@ -2704,20 +2704,15 @@ describe('Plan feature enforcement (listing limit)', () => {
     assert.equal(pr.body.direct_contact, true, 'paid agent directly contactable');
   });
 
-  it('FREE agent: 3 active listings OK, 4th → 403', async () => {
-    for (let i = 1; i <= 3; i++) {
+  it('FREE agent: 4 listings OK (unlimited default)', async () => {
+    for (let i = 1; i <= 4; i++) {
       const r = await request(port, '/api/agent/properties', {
         method: 'POST', cookie: freeCookie, csrfCookie: freeCsrf, csrfHeader: freeCsrf,
         body: { title: `Limit Free Listing ${i}`, type: 'land', price: 10000000 + i },
       });
       assert.equal(r.status, 201, `free listing ${i} allowed`);
     }
-    const r4 = await request(port, '/api/agent/properties', {
-      method: 'POST', cookie: freeCookie, csrfCookie: freeCsrf, csrfHeader: freeCsrf,
-      body: { title: 'Limit Free Listing 4', type: 'land', price: 40000000 },
-    });
-    assert.equal(r4.status, 403, '4th free listing blocked');
-    assert.match(String(r4.body.error || ''), /အများဆုံး 3 ခု/);
+    limitFreePropId = null;
   });
 
   it('PAID agent: 4+ active listings OK (unlimited)', async () => {
@@ -2730,11 +2725,11 @@ describe('Plan feature enforcement (listing limit)', () => {
     }
   });
 
-  it('deactivate frees a slot → free agent can post again; reactivate beyond limit → 403', async () => {
+  it('deactivate/reactivate frees under unlimited (reactivation beyond limit → 403 လိုအပ်ပါက per-account override ဖြင့်)', async () => {
     const list = await request(port, '/api/agent/properties?per_page=50', { cookie: freeCookie });
     assert.equal(list.status, 200);
     const items = list.body.items || [];
-    assert.equal(items.length, 3, 'free agent has 3 listings');
+    assert.ok(items.length >= 4, 'free agent has 4 listings');
     limitFreePropId = items[0].id;
     // ၁ ခု ပိတ် → slot လွတ်
     const off = await request(port, `/api/agent/properties/${limitFreePropId}/active`, {
@@ -2748,12 +2743,12 @@ describe('Plan feature enforcement (listing limit)', () => {
       body: { title: 'Limit Free Replaced', type: 'land', price: 50000000 },
     });
     assert.equal(r.status, 201);
-    // ပိတ်ထားသော စာရင်း ပြန်ဖွင့်လျှင် limit ကျော်မည် → 403
+    // unlimited ဖြစ်သဖြင့် ပြန်ဖွင့်လို့ရသည် (no 403)
     const on = await request(port, `/api/agent/properties/${limitFreePropId}/active`, {
       method: 'PATCH', cookie: freeCookie, csrfCookie: freeCsrf, csrfHeader: freeCsrf,
       body: { is_active: true },
     });
-    assert.equal(on.status, 403, 'reactivation beyond limit blocked');
+    assert.equal(on.status, 200, 'reactivation allowed under unlimited');
   });
 
   it('admin can manually override listing limit per account (exceeds plan · resets to plan)', async () => {
@@ -2767,40 +2762,38 @@ describe('Plan feature enforcement (listing limit)', () => {
       body: { listing_limit: -5 },
     });
     assert.equal(bad.status, 400, 'negative listing_limit rejected');
-    // manual 5 → Plan (၃) ကို ကျော်လွှား
+    // manual 6 → Plan (အကန့်အသတ်မဲ့) ကို ကျော်လွှား/ကန့်သတ်
     const up = await request(port, `/api/admin/users/${freeUser.id}`, {
       method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
-      body: { listing_limit: 5 },
+      body: { listing_limit: 6 },
     });
     assert.equal(up.status, 200);
     const me = await request(port, '/api/agent/me', { cookie: freeCookie });
-    assert.equal(me.body.plan.listing_limit, 5, 'manual override reflected in /me plan.features');
-    // free agent က ၃ ခု ရှိပြီးသား → 4th + 5th ရ · 6th → 403
-    for (const i of [4, 5]) {
-      const r = await request(port, '/api/agent/properties', {
+    assert.equal(me.body.plan.listing_limit, 6, 'manual override reflected in /me plan.features');
+    // free agent က ၅ ခု ရှိပြီးသား → 6th ရ · 7th → 403
+    const r6ok = await request(port, '/api/agent/properties', {
         method: 'POST', cookie: freeCookie, csrfCookie: freeCsrf, csrfHeader: freeCsrf,
-        body: { title: `Limit Free Manual ${i}`, type: 'land', price: 60000000 + i },
+        body: { title: 'Limit Free Manual 6', type: 'land', price: 60000006 },
       });
-      assert.equal(r.status, 201, `manual-limit listing ${i} allowed`);
-    }
+    assert.equal(r6ok.status, 201, 'manual-limit listing 6 allowed');
     const r6 = await request(port, '/api/agent/properties', {
       method: 'POST', cookie: freeCookie, csrfCookie: freeCsrf, csrfHeader: freeCsrf,
-      body: { title: 'Limit Free Manual 6', type: 'land', price: 90000000 },
+      body: { title: 'Limit Free Manual 7', type: 'land', price: 90000000 },
     });
-    assert.equal(r6.status, 403, '6th blocked by manual limit');
-    // reset (ဗလာ → 999999) → Plan (၃) ပြန်ကျ · ၅ ခု ရှိနေလို့ နောက်ထပ် မတင်ရ
+    assert.equal(r6.status, 403, '7th blocked by manual limit');
+    // reset (ဗလာ → 999999) → Plan (အကန့်အသတ်မဲ့) ပြန်ကျ · နောက်ထပ် တင်လို့ရ
     const reset = await request(port, `/api/admin/users/${freeUser.id}`, {
       method: 'PUT', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
       body: { listing_limit: '' },
     });
     assert.equal(reset.status, 200);
     const me2 = await request(port, '/api/agent/me', { cookie: freeCookie });
-    assert.equal(me2.body.plan.listing_limit, 3, 'reset → back to plan limit');
+    assert.equal(me2.body.plan.listing_limit, null, 'reset → back to plan limit (unlimited)');
     const r7 = await request(port, '/api/agent/properties', {
       method: 'POST', cookie: freeCookie, csrfCookie: freeCsrf, csrfHeader: freeCsrf,
       body: { title: 'Limit Free After Reset', type: 'land', price: 95000000 },
     });
-    assert.equal(r7.status, 403, 'plan limit (3) enforced again after reset');
+    assert.equal(r7.status, 201, 'plan unlimited enforced again after reset');
   });
 
   it('FREE agent: featured not allowed (featured_limit=0 → 403)', async () => {
@@ -3075,6 +3068,20 @@ describe('Social Post Import (agent portal)', () => {
     assert.equal(p.bedrooms, 4);
     assert.equal(p.floors, 3);
     assert.equal(p.facing, 'တောင်');
+  });
+
+  it('parse: "တိုက်သစ်" house post in မြောက်ဒဂုံ must be type=house, not land (township name "မြေ" fragment)', async () => {
+    const r = await request(port, '/api/agent/social-import/parse', {
+      method: 'POST', cookie: agentCookie, body: { text: 'မြောက်ဒဂုံ ၄၃ ရပ်ကွက် တောင်ဘက်လှည့် 3RC တိုက်သစ် ငှားရန်\nအိပ်ခန်း 3 ခန်း\nငှားဈေး 15 သိန်း\nဖုန်း 09234567890' },
+    });
+    assert.equal(r.status, 200);
+    const p = r.body.parsed;
+    assert.equal(p.type, 'house', `type must be house, got ${p.type} / title ${p.title}`);
+    assert.ok(p.title.includes('အိမ်') && !p.title.includes('မြေကွက် အငှား'), `title must say အိမ်, got ${p.title}`);
+    assert.equal(p.purpose, 'rent');
+    assert.equal(p.price, 1500000);
+    assert.equal(p.floors, 3);
+    assert.equal(p.bedrooms, 3);
   });
 
   it('parse rejects non-property text (is_property=false)', async () => {
@@ -3745,7 +3752,7 @@ describe('Admin-defined Plans (CRUD + custom enforcement)', () => {
     const keys = (r.body.items || []).map((p) => p.key);
     assert.ok(keys.includes('free') && keys.includes('paid'), 'default free/paid plans seeded');
     const free = (r.body.items || []).find((p) => p.key === 'free');
-    assert.equal(free.features.listing_limit, 3);
+    assert.equal(free.features.listing_limit, null);
     assert.equal(free.features.direct_contact, false);
     assert.equal(free.is_default, true);
   });

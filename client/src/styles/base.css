@@ -340,6 +340,14 @@ button { font-family: inherit; }
 }
 .icon-btn.danger:hover { color: var(--danger); border-color: #fecaca; background: var(--danger-50); }
 
+/* 📱 ထိအရွယ် (touch target) — ဖုန်း/coarse pointer တွင် သေးသော ခလုတ်များကို အနည်းဆုံး 44px အဖြစ်
+   မြှင့်သည် (WCAG 2.5.8 / Apple HIG)။ Desktop (fine pointer + ကျယ်ပြန့်) ပုံစံ မထိ —
+   `.btn-sm` padding 5px 10px (အမြင့် ~30px) · `.icon-btn` 34px သည် ဖုန်းတွင် နှိပ်ရခက်သည် */
+@media (max-width: 700px), (pointer: coarse) {
+  .btn-sm { min-width: 44px; min-height: 44px; padding: 10px 14px; }
+  .icon-btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
+}
+
 /* ---------- Forms ---------- */
 .field { margin-bottom: 16px; }
 .field label {
@@ -876,7 +884,8 @@ pre { max-width: 100%; overflow-x: auto; }
 .empty h3 { color: var(--text-2); }
 
 /* ---------- Toast ---------- */
-.toast-wrap { position: fixed; top: 18px; right: 18px; z-index: 3000; display: flex; flex-direction: column; gap: 10px; max-width: 360px; }
+/* Toast ကို header အောက် ရွှေ့ထားသည် — top:18px ဆိုလျှင် Admin ထိပ်ဘား ခလုတ်များကို ဖုံးသည် */
+.toast-wrap { position: fixed; top: 78px; right: 18px; z-index: 3000; display: flex; flex-direction: column; gap: 10px; max-width: 360px; }
 .toast {
   display: flex; align-items: flex-start; gap: 10px;
   padding: 12px 16px;

@@ -64,6 +64,9 @@ describe('SiteWanted — public wanted-listing page', () => {
     await user.type(await screen.findByLabelText('အမည် *'), 'ဦးမောင်မောင်');
     await user.type(screen.getByLabelText('ဖုန်း'), '09775541222');
     await user.type(screen.getByLabelText('မြို့နယ်'), 'ဗဟန်း');
+    // 💰 ဘတ်ဂျက်ကို သိန်း ဖြင့် ရိုက်ထည့်သည် — ပို့လိုက်သော တန်ဖိုးသည် ကျပ် (×100,000) ဖြစ်ရမည်
+    await user.type(screen.getByLabelText(/ဘတ်ဂျက် \(အနိမ့်\)/), '100');
+    await user.type(screen.getByLabelText(/ဘတ်ဂျက် \(အမြင့်\)/), '1000');
     await user.click(screen.getByRole('button', { name: /ဝယ်လိုသည့် စာရင်း တင်မည်/ }));
 
     await waitFor(() => expect(body).toBeTruthy());
@@ -72,6 +75,8 @@ describe('SiteWanted — public wanted-listing page', () => {
     expect(body.township).toBe('ဗဟန်း');
     expect(body.purpose).toBe('sale');
     expect(body.currency).toBe('MMK');
+    expect(String(body.budget_min)).toBe('10000000');
+    expect(String(body.budget_max)).toBe('100000000');
 
     // success panel — form ပျောက်၍ လမ်းညွှန် link များ ကျန်သည်
     // (စာသားကို text match ဖြင့် မရှာပါ — toast တွင် အလားတူ စာသား ရှိနေသဖြင့် "multiple elements" ဖြစ်သည်)

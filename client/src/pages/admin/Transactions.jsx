@@ -124,7 +124,7 @@ export default function Transactions() {
       <div className="filter-bar mb-4">
         <div className="search-box" style={{ flex: '2 1 200px' }}>
           <IconSearch />
-          <input className="input" placeholder={t('အိမ်ခြံမြေ / Client / မှတ်စု ရှာရန်…')} value={qDraft} onChange={(e) => setQDraft(e.target.value)} />
+          <input className="input" placeholder={t('အိမ်ခြံမြေ / ဖောက်သည် / မှတ်စု ရှာရန်…')} value={qDraft} onChange={(e) => setQDraft(e.target.value)} />
         </div>
         <SearchableSelect options={[{ value: 'sale', label: t('ရောင်း') }, { value: 'rent', label: t('ငှား') }]} value={filters.kind} onChange={(v) => setF('kind', v)} emptyLabel={t('အားလုံး')} placeholder={t('အမျိုးအစား')} />
         <SearchableSelect options={[{ value: 'pending', label: t('လုပ်ဆောင်ဆဲ') }, { value: 'completed', label: t('ပြီးစီး') }, { value: 'cancelled', label: t('ပယ်ဖျက်') }]} value={filters.status} onChange={(v) => setF('status', v)} emptyLabel={t('အခြေအနေအားလုံး')} placeholder={t('အခြေအနေ')} />
@@ -141,8 +141,9 @@ export default function Transactions() {
             <ResizeCols n={10} colWidths={colWidths} />
             <thead>
               <tr>
-                <th style={{ minWidth: colWidths[0] }}>{t('အိမ်ခြံမြေ')}<ResizeHandle idx={0} onResize={startResize} /></th>
-                <th style={{ minWidth: colWidths[1] }}>Client<ResizeHandle idx={1} onResize={startResize} /></th>
+                {/* 🩺 A-F-04 — အိမ်ခြံမြေ ကော်လံ ကျပ်လျှင် စာ ၄ တန်း ကွဲသဖြင့် အနည်းဆုံး ၂၂၀px ပေးသည် */}
+                <th style={{ minWidth: colWidths[0] || 220 }}>{t('အိမ်ခြံမြေ')}<ResizeHandle idx={0} onResize={startResize} /></th>
+                <th style={{ minWidth: colWidths[1] }}>{t('ဖောက်သည်')}<ResizeHandle idx={1} onResize={startResize} /></th>
                 <th style={{ minWidth: colWidths[2] }}>{t('အကျိုးဆောင်')}<ResizeHandle idx={2} onResize={startResize} /></th>
                 <th style={{ minWidth: colWidths[3] }}>{t('အမျိုးအစား')}<ResizeHandle idx={3} onResize={startResize} /></th>
                 <th style={{ minWidth: colWidths[4] }}>{t('ပမာဏ')}<ResizeHandle idx={4} onResize={startResize} /></th>
@@ -158,8 +159,8 @@ export default function Transactions() {
                 <tr key={tx.id} className="clickable" onClick={() => openHistory(tx)}>
                   <td>
                     <div className="col" style={{ gap: 1 }}>
-                      <span className="bold">{tx.property_title || '—'}</span>
-                      <span className="text-xs mono muted">{tx.property_code}</span>
+                      <span className="bold" title={tx.property_title || ''}>{tx.property_title || '—'}</span>
+                      <span className="text-xs mono muted" style={{ whiteSpace: 'nowrap' }}>{tx.property_code}</span>
                     </div>
                   </td>
                   <td>
@@ -271,7 +272,7 @@ function TxFormModal({ open, onClose, editing, properties, clients, setClients, 
       const newClient = res.client;
       setClients((prev) => [...prev, newClient]);
       setForm((f) => ({ ...f, client_id: String(newClient.id) }));
-      toast(tr('Client အသစ် ထည့်ပြီးပါပြီ'));
+      toast(tr('ဖောက်သည် အသစ် ထည့်ပြီးပါပြီ'));
     } catch (e) { toast(e.message, 'error'); }
   };
 
@@ -319,9 +320,9 @@ function TxFormModal({ open, onClose, editing, properties, clients, setClients, 
           <div className="field"><label>{tr('အိမ်ခြံမြေ')} *</label>
             <SearchableSelect options={properties.map((p) => ({ value: String(p.id), label: `${p.code} · ${p.title}` }))} value={form.property_id} onChange={onPropChange} emptyLabel={tr('— ရွေးပါ —')} placeholder={tr('အိမ်ခြံမြေ')} />
           </div>
-          <div className="field"><label>Client</label>
-            <SearchableSelect options={clients.map((c) => ({ value: String(c.id), label: `${c.name} (${CLIENT_TYPE_LABELS[c.type]})` }))} value={form.client_id} onChange={(v) => setForm({ ...form, client_id: v })} emptyLabel={tr('— ရွေးပါ —')} placeholder="Client"
-              addLabel={tr('➕ Client အသစ်')} onAdd={addClient} />
+          <div className="field"><label>{tr('ဖောက်သည်')}</label>
+            <SearchableSelect options={clients.map((c) => ({ value: String(c.id), label: `${c.name} (${CLIENT_TYPE_LABELS[c.type]})` }))} value={form.client_id} onChange={(v) => setForm({ ...form, client_id: v })} emptyLabel={tr('— ရွေးပါ —')} placeholder={tr('ဖောက်သည်')}
+              addLabel={tr('➕ ဖောက်သည် အသစ်')} onAdd={addClient} />
           </div>
           <div className="field"><label>{tr('အမျိုးအစား')}</label>
             <SearchableSelect options={[{ value: 'sale', label: tr('ရောင်းချမှု') }, { value: 'rent', label: tr('ငှားရမ်းမှု') }]} value={form.kind} onChange={(v) => setForm({ ...form, kind: v })} placeholder={tr('အမျိုးအစား')} />

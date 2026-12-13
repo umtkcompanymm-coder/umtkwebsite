@@ -95,6 +95,7 @@ export async function ensureSetup() {
     company_name: 'UMTK Real Estate',
     tagline: 'စေတနာကောင်းလျှင် ကံကောင်းမည်',
     primary_color: '#007a2d',
+    secondary_color: '#0077b6',
     accent_color: '#ef4444',
     font_scale: '1',
     font_family: 'pyidaungsu',

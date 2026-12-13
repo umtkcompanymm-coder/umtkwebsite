@@ -65,10 +65,17 @@ export default function MediaUploader({ url, kinds = ['photo', 'video', 'documen
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
         onDragLeave={() => setDrag(false)}
         onDrop={(e) => { e.preventDefault(); setDrag(false); doUpload(e.dataTransfer.files); }}
+        role="button"
+        tabIndex={0}
+        aria-label={t('ဖိုင်ရွေးရန်')}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inputRef.current?.click(); } }}
       >
         {busy ? <div className="spinner" style={{ margin: '0 auto 8px', width: 26, height: 26 }} /> : <IconUpload />}
         <div className="bold">{busy ? t('တင်နေသည်…') : t('ဖိုင်များ ဆွဲချ၍ဖြစ်စေ၊ နှိပ်၍ဖြစ်စေ တင်နိုင်သည်')}</div>
-        <div className="text-sm muted">{t('ဓာတ်ပုံ (JPG/PNG)၊ ဗီဒီယို (MP4)၊ စာရွက်စာတမ်း (PDF/DOCX) — တစ်ကြိမ်လျှင် ၂၀ ဖိုင် အထိ')}</div>
+        <button type="button" className="btn btn-sm btn-outline" disabled={busy}
+          onClick={(e) => { e.stopPropagation(); inputRef.current?.click(); }}
+          style={{ marginTop: 8 }}>{t('ဖိုင်ရွေးရန်')}</button>
+        <div className="text-sm muted" style={{ marginTop: 6 }}>{t('ဓာတ်ပုံ (JPG/PNG)၊ ဗီဒီယို (MP4)၊ စာရွက်စာတမ်း (PDF/DOCX) — တစ်ကြိမ်လျှင် ၂၀ ဖိုင် အထိ')}</div>
         <input ref={inputRef} type="file" multiple hidden
           accept={kind === 'photo' ? 'image/*' : kind === 'video' ? 'video/*' : '.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv'}
           onChange={(e) => doUpload(e.target.files)} />

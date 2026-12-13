@@ -217,16 +217,25 @@
     color: var(--text-2);
   }
   .site-mobile-menu .mobile-lang-label svg { width: 15px; height: 15px; flex: none; }
-  /* ဖုန်း — ဖွင့်ထားသည့် menu အတွင်း dropdown အစား စာရင်းကို တိုက်ရိုက် ချပြသည် (nested popup မလို) */
-  .site-mobile-menu .lang-switch { width: 100%; }
+  /* ဖုန်း — ဖွင့်ထားသည့် menu အတွင်း dropdown အစား စာရင်းကို တိုက်ရိုက် ချပြသည် (nested popup မလို)
+
+     ⚠️ 2026-12-11 ချို့ယွင်းချက် — `.mobile-lang` သည် flex row ဖြစ်ပြီး menu ကို
+     position:static လုပ်ထားသဖြင့် button နှင့် menu သည် ဘေးချင်း ကပ်၍ button သည်
+     menu အမြင့် (~၁၄၀px) အထိ ဆွဲဆန့်ခံရသည် — ဘာသာစကား နှိပ်လျှောက် "အကြီးကြီး" ပေါ်သည်။
+     ယခု switch ကို `display: contents` ဖြစ်စေ၍ button/menu ကို `.mobile-lang` ၏ flex item
+     အဖြစ် တိုက်ရိုက် ထားသည် — menu သည် flex-basis 100% ဖြင့် အောက် တန်းသို့ ဆင်း၍
+     အကျယ် အပြည့် ရသည် · button သည် ပုံမှန် အြမင့် အတိုင်း ပြန်ဖြစ်သည် */
+  .site-mobile-menu .mobile-lang { flex-wrap: wrap; }
+  .site-mobile-menu .lang-switch { display: contents; }
   .site-mobile-menu .lang-switch-btn {
-    width: 100%;
+    flex: 0 0 auto;
     justify-content: space-between;
     padding: 9px 12px;
     border-radius: 10px;
   }
   .site-mobile-menu .lang-switch-menu {
     position: static;
+    flex: 1 0 100%;
     width: 100%;
     margin-top: 6px;
     box-shadow: none;
@@ -337,6 +346,7 @@
 .site-seg > .btn { white-space: nowrap; }
 
 .prop-card {
+  position: relative;
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--border) 88%, var(--brand) 12%);
   border-radius: 18px;
@@ -561,6 +571,8 @@
    (properties စာရင်း ပေါ်လာချိန် layout shift မဖြစ်ရ · ခေါင်းစဉ်ရှည်သည့် ကတ်များမှာမူ သဘာဝအတိုင်း) */
 .prop-card .pc-body { min-height: 172px; }
 .prop-card .pc-title { font-weight: 700; font-size: calc(15px * var(--font-scale)); line-height: 1.7; padding: 2px 0; color: var(--text); transition: color 0.2s ease; }
+/* ⌨️ a11y stretched-link — ကတ်၏ အဓိက လမ်းကြောင်းဖြစ်သော title link ကို ကတ်တစ်ခုလုံး ဖုံးစေ၏ (PropCard.jsx div-onClick ဖယ်ရှား) ·
+   အတွင်းရှိ fav/share/wa/call/nav ခလုတ်များ (position: absolute + z-index 2) သည် အောက်တွင် မြှုပ်မသွားစေရန် ၎င်းတို့ကို z-index 3 ပေး၏ */
 .prop-card:hover .pc-title { color: var(--brand-600); text-decoration: none; }
 .prop-card .pc-loc { color: var(--text-3); font-size: calc(12.5px * var(--font-scale)); display: flex; align-items: center; gap: 5px; transition: color 0.2s ease; }
 .prop-card:hover .pc-loc { color: var(--text-2); }
@@ -580,6 +592,10 @@
 }
 .prop-card .pc-nav:hover { transform: scale(1.15); filter: brightness(1.1); color: #fff; }
 .prop-card .pc-nav:focus-visible { outline: 2px solid var(--brand-readable, #fff); outline-offset: 2px; }
+.prop-card .pc-title::after { content: ''; position: absolute; inset: 0; }
+.prop-card .pc-fav, .prop-card .pc-share, .prop-card .pc-wa, .prop-card .pc-call, .prop-card .pc-nav { z-index: 3; }
+.prop-card:focus-within { outline: 2px solid var(--brand-readable, #059669); outline-offset: 2px; }
+.prop-card .pc-title:focus-visible { outline: none; }
 .prop-card .pc-price { font-weight: 800; color: var(--brand-600); font-size: calc(16px * var(--font-scale)); transition: color 0.2s ease; }
 .prop-card .pc-area { color: var(--text-2); font-size: calc(12.5px * var(--font-scale)); }
 .prop-card .pc-feats { display: flex; flex-wrap: wrap; gap: 10px; color: var(--text-3); font-size: calc(12px * var(--font-scale)); border-top: 1px solid var(--border); padding-top: 9px; }
@@ -1463,10 +1479,38 @@
 }
 /* Mobile — admin filter bar ကဲ့သို့ dropdown/input အကုန် အကျယ်တူ ညီညာသော ၂ ကော်လံ၊
    ရှာဖွေရန် box နှင့် ဈေးတွဲက အပြည့် ၁ တန်း (320/414/480px တွင် ညီညာစေရန်) */
+/* 🔎 Filter ခလုတ် — desktop တွင် မ​ပြ (ကွက် အားလုံး အမြဲ ပြ) */
+.site-filters-toggle { display: none; }
+
 @media (max-width: 640px) {
   .site-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .site-filters > .input:first-child,
   .site-filters .sf-price { grid-column: 1 / -1; }
+
+  /* 🐛 Audit F-05 — filter ၁၀ ခု တန်းစီ၍ ရလဒ် အောက်သို့ ကျခဲ့သည်။
+     ဖုန်းတွင် "🔎 စစ်ထုတ်ရန်" ခလုတ် ဖြင့် ဖွင့်/ပိတ် (default ပိတ်) — ပထမ ကတ် ချက်ချင်း မြင် */
+  .site-filters-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 10px;
+    padding: 9px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border-2);
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .site-filters-toggle[aria-expanded="true"] { border-color: var(--brand); color: var(--brand-readable, var(--brand-600)); }
+  /* 🐛 Audit F-06 — ဖုန်း hero အောက် ကွက်လပ် ~၁၁၀px ခဲ့သည် — ၃၄px အထိ ကျဉ်း */
+  .site-hero { padding-top: 52px; padding-bottom: 34px; }
+  .site-filters { display: none; }
+  .site-filters.open { display: grid; }
+  /* 🐛 Audit F-02 — ကျဉ်းသော ကွက်တွင် placeholder တို ဖြင့် ပြသည် */
+  .site-filters .sf-price .input::placeholder { font-size: 11.5px; }
+  .site-filters .sf-price .input { padding-left: 9px; padding-right: 9px; }
 }
 
 .type-pills { display: flex; gap: 8px; flex-wrap: wrap; }

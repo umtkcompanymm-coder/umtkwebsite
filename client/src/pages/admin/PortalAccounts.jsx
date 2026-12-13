@@ -333,12 +333,12 @@ function PortalAccountFormModal({ open, onClose, editing, plans, onSaved }) {
         </div>
         <div className="field"><label>{t('စာရင်း Limit (ကိုယ်တိုင် — ဗလာထားလျှင် Plan အတိုင်း)')}</label>
           <input className="input mono" type="number" min="0" value={form.listing_limit} onChange={(e) => setForm({ ...form, listing_limit: e.target.value })} placeholder={t('Plan အတိုင်း')} />
-          <div className="hint">{t('Free = ၃ ခု · ⭐ Paid = အကန့်အသတ်မဲ့ — ဂဏန်းထည့်ပါက ထိုအကောင့်အတွက် သီးသန့် သတ်မှတ်သည်')}{planFeat ? ` · ${t('Plan')}: ${limText(planFeat.listing_limit)}` : ''}</div>
+          <div className="hint">{t('Free = အကန့်အသတ်မဲ့ (လက်ရှိ) · ⭐ Paid = အကန့်အသတ်မဲ့ — Admin က Plan မှ Free ၏ စာရင်း ကန့်သတ်ချက်ကို သတ်မှတ်နိုင်သည် · ဂဏန်းထည့်ပါက ထိုအကောင့်အတွက် သီးသန့် သတ်မှတ်သည်')}{planFeat ? ` · ${t('Plan')}: ${limText(planFeat.listing_limit)}` : ''}</div>
         </div>
         {/* 💳 အကောင့်တစ်ခုချင်းစီ စိတ်ကြိုက်စီမံချက် — Plan ကိုယ်တိုင်ကို မဖုံးဘဲ ဤအကောင့်အတွက်သာ သတ်မှတ်နိုင်သည် */}
         <div className="field"><label>{t('⭐ ထိပ်တန်းစာရင်း Limit (ကိုယ်တိုင် — ဗလာထားလျှင် Plan အတိုင်း)')}</label>
           <input className="input mono" type="number" min="0" value={form.featured_limit} onChange={(e) => setForm({ ...form, featured_limit: e.target.value })} placeholder={t('Plan အတိုင်း')} />
-          <div className="hint">{t('Free = 0 · Starter = ၂ · ⭐ Paid = အကန့်အသတ်မဲ့ — ဂဏန်းထည့်ပါက ထိုအကောင့်အတွက်သာ သတ်မှတ်မည်')}{planFeat ? ` · ${t('Plan')}: ${limText(planFeat.featured_limit)}` : ''}</div>
+          <div className="hint">{t('Free = 0 (လက်ရှိ) · ⭐ Paid = အကန့်အသတ်မဲ့ · Starter အစရှိသည်ဖြင့် Admin က ပြင်နိုင်သည် — ဂဏန်းထည့်ပါက ထိုအကောင့်အတွက်သာ သတ်မှတ်မည်')}{planFeat ? ` · ${t('Plan')}: ${limText(planFeat.featured_limit)}` : ''}</div>
         </div>
         <div className="field"><label>{t('လစဉ်ကြေး (ကိုယ်တိုင် — ဗလာထားလျှင် Plan ဈေး)')}</label>
           <input className="input mono" type="number" min="0" step="1000" value={form.plan_price_monthly} onChange={(e) => setForm({ ...form, plan_price_monthly: e.target.value })} placeholder={t('Plan ဈေး')} />

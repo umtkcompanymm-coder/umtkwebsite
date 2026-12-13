@@ -196,6 +196,9 @@ export default function Listing() {
   }, [mapNear, loading]);
   // ⭐ ထိပ်တန်း စာရင်းများ — သီးခြား horizontal-scroll strip (filter နှင့် မသက်ဆိုင် — ထိပ်ဆုံးတွင် အမြဲ)
   const [featured, setFeatured] = useState([]);
+  // 🔎 Audit F-05 — ဖုန်းတွင့် filter ၁၀ ခု တန်းစီ၍ ရလဒ်စာရင်း အောက်သို့ ကျခဲ့သည်။
+  // ≤640px တွင် "စစ်ထုတ်ရန်" ခလုတ် ဖြင့် ကွက် ကို ဖွင့်/ပိတ် (default ပိတ်) — ပထမ ကတ် ချက်ချင်း မြင်ရ
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const q = params.get('q') || '';
   // ရှာဖွေရေးအကွက် — စာလုံးတစ်လုံးစီ API ၂ ကြိမ် (စာရင်း + မြေပုံ) ခေါ်နေခြင်းကို ရှောင်ရန် 300ms debounce
@@ -366,14 +369,19 @@ export default function Listing() {
         {/* layout — CSS grid (site.css `.site-filters`): ကော်လံများ အကျယ်တူ · ရှာဖွေရေး box
             ကော်လံ ၂ ခု · ဈေး အနည်းဆုံး/အများဆုံး တွဲတည်း (flex-basis မတူလို့ row အလိုက်
             အကျယ်မညီ + နောက်ဆုံး box တစ်ခုတည်း အပြည့်ဆွဲဆန့်တာကို ရှောင်) */}
-        <div className="site-filters">
+        {/* ဖုန်း — filter panel ရှည်လွန်း၍ ရလဒ် အောက်သို့ ကျခဲ့သော ပြဿနာ (Audit F-05) */}
+        <button type="button" className="site-filters-toggle" aria-expanded={filtersOpen}
+          aria-controls="site-filters" onClick={() => setFiltersOpen((v) => !v)}>
+          🔎 {t('စစ်ထုတ်ရန်')} <span aria-hidden="true">{filtersOpen ? '▴' : '▾'}</span>
+        </button>
+        <div id="site-filters" className={`site-filters${filtersOpen ? ' open' : ''}`}>
           <input className="input" placeholder={t('ရှာရန်… (မြို့နယ်/ရပ်ကွက် အပါအဝင်)')} aria-label={t('ရှာရန်')} value={qInput}
             onChange={(e) => setQInput(e.target.value)} />
           <SearchableSelect options={[{ value: 'house', label: t('အိမ်') }, { value: 'land', label: t('မြေကွက်') }, { value: 'condo', label: t('ကွန်ဒို') }, { value: 'farm', label: t('ခြံ/လယ်မြေ') }, { value: 'shop', label: t('ဆိုင်') }, { value: 'office', label: t('ရုံး') }]} value={type} onChange={(v) => setParam('type', v)} emptyLabel={t('အမျိုးအစားအားလုံး')} placeholder={t('အမျိုးအစား')} />
           <SearchableSelect options={[{ value: 'sale', label: t('ရောင်းရန်') }, { value: 'rent', label: t('ငှားရန်') }]} value={purpose} onChange={(v) => setParam('purpose', v)} emptyLabel={t('ရောင်း/ငှားအားလုံး')} placeholder={t('ရည်ရွယ်ချက်')} />
           {/* 🌐 value = မြန်မာမူရင်း (query param) · label သာ ဘာသာပြန် */}
           <SearchableSelect options={labelOptions(LAND_TYPE_OPTIONS)} value={land_type} onChange={(v) => setParam('land_type', v)} emptyLabel={t('မြေအမျိုးအစားအားလုံး')} placeholder={t('မြေအမျိုးအစား')} />
-          <SearchableSelect options={[{ value: 'pre_sale', label: `🏗️ ${t('ကြိုတင်အရောင်း')}` }, { value: 'under_construction', label: `🚧 ${t('တည်ဆောက်နေဆဲ')}` }, { value: 'completed', label: `✅ ${t('ပြီးစီးပြီး')}` }]} value={project_status} onChange={(v) => setParam('project_status', v)} emptyLabel={t('Project အားလုံး')} placeholder={t('Project အခြေအနေ')} />
+          <SearchableSelect options={[{ value: 'pre_sale', label: `🏗️ ${t('ကြိုတင်အရောင်း')}` }, { value: 'under_construction', label: `🚧 ${t('တည်ဆောက်နေဆဲ')}` }, { value: 'completed', label: `✅ ${t('ပြီးစီးပြီး')}` }]} value={project_status} onChange={(v) => setParam('project_status', v)} emptyLabel={t('ပရောဂျက် အားလုံး')} placeholder={t('ပရောဂျက် အခြေအနေ')} />
           <SearchableSelect options={labelOptions(DOC_TYPE_OPTIONS)} value={doc_type} onChange={(v) => setParam('doc_type', v)} emptyLabel={t('စာရွက်စာတမ်းအားလုံး (ဂရံ)')} placeholder={t('စာရွက်စာတမ်း')} />
           {/* 🌐 နေရာနာမည် — value = မြန်မာမူရင်း (query param) · label သာ ဘာသာပြန် */}
           <SearchableSelect options={regions.map((x) => ({ value: x, label: nameLabel(locNames, x) }))} value={region} onChange={(r) => {
@@ -396,9 +404,11 @@ export default function Listing() {
           <SearchableSelect options={[{ value: 'newest', label: t('အသစ်ဆုံး') }, { value: 'price_low', label: t('ဈေးနည်းဆုံး') }, { value: 'price_high', label: t('ဈေးအများဆုံး (sort)') }]} value={sort} onChange={(v) => setParam('sort', v)} placeholder={t('စီရန်')} />
           {/* ဈေး (သိန်း) — အနည်းဆုံး ↔ အများဆုံး တွဲတည်း (grid cell ၂ ခု ကျယ်) */}
           <div className="sf-price">
-            <input className="input" type="number" min="0" inputMode="decimal" placeholder={t('ဈေးအနည်းဆုံး (သိန်း)')} aria-label={t('ဈေးအနည်းဆုံး (သိန်း)')} value={min_price} onChange={(e) => setParam('min_price', e.target.value)} />
+            {/* 🐛 Audit F-02 — ဖုန်းတွင် placeholder အပြည့် မဆံ့သဖြင့် "(သိန်း" ဖြတ်ခံရသည် —
+                စာ တိုတို ပြီး ကွက် အမည် အပြည့်ကို aria-label တွင် ထား */}
+            <input className="input" type="number" min="0" inputMode="decimal" placeholder={t('အနည်းဆုံး (သိန်း)')} aria-label={t('ဈေးအနည်းဆုံး (သိန်း)')} value={min_price} onChange={(e) => setParam('min_price', e.target.value)} />
             <span className="sf-price-sep" aria-hidden="true">–</span>
-            <input className="input" type="number" min="0" inputMode="decimal" placeholder={t('ဈေးအများဆုံး (သိန်း)')} aria-label={t('ဈေးအများဆုံး (သိန်း)')} value={max_price} onChange={(e) => setParam('max_price', e.target.value)} />
+            <input className="input" type="number" min="0" inputMode="decimal" placeholder={t('အများဆုံး (သိန်း)')} aria-label={t('ဈေးအများဆုံး (သိန်း)')} value={max_price} onChange={(e) => setParam('max_price', e.target.value)} />
           </div>
         </div>
 

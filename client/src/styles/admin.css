@@ -308,6 +308,7 @@
   padding: 12px 22px;
 }
 .admin-topbar .page-title { font-size: calc(17px * var(--font-scale)); font-weight: 700; font-family: var(--brand-font); }
+.portal-topbar .page-title { font-size: calc(17px * var(--font-scale)); font-weight: 700; font-family: var(--brand-font); }
 .burger { display: none; }
 .burger svg { transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.2s ease; }
 .burger:hover svg { transform: scale(1.1) translateX(1px); }
@@ -326,7 +327,7 @@
   .admin-topbar { gap: 10px; padding: 10px 14px; }
   /* topbar ရဲ့ တိုက်ရိုက် ခလုတ် (Website) သာ icon-only — notification panel ထဲက ခလုတ်များ
      (ဥပမာ "ဖောက်သည်") ကို မထိစေရန် child combinator (> ) သုံးသည် */
-  .admin-topbar > .btn-outline { width: 34px; height: 34px; padding: 0; }
+  .admin-topbar > .btn-outline { width: 44px; height: 44px; padding: 0; }
   .admin-topbar > .btn-outline .topbar-btn-label { display: none; }
 }
 @media (max-width: 640px) {
@@ -1158,6 +1159,8 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 .dropzone:hover, .dropzone.drag { border-color: var(--brand); background: var(--brand-50); color: var(--brand-600); }
 .dark-mode .dropzone:hover, .dark-mode .dropzone.drag { color: var(--text); }
 .dropzone svg { width: 34px; height: 34px; margin-bottom: 8px; opacity: 0.5; }
+/* ⌨️ a11y — dropzone keyboard focus ပြသမှု (role=button + အတွင်း ရွေးရန် button) */
+.dropzone:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 
 /* ---------- နေရာစာရင်းများ (Locations tab) ---------- */
 .loc-group { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin-bottom: 12px; background: var(--surface); }
@@ -1668,6 +1671,7 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 .help-nav-item:hover { background: var(--brand-50); color: var(--brand-700); }
 .help-nav-item.active { background: var(--brand); color: #fff; box-shadow: 0 2px 8px rgba(20,83,45,0.25); }
 .help-nav-icon { font-size: 15px; width: 20px; text-align: center; flex-shrink: 0; }
+.help-nav-icon svg { width: 16px; height: 16px; vertical-align: middle; }
 .help-empty { padding: 8px 10px; }
 
 .help-content { gap: 16px; min-width: 0; }
@@ -1692,6 +1696,7 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
   display: flex; align-items: center; justify-content: center;
   font-size: 21px; box-shadow: var(--shadow-sm);
 }
+.help-sec-icon svg { width: 21px; height: 21px; }
 .help-steps { display: flex; flex-direction: column; gap: 9px; }
 .help-step {
   display: flex; align-items: flex-start; gap: 11px;
@@ -2050,6 +2055,11 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
   font-weight: 600;
   line-height: 1.6;
   white-space: nowrap;
+  /* 📱 ဖုန်း ဘေး လျှော ကာကွယ် — popular/unanswered မေးခွန်း စာရှည် chip သည်
+     flex row (flex-wrap) ထဲတွင် min-width:auto ကြောင့် မကျုံ့နိုင်၍ page overflow ဖြစ်ခဲ့သည် */
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
 }
 .dark-mode .admin-content .ai-chip {
   background: #1f2f52;
@@ -2144,6 +2154,58 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 .portal-tab { flex: 1; padding: 9px 10px; border: none; background: transparent; border-radius: 8px; cursor: pointer; font-weight: 600; color: var(--muted, #64748b); font-size: 13.5px; }
 .portal-tab.active { background: var(--primary, #14532d); color: #fff; }
 .topbar-user { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+/* 🩺 Portal စာရင်း ဇယား — ဖုန်းတွင် စာမျက်နှာ မ​လျှောစေရန် ဇယားကို ဤ wrapper ထဲသာ ဘေး လျှောစေ */
+.portal-table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+.portal-table-scroll > table.table { min-width: 660px; }
+/* 📱 Portal ဇယား Card — ဖုန်း (≤700px) တွင် ဇယားတန်းတစ်ခုချင်းကို stacked card အဖြစ် ပြောင်းသည်
+   (660px min-width ဘေး arrow scroll ကို ဖယ်)။ `data-label` ရှိသော အကွက်များတွင် label ပြ
+   (label မရှိသောအကွက် = ပထမ ပုံ/ခေါင်းစဉ် = card ထိပ်)။ Desktop ပုံစံ မထိ။ */
+@media (max-width: 700px) {
+  .portal-table-scroll { overflow-x: visible; }
+  .portal-table-scroll > table.table { min-width: 0; width: 100%; }
+  .portal-table-scroll table.table thead { display: none; }
+  .portal-table-scroll table.table tbody { display: block; }
+  .portal-table-scroll table.table tbody tr {
+    display: block;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm, 10px);
+    padding: 12px 14px;
+    margin-bottom: 12px;
+    background: var(--surface);
+  }
+  .portal-table-scroll table.table tbody tr:last-child { margin-bottom: 0; }
+  .portal-table-scroll table.table td {
+    display: grid;
+    grid-template-columns: 88px minmax(0, 1fr);
+    align-items: start;
+    gap: 10px;
+    padding: 5px 0;
+    border-bottom: none;
+    min-width: 0;
+  }
+  .portal-table-scroll table.table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--text-3);
+    font-size: calc(12px * var(--font-scale));
+    font-weight: 600;
+    overflow-wrap: break-word;
+  }
+  .portal-table-scroll table.table td > * { min-width: 0; }
+  /* ပထမ ၂ အကွက် (ပုံ · ခေါင်းစဉ်) ကို card header အဖြစ် full-width (label မပါ) */
+  .portal-table-scroll table.table td:first-child,
+  .portal-table-scroll table.table td:nth-child(2) { display: block; padding: 2px 0; }
+  /* လုပ်ဆောင်ချက် အကွက် — inline nowrap ကို ဖြေပြီး ခလုတ်များ wrap စေရန် */
+  .portal-table-scroll table.table td.portal-actions {
+    display: block;
+    white-space: normal !important;
+    text-align: left !important;
+    border-top: 1px solid var(--border);
+    margin-top: 8px;
+    padding-top: 12px;
+  }
+  .portal-table-scroll table.table td.portal-actions::before { display: block; margin-bottom: 6px; }
+  .portal-table-scroll table.table td.portal-actions .input { width: min(160px, 100%) !important; max-width: 100%; }
+}
 .portal-quota { margin-top: 10px; }
 .portal-quota-bar { height: 6px; background: rgba(0,0,0,0.12); border-radius: 99px; overflow: hidden; }
 .portal-quota-fill { height: 100%; background: var(--primary, #14532d); border-radius: 99px; transition: width 0.3s ease; }
@@ -2209,6 +2271,7 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
     0 0 0 1px color-mix(in srgb, var(--border) 60%, transparent),
     0 6px 14px -10px rgba(2, 6, 23, 0.3);
 }
+.portal .stat-card .stat-icon svg { width: 20px; height: 20px; }
 .portal .stat-card .stat-value {
   font-size: calc(23px * var(--font-scale)); font-weight: 800;
   margin: 2px 0 2px; letter-spacing: -0.01em;

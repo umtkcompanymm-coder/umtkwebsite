@@ -60,15 +60,19 @@ if (STMT_TIMEOUT > 0) POOL_OPTS.statement_timeout = STMT_TIMEOUT;
 
 // Cloud DB (Supabase/Neon) များသည် SSL လိုအပ်သည် — server/.env တွင် DB_SSL=true ထည့်ပါ
 // (local PostgreSQL အတွက် DB_SSL မထည့်ဘဲ ယခင်အတိုင်း ဆက်သုံးနိုင်သည်)
+// 🔐 2026-12-12 (audit P1) — certificate စစ်ဆေးမှုကို ပုံမှန်အားဖြင့် ဖွင့်ထားသည်
+// (`lib/dbSsl.js` — DB_SSL_INSECURE=1 ကိုယ်တိုင် ဖွင့်မှသာ ပိတ်သည်)
+import { pgSslOptions, describePgSslMode } from './lib/dbSsl.js';
+export const DB_SSL_OPTS = pgSslOptions();
 export const pool = dbUrl
   ? new Pool({
       ...dbUrl,
-      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+      ssl: DB_SSL_OPTS,
       ...POOL_OPTS,
     })
   : new Pool({
       connectionString: process.env.DATABASE_URL,
-      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+      ssl: DB_SSL_OPTS,
       ...POOL_OPTS,
     });
 
@@ -86,7 +90,7 @@ const replicaUrl = process.env.READ_REPLICA === '0' ? null : parseDbUrl(process.
 export const replicaPool = replicaUrl
   ? new Pool({
       ...replicaUrl,
-      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+      ssl: DB_SSL_OPTS,
       ...POOL_OPTS,
       max: Math.max(1, intEnv('PG_REPLICA_POOL_MAX', 10)),
     })
@@ -118,6 +122,7 @@ console.log(
 );
 
 console.log(`[db] read replica: ${replicaPool ? `on (pool max=${intEnv('PG_REPLICA_POOL_MAX', 10)})` : 'off — SELECT အားလုံး primary'}`);
+console.log(`[db] ssl: ${describePgSslMode(DB_SSL_OPTS)}`);
 
 pool.on('error', (err) => {
   console.error('[db] unexpected pool error', err.message);

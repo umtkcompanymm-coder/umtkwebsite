@@ -142,6 +142,9 @@ export default function PropertyDetail() {
   const [showFollow, setShowFollow] = useState(false);
   const [clients, setClients] = useState([]);
   const [lbIndex, setLbIndex] = useState(null);
+  // 🩺 A-F-01 — မရှိသော ID (404) ကို "မတွေ့ပါ" စာ ပြရန်။ ယခင် — catch တွင် toast သာ ပြ၍
+  // data မရှိသဖြင့် PageSkeleton က အမြဲ လည်နေခဲ့သည် (Admin က page ပျက်သည်ဟု ထင်ရ)
+  const [notFound, setNotFound] = useState(false);
   const [viewHistory, setViewHistory] = useState([]);
   const [showSocial, setShowSocial] = useState(false); // 📱 Script Studio — FB/TikTok/Video Script ထုတ်ပေးရန်
   // 🔄 ပြန်ရောင်းရန် — ရောင်းပြီး စာရင်းကို ဈေးအသစ်ဖြင့် status=available ပြန်လုပ်ရန် (modal)
@@ -164,10 +167,12 @@ export default function PropertyDetail() {
   const { colWidths, startResize } = useColumnResize('umtk:propdetail-txn');
 
   const load = async () => {
+    setNotFound(false);
     try {
       const res = await api.get(`/api/properties/${id}`);
       setData(res);
     } catch (e) {
+      if (e.status === 404) { setNotFound(true); return; }
       toast(e.message, 'error');
     }
   };
@@ -317,7 +322,21 @@ export default function PropertyDetail() {
     } catch (err) { toast(err.message, 'error'); }
   };
 
-  if (!data) return <PageSkeleton variant="detail" />;
+  if (!data) {
+    if (notFound) {
+      return (
+        <div className="empty" role="alert">
+          <div style={{ fontSize: 40, marginBottom: 8 }}>🔍</div>
+          <h2 style={{ marginBottom: 6 }}>{t('ဤအိမ်ခြံမြေ မတွေ့ပါ')}</h2>
+          <p className="text-sm muted" style={{ marginBottom: 16 }}>
+            {t('ဖျက်ပြီး ဖြစ်နိုင်သည် (သို့) လင့် မှားနေသည်။')}
+          </p>
+          <Link to="/app/properties" className="btn btn-primary">← {t('အိမ်ခြံမြေ စာရင်းသို့ ပြန်')}</Link>
+        </div>
+      );
+    }
+    return <PageSkeleton variant="detail" />;
+  }
   const p = data.property;
   const isFeatured = isFeaturedOf(p); // ⭐ p declare ပြီးမှ တွက် (TDZ bug fix)
   // 🔐 ရောင်း/ငှား မှတ်တမ်း ထည့်နိုင်ခွင့် — မရှိသူအတွက် ခလုတ် (header + tab) မပြပါ

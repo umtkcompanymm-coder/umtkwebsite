@@ -93,8 +93,8 @@ describe('💳 per-account override — e2e (admin → agent /me → public API)
   it('① sentinel (999999/NULL) အခြေအနေတွင် Plan အတိုင်း သာ သက်ရောက်မည်', async () => {
     const r = await me();
     assert.equal(r.status, 200);
-    // Free plan defaults — listing 3 · featured 0 · direct_contact false
-    assert.equal(r.body.plan.listing_limit, 3);
+    // Free plan defaults — listing null (အကန့်အသတ်မဲ့) · featured 0 · direct_contact false
+    assert.equal(r.body.plan.listing_limit, null);
     assert.equal(r.body.plan.featured_limit, 0);
     assert.equal(r.body.plan.direct_contact, false);
     assert.equal(r.body.quota.featured_limit, 0);
@@ -128,7 +128,7 @@ describe('💳 per-account override — e2e (admin → agent /me → public API)
     });
   });
 
-  it('④ listing_limit override ကလည်း တူတညီ အလုပ်လုပ်မည် (Free 3 → ဤအကောင့် 7)', async () => {
+  it('⁴ listing_limit override ကလည်း တူတညီ အလုပ်လုပ်မည် (Free null → ဤအကောင့် 7)', async () => {
     const r = await setOverrides({ listing_limit: 7 });
     assert.equal(r.status, 200);
     const m = await me();
@@ -153,7 +153,7 @@ describe('💳 per-account override — e2e (admin → agent /me → public API)
     const m = await me();
     assert.equal(m.body.plan.featured_limit, 0);
     assert.equal(m.body.plan.direct_contact, false);
-    assert.equal(m.body.plan.listing_limit, 3);
+    assert.equal(m.body.plan.listing_limit, null);
     assert.equal(Number(m.body.plan.price_monthly), 0);
     // 🏷️ badge လည်း ပြန်ပျောက်သွားရမည် (badge ကျန်နေလျှင် UI မှာ မှားပြသမည်)
     assert.equal(m.body.overrides.featured_limit, false);

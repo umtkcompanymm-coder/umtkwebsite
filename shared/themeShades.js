@@ -13,6 +13,8 @@
 
 export const DEFAULT_BRAND = '#007a2d'; // base.css `--brand` နှင့် တူ — အရောင် တစ်ခုတည်း
 export const DEFAULT_ACCENT = '#ef4444';
+// Second Primary — အပြာ (Logo cyan #00B0FF ၏ ရင့်သောအသံ #0077B6) · premium.css `--brand2` လှေကားနှင့် တူ
+export const DEFAULT_SECONDARY = '#0077b6';
 
 export function isHex(c) {
   return /^#[0-9a-fA-F]{6}$/.test(c || '');
@@ -58,17 +60,26 @@ export function darkenForReadability(hex) {
   return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
 }
 
-// `--brand` · `--brand-50…800` · `--brand-readable` + accent အတူတူ
-export function themeVarMap(primary, accent) {
+// `--brand` · `--brand-50…800` · `--brand-readable` + accent + Second Primary (`--brand2` လှေကား) အတူတူ
+// secondary မပါ/မှားလျှင် မူလ အပြာ (DEFAULT_SECONDARY) — လှေကား မကွဲ
+export function themeVarMap(primary, accent, secondary) {
   const p = isHex(primary) ? primary : DEFAULT_BRAND;
   const a = isHex(accent) ? accent : DEFAULT_ACCENT;
+  const s = isHex(secondary) ? secondary : DEFAULT_SECONDARY;
   const ps = deriveShades(p);
   const as = deriveShades(a);
+  const ss = deriveShades(s);
   const out = { '--brand': p };
   for (const k of ['50', '100', '200', '300', '400', '500', '600', '700', '800']) {
     out[`--brand-${k}`] = ps[k];
   }
   out['--brand-readable'] = darkenForReadability(p);
+  // Second Primary (အပြာ) — Primary အစိမ်းကို မလွှမ်းမိုး · gradient/CTA edge များတွင်သာ သုံးရန်
+  out['--brand2'] = s;
+  for (const k of ['50', '100', '200', '300', '400', '500', '600', '700', '800']) {
+    out[`--brand2-${k}`] = ss[k];
+  }
+  out['--brand2-readable'] = darkenForReadability(s);
   out['--accent'] = a;
   for (const k of ['50', '100', '200', '300', '400', '500', '600', '700', '800']) {
     out[`--accent-${k}`] = as[k];
@@ -79,6 +90,6 @@ export function themeVarMap(primary, accent) {
 }
 
 // `<style>:root{…}</style>` ထဲ ထည့်ရန် စာသား (server inline CSS)
-export function themeCssDecls(primary, accent) {
-  return Object.entries(themeVarMap(primary, accent)).map(([k, v]) => `${k}:${v}`).join(';');
+export function themeCssDecls(primary, accent, secondary) {
+  return Object.entries(themeVarMap(primary, accent, secondary)).map(([k, v]) => `${k}:${v}`).join(';');
 }

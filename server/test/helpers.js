@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import pg from 'pg';
 import bcrypt from 'bcryptjs';
+import { pgSslOptions } from '../src/lib/dbSsl.js';
 
 dotenv.config(); // server/.env မှ DATABASE_URL ဖတ်ရန် (cwd = server/)
 
@@ -54,7 +55,8 @@ function adminDbUrl() {
 }
 
 function sslOpt() {
-  return process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false;
+  // 🔐 2026-12-12 — dbSsl helper သုံး (certificate စစ်ဆေးရန် · local တွင် false)
+  return pgSslOptions();
 }
 
 // ------------------------------------------------------------

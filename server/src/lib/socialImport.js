@@ -19,8 +19,8 @@ export function toMyanmarDigits(s) {
 // ("နေအိမ်ခြံမြေ" ဆိုတဲ့ စာသားထဲ "ခြံ" တစ်လုံးတည်း ဖြင့် farm/land မယူရ — "အိမ်" + "ခြံမြေ" = house)
 const TYPE_KEYWORDS = [
   ['condo', ['တိုက်ခန်း', 'ကွန်ဒို', 'condo', 'apartment']],
+  ['house', ['တိုက်သစ်', 'တိုက်အသစ်', 'RCတိုက်', 'rcတိုက်', 'နေအိမ်ခြံမြေ', 'အိမ်ခြံမြေ', 'နေအိမ်', 'အိမ်', 'house']],
   ['land', ['မြေကွက်', 'မြေသီးသန့်', 'မြေလွတ်', 'မြေ', 'land']],
-  ['house', ['နေအိမ်ခြံမြေ', 'အိမ်ခြံမြေ', 'နေအိမ်', 'အိမ်', 'house']],
   ['farm', ['ခြံမြေ', 'စိုက်ခင်း', 'ခြံလုပ်', 'farm']],
   ['shop', ['ဆိုင်ခန်း', 'ဆိုင်', 'shop', 'စတိုး']],
   ['office', ['ရုံးခန်း', 'ရုံး', 'office']],
@@ -74,8 +74,10 @@ export function parseSocialPost(raw, { townships = [], regions = [], wards = [],
   const typeHits = [];
   for (const [type, words] of TYPE_KEYWORDS) {
     // အရှည်ဆုံး keyword ကို ဦးစားပေး — "နေအိမ်ခြံမြေ" ကို "ခြံ"(farm) မယူမီ "နေအိမ်ခြံမြေ"(house) အရင်စစ်
+    // ⚠️ မြို့နယ်နာမည်ထဲက "မြေ" ကို ဖယ်ထုတ် — "မြောက်ဒဂုံ" ထဲက မြေကြောင့် "တိုက်သစ်" house post ကို land မဖြစ်စေရန်
+    const textForType = q.replace(/မြောက်ဒဂုံ|အရှေ့ဒဂုံ|တောင်ဒဂုံ|ဒဂုံဆိပ်ကမ်း|ဒဂုံမြို့သစ်မြောက်ပိုင်း|ဒဂုံမြို့သစ်အရှေ့ပိုင်း|ဒဂုံမြို့သစ်တောင်ပိုင်း|မဟာအောင်မြေ/g, ' ');
     const hit = words
-      .filter((w) => lower.includes(w.toLowerCase()) || q.includes(w))
+      .filter((w) => textForType.toLowerCase().includes(w.toLowerCase()) || textForType.includes(w))
       .sort((a, b) => b.length - a.length)[0];
     if (hit) typeHits.push({ type, hit });
   }

@@ -40,18 +40,18 @@ beforeEach(() => { api.get.mockResolvedValue(report); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('IndexUsagePage — 📊 trend စာမျက်နှာ', () => {
-  it('API ကို ခေါ်၍ summary · scan တိုးမှု · row တိုးလာသော်လည်း scan 0 ကို ပြ', async () => {
+  it('API ကို ခေါ်၍ အနှစ်ချုပ် · ဖတ်မှု တိုးမှု · တန်း တိုးလာသော်လည်း ဖတ်မှု 0 ကို ပြ', async () => {
     renderPage();
     await waitFor(() => expect(api.get).toHaveBeenCalled());
     expect(api.get.mock.calls[0][0]).toMatch(/^\/api\/admin\/index-usage\?minGrowth=/);
     // ခေါင်းစဉ် + အနှစ်ချုပ် တန်ဖိုးများ
-    expect(await screen.findByText(/Index အသုံးပြုမှု/)).toBeTruthy();
+    expect(await screen.findByText(/အညွှန်း အသုံးပြုမှု/)).toBeTruthy();
     const body = document.body.textContent;
-    expect(body).toMatch(/row တိုးလာသော်လည်း scan 0/);
-    // ⚠ သတိပေးချက် — index အမည် + row တိုးမှု
+    expect(body).toMatch(/တန်း တိုးလာသော်လည်း ဖတ်မှု 0/);
+    // ⚠ သတိပေးချက် — အညွှန်း အမည် + တန်း တိုးမှု
     expect(body).toMatch(/properties\.idx_never_used/);
-    expect(body).toMatch(/row \+1500/);
-    // 📈 scan တိုးမှု ဇယား
+    expect(body).toMatch(/တန်း \+1500/);
+    // 📈 ဖတ်မှု တိုးမှု ဇယား
     expect(body).toMatch(/properties\.idx_props_status/);
     expect(body).toMatch(/\+30/);
     // snapshot အခြေအနေ
@@ -65,7 +65,7 @@ describe('IndexUsagePage — 📊 trend စာမျက်နှာ', () => {
       history: { count: 0, earliest: null, latest: null, source: null },
     });
     renderPage();
-    await screen.findByText(/Index အသုံးပြုမှု/);
+    await screen.findByText(/အညွှန်း အသုံးပြုမှု/);
     expect(document.body.textContent).toMatch(/snapshot မ ရှိသေးပါ/);
   });
 

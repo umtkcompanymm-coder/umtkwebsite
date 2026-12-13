@@ -17,17 +17,19 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../test/server.js';
 import { LangProvider, useLang } from './LangContext.jsx';
 import { SettingsProvider, useSettings } from './SettingsContext.jsx';
+import { SettingsGate } from '../pages/admin/panel/SettingsGate.jsx';
 
 // ဘာသာစကား တစ်ခုစီအတွက် server က ပြန်သည့် (ဘာသာပြန်) address
 const ADDRESS = { my: 'မြန်မာ လိပ်စာ', en: 'English address', zh: '中文地址' };
 
 function Probe() {
   const { lang, setLang } = useLang();
-  const { settings } = useSettings();
+  const { settings, settingsError } = useSettings();
   return (
     <div>
       <span data-testid="lang">{lang}</span>
       <span data-testid="addr">{settings?.address || '(none)'}</span>
+      <span data-testid="settings-error">{settingsError || ''}</span>
       <button onClick={() => setLang('en')}>to-en</button>
       <button onClick={() => setLang('zh')}>to-zh</button>
       <button onClick={() => setLang('my')}>to-my</button>
@@ -114,6 +116,37 @@ describe('SettingsProvider — ဘာသာစကား လိုက်ပြေ
     // English cache ထဲ English တန်ဖိုးသာ ပါရမည်
     expect(JSON.parse(localStorage.getItem('re_settings_cache_en')).data.address).toBe(ADDRESS.en);
   });
+});
+
+// ============================================================
+//  Regression — Admin full settings ဆွဲယူ၍ မရလျှင် Skeleton ထာဝရ မလည်ရ
+// ------------------------------------------------------------
+//  ဖြစ်ခဲ့သည့် အမှား: /app တွင် settings မပြည့်စုံသေးသရွေ့ PageSkeleton တစ်ခုတည်းသာ
+//  ပြပြီး load fail ချိန်တွင် error မပြခဲ့ပါ။ ဆာဗာ နှေးခြင်း/cold start/session ပြဿနာရှိလျှင်
+//  user သည် "စနစ် ဆက်တင်များ" တွင် Skeleton ကို အကြာကြီး ကြည့်နေရသည်။
+//  ဤ test က ပထမ fail ချိန်တွင် settingsError သတ်မှတ်ကြောင်းနှင့် SettingsGate က
+//  ErrorState + ပြန်ကြိုးစားရန် ခလုတ် ပြကြောင်း စစ်သည်။
+// ============================================================
+describe('SettingsProvider — full settings load error ကို မျက်နှာပြင်တွင် ပြရန်', () => {
+  it('/api/settings ကို network error ဖြစ်လျှင် settingsError ပြပြီး SettingsGate က ပြန်ကြိုးစားရန် ပြသည်', async () => {
+    window.history.pushState({}, '', '/app/settings');
+    server.use(http.get('/api/settings', () => HttpResponse.error()));
+    render(
+      <LangProvider>
+        <SettingsProvider>
+          <Probe />
+          <SettingsGate />
+        </SettingsProvider>
+      </LangProvider>,
+    );
+    try {
+      await waitFor(() => expect(screen.getByTestId('settings-error').textContent).not.toBe(''), { timeout: 15000 });
+      expect(screen.getAllByText('အင်တာနက် ချိတ်ဆက်မှု ပြဿနာရှိသည် — ဆက်သွယ်မှု ပြန်ရပြီးမှ ထပ်စမ်းကြည့်ပါ').length).toBeGreaterThan(0);
+      expect(screen.getByText(/ပြန်ကြိုးစားရန်/)).toBeTruthy();
+    } finally {
+      window.history.pushState({}, '', '/');
+    }
+  }, 20000);
 });
 
 // ============================================================

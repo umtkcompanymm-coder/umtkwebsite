@@ -46,6 +46,9 @@ function bootWithEnv(extraEnv, timeoutMs = 30000) {
         PORT: String(port),
         JWT_SECRET: 'test-jwt-secret-0123456789abcdef0123456789abcdef',
         DOTENV_NO_OVERRIDE: '1',
+        // local .env ၏ OTP_DEV_ECHO=1 ကို သီးခြားစီဖြစ်အောင် ပိတ်ထားသည် —
+        // F-04 case များကသာ OTP_DEV_ECHO ကို ကိုယ်တိုင် ဖွင့်စမ်းသည် (H-2 case များတွင် မပါစေရန်)
+        OTP_DEV_ECHO: '0',
         SKIP_RATE_LIMITS: '1',
         MAIL_DEV_CONSOLE: '1',
         SETTINGS_ENCRYPTION_KEY: 'test-m5-key-0123456789abcdef-0123456789abcdef',

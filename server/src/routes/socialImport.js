@@ -50,6 +50,11 @@ adminRouter.post('/create', async (req, res) => {
   if (!fields.title || !String(fields.title).trim()) {
     return res.status(400).json({ error: 'ခေါင်းစဉ် မရှိပါ — post စာသားကို စစ်ပါ' });
   }
+  // type မပါသော post (ဥပမာ အိမ်ခြံမြေ မဟုတ်သော စာသား) — parser က title အလိုအလျောက် ထုတ်ပေး၍သာ
+  // ဤနေရာထိ ရောက်လာတတ်သည် → insert မလုပ်ဘဲ 400 ပြန်သည် (type NOT NULL 500 မဖြစ်စေရ)
+  if (!fields.type || !String(fields.type).trim()) {
+    return res.status(400).json({ error: 'အိမ်ခြံမြေ အမျိုးအစား မတွေ့ပါ — post စာသားကို စစ်ပါ' });
+  }
   const raw = { ...fields, is_active: false, entry_date: fields.entry_date || new Date().toISOString().slice(0, 10) };
   const located = await applyNewLocation(req, await applyNewOptions(req, await applyNewAgent(req, raw)));
   const picked = pickProperty(located);
@@ -117,6 +122,11 @@ router.post('/create', async (req, res) => {
   }
   if (!fields.title || !String(fields.title).trim()) {
     return res.status(400).json({ error: 'ခေါင်းစဉ် မရှိပါ — post စာသားကို စစ်ပါ' });
+  }
+  // type မပါသော post (ဥပမာ အိမ်ခြံမြေ မဟုတ်သော စာသား) — parser က title အလိုအလျောက် ထုတ်ပေး၍သာ
+  // ဤနေရာထိ ရောက်လာတတ်သည် → insert မလုပ်ဘဲ 400 ပြန်သည် (type NOT NULL 500 မဖြစ်စေရ)
+  if (!fields.type || !String(fields.type).trim()) {
+    return res.status(400).json({ error: 'အိမ်ခြံမြေ အမျိုးအစား မတွေ့ပါ — post စာသားကို စစ်ပါ' });
   }
 
   // draft — agent portal ရဲ့ auto-publish စည်းမျဉ်းကို လေးစားစေရန် is_active=false (draft)

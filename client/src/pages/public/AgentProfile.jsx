@@ -12,19 +12,35 @@ export default function AgentProfile() {
   const { t, lang } = useLang();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  // 🩺 404 — မရှိသော အကျိုးဆောင် (ဥပမာ /agent/1 = admin အတွင်းပိုင်း id) ကို
+  // အင်္ဂလိပ် "Agent not found" + Retry ခလုတ် အစား မြန်မာစာ + အကျိုးဆောင် စာရင်း လင့် ပြရန်
+  // (Admin AgentDetail A-F-02 ပုံစံနှင့် တူ)
+  const [errStatus, setErrStatus] = useState(0);
 
   useEffect(() => {
     api.get(`/api/public/agents/${id}`)
       .then(setData)
-      .catch((e) => setError(e.message || 'Not found'));
+      .catch((e) => { setError(e.message || 'Not found'); setErrStatus(e.status || 0); });
     // 🌐 lang — agent/နေရာ စာသား (DB ဘာသာပြန်) ပါ ပြန်ဆွဲ
   }, [id, lang]);
 
-  if (error) return (
+  if (error && errStatus !== 404) return (
     <div className="site-container" style={{ padding: '40px 16px' }}>
       <ErrorState message={error} onRetry={() => window.location.reload()} retryLabel={t('ပြန်ကြိုးစားရန်')}>
-        <Link to="/" className="btn btn-primary">{t('← ပင်မစာမျက်နှာ')}</Link>
+        <Link to="/agents" className="btn btn-primary">{t('အကျိုးဆောင် စာရင်းသို့ ပြန်')}</Link>
       </ErrorState>
+    </div>
+  );
+  if (error || (errStatus === 404 && !data)) return (
+    <div className="site-container" style={{ padding: '40px 16px' }}>
+      <div className="empty" role="alert">
+        <div style={{ fontSize: 40, marginBottom: 8 }}>🔍</div>
+        <h2 style={{ marginBottom: 6 }}>{t('ဤအကျိုးဆောင် မတွေ့ပါ')}</h2>
+        <p className="text-sm muted" style={{ marginBottom: 16 }}>
+          {t('ဖျက်ပြီး ဖြစ်နိုင်သည် (သို့) လင့် မှားနေသည်။')}
+        </p>
+        <Link to="/agents" className="btn btn-primary">← {t('အကျိုးဆောင် စာရင်းသို့ ပြန်')}</Link>
+      </div>
     </div>
   );
   if (!data) return <PageSkeleton variant="detail" />;

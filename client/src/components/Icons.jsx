@@ -80,3 +80,13 @@ export const IconSend = (p) => <I {...p}><path d="M22 2L11 13" /><path d="M22 2l
 export const IconMonitor = (p) => <I {...p}><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></I>;
 // 📱 ဖုန်း မြင်ကွင်း — About (Admin) Live Preview device toggle
 export const IconSmartphone = (p) => <I {...p}><rect x="6" y="2" width="12" height="20" rx="2" /><path d="M11 18h2" /></I>;
+// 💳 ကဒ်/ပိုက်ဆံ — Portal plan/quota badge (Admin money icon ပုံစံ)
+export const IconCard = (p) => <I {...p}><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20" /><path d="M6 15h4" /></I>;
+// 🏪 အဆောက်အအုံ/ကုမ္ပဏီ — Portal brand/label (Admin building ပုံစံ)
+export const IconBuildingAlt = (p) => <I {...p}><rect x="4" y="3" width="16" height="18" rx="1" /><path d="M9 21v-3h6v3M8 7h.01M16 7h.01M12 7h.01M8 11h.01M16 11h.01M12 11h.01M8 15h.01M16 15h.01M12 15h.01" /></I>;
+// 🔓 ဖွင့်ရန် — Portal lead unlock (Admin lock-open လမ်း)
+export const IconUnlock = (p) => <I {...p}><rect x="3" y="11" width="18" height="10" rx="2" /><path d="M7 11V7a5 5 0 019.9-1" /></I>;
+// 🧲 သံလိုက်မိုး/Lead — Portal leads tab
+export const IconMagnet = (p) => <I {...p}><path d="M6 3v8a6 6 0 0012 0V3" /><path d="M6 3h4v5H6zM14 3h4v5h-4z" /></I>;
+// 📬 Inbox — Portal inquiries empty state
+export const IconInbox = (p) => <I {...p}><path d="M22 12h-5l-2 3h-6l-2-3H2" /><path d="M5.5 5.1L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.5-6.9A2 2 0 0016.7 4H7.3a2 2 0 00-1.8 1.1z" /></I>;

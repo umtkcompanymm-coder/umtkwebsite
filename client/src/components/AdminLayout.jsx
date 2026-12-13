@@ -49,7 +49,7 @@ const NAV = [
   {
     id: 'crm', icon: <IconUsers />, label: 'CRM',
     items: [
-      { to: '/app/clients', icon: <IconUsers />, label: 'Client CRM', perm: 'clients.view', badge: 'followups' },
+      { to: '/app/clients', icon: <IconUsers />, label: 'ဖောက်သည် CRM', perm: 'clients.view', badge: 'followups' },
       { to: '/app/wanted', icon: <IconWanted />, label: 'ဝယ်လိုသူ စာရင်းများ', perm: 'wanted.manage', badge: 'wanted' },
     ],
   },

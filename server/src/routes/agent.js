@@ -3,7 +3,7 @@
 //  ပြင်ပ Company/Agency/Agent အကောင့်များအတွက် —
 //  · ကိုယ့်စာရင်းများကိုသာ စီမံနိုင် (tenant isolation: owner_user_id)
 //  · တင်သည်နှင့် ချက်ချင်း ပေါ်သည် (auto-publish)
-//  · စာရင်းတင်ခြင်း — Plan အလိုက် ကန့်သတ် (Free = ၃ ခုအထိ · Paid = အကန့်အသတ်မဲ့) · anti-spam rate-limit (၁ နာရီ/၁၀)
+//  · စာရင်းတင်ခြင်း — Plan အလိုက် ကန့်သတ် (Free/Paid = အကန့်အသတ်မဲ့ default · per-account override ဖြင့် သာ ကန့်သတ်) · anti-spam rate-limit (၁ နာရီ/၁၀)
 // ============================================================
 import { Router } from 'express';
 import fs from 'fs';
@@ -258,7 +258,7 @@ router.post('/properties', async (req, res) => {
     res.set('Retry-After', String(retryAfter));
     return res.status(429).json({ error: `စာရင်းတင်ခြင်း များလွန်းနေပါသည် — ${Math.ceil(retryAfter / 60)} မိနစ်အကြာတွင် ပြန်ကြိုးစားပါ (anti-spam)` });
   }
-  // 💳 Plan — စာရင်းတင်ခွင့် (listing limit) — Free = ၃ ခုအထိ · Paid = အကန့်အသတ်မဲ့
+  // 💳 Plan — စာရင်းတင်ခွင့် (listing limit) — Free/Paid default = အကန့်အသတ်မဲ့
   // (တက်ကြွသော + ရောင်းချနေသော စာရင်းများကိုသာ ရေတွက်သည် — draft/ပိတ်ထားသော/ရောင်းပြီး မပါ)
   const mcfg = await getMonetizationConfig();
   const planInfo = await planUser(req);

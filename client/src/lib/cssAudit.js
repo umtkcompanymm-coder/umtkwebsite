@@ -19,7 +19,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** stylesheet များ ရှိသည့် ဖိုလ်ဒါ (client/src/styles) */
 export const STYLE_DIR = path.resolve(HERE, '../styles');
 /** စစ်လေ့ရှိသည့် stylesheet များ */
-export const STYLES = ['base.css', 'site.css', 'admin.css', 'map.css'];
+export const STYLES = ['base.css', 'site.css', 'admin.css', 'map.css', 'premium.css'];
 
 /** repo root (client/src/lib → ၃ အဆင့် အပေါ်) — source ဖိုင်များ ဖတ်ရန် */
 export const REPO_ROOT = path.resolve(HERE, '../../..');

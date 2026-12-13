@@ -130,13 +130,14 @@ export function useBrandForm() {
   };
 
   // Theme အရောင်ချိန်ခြင်း (Logo မှ ယူခြင်း / swatch / preset) သည် အသွင်အပြင် ဆက်တင်သာဖြစ်သောကြောင့် password အတည်ပြုချက် မလိုအပ်ပါ
-  const saveColors = async (primary, accent) => {
+  const saveColors = async (primary, accent, secondary) => {
+    const sec = secondary || form.secondary_color || settings?.secondary_color || '#0077b6';
     // functional update သုံး — uploadLogo က သိမ်းထားလိုက်သော logo ကို မဖျက်စေရန်
     // (အရင်က { ...form } က stale ဖြစ်နေသော form ကို ပြန်စိုက်မိ၍ logo ပျောက်နိုင်သည်)
-    setForm((f) => ({ ...f, primary_color: primary, accent_color: accent }));
-    applyThemeVars(document.documentElement, primary, accent);
+    setForm((f) => ({ ...f, primary_color: primary, accent_color: accent, secondary_color: sec }));
+    applyThemeVars(document.documentElement, primary, accent, sec);
     try {
-      await api.put('/api/settings', { primary_color: primary, accent_color: accent }, { skipGuard: true });
+      await api.put('/api/settings', { primary_color: primary, accent_color: accent, secondary_color: sec }, { skipGuard: true });
       toast(t('Theme အရောင် ချိန်းပြီးပါပြီ — App တစ်ခုလုံး ချက်ချင်း ပြောင်းသွားပါပြီ'));
     } catch (e) { toast(e.message, 'error'); }
   };
@@ -178,7 +179,7 @@ export function useBrandForm() {
   };
 
   const applyPreset = async (t) => {
-    await saveColors(t.primary, t.accent);
+    await saveColors(t.primary, t.accent, t.secondary);
   };
 
   const applyFont = async (v) => {

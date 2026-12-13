@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { themeVarMap, themeCssDecls, deriveShades, DEFAULT_BRAND, DEFAULT_ACCENT } from '../../../shared/themeShades.js';
+import { themeVarMap, themeCssDecls, deriveShades, DEFAULT_BRAND, DEFAULT_ACCENT, DEFAULT_SECONDARY } from '../../../shared/themeShades.js';
 
 // 🎨 အရောင် တစ်ခုတည်း စည်းမျဉ်း — `--brand` နှင့် `--brand-50…800` သည် ရင်းမြစ် တစ်ခုတည်း (DB primary_color)
 // မှ ဆင်းသက်ရမည်။ မတူလျှင် gradient/ခလုတ်များတွင် “အရောင် ၂ မျိုး ရော” ပေါ်သည်
@@ -57,5 +57,32 @@ describe('themeShades — အရောင် တစ်ခုတည်း', () =>
       expect(read(`brand-${k}`)).toBe(shades[k]);
     }
     expect(read('brand-readable')).toBe(DEFAULT_BRAND);
+  });
+
+  it('Second Primary (အပြာ) — `--brand2` လှေကား ထွက်သည် · မပါလျှင် မူလ အပြာ', () => {
+    const m = themeVarMap(brand, DEFAULT_ACCENT, '#0077b6');
+    expect(m['--brand2']).toBe('#0077b6');
+    expect(m['--brand2-500']).toBe('#0077b6');
+    for (const k of ['50', '100', '200', '300', '400', '500', '600', '700', '800']) {
+      expect(m[`--brand2-${k}`]).toBe(deriveShades('#0077b6')[k]);
+      const n = parseInt(String(m[`--brand2-${k}`]).slice(1), 16);
+      const bch = n & 0xff, g = (n >> 8) & 0xff, r = (n >> 16) & 0xff;
+      expect(bch).toBeGreaterThan(r); // အပြာ လွှမ်းမှု (အစိမ်း Primary နှင့် မရော)
+    }
+    expect(m['--brand2-readable']).toMatch(/^#[0-9a-f]{6}$/);
+    const d = themeVarMap(brand, DEFAULT_ACCENT);
+    expect(d['--brand2']).toBe(DEFAULT_SECONDARY);
+    expect(themeCssDecls(DEFAULT_BRAND, DEFAULT_ACCENT, '#0077b6')).toContain('--brand2:#0077b6');
+  });
+
+  it('premium.css `--brand2` default သည် deriveShades(`#0077b6`) နှင့် တူသည် (drift guard)', () => {
+    const css = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/premium.css'), 'utf8');
+    const shades = deriveShades(DEFAULT_SECONDARY);
+    expect(css).toContain(`--brand2: ${DEFAULT_SECONDARY};`);
+    for (const k of ['50', '100', '200', '300', '400', '500', '600', '700', '800']) {
+      expect(css).toContain(`--brand2-${k}: ${shades[k]};`);
+    }
+    // First Primary ကို မလွှမ်းမိုးရန် — premium.css တွင် --brand !important မရှိရ
+    expect(css).not.toContain('--brand: #0077b6 !important');
   });
 });

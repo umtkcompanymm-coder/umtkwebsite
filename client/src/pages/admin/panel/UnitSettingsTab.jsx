@@ -1,5 +1,5 @@
 // 📋 Unit စာရင်းများ tab
-import { PageSkeleton } from '../../../components/Skeleton.jsx';
+import { SettingsGate } from './SettingsGate.jsx';
 import ListEditor from '../../../components/ListEditor.jsx';
 import { useLang } from '../../../context/LangContext.jsx';
 import { isFullSettings } from './settingsShared.js';
@@ -9,7 +9,7 @@ export function UnitSettingsTab() {
   const { t } = useLang();
   const h = useBrandForm();
   const { settings, dd, setDdList, saveDropdowns } = h;
-  if (!isFullSettings(settings)) return <PageSkeleton variant="form" />;
+  if (!isFullSettings(settings)) return <SettingsGate />;
   return (
       <div className="col" style={{ gap: 22 }}>
       <section>

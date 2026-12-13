@@ -588,8 +588,7 @@ export default function MarketWatch() {
                 const clickable = g.ads.length > 0;
                 return (
                   <tr key={p.property_id || p.id} onClick={clickable ? () => setView(g) : undefined}
-                    style={clickable ? { cursor: 'pointer' } : undefined}
-                    title={clickable ? t('ဈေးနှုန်းအသေးစိတ် ကြည့်ရန် — နှိပ်ပါ') : undefined}>
+                    style={clickable ? { cursor: 'pointer' } : undefined}>
                     <td>
                       {p.property_code ? (
                         <Link to={`/app/properties/${p.property_id}`} className="text-sm" style={{ color: 'var(--brand-readable, #059669)' }} onClick={(e) => e.stopPropagation()}>{p.property_code}</Link>
@@ -634,6 +633,13 @@ export default function MarketWatch() {
                           ))}
                           {g.ads.length > 3 && (
                             <div className="mw-site-more">{t('› မှတ်တမ်း')} {g.ads.length} {t('ခုလုံး — အသေးစိတ်ကြည့်ရန်')}</div>
+                          )}
+                          {clickable && (
+                            <button type="button" className="btn-link text-xs" style={{ alignSelf: 'flex-start' }}
+                              aria-label={`${t('ဈေးနှုန်းအသေးစိတ် ကြည့်ရန် — နှိပ်ပါ')}: ${p.property_code || p.title || ''}`}
+                              onClick={(e) => { e.stopPropagation(); setView(g); }}>
+                              {t('အသေးစိတ် ကြည့်ရန်')} →
+                            </button>
                           )}
                         </div>
                         {p.property_id && (

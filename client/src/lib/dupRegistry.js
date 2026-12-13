@@ -165,7 +165,7 @@ export const GROUPS = [
     id: 'label-tables',
     kind: 'divergence',
     area: '🔤 label ဇယား (Labels.jsx ↔ Reports/Portal)',
-    why: 'ကွဲနေတာ ရည်ရွယ်ချက်ရှိသည် — Labels.jsx က ဖောက်သည် မြင်ရမည့် အရှည်စာသား (ရောင်းရန်/ငှားရန်), Reports.jsx က ဇယား ကော်လံ ကျဉ်းစေရန် အတိုကောက် (ရောင်းရန်/ရောင်းပြီး/ရုပ်သိမ်း), PortalInquiries.jsx က emoji ပါ portal label, server/src/routes/reports.js က CSV/PDF အတွက် သီးခြား စာသား',
+    why: 'ကွဲနေတာ ရည်ရွယ်ချက်ရှိသည် — Labels.jsx က ဖောက်သည် မြင်ရမည့် အရှည်စာသား (ရောင်းရန်/ငှားရန်), Reports.jsx က ဇယား ကော်လံ ကျဉ်းစေရန် အတိုကောက် (ရောင်းရန်/ရောင်းပြီး/ရုပ်သိမ်း), PortalInquiries.jsx က emoji မပါသော portal label (SVG icon ဖြင့် ပြသည်), server/src/routes/reports.js က CSV/PDF အတွက် သီးခြား စာသား',
     dedup: '⚠️ Reports/Portal/server ကို Labels.jsx ကို import ခိုင်းလျှင် CSV/PDF နှင့် ဇယား စာသားများ ရှည်သွားမည် (ကော်လံ ကျဉ်းနေရာတွင် ပြတ်မည်) — ရည်ရွယ်ချက်ရှိရှိ ခွဲထားသည်ကို ဆက်ထားပါ',
   },
   {

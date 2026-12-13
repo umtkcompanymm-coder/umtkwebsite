@@ -19,23 +19,23 @@ const ROOT = path.resolve(SRC, '../..');
 const src = (p) => readFileSync(path.join(SRC, p), 'utf8');
 const serverSrc = (p) => readFileSync(path.join(ROOT, 'server', p), 'utf8');
 
-/** `/api/agent/me` response တစ်ခု — Free plan (listing 3 · featured 0 · direct false) */
+/** `/api/agent/me` response တစ်ခု — Free plan (listing အကန့်အသတ်မဲ့ · featured 0 · direct false) */
 const freeAgent = (over = {}) => ({
-  plan: { tier: 'free', label: 'Free', price_monthly: 0, direct_contact: false, listing_limit: 3, featured_limit: 0 },
-  quota: { used: 2, limit: 3, featured_used: 0, featured_limit: 0 },
+  plan: { tier: 'free', label: 'Free', price_monthly: 0, direct_contact: false, listing_limit: null, featured_limit: 0 },
+  quota: { used: 2, limit: null, featured_used: 0, featured_limit: 0 },
   overrides: { listing_limit: false, featured_limit: false, direct_contact: false, price_monthly: false, ...over },
   user: { plan_until: null },
 });
 
 describe('planSummary — quota (ကျန်ရှိ + progress)', () => {
-  it('ပုံမှန် Free plan — used 2 / limit 3 → ကျန် ၁ ခု · ၆၇%', () => {
+  it('ပုံမှန် Free plan — listing အကန့်အသတ်မဲ့ (null) · used 2', () => {
     const { listing } = planSummary(freeAgent());
-    expect(listing.limit).toBe(3);
+    expect(listing.limit).toBeNull();
     expect(listing.used).toBe(2);
-    expect(listing.remaining).toBe(1);
-    expect(listing.pct).toBe(67);
+    expect(listing.remaining).toBeNull();
+    expect(listing.pct).toBe(0);
     expect(listing.atLimit).toBe(false);
-    expect(listing.unlimited).toBe(false);
+    expect(listing.unlimited).toBe(true);
   });
 
   it('limit = null (JSON က Infinity က null ဖြစ်သည်) → အကန့်အသတ်မဲ့ · ကျန်ရှိ/ပုံမပြ', () => {
@@ -135,7 +135,7 @@ describe('formatPrice / quotaText', () => {
   });
 
   it('quotaText — "used / limit" · အကန့်အသတ်မဲ့ဆိုရင် used သာ', () => {
-    expect(quotaText(planSummary(freeAgent()).listing)).toBe('2 / 3');
+    expect(quotaText(planSummary(freeAgent()).listing)).toBe('2');
     expect(quotaText(planSummary(freeAgent()).featured)).toBe('0');
     const paid = planSummary({ ...freeAgent(), quota: { used: 7, limit: null, featured_used: 0, featured_limit: null } });
     expect(quotaText(paid.listing)).toBe('7');
@@ -171,6 +171,14 @@ describe('🔌 planQuota wiring — server `/me` နှင့် PortalSettings 
     // Plan နှင့် ဈေး ပြသည်
     expect(f).toContain("t('လက်ရှိ Plan')");
     expect(f).toContain('formatPrice(p.priceMonthly)');
+  });
+
+  it('Portal Dashboard — capped plan label ကို me.plan.label မှ ပြသည် (Free ဟု hardcode မရှိ)', () => {
+    const f = src('pages/portal/PortalDashboard.jsx');
+    expect(f).toContain('me.plan.label');
+    expect(f).not.toContain("t('Free plan')");
+    expect(f).toContain("t('အများဆုံး')");
+    expect(f).toContain("t('အကန့်အသတ်မဲ့')");
   });
 
   it('override မရှိသည့် အကောင့်တွင် note box မပြဝင်စေရ', () => {

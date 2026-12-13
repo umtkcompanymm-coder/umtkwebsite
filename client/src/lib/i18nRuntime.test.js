@@ -60,7 +60,10 @@ describe('i18n runtime bridge', () => {
   it('English — format helper များနှင့် label ဇယားများ ဘာသာပြန် (မြန်မာစာ မကျန်)', async () => {
     await withProvider('en', async () => {
       // dictionary သည် lazy chunk — ဆွဲပြီးသည်အထိ စောင့်ရန်
-      await waitFor(() => expect(T('သိန်း')).toBe('Lakh'));
+      // ⚠️ 'သိန်း' သည် site dict (eager) ထဲ ရောက်သွားပြီး ဖြင့်ချက်ချင်း အောင်သည် —
+      //    lazy dict ကို စောင့်ရန် assert လုပ်မည့် key ကိုပင် စောင့်ရမည် (စတုရန်းပေ → sq ft)
+      await waitFor(() => expect(T('စတုရန်းပေ')).toBe('sq ft'));
+      expect(T('သိန်း')).toBe('Lakh');
 
       // ၁။ ငွေယူနစ် (api.js — hook မရသည့် ဖိုင်)
       expect(formatMMKAmount(3500 * 100000)).toBe('3,500 Lakh');
@@ -91,10 +94,12 @@ describe('i18n runtime bridge', () => {
 
   it('中文 — ဘာသာပြန် ရှိသည့် key များ 中文၊ မရှိသေးသည့် key က English သို့ ဆက် (မြန်မာ ပြန်မဖြစ်)', async () => {
     await withProvider('zh', async () => {
-      await waitFor(() => expect(T('သိန်း')).toBe('十万'));
+      // ⚠️ EN test ကဲ့သို့ — 'သိန်း' သည် site dict ထဲ ချက်ချင်း အောင်သဖြင့်
+      //    lazy ZH dict ကို တောင် (南) ဖြင့် စောင့်သည်
+      await waitFor(() => expect(T('တောင်')).toBe('南'));
+      expect(T('သိန်း')).toBe('十万');
       expect(T('ဧက')).toBe('英亩');
       // zh မရှိသေးသည့် key → English fallback (မြန်မာမူရင်း ပြန်မဖြစ်ရ)
-      expect(T('တောင်')).toBe('南');
       expect(labelOptions(FACINGS)[0].label).toBe('南');
     });
   });

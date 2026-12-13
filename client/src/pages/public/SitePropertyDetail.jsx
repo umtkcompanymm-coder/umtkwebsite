@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { api, timeAgo, thumbUrl } from '../../api.js';
 import { useToast } from '../../components/Toast.jsx';
 import PropCard from '../../components/PropCard.jsx';
+import { EmptyState, ErrorState } from '../../components/EmptyState.jsx';
 import SocialLinks from '../../components/SocialLinks.jsx';
 import ChatButtons, { intlPhone, chatMessage } from '../../components/ChatButtons.jsx';
 import PropertySocialLinks from '../../components/PropertySocialLinks.jsx';
@@ -128,8 +129,22 @@ export default function SitePropertyDetail() {
   const [reportForm, setReportForm] = useState({ reason: '', details: '', name: '', phone: '' });
   const [reportBusy, setReportBusy] = useState(false);
 
+  // 🐛 Audit F-01 — မရှိသော ID တွင် skeleton အမြဲ လည်ခဲ့သည် (data=null ကို "loading" နှင့် မခွဲခဲ့လို့)။
+  // ယခု notFound ကို သီးသန့် မှတ်ပြီး "မတွေ့ပါ" + စာရင်းသို့ ပြန် လင့် ပြသည်
+  const [notFound, setNotFound] = useState(false);
+  // 🩺 load error — 404 (မရှိ) ကို "မတွေ့ပါ" · အခြား error (500/network) ကို notFound နှင့် မရောစေရန်
+  // (ယခင် catch-all က 500/network ကိုပါ "မတွေ့ပါ" ပြ၍ ဘာဖြစ်နေမှန်း မသိရ)
+  const [loadErr, setLoadErr] = useState('');
   useEffect(() => {
-    api.get(`/api/public/properties/${id}`).then(setData).catch(() => setData(null));
+    setNotFound(false);
+    setLoadErr('');
+    api.get(`/api/public/properties/${id}`)
+      .then((d) => { setData(d); setNotFound(false); setLoadErr(''); })
+      .catch((e) => {
+        setData(null);
+        if (e?.status === 404) setNotFound(true);
+        else setLoadErr(e?.message || '');
+      });
     // ဈေးနှိုင်းယှဉ် badge — အမျိုးအစားတူ + အကျယ်အလိုက် (per-sqft) ယှဉ်တွက်
     api.get('/api/public/ai/price-compare?property_id=' + id)
       .then((j) => setCompare(j && j.ok ? j : null))
@@ -201,7 +216,27 @@ export default function SitePropertyDetail() {
     }
   }, [data, s, t]);
 
-  if (!data) return <PageSkeleton variant="detail" />;
+  if (!data) {
+    if (notFound) {
+      return (
+        <div className="site-page">
+          <EmptyState icon="🔍" title={t('ဤအိမ်ခြံမြေ မတွေ့ပါ')}
+            hint={t('ဖျက်ပြီး ဖြစ်နိုင်သည် (သို့) လင့် မှားနေသည်။')}
+            action={<Link to="/properties" className="btn btn-primary">{t('အိမ်ခြံမြေ စာရင်းသို့ ပြန်')}</Link>} />
+        </div>
+      );
+    }
+    if (loadErr) {
+      return (
+        <div className="site-page">
+          <ErrorState message={loadErr} onRetry={() => window.location.reload()} retryLabel={t('ပြန်ကြိုးစားရန်')}>
+            <Link to="/properties" className="btn btn-primary">{t('အိမ်ခြံမြေ စာရင်းသို့ ပြန်')}</Link>
+          </ErrorState>
+        </div>
+      );
+    }
+    return <PageSkeleton variant="detail" />;
+  }
   const p = data.property;
   // 🚩 Report အကြောင်းရင်း ရွေးစရာများ (reason တန်ဖိုး = ရွေးလိုက်သည့် ဘာသာစကား အတိုင်း သိမ်းသည်)
   const REPORT_REASONS = [

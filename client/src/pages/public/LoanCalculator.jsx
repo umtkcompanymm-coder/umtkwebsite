@@ -3,7 +3,8 @@ import { useLocation } from 'react-router-dom';
 import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import { api } from '../../api.js';
-import { CURRENCIES } from '../../components/Labels.jsx';
+import { CURRENCIES, KYAT_UNITS, kyatToUnit, unitToKyat } from '../../components/Labels.jsx';
+import MoneyInput from '../../components/MoneyInput.jsx';
 import { formatMMKAmount } from '../../api.js';
 
 // 💰 အိမ်ခြံမြေ ချေးငွေ / လစဉ် အရစ်ကျ တွက်စက် (Public website — Home Loan Calculator)
@@ -39,7 +40,9 @@ export default function LoanCalculator() {
     if (next) { e.preventDefault(); setTab(next); tabRefs.current[next]?.focus(); }
   };
   const [currency, setCurrency] = useState(validCur || 'MMK');
-  const [price, setPrice] = useState(Number.isFinite(qPrice) && qPrice > 0 ? qPrice : 500000000); // ပမာဏ (ယူနစ်အလိုက်)
+  const [price, setPrice] = useState(Number.isFinite(qPrice) && qPrice > 0 ? qPrice : 500000000); // ပမာဏ (ကျပ် base)
+  // ဈေး ရိုက်သည့် ယူနစ် — သုည များစွာ ရိုက်ရခြင်း မှားတတ်သဖြင့် default "သိန်း" (100 = ကျပ် 10,000,000)
+  const [priceUnit, setPriceUnit] = useState('lakh');
   const [downPct, setDownPct] = useState(30);
   const [years, setYears] = useState(10);
   const [rate, setRate] = useState(10);
@@ -125,8 +128,36 @@ export default function LoanCalculator() {
                 </select>
               </div>
               <div className="field" style={{ gridColumn: '1 / -1' }}>
-                <label htmlFor="loan-price"><span id="loan-price-label">{t('အိမ်ခြံမြေဈေး')}</span> <span className="muted text-xs">({currency === 'MMK' ? t('ကျပ်') : currency})</span></label>
-                <input id="loan-price" className="input" type="number" min="0" value={price || ''} onChange={(e) => setPrice(Number(e.target.value) || 0)} aria-labelledby="loan-price-label" />
+                <label htmlFor="loan-price">
+                  {t('အိမ်ခြံမြေဈေး')}{' '}
+                  <span className="muted text-xs">
+                    ({currency === 'MMK' ? t(priceUnit === 'lakh' ? 'သိန်း' : 'ကျပ်') : currency})
+                  </span>
+                </label>
+                <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+                  {currency === 'MMK' ? (
+                    <>
+                      {/* သိန်း ဖြင့် ရိုက်နိုင် — 100 ရိုက်လျှင် ကျပ် 10,000,000 အဖြစ် တွက် */}
+                      <MoneyInput id="loan-price" aria-label={t('အိမ်ခြံမြေဈေး')}
+                        value={kyatToUnit(price, priceUnit)} decimals={priceUnit === 'lakh' ? 2 : 0}
+                        onChange={(v) => setPrice(Number(unitToKyat(v, priceUnit)) || 0)} />
+                      <select className="input" style={{ width: 112, flex: '0 0 auto' }}
+                        aria-label={t('ဈေးနှုန်း ယူနစ်')} value={priceUnit}
+                        onChange={(e) => setPriceUnit(e.target.value)}>
+                        {KYAT_UNITS.map((u) => <option key={u.value} value={u.value}>{t(u.label)}</option>)}
+                      </select>
+                    </>
+                  ) : (
+                    <input id="loan-price" className="input" type="number" min="0" value={price || ''}
+                      onChange={(e) => setPrice(Number(e.target.value) || 0)} aria-label={t('အိမ်ခြံမြေဈေး')} />
+                  )}
+                </div>
+                {currency === 'MMK' && (
+                  <div className="hint">
+                    {t('သိန်းဖြင့် ရိုက်ပါ (1 သိန်း = 100,000 ကျပ်)')}
+                    {' · '}= {Number(price || 0).toLocaleString()} {t('ကျပ်')}
+                  </div>
+                )}
               </div>
               <div className="field">
                 <label htmlFor="loan-down">{t('ငွေသွင်း (%)')}</label>
@@ -256,6 +287,8 @@ export default function LoanCalculator() {
 function TaxCalculator({ t, fmt }) {
   const [price, setPrice] = useState(500000000);
   const [bought, setBought] = useState(300000000);
+  // ဈေး ရိုက်သည့် ယူနစ် — သိန်း (default) / ကျပ်
+  const [unit, setUnit] = useState('lakh');
   const [who, setWho] = useState('both'); // buyer | seller | both
 
   const stampDuty = Math.round((Number(price) || 0) * 0.04);
@@ -270,13 +303,26 @@ function TaxCalculator({ t, fmt }) {
           {t('မြန်မာ အိမ်ခြံမြေ လွှဲပြောင်းမှု အခွန် ခန့်မှန်းချက် — ဝယ်သူ ပေးရမည့် အရေးမှတ်စာ အခွန် (stamp duty) 4% · ရောင်းသူ ပေးရမည့် အမြတ်ငွေ အခွန် (capital gains) 10%')}
         </p>
         <div className="grid grid-2">
-          <div className="field">
-            <label>{t('အရောင်း ဈေးနှုန်း (ကျပ်)')}</label>
-            <input className="input" type="number" min="0" value={price || ''} onChange={(e) => setPrice(Number(e.target.value) || 0)} />
+          <div className="field" style={{ gridColumn: '1 / -1' }}>
+            <label>{t('ဈေးနှုန်း ယူနစ်')}</label>
+            <select className="input" value={unit} onChange={(e) => setUnit(e.target.value)}>
+              {KYAT_UNITS.map((u) => <option key={u.value} value={u.value}>{t(u.label)}</option>)}
+            </select>
           </div>
           <div className="field">
-            <label>{t('မူလ ဝယ်ခဲ့သော ဈေး (ကျပ်)')} <span className="muted text-xs">({t('ရောင်းသူ အတွက်')})</span></label>
-            <input className="input" type="number" min="0" value={bought || ''} onChange={(e) => setBought(Number(e.target.value) || 0)} />
+            <label>{t('အရောင်း ဈေးနှုန်း')} <span className="muted text-xs">({t(unit === 'lakh' ? 'သိန်း' : 'ကျပ်')})</span></label>
+            <MoneyInput aria-label={t('အရောင်း ဈေးနှုန်း')} value={kyatToUnit(price, unit)}
+              decimals={unit === 'lakh' ? 2 : 0}
+              onChange={(v) => setPrice(Number(unitToKyat(v, unit)) || 0)} />
+          </div>
+          <div className="field">
+            <label>{t('မူလ ဝယ်ခဲ့သော ဈေး')} <span className="muted text-xs">({t('ရောင်းသူ အတွက်')})</span></label>
+            <MoneyInput aria-label={t('မူလ ဝယ်ခဲ့သော ဈေး')} value={kyatToUnit(bought, unit)}
+              decimals={unit === 'lakh' ? 2 : 0}
+              onChange={(v) => setBought(Number(unitToKyat(v, unit)) || 0)} />
+          </div>
+          <div className="hint" style={{ gridColumn: '1 / -1' }}>
+            = {Number(price || 0).toLocaleString()} {t('ကျပ်')} · {Number(bought || 0).toLocaleString()} {t('ကျပ်')}
           </div>
           <div className="field" style={{ gridColumn: '1 / -1' }}>
             <label>{t('ဘယ်သူ့ ဘက်ကိုက်စားချင်လဲ')}</label>

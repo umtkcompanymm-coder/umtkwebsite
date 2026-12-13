@@ -87,3 +87,14 @@ client/public/tmp-*
 # temporary scratch dirs/files (deploy မထည့်ရ)
 .tmp-*
 !.tmp-*.md
+
+# local premium-redesign backups (620+ files each — never deploy; local restore only)
+backup-before-premium-redesign-2026-12-11/
+premium-backup-2026-12-11/
+?.png
+
+# local audit evidence (screenshots/reports — never deploy)
+tester-team/
+# throw-away screenshots at repo root / server (visual checks — never deploy)
+/*.png
+server/*.png

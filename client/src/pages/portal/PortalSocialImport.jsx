@@ -4,6 +4,7 @@ import { useLang } from '../../context/LangContext.jsx';
 import { useToast } from '../../components/Toast.jsx';
 import ImportConfidence from '../../components/ImportConfidence.jsx';
 import { perSqftText, areaText, KYAT_PER_LAKH } from '../../components/Labels.jsx';
+import { IconDownload, IconSearch, IconAlert, IconDoc } from '../../components/Icons.jsx';
 import PropertyForm from '../admin/PropertyForm.jsx';
 
 // ============================================================
@@ -54,13 +55,13 @@ export default function PortalSocialImport() {
 
   return (
     <div>
-      <h2 className="mb-4">📥 {t('Post မှ စာရင်း တင်သွင်းရန်')}</h2>
+      <h2 className="mb-4"><IconDownload /> {t('Post မှ စာရင်း တင်သွင်းရန်')}</h2>
       <p className="muted mb-4">
         {t('Facebook / TikTok / Viber မှ အိမ်ခြံမြေ ကြောင်းကြားစာသားကို ကူးထည့်ပါ — အိမ်ခြံမြေအသစ်ထည့်ရန် Form တွင် အလိုအလျောက် ဖြည့်ပြပေးမည်။')}
       </p>
 
       <form onSubmit={doParse} className="chart-card mb-4">
-        <div className="card-title mb-2">📋 {t('Post စာသား ထည့်ရန်')}</div>
+        <div className="card-title mb-2"><IconDoc /> {t('Post စာသား ထည့်ရန်')}</div>
         <textarea
           className="input"
           rows={7}
@@ -71,14 +72,14 @@ export default function PortalSocialImport() {
         />
         <div className="mt-3">
           <button className="btn btn-primary" disabled={busy || !text.trim()}>
-            {busy ? t('စစ်ဆေးနေသည်…') : `🔍 ${t('စာသား ဖော်ထုတ်မည်')}`}
+            {busy ? t('စစ်ဆေးနေသည်…') : <><IconSearch /> {t('စာသား ဖော်ထုတ်မည်')}</>}
           </button>
         </div>
       </form>
 
       {parsed && !parsed.is_property && (
-        <div className="chart-card mb-4" style={{ borderColor: 'var(--warn, #d97706)' }}>
-          <div className="card-title">⚠️ {t('အိမ်ခြံမြေ post မဟုတ်ပါ')}</div>
+        <div className="chart-card mb-4" style={{ borderColor: 'var(--warning)' }}>
+          <div className="card-title"><IconAlert /> {t('အိမ်ခြံမြေ post မဟုတ်ပါ')}</div>
           <p className="muted">{t('ဤစာသားထဲမှာ အိမ်ခြံမြေ အချက်အလက် (အမျိုးအစား/ဈေး/ဧရိယာ) မတွေ့ပါ။ မှားနေလျှင် စာသား အပြည့်အစုံ ကူးထည့်ပါ။')}</p>
         </div>
       )}

@@ -2,7 +2,6 @@ import { Router } from 'express';
 import jwt from 'jsonwebtoken';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { query } from '../db.js';
 import { getAllSettings, getSetting, getSettings, setSettings, setSettingI18n, getSettingsByPrefix } from '../lib/settings.js';
 import { requireAuth, getTokenFromReq, getSecret } from '../middleware/auth.js';
@@ -29,8 +28,7 @@ import { encryptSecret, decryptSecret, decryptSecretsInPlace, isEncryptedSecret,
 import { clearTrustedIpCache } from '../lib/trustedLoginIps.js';
 
 const router = Router();
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BRAND_DIR = path.join(__dirname, '../../uploads/brand');
+const BRAND_DIR = path.join(UPLOAD_DIR, 'brand');
 fs.mkdirSync(BRAND_DIR, { recursive: true });
 
 const DEFAULTS = {
@@ -52,7 +50,8 @@ const DEFAULTS = {
   // 🖼️ R11 (2026-12-01) — `PUBLIC_SETTINGS` နှင့် client (`?? '1'`) တွင် သုံးနေပါလျက် ဤ DEFAULTS တွင်
   // မ ပါခဲ့သဖြင့်၊ settings ဇယားတွင် row မ ရှိသေးခိုက် public payload ၏ တန်ဖိုးသည် `undefined` ဖြစ်ခဲ့သည်။
   photo_watermark: '1',  // ပုံပြချိန် ထောင့် logo overlay ပြရန် (0 = ပိတ်) — `scripts/check-settings-keys.mjs` က စစ်သည်
-  primary_color: '#007a2d',  // မူလအရောင် (ကုမ္ပဏီ အစိမ်းရင့်) — client CSS base (--brand) · shared/themeShades.js · DEFAULT_THEME တို့နှင့် တသမတ်တည်း
+  primary_color: '#007a2d',  // First Primary (ကုမ္ပဏီ အစိမ်းရင့်) — client CSS base (--brand) · shared/themeShades.js · DEFAULT_THEME တို့နှင့် တသမတ်တည်း
+  secondary_color: '#0077b6', // Second Primary (Logo cyan #00B0FF ၏ ရင့်သောအပြာ) — CSS --brand2* · premium.css default နှင့် တူ
   accent_color: '#ef4444',   // accent (red — logo swoosh)
   marker_color_sale: '#16a34a',  // မြေပုံ marker — ရောင်းရန်
   marker_color_rent: '#2563eb',  // မြေပုံ marker — ငှားရန်
@@ -164,7 +163,7 @@ function optionalAuth(req, res, next) {
 // full response — settings ဖောင် အကုန်လိုသည် · ဤ list သည် client/src ရှိ အသုံးပြုမှုနှင့် ညှိထားသည်)
 const PUBLIC_SETTINGS = [
   'company_name', 'tagline', 'logo', 'logo_bg', 'logo_shape', 'logo_size', 'logo_padding', 'brand_align', 'brand_hero',
-  'primary_color', 'accent_color', 'font_scale', 'font_family', 'glass_effect', 'glass_blur', 'dark_mode',
+  'primary_color', 'secondary_color', 'accent_color', 'font_scale', 'font_family', 'glass_effect', 'glass_blur', 'dark_mode',
   'money_unit', 'currency', 'site_width', 'dropdown_options',
   'privacy_page_on', // website footer — ကိုယ်ရေးအချက်အလက် မူဝါဒ လင့် ပြ/ဖျောက် (anonymous ပါ လိုသည်)
   'marker_color_sale', 'marker_color_rent', 'marker_color_both', // public map (SiteMap) — lib/mapMarkers မှ သုံး
@@ -295,7 +294,7 @@ router.put('/', requireAuth, requirePerm('settings.manage'), async (req, res) =>
       // (Excel မှ စိတ်ကြိုက်ရိုက်ထည့်ထားသော ကုဒ်များကို မထိ) — formatPropertyCode နှင့် တူညီသော ဖော်မက်
       const pattern = '^' + escapeRegExp(oldPrefix) + '-[0-9]+$';
       const upd = await query(
-        `UPDATE properties SET code = $1 || '-' || LPAD(id::text, 4, '0')
+                `UPDATE properties SET code = $1 || '-' || (CASE WHEN length(id::text) >= 4 THEN id::text ELSE LPAD(id::text, 4, '0') END)
          WHERE code IS NULL OR code = '' OR code ~ $2`,
         [newPrefix, pattern]
       );

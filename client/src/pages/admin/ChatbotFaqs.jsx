@@ -4,6 +4,7 @@ import { useToast } from '../../components/Toast.jsx';
 import { useConfirm } from '../../components/ConfirmDialog.jsx';
 import Modal from '../../components/Modal.jsx';
 import { useLang } from '../../context/LangContext.jsx';
+import TableMoreHint from '../../components/TableMoreHint.jsx';
 
 function FaqFormModal({ open, onClose, editing, onSaved, preset }) {
   const { t } = useLang();
@@ -215,8 +216,10 @@ export default function ChatbotFaqs() {
         )}
       </div>
 
+      {/* 📱 ဖုန်း ဘေး လျှော ကာကွယ် — ဇယားကို .table-scroll အတွင်း ထည့် (အခြား admin စာမျက်နှာများကဲ့သို့) */}
       <div className="card" style={{ overflow: 'hidden' }}>
-        <table className="data-table">
+        <div className="table-scroll">
+        <table className="data-table" style={{ minWidth: 640 }}>
           <thead>
             <tr>
               <th>{t('မေးခွန်း')}</th>
@@ -258,6 +261,8 @@ export default function ChatbotFaqs() {
             ))}
           </tbody>
         </table>
+        <TableMoreHint />
+        </div>
       </div>
 
       <FaqFormModal
@@ -313,7 +318,7 @@ export default function ChatbotFaqs() {
           <h2 style={{ marginBottom: 10, fontSize: 15 }}>🔥 {t('လူကြိုက်များသော မေးခွန်းများ')}</h2>
           <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
             {popular.map((q) => (
-              <span key={q.question} className="ai-chip" style={{ gap: 6, cursor: 'default' }} title={q.ever_answered ? t('ဖြေနိုင်သည်') : t('မဖြေနိုင်သေး')}>
+              <span key={q.question} className="ai-chip" style={{ gap: 6, cursor: 'default', maxWidth: '100%', minWidth: 0 }} title={q.ever_answered ? t('ဖြေနိုင်သည်') : t('မဖြေနိုင်သေး')}>
                 {q.question} <b style={{ opacity: 0.7 }}>{q.count}×</b>
               </span>
             ))}

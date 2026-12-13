@@ -50,14 +50,14 @@ export default function IndexUsagePage() {
       <div className="card card-pad">
         <div className="row-between" style={{ gap: 12, flexWrap: 'wrap' }}>
           <div>
-            <div className="card-title">📊 {t('Index အသုံးပြုမှု (Trend)')}</div>
+            <div className="card-title">📊 {t('အညွှန်း အသုံးပြုမှု (လမ်းကြောင်း)')}</div>
             <p className="text-sm muted" style={{ marginTop: 4 }}>
               {t('ဆာဗာပေါ်တွင် script မ ပြေးဘဲ ဤစာမျက်နှာမှ တိုက်ရိုက် ကြည့်နိုင်သည် · cron က သိမ်းထားသည့် snapshot နှင့် နှိုင်းယှဉ်သည်')}
             </p>
           </div>
           <div className="row" style={{ gap: 8, alignItems: 'center' }}>
             <label className="text-xs muted">
-              {t('row တိုးမှု သတ်မှတ်ချက်')}{' '}
+              {t('တန်း တိုးမှု သတ်မှတ်ချက်')}{' '}
               <select className="input" value={minGrowth} onChange={(e) => setMinGrowth(Number(e.target.value))}>
                 <option value={1}>1</option>
                 <option value={100}>100</option>
@@ -76,11 +76,11 @@ export default function IndexUsagePage() {
         {data && (
           <>
             <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginTop: 12 }}>
-              {box(t('index စုစုပေါင်း'), s.indexes ?? 0)}
-              {box(t('ဤကာလ scan တိုးသည့် index'), s.scanned ?? 0)}
-              {box(t('row တိုးလာသော်လည်း scan 0'), s.growing_unused ?? 0, (s.growing_unused ? '#b45309' : undefined))}
-              {box(t('[dup] (အခြား index က ဖုံးထား)'), s.dups ?? 0)}
-              {box(`${t('row ≥')} ${data.big_rows} ${t('တွင် မ သုံးရသေး')}`, s.unused_on_big ?? 0)}
+              {box(t('အညွှန်း စုစုပေါင်း'), s.indexes ?? 0)}
+              {box(t('ဤကာလ ဖတ်မှု တိုးသည့် အညွှန်း'), s.scanned ?? 0)}
+              {box(t('တန်း တိုးလာသော်လည်း ဖတ်မှု 0'), s.growing_unused ?? 0, (s.growing_unused ? '#b45309' : undefined))}
+              {box(t('[dup] (အခြား အညွှန်း က ဖုံးထား)'), s.dups ?? 0)}
+              {box(`${t('တန်း ≥')} ${data.big_rows} ${t('တွင် မ သုံးရသေး')}`, s.unused_on_big ?? 0)}
               {box(t('စုစုပေါင်း အရွယ်'), mb(s.total_size_b))}
             </div>
 
@@ -90,7 +90,7 @@ export default function IndexUsagePage() {
             </p>
             {!hist.count && (
               <p className="text-xs" style={{ marginTop: 4, color: '#b45309' }}>
-                ⚠️ {t('မှတ်တမ်း snapshot မ ရသေးပါ — cron (သို့) npm run db:index-watch က snapshot သိမ်းပြီးလျှင် trend ပေါ်လာမည်')}
+                ⚠️ {t('မှတ်တမ်း snapshot မ ရသေးပါ — cron (သို့) npm run db:index-watch က snapshot သိမ်းပြီးလျှင် လမ်းကြောင်း ပေါ်လာမည်')}
               </p>
             )}
           </>
@@ -99,11 +99,11 @@ export default function IndexUsagePage() {
 
       {data && (trend.growing_unused || []).length > 0 && (
         <div className="card card-pad" style={{ borderColor: 'rgba(180,83,9,0.5)', background: 'rgba(180,83,9,0.06)' }}>
-          <div className="card-title">⚠️ {t('row တိုးလာသော်လည်း scan 0 ဖြစ်နေသည့် index — ဖျက်ရန် စဉ်းစားပါ')}</div>
+          <div className="card-title">⚠️ {t('တန်း တိုးလာသော်လည်း ဖတ်မှု 0 ဖြစ်နေသည့် အညွှန်း — ဖျက်ရန် စဉ်းစားပါ')}</div>
           <ul className="text-sm" style={{ marginTop: 8, paddingLeft: 18 }}>
             {trend.growing_unused.map((g) => (
               <li key={g.key}>
-                <b>{g.key}</b> — row +{g.d_rows} · {mb(g.size_b)} · scan {g.scans}
+                <b>{g.key}</b> — {t('တန်း')} +{g.d_rows} · {mb(g.size_b)} · {t('ဖတ်မှု')} {g.scans}
               </li>
             ))}
           </ul>
@@ -114,7 +114,7 @@ export default function IndexUsagePage() {
       )}
 
       <div className="card card-pad">
-        <div className="card-title">📈 {t('scan တိုးမှု အများဆုံး index များ')}</div>
+        <div className="card-title">📈 {t('ဖတ်မှု တိုးမှု အများဆုံး အညွှန်း များ')}</div>
         <p className="text-sm muted" style={{ marginTop: 4 }}>
           {trend.baseline
             ? t('နှိုင်းယှဉ်ရန် snapshot မ ရှိသေးပါ — နောက် snapshot ရပြီးလျှင် ဤနေရာတွင် ပြမည်')
@@ -126,9 +126,9 @@ export default function IndexUsagePage() {
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>index</th>
-                    <th>{t('စကန် တိုးမှု')}</th>
-                    <th>{t('row တိုးမှု')}</th>
+                    <th>{t('အညွှန်း')}</th>
+                    <th>{t('ဖတ်မှု တိုးမှု')}</th>
+                    <th>{t('တန်း တိုးမှု')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -139,7 +139,7 @@ export default function IndexUsagePage() {
                       <td className="text-xs muted">{r.d_rows > 0 ? `+${r.d_rows}` : (r.d_rows ?? '—')}</td>
                     </tr>
                   )) : (
-                    <tr><td colSpan={3} className="text-sm muted">{t('ဤကာလအတွင်း scan တိုးသည့် index မ ရှိပါ')}</td></tr>
+                    <tr><td colSpan={3} className="text-sm muted">{t('ဤကာလအတွင်း ဖတ်မှု တိုးသည့် အညွှန်း မ ရှိပါ')}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -153,18 +153,18 @@ export default function IndexUsagePage() {
         <div className="card card-pad" key={tb.table}>
           <div className="row-between">
             <div className="card-title">🗂 {tb.table}</div>
-            <span className="text-xs muted">row {tb.rows} · {tb.indexes.length} {t('index')} · {mb(tb.size_b)}</span>
+            <span className="text-xs muted">{t('တန်း')} {tb.rows} · {tb.indexes.length} {t('အညွှန်း')} · {mb(tb.size_b)}</span>
           </div>
           <div className="table-wrap" style={{ marginTop: 8 }}>
             <div className="table-scroll">
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>index</th>
-                    <th>{t('စကန်')}</th>
-                    <th>{t('စကန် တိုးမှု')}</th>
-                    <th>row</th>
-                    <th>{t('row တိုးမှု')}</th>
+                    <th>{t('အညွှန်း')}</th>
+                    <th>{t('ဖတ်မှု')}</th>
+                    <th>{t('ဖတ်မှု တိုးမှု')}</th>
+                    <th>{t('တန်း')}</th>
+                    <th>{t('တန်း တိုးမှု')}</th>
                     <th>{t('အရွယ်')}</th>
                     <th>{t('အခြေအနေ')}</th>
                   </tr>
@@ -197,7 +197,7 @@ export default function IndexUsagePage() {
       <div className="card card-pad">
         <div className="card-title">📄 {t('စစ်ဆေးမှု ရလဒ် ဖတ်ရန်')}</div>
         <ul className="text-sm" style={{ marginTop: 8, paddingLeft: 18 }}>
-          <li>{t('ဤစာမျက်နှာသည် လက်ရှိ အခြေအနေကို တိုက်ရိုက် ပြသည် — cron (တနင်္လာ 03:20) က snapshot သိမ်းတိုင်း trend အသစ် ဖြစ်လာသည်')}</li>
+          <li>{t('ဤစာမျက်နှာသည် လက်ရှိ အခြေအနေကို တိုက်ရိုက် ပြသည် — cron (တနင်္လာ 03:20) က snapshot သိမ်းတိုင်း လမ်းကြောင်း အသစ် ဖြစ်လာသည်')}</li>
           <li>{t('log ဖိုင်')} — <code>/var/log/realestate-index-usage.log</code></li>
           <li>{t('သတိပေးချက် ရှာရန်')} — <code>grep "[ALERT]" /var/log/realestate-index-usage.log</code></li>
           <li>{t('လက်ဖြင့် ပြေးရန် (ဆာဗာ)')} — <code>cd /opt/realestate/server &amp;&amp; npm run db:index-watch</code></li>

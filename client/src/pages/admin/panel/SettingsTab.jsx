@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import SearchableSelect from '../../../components/SearchableSelect.jsx';
-import { PageSkeleton } from '../../../components/Skeleton.jsx';
+import { SettingsGate } from './SettingsGate.jsx';
 import { isHex } from '../../../lib/theme.js';
 import { useLang } from '../../../context/LangContext.jsx';
 import { isFullSettings } from './settingsShared.js';
@@ -37,7 +37,7 @@ export function SettingsTab() {
     const w = searchParams.get('tab');
     return SETTINGS_TABS.some((x) => x.key === w) ? w : 'brand';
   });
-  if (!isFullSettings(settings)) return <PageSkeleton variant="form" />;
+  if (!isFullSettings(settings)) return <SettingsGate />;
   // ငွေလဲနှုန်း — settings တွင် JSON string အဖြစ် သိမ်း · ဖောင်ထဲ ပြန်ခွဲပြ (မပြောင်းလျှင် form သိမ်းချိန်တွင် မပျက်စေရန်)
   const rates = (() => { try { return JSON.parse(form.exchange_rates || '{}') || {}; } catch { return {}; } })();
   const setRate = (cur, v) => {
@@ -190,7 +190,7 @@ export function SettingsTab() {
                   ? t('🆓 ဤပုံစံတွင် Plan မချိတ်ရသေးသော (free-plan) အကောင့်များသာ အခမဲ့ — စာရင်း အကန့်အသတ်မဲ့ + ဖောက်သည်က တိုက်ရိုက် ဆက်သွယ်နိုင်။ ⚡ သို့သော် Paid/စိတ်ကြိုက် Plan ချိတ်ထားသော အကောင့်များတွင် ချက်ချင်း သက်ရောက်သည် (soft-launch မှာ paid ရောင်းလို့ရ)')
                   : String(form.monetization_mode || 'free') === 'trial'
                     ? t('ရက်အထိ free-plan အကောင့်များ Paid entitlements ရသည် — Paid/စိတ်ကြိုက် Plan ချိတ်ထားသူများတွင် ချက်ချင်း သက်ရောက်သည် · ရက်ကျော်လွန်ပါက free-plan အကောင့်များလည်း 💳 Plan အတိုင်း ပြန်ခွဲမည်')
-                    : t('အကောင့်၏ 💳 Plan အတိုင်း အကုန် သက်ရောက်သည် — Plan ရှိသူသာ Paid entitlements ရသည် · Free = စာရင်း ၃ ခုအထိ + Company မှတဆင့်သာ')}
+                    : t('အကောင့်၏ 💳 Plan အတိုင်း အကုန် သက်ရောက်သည် — Plan ရှိသူသာ Paid entitlements ရသည် · Free = စာရင်း အကန့်အသတ်မဲ့ (လက်ရှိ) + Company မှတဆင့်သာ · Free ကန့်သတ်ချက်ကို Plan မှ ပြင်နိုင်သည်')}
               </div>
             </div>
             {String(form.monetization_mode || 'free') === 'trial' && (
@@ -233,7 +233,7 @@ export function SettingsTab() {
           </div>
           <div className="hint" style={{ marginTop: 10, padding: '10px 12px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface-2, #f8fafc)' }}>
             {String(form.monetization_mode || 'free') === 'paid'
-              ? <span>💡 {t('အကောင့်တစ်ခုချင်းစီ၏ Plan ကို — Portal အကောင့်များ → 💳 Plan ခလုတ်မှ သတ်မှတ်ပါ · Free = စာရင်း ၃ ခုအထိ + Company မှတဆင့်သာ · ⭐ Paid = အကန့်အသတ်မဲ့ + တိုက်ရိုက် ဆက်သွယ်နိုင်')}</span>
+              ? <span>💡 {t('အကောင့်တစ်ခုချင်းစီ၏ Plan ကို — Portal အကောင့်များ → 💳 Plan ခလုတ်မှ သတ်မှတ်ပါ · Free = စာရင်း အကန့်အသတ်မဲ့ (လက်ရှိ) + Company မှတဆင့်သာ · ⭐ Paid = အကန့်အသတ်မဲ့ + တိုက်ရိုက် ဆက်သွယ်နိုင်')}</span>
               : <span>💡 {t('Plan မချိတ်ရသေးသော (free) အကောင့်များသာ ဤပုံစံအတိုင်း အခမဲ့ — ⚡ Paid/စိတ်ကြိုက် Plan ချိတ်ထားသူများတွင် ချက်ချင်း သက်ရောက်သည် · အကောင့်တစ်ခုချင်းစီ၏ 💳 Plan ကို Portal အကောင့်များ စာမျက်နှာမှ သတ်မှတ်ပါ')}</span>}
           </div>
         </div>

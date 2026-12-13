@@ -15,6 +15,9 @@ import { isHex, themeVarMap } from '../../shared/themeShades.js';
 // admin/map CSS (90KB+) မဆွဲတော့ဘဲ payload သေးစေရန်
 import './styles/base.css';
 import './styles/site.css';
+// Premium redesign layer (2026-12-11) — base/site/admin အပေါ်မှ override ·
+// မကြိုက်လျှင် ဤ import တစ်ကြောင်းကို ဖျက်ပါ (backup-before-premium-redesign-2026-12-11/)
+import './styles/premium.css';
 
 // Brand flash ကာကွယ်ရန် — server ထည့်ပေးသော <meta name="re-brand"> (production) သို့မဟုတ်
 // localStorage မှ ယခင် သိမ်းထားသော ကုမ္ပဏီနာမည်ကို React မတင်မီ ချက်ချင်း ထည့်သည်
@@ -62,8 +65,9 @@ import './styles/site.css';
         const root = document.documentElement;
         const p = b.theme || b.extra?.primary_color;
         const a = b.extra?.accent_color;
-        if (isHex(p) || isHex(a)) {
-          for (const [k, v] of Object.entries(themeVarMap(p, a))) root.style.setProperty(k, v);
+        const s2 = b.extra?.secondary_color || b.secondary_color;
+        if (isHex(p) || isHex(a) || isHex(s2)) {
+          for (const [k, v] of Object.entries(themeVarMap(p, a, s2))) root.style.setProperty(k, v);
         }
       } catch {}
     }

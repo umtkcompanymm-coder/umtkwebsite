@@ -23,7 +23,10 @@ import { q1 } from '../db.js';
  * မူလတွင် route ၃ ခုတွင် တူညီသော SQL ကို စာသားလိုက် ထပ်ရေးထားခဲ့သည်။
  */
 export function codeAssignSql(paramIndex) {
-  return `code = COALESCE((SELECT NULLIF(BTRIM(value), '') FROM settings WHERE key = 'code_prefix'), 'PR') || '-' || LPAD($${paramIndex}::text, 4, '0')`;
+  // ⚠️ LPAD(string, 4, '0') သည် 4 လုံးထက် ရှည်သော id ကို ဖြတ်ပစ်သည် (ဥပမာ 300029 → '3000') →
+  // နောက်တစ်ခု ထပ်ထည့်လျှင် code ထပ်နေသည် (properties_code_key unique violation · 500)
+  // JS formatPropertyCode (padStart) နှင့် တူညီစေရန် CASE WHEN ... ELSE ... သုံးသည်
+  return `code = COALESCE((SELECT NULLIF(BTRIM(value), '') FROM settings WHERE key = 'code_prefix'), 'PR') || '-' || (CASE WHEN length($${paramIndex}::text) >= 4 THEN $${paramIndex}::text ELSE LPAD($${paramIndex}::text, 4, '0') END)`;
 }
 
 /**

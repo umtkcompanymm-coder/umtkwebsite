@@ -12,7 +12,7 @@ import { fileURLToPath } from 'url';
 import { loadServerEnv, ENV_PATH } from './lib/loadEnv.js';
 import { query, q1 } from './db.js';
 import { prerenderHomeShell } from './home-shell-parts.js';
-import { themeCssDecls, DEFAULT_BRAND, DEFAULT_ACCENT } from '../../shared/themeShades.js';
+import { themeCssDecls, DEFAULT_BRAND, DEFAULT_ACCENT, DEFAULT_SECONDARY } from '../../shared/themeShades.js';
 // ⚡ Homepage API preload (home route သီးသန့်) — စည်းမျဉ်းများ/URL များ: ./home-preloads.js
 import { homeApiPreloadTags } from './home-preloads.js';
 import { ensureSetup } from './lib/ensureSetup.js';
@@ -576,7 +576,7 @@ const BRAND_KEYS = ['company_name', 'tagline', 'primary_color', 'logo', 'about',
   'whatsapp', 'viber', 'telegram', 'facebook', 'tiktok', 'youtube', 'instagram', 'linkedin', 'x', 'website',
   // Public site မှ render လုပ်သော ကျန် keys — meta ထဲ ပါလျှင် /api/settings fetch ပြီးနောက်
   // မလိုအပ်သော app-wide re-render (long task → TBT) ကို client က ရှောင်နိုင်သည်
-  'accent_color', 'dropdown_options', 'font_family', 'font_scale', 'glass_blur',
+  'accent_color', 'secondary_color', 'dropdown_options', 'font_family', 'font_scale', 'glass_blur',
   'logo_bg', 'logo_padding', 'logo_shape', 'logo_size', 'money_unit',
   'dark_mode', 'glass_effect', 'site_width', 'brand_hero',
   // 🔐 footer ကိုယ်ရေးအချက်အလက် မူဝါဒ လင့် — SSR shell (home-shell-parts.js) ကလည်း ဖတ်သဖြင့်
@@ -679,7 +679,8 @@ function renderIndexHtml(brand, isHome = false) {
   // ⚠️ ယခင် `--brand`/`--accent` ၂ ခုသာ ထည့်ခဲ့သဖြင့် inlined CSS ၏ မူလ လှေကား (emerald) နှင့်
   // ကွဲပြီး gradient/ခလုတ်များတွင် “အရောင် ၂ မျိုး ရော” ပေါ်ခဲ့သည် (DB မချိတ်မိလျှင် applyThemeVars မ run
   // သဖြင့် ထို အနေအထား ဆက်ကျန်သည်)။
-  const themeCss = themeCssDecls(primaryColor, accentColor);
+  const secondaryColor = brand?.extra?.secondary_color || DEFAULT_SECONDARY;
+  const themeCss = themeCssDecls(primaryColor, accentColor, secondaryColor);
   // inline CSS တည်း အပြီးမွာ အရောင် variable ဟောင်း များကို ဖယ်၍ တန်ဖိုးအသစ် ထည့်ခြင်း (flash ကာကွယ်ရန်)
   try {
     const rootRe = /:root\{([^}]+)\}/;
@@ -687,6 +688,7 @@ function renderIndexHtml(brand, isHome = false) {
       htmlWithInlineCss = htmlWithInlineCss.replace(rootRe, (m, inner) => {
         let updated = inner
           .replace(/--brand(-[a-z0-9]+)?\s*:[^;]+;?/g, '')
+          .replace(/--brand2(-[a-z0-9]+)?\s*:[^;]+;?/g, '')
           .replace(/--accent(-[1-8]00)?\s*:[^;]+;?/g, '')
           .trim();
         const sep = updated && !updated.endsWith(';') ? ';' : '';

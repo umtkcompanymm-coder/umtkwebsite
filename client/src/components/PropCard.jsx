@@ -47,7 +47,7 @@ function PropCard({ p }) {
   // featured — neon/gold border ကပင် premium ကို ပြပြီးဖြစ်၍ စာသားပါ badge မလို — ထောင့်တွင် ⭐ သာ
   const featuredActive = p.featured_until && new Date(p.featured_until) > new Date();
   return (
-    <div className="prop-card" onClick={() => (window.location.href = `/properties/${p.id}`)}>
+    <div className="prop-card">
       <div className="pc-img">
         <ImgFallback src={photo} alt={p.title} fallbackClass="noimg"
           imgStyle={(!hasCustomCoverPos && portrait) ? { objectPosition: '50% 0%' } : cover}
@@ -121,7 +121,7 @@ function PropCard({ p }) {
           {/* 🌐 data values are stored in Myanmar — translate at display time only */}
           {p.facing ? <Meta Icon={IconNav} title={t('မျက်နှာစာ')}>{t(p.facing)}</Meta> : null}
           {p.doc_type ? <Meta Icon={IconDoc} title={t('စာရွက်စာတမ်း')}>{t(p.doc_type)}</Meta> : null}
-          <span style={{ marginLeft: 'auto', color: 'var(--text-3)', whiteSpace: 'nowrap' }} title="Last Update">
+          <span style={{ marginLeft: 'auto', color: 'var(--text-3)', whiteSpace: 'nowrap' }} title={t('နောက်ဆုံး ပြင်ဆင်ချိန်')}>
             <IconClock width={13} height={13} aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: 3 }} />{timeAgoShort(p.updated_at)}
           </span>
         </div>

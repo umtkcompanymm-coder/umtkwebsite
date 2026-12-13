@@ -1,6 +1,6 @@
 // 🖌️ Theme (အရောင် · ဖောင့်) tab
 import { useState } from 'react';
-import { PageSkeleton } from '../../../components/Skeleton.jsx';
+import { SettingsGate } from './SettingsGate.jsx';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { can } from '../../../lib/permissions.js';
 import { PRESET_THEMES, DEFAULT_THEME, isHex, applyThemeVars } from '../../../lib/theme.js';
@@ -20,20 +20,22 @@ export function ThemeTab() {
   const canSystem = can(perms, 'settings.manage') || user?.role === 'admin';
   // ကိုယ်ပိုင် Theme editor ကို ပုံမှန် ချုံ့ထားသည် — User ကိုယ်တိုင် ချိန်ချင်မှ ဖွင့်ပြသည် (ဤ tab ရိုးရှင်းစေရန်)
   const [showMy, setShowMy] = useState(false);
-  if (!isFullSettings(settings)) return <PageSkeleton variant="form" />;
+  if (!isFullSettings(settings)) return <SettingsGate />;
 
   // ကိုယ်ပိုင် Theme — localStorage မှ ရှိလျှင် ထို၊ မရှိလျှင် စနစ်ဆက်တင်ကို ပြသည်
   const myPrimary = personalTheme?.primary || settings.primary_color || '#107c2a';
   const myAccent = personalTheme?.accent || settings.accent_color || '#ef4444';
+  const mySecondary = personalTheme?.secondary || settings.secondary_color || '#0077b6';
 
   // ကိုယ်ပိုင် Theme ချိန် — ချက်ချင်း သက်ရောက် + localStorage တွင် သိမ်း (password မလို)
-  const applyMyTheme = (primary, accent) => {
-    setPersonalTheme({ primary, accent });
-    applyThemeVars(document.documentElement, primary, accent);
+  const applyMyTheme = (primary, accent, secondary) => {
+    const sec = secondary || mySecondary;
+    setPersonalTheme({ primary, accent, secondary: sec });
+    applyThemeVars(document.documentElement, primary, accent, sec);
   };
   const resetMyTheme = () => {
     setPersonalTheme(null);
-    applyThemeVars(document.documentElement, settings.primary_color, settings.accent_color);
+    applyThemeVars(document.documentElement, settings.primary_color, settings.accent_color, settings.secondary_color);
   };
 
   return (
@@ -53,8 +55,9 @@ export function ThemeTab() {
                 {personalTheme ? t('🟢 ကိုယ်ပိုင် Theme ဖွင့်ထားသည်') : t('⚪ စနစ် (Admin) Theme အတိုင်း လိုက်နေသည်')}
               </span>
               {personalTheme && (
-                <span title={`${myPrimary} / ${myAccent}`} style={{ display: 'inline-flex', borderRadius: 999, overflow: 'hidden', border: '1px solid var(--border)' }}>
+                <span title={`${myPrimary} / ${mySecondary} / ${myAccent}`} style={{ display: 'inline-flex', borderRadius: 999, overflow: 'hidden', border: '1px solid var(--border)' }}>
                   <span style={{ width: 16, height: 16, background: myPrimary, display: 'inline-block' }} />
+                  <span style={{ width: 16, height: 16, background: mySecondary, display: 'inline-block' }} />
                   <span style={{ width: 16, height: 16, background: myAccent, display: 'inline-block' }} />
                 </span>
               )}
@@ -78,9 +81,10 @@ export function ThemeTab() {
               <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
                 {PRESET_THEMES.map((th) => (
                   <button key={th.name} className="pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}
-                    onClick={() => applyMyTheme(th.primary, th.accent)} title={`${th.name} — ${th.primary} / ${th.accent}`}>
+                    onClick={() => applyMyTheme(th.primary, th.accent, th.secondary)} title={`${th.name} — ${th.primary} / ${th.secondary || '#0077b6'} / ${th.accent}`}>
                     <span style={{ display: 'inline-flex', borderRadius: 999, overflow: 'hidden', border: '1px solid var(--border)' }}>
                       <span style={{ width: 12, height: 12, background: th.primary, display: 'inline-block' }} />
+                      <span style={{ width: 12, height: 12, background: th.secondary || '#0077b6', display: 'inline-block' }} />
                       <span style={{ width: 12, height: 12, background: th.accent, display: 'inline-block' }} />
                     </span>
                     {t(th.name)}
@@ -95,16 +99,26 @@ export function ThemeTab() {
                 <label>{t('အဓိကအရောင် (My)')}</label>
                 <div className="row" style={{ gap: 8 }}>
                   <input type="color" value={isHex(myPrimary) ? myPrimary : '#107c2a'}
-                    onChange={(e) => applyMyTheme(e.target.value, myAccent)} style={{ width: 48, height: 36, border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer' }} aria-label={t('အဓိကအရောင် (My)')} />
-                  <input className="input" value={myPrimary} onChange={(e) => applyMyTheme(e.target.value, myAccent)} placeholder="#14532d" />
+                    onChange={(e) => applyMyTheme(e.target.value, myAccent, mySecondary)} style={{ width: 48, height: 36, border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer' }} aria-label={t('အဓိကအရောင် (My)')} />
+                  <input className="input" value={myPrimary} onChange={(e) => applyMyTheme(e.target.value, myAccent, mySecondary)} placeholder="#14532d" />
                 </div>
               </div>
               <div className="field">
                 <label>{t('အထူးအရောင် (Accent — My)')}</label>
                 <div className="row" style={{ gap: 8 }}>
                   <input type="color" value={isHex(myAccent) ? myAccent : '#ef4444'}
-                    onChange={(e) => applyMyTheme(myPrimary, e.target.value)} style={{ width: 48, height: 36, border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer' }} aria-label={t('အထူးအရောင် (Accent — My)')} />
-                  <input className="input" value={myAccent} onChange={(e) => applyMyTheme(myPrimary, e.target.value)} placeholder="#0ea5e9" />
+                    onChange={(e) => applyMyTheme(myPrimary, e.target.value, mySecondary)} style={{ width: 48, height: 36, border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer' }} aria-label={t('အထူးအရောင် (Accent — My)')} />
+                  <input className="input" value={myAccent} onChange={(e) => applyMyTheme(myPrimary, e.target.value, mySecondary)} placeholder="#0ea5e9" />
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-2" style={{ marginTop: 10 }}>
+              <div className="field">
+                <label>{t('ဒုတိယအဓိကအရောင် (အပြာ — My)')}</label>
+                <div className="row" style={{ gap: 8 }}>
+                  <input type="color" value={isHex(mySecondary) ? mySecondary : '#0077b6'}
+                    onChange={(e) => applyMyTheme(myPrimary, myAccent, e.target.value)} style={{ width: 48, height: 36, border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer' }} aria-label={t('ဒုတိယအဓိကအရောင် (အပြာ — My)')} />
+                  <input className="input" value={mySecondary} onChange={(e) => applyMyTheme(myPrimary, myAccent, e.target.value)} placeholder="#0077b6" />
                 </div>
               </div>
             </div>
@@ -127,16 +141,17 @@ export function ThemeTab() {
             <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
               {PRESET_THEMES.map((th) => (
                 <button key={th.name} className="pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}
-                  onClick={() => applyPreset(th)} title={`${th.name} — ${th.primary} / ${th.accent}`}>
+                  onClick={() => applyPreset(th)} title={`${th.name} — ${th.primary} / ${th.secondary || '#0077b6'} / ${th.accent}`}>
                   <span style={{ display: 'inline-flex', borderRadius: 999, overflow: 'hidden', border: '1px solid var(--border)' }}>
                     <span style={{ width: 12, height: 12, background: th.primary, display: 'inline-block' }} />
+                    <span style={{ width: 12, height: 12, background: th.secondary || '#0077b6', display: 'inline-block' }} />
                     <span style={{ width: 12, height: 12, background: th.accent, display: 'inline-block' }} />
                   </span>
                   {t(th.name)}
                 </button>
               ))}
               <button className="pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 7, border: '1px dashed var(--border-2)', color: 'var(--text-2)' }}
-                onClick={() => applyPreset({ name: t('မူလ'), primary: DEFAULT_THEME.primary, accent: DEFAULT_THEME.accent })}
+                onClick={() => applyPreset({ name: t('မူလ'), primary: DEFAULT_THEME.primary, accent: DEFAULT_THEME.accent, secondary: DEFAULT_THEME.secondary })}
                 title={`${t('App ၏ မူလအရောင် (စိမ်း) ပြန်ထားမည်')} — ${DEFAULT_THEME.primary} / ${DEFAULT_THEME.accent}`}>
                 <span style={{ display: 'inline-flex', borderRadius: 999, overflow: 'hidden', border: '1px solid var(--border)' }}>
                   <span style={{ width: 12, height: 12, background: DEFAULT_THEME.primary, display: 'inline-block' }} />
@@ -165,6 +180,15 @@ export function ThemeTab() {
             </div>
           </div>
           <div className="grid grid-2" style={{ marginTop: 10 }}>
+            <div className="field">
+              <label>{t('ဒုတိယအဓိကအရောင် (အပြာ — စနစ်)')}</label>
+              <div className="row" style={{ gap: 8 }}>
+                <input type="color" value={isHex(form.secondary_color) ? form.secondary_color : '#0077b6'}
+                  onChange={(e) => set('secondary_color', e.target.value)} style={{ width: 48, height: 36, border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer' }} aria-label={t('ဒုတိယအဓိကအရောင် (အပြာ — စနစ်)')} />
+                <input className="input" value={form.secondary_color || ''} onChange={(e) => set('secondary_color', e.target.value)} placeholder="#0077b6" />
+              </div>
+              <div className="hint">{t('Second Primary အရောင် — Theme တွင် သိမ်းထားပြီး --brand2 အနေဖြင့် သုံးနိုင်သည်')}</div>
+            </div>
             <div className="field">
               <label>Font Family</label>
               <SearchableSelect options={[{ value: 'pyidaungsu', label: t('Pyidaungsu (မြန်မာဖောင့်)') }, { value: 'system', label: t('System Default (စနစ်ဖောင့်)') }]} value={form.font_family || 'pyidaungsu'} onChange={applyFont} placeholder="Font Family" />

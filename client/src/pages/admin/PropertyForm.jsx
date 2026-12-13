@@ -132,6 +132,9 @@ export default function PropertyForm({ initial = null, importMode = false, impor
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(isEdit);
+  // 🩺 load error — 404 (မရှိ/ပိုင်ဆိုင်မှုမရှိ) ကို toast ချည်း ပြပြီး အလွတ် form ပွင့်နေခြင်းကို တား
+  // 404 → "မတွေ့ပါ" + ပြန် လင့် · အခြား error → ErrorState + ပြန်ကြိုးစား
+  const [loadError, setLoadError] = useState('');
   // 📝 မပြီးသေးသော စာရင်း (draft) — စာရိုက်နေစဉ် တခြား page သို့ သွားလျှင် အလိုအလျောက် သိမ်းပြီး ပြန်လာလျှင် ပြန်ဖြည့်ပေးရန်
   const draftKey = isEdit ? `umtk:propertyDraft:edit:${id}` : 'umtk:propertyDraft:new';
   const baselineRef = useRef(null);
@@ -297,7 +300,8 @@ export default function PropertyForm({ initial = null, importMode = false, impor
         setMarker(p.latitude && p.longitude ? [Number(p.latitude), Number(p.longitude)] : null);
         setMediaList(res.media || []);
       } catch (e) {
-        toast(e.message, 'error');
+        if (e.status === 404) setLoadError('__NOT_FOUND__');
+        else setLoadError(e.message || '');
       } finally {
         setLoading(false);
         setHydrated(true);
@@ -703,6 +707,26 @@ export default function PropertyForm({ initial = null, importMode = false, impor
   };
 
   if (loading) return <PageSkeleton variant="form" />;
+  if (isEdit && loadError === '__NOT_FOUND__') return (
+    <div className="empty" role="alert">
+      <div style={{ fontSize: 40, marginBottom: 8 }}>🔍</div>
+      <h2 style={{ marginBottom: 6 }}>{t('ဤအိမ်ခြံမြေ မတွေ့ပါ')}</h2>
+      <p className="text-sm muted" style={{ marginBottom: 16 }}>
+        {t('ဖျက်ပြီး ဖြစ်နိုင်သည် (သို့) လင့် မှားနေသည်။')}
+      </p>
+      <Link to={isPortal ? '/portal/properties' : '/app/properties'} className="btn btn-primary">← {t('အိမ်ခြံမြေ စာရင်းသို့ ပြန်')}</Link>
+    </div>
+  );
+  if (isEdit && loadError) return (
+    <div className="empty" role="alert">
+      <div style={{ fontSize: 40, marginBottom: 8 }}>😕</div>
+      <h2 style={{ marginBottom: 6 }}>{loadError}</h2>
+      <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+        <button type="button" className="btn btn-outline" onClick={() => window.location.reload()}>{t('ပြန်ကြိုးစားရန်')}</button>
+        <Link to={isPortal ? '/portal/properties' : '/app/properties'} className="btn btn-primary">← {t('အိမ်ခြံမြေ စာရင်းသို့ ပြန်')}</Link>
+      </div>
+    </div>
+  );
 
   return (
     <div>
@@ -798,10 +822,17 @@ export default function PropertyForm({ initial = null, importMode = false, impor
                     onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
                     onDragLeave={() => setDrag(false)}
                     onDrop={(e) => { e.preventDefault(); setDrag(false); const fs = e.dataTransfer.files; if (fs && fs.length) uploadNow(fs); }}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={t('ဖိုင်ရွေးရန်')}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInputRef.current?.click(); } }}
                   >
                     {upProgress ? <div className="spinner" style={{ margin: '0 auto 8px', width: 26, height: 26 }} /> : <IconUpload />}
                     <div className="bold">{upProgress ? t('တင်နေသည်…') : t('ဖိုင်များ ဆွဲချ၍ဖြစ်စေ၊ နှိပ်၍ဖြစ်စေ ရွေးနိုင်သည် — ရွေးချက်ချင်း အလိုအလျောက် တင်မည်')}</div>
-                    <div className="text-sm muted">{t('ဓာတ်ပုံ (JPG/PNG)၊ ဗီဒီယို (MP4)၊ စာရွက်စာတမ်း (PDF/DOCX) — တစ်ကြိမ်လျှင် ၂၀ ဖိုင် အထိ')}</div>
+                    <button type="button" className="btn btn-sm btn-outline" disabled={!!upProgress}
+                      onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click(); }}
+                      style={{ marginTop: 8 }}>{t('ဖိုင်ရွေးရန်')}</button>
+                    <div className="text-sm muted" style={{ marginTop: 6 }}>{t('ဓာတ်ပုံ (JPG/PNG)၊ ဗီဒီယို (MP4)၊ စာရွက်စာတမ်း (PDF/DOCX) — တစ်ကြိမ်လျှင် ၂၀ ဖိုင် အထိ')}</div>
                     <input ref={fileInputRef} type="file" multiple hidden
                       accept={uploadKind === 'photo' ? 'image/*' : uploadKind === 'video' ? 'video/*' : '.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv'}
                       onChange={addQueued} />

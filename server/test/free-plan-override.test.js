@@ -7,7 +7,7 @@
 //  အားလုံးကို unlimited ပေးပြီးသား)။
 //
 //  ဤ test က pin လုပ်သည့် အချက်များ —
-//   ① toggles OFF → Free plan default (listing 3 · featured 0 · contact false)
+//   ① toggles OFF → Free plan default (listing အကန့်အသတ်မဲ့ · featured 0 · contact false)
 //   ② toggles ON  → Infinity · Infinity · true (free-plan အကောင့်တွင်)
 //   ③ ပြန်ပိတ်လျှင် ချက်ချင်း default ပြန်ရ (restart မလို)
 //   ④ plan ချိတ်ထားသူ (paid/custom) ကို override က မထိ
@@ -112,12 +112,12 @@ after(async () => {
 });
 
 describe('🆓 Free Plan Override — paid mode (free-plan account)', () => {
-  it('① toggles OFF → Free plan default (listing 3 · featured 0 · no direct contact)', async () => {
+  it('① toggles OFF → Free plan default (listing null · featured 0 · no direct contact)', async () => {
     const saved = await saveToggles(false);
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
 
     const p = await planOf(agent);
-    assert.equal(p.listing_limit, 3);
+    assert.equal(p.listing_limit, null);
     assert.equal(p.featured_limit, 0);
     assert.equal(p.direct_contact, false);
   });
@@ -144,7 +144,7 @@ describe('🆓 Free Plan Override — paid mode (free-plan account)', () => {
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
 
     const p = await planOf(agent);
-    assert.equal(p.listing_limit, 3);
+    assert.equal(p.listing_limit, null);
     assert.equal(p.featured_limit, 0);
     assert.equal(p.direct_contact, false);
   });

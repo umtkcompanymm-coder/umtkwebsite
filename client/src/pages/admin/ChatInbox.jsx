@@ -330,11 +330,13 @@ export default function ChatInbox() {
             {t('Website မှ ဖောက်သည်များ ဝန်ထမ်းနှင့် တိုက်ရိုက် စကားပြောသည့် စာများ — ၃ စက္ကန့်တစ်ချက် အလိုအလျောက် ပြန်စစ်သည်')}
           </div>
         </div>
-        <div className="row" style={{ gap: 6 }}>
+        {/* ခလုတ်အတန်းကို ကျပ်လျှင် wrap ပြုပါ — ခလုတ်၏ စာကို တစ်ကြောင်းတည်း ထားပါ (အိုင်ကွန် နှင့် စာ ထပ် မ နေ) */}
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           {/* 📊 ကာလ အလိုက် ဆန်းစစ်ချက် — ဘယ်ဝန်ထမ်း ဘယ်လောက် ဖြေသည် */}
           <button
             type="button"
             className="btn btn-sm btn-outline"
+            style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
             onClick={() => setShowAnalysis((v) => !v)}
             aria-pressed={showAnalysis}
           >📊 {t('ခွဲခြမ်းစိတ်ဖြာ')}</button>

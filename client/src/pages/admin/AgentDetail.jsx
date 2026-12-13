@@ -48,6 +48,8 @@ export default function AgentDetail() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  // 🩺 A-F-02 — 404 ကို အင်္ဂလိပ်စာ "Agent not found" အစား မြန်မာစာ + ပြန် လင့် ပြရန်
+  const [errStatus, setErrStatus] = useState(0);
   // ကော်လံအကျယ် ချိန်ညှိခြင်း — localStorage မှတ်မိသည် (ကဏ္ဍတစ်ခုစီ သီးခြား)
   const rProps = useColumnResize('umtk:agentdetail-props');
   const rTxn = useColumnResize('umtk:agentdetail-txn');
@@ -57,12 +59,23 @@ export default function AgentDetail() {
   useEffect(() => {
     setLoading(true);
     setError('');
-    api.get(`/api/agents/${id}/detail`).then((r) => setData(r)).catch((e) => setError(e.message)).finally(() => setLoading(false));
+    api.get(`/api/agents/${id}/detail`).then((r) => setData(r)).catch((e) => { setError(e.message); setErrStatus(e.status || 0); }).finally(() => setLoading(false));
   }, [id]);
 
   if (loading) return <div><Skeleton h={140} r={16} /><Skeleton h={260} r={16} style={{ marginTop: 16 }} /></div>;
-  if (error) return <div className="empty">{error}</div>;
-  if (!data) return <div className="empty">{t('အကျိုးဆောင် မတွေ့ပါ')}</div>;
+  if (error && errStatus !== 404) return <div className="empty">{error}</div>;
+  if (error || !data) {
+    return (
+      <div className="empty" role="alert">
+        <div style={{ fontSize: 40, marginBottom: 8 }}>🔍</div>
+        <h2 style={{ marginBottom: 6 }}>{t('ဤအကျိုးဆောင် မတွေ့ပါ')}</h2>
+        <p className="text-sm muted" style={{ marginBottom: 16 }}>
+          {t('ဖျက်ပြီး ဖြစ်နိုင်သည် (သို့) လင့် မှားနေသည်။')}
+        </p>
+        <Link to="/app/agents" className="btn btn-primary">← {t('အကျိုးဆောင် စာရင်းသို့ ပြန်')}</Link>
+      </div>
+    );
+  }
 
   const { agent, properties, transactions, ads, clients, counts } = data;
   const c = counts || { property_count: properties.length, transaction_count: transactions.length, ad_count: ads.length, client_count: (clients || []).length };

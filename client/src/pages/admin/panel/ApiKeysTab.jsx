@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../../../api.js';
 import { useToast } from '../../../components/Toast.jsx';
 import { useConfirm } from '../../../components/ConfirmDialog.jsx';
-import { PageSkeleton } from '../../../components/Skeleton.jsx';
+import { SettingsGate } from './SettingsGate.jsx';
 import { useAuth } from '../../../context/AuthContext.jsx';
 import { useSettings } from '../../../context/SettingsContext.jsx';
 import SearchableSelect from '../../../components/SearchableSelect.jsx';
@@ -34,7 +34,7 @@ export function ApiKeysTab() {
   // ဖောင်တန်ဖိုးများ — secret များ အတွက် ရိုက်ထားသည့် တန်ဖိုးသာ (သိမ်းထားပြီးသား တန်ဖိုး မပါ)
   const [vals, setVals] = useState({});
   const [typed, setTyped] = useState({}); // secret တစ်ခုကို လက်ရှိ ရိုက်ထားသည်/မထား
-  if (!isFullSettings(settings)) return <PageSkeleton variant="form" />;
+  if (!isFullSettings(settings)) return <SettingsGate />;
 
   const stored = (k) => String(settings?.[k] ?? '').trim();
   // 🔐 သိမ်းထားပြီး/မပြီး — Telegram token ကို server က plaintext မပေးတော့သဖြင့် `tg_token_set` flag ဖြင့် စစ်သည်

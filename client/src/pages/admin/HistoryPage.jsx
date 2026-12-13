@@ -257,12 +257,12 @@ export default function HistoryPage() {
                 </tr></thead>
                 <tbody>
                   {activity.items.map((u) => (
-                    <tr key={u.user_id ?? u.username} style={{ cursor: 'pointer' }} title={t('အသေးစိတ် ကြည့်ရန်')} onClick={() => openUser(u)}>
-                      <td className="bold">{u.username || '—'}</td>
+                    <tr key={u.user_id ?? u.username} style={{ cursor: 'pointer' }} onClick={() => openUser(u)}>
+                      <td className="bold"><button type="button" className="btn-link" aria-label={`${t('အသေးစိတ် ကြည့်ရန်')}: ${u.username || ''}`} onClick={(e) => { e.stopPropagation(); openUser(u); }}>{u.username || '—'}</button></td>
                       <td>{u.total} {t('ခု')}</td>
                       <td className="text-sm muted" style={{ maxWidth: 420 }}>{actionsText(u.breakdown) || '—'}</td>
                       <td style={{ whiteSpace: 'nowrap' }}>{u.last_at ? fmtDateTime(u.last_at) : '—'}</td>
-                      <td className="text-sm" style={{ color: 'var(--brand-600)', whiteSpace: 'nowrap' }}>{t('အသေးစိတ်')} →</td>
+                      <td className="text-sm" style={{ whiteSpace: 'nowrap' }}><button type="button" className="btn-link" aria-label={`${t('အသေးစိတ် ကြည့်ရန်')}: ${u.username || ''}`} onClick={(e) => { e.stopPropagation(); openUser(u); }}>{t('အသေးစိတ်')} →</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -301,7 +301,7 @@ export default function HistoryPage() {
                 </tr></thead>
                 <tbody>
                   {changes.items.map((c) => (
-                    <tr key={`${c.property_id}-${c.changed_at}-${c.username}`} style={{ cursor: 'pointer' }} title={t('အသေးစိတ် ကြည့်ရန်')} onClick={() => setChangeDetail(c)}>
+                    <tr key={`${c.property_id}-${c.changed_at}-${c.username}`} style={{ cursor: 'pointer' }} onClick={() => setChangeDetail(c)}>
                       <td style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(c.changed_at)}</td>
                       <td><span className="mono text-sm">{c.property_code || '—'}</span> <span className="text-sm">{c.property_title || ''}</span></td>
                       <td className="text-sm">
@@ -309,7 +309,7 @@ export default function HistoryPage() {
                         <span className="muted">{(c.changes || []).map((x) => FIELD_LABELS[x.field] || x.field).slice(0, 4).join(', ')}{(c.changes || []).length > 4 ? ' …' : ''}</span>
                       </td>
                       <td>{c.username || '—'}</td>
-                      <td className="text-sm" style={{ color: 'var(--brand-600)', whiteSpace: 'nowrap' }}>{t('အသေးစိတ်')} →</td>
+                      <td className="text-sm" style={{ whiteSpace: 'nowrap' }}><button type="button" className="btn-link" aria-label={`${t('အသေးစိတ် ကြည့်ရန်')}: ${c.property_code || ''} ${c.property_title || ''}`} onClick={(e) => { e.stopPropagation(); setChangeDetail(c); }}>{t('အသေးစိတ်')} →</button></td>
                     </tr>
                   ))}
                 </tbody>

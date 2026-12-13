@@ -32,7 +32,12 @@ export default function SiteWanted() {
     if (check.error) { toast(t(check.error), 'warning'); return; }
     setBusy(true);
     try {
-      const res = await api.post('/api/public/wanted', want);
+      // 💰 သိန်း ဖြင့် ရိုက်သွင်း — MMK ဆိုလျှင် ကျပ် (×100,000) အဖြစ် ပြောင်း၍ သိမ်းသည် (သိန်း 100 = ကျပ် 10,000,000)
+      //    USD စသည် အခြား ငွေကြေး ဆိုလျှင် ရိုက်ထည့်သော တန်ဖိုး အတိုင်းပင် သိမ်းသည် (သိန်း မသုံးပါ)
+      const isMMK = (want.currency || 'MMK') === 'MMK';
+      const toBase = (v) => (v === '' || v === null || v === undefined ? '' : isMMK ? String(Number(v) * 100000) : String(v));
+      const payload = { ...want, budget_min: toBase(want.budget_min), budget_max: toBase(want.budget_max) };
+      const res = await api.post('/api/public/wanted', payload);
       toast(res.message || t('ဝယ်လိုသည့် စာရင်း တင်ပြီးပါပြီ — မကြာမီ ဆက်သွယ်ပါမည်'));
       setWant(EMPTY);
       setSent(true);
@@ -79,9 +84,9 @@ export default function SiteWanted() {
             </div>
           ) : (
           <form onSubmit={submit}>
-            <div className="grid grid-2">
+            <div className="grid grid-2 grid-stack">
               <div className="field"><label htmlFor="want-name">{t('အမည် *')}</label><input id="want-name" className="input" value={want.name} onChange={(e) => setWant({ ...want, name: e.target.value })} /></div>
-              <div className="grid grid-2" style={{ gap: 0 }}>
+              <div className="grid grid-2 grid-stack">
                 <div className="field"><label htmlFor="want-phone">{t('ဖုန်း')}</label><input id="want-phone" className="input" inputMode="tel" value={want.phone} onChange={(e) => setWant({ ...want, phone: e.target.value })} /></div>
                 <div className="field"><label htmlFor="want-email">{t('အီးမေးလ်')}</label><input id="want-email" className="input" type="email" value={want.email} onChange={(e) => setWant({ ...want, email: e.target.value })} /></div>
               </div>
@@ -104,8 +109,8 @@ export default function SiteWanted() {
               </div>
               <div className="field"><label htmlFor="want-region">{t('တိုင်း/ပြည်နယ်')}</label><input id="want-region" className="input" value={want.region} onChange={(e) => setWant({ ...want, region: e.target.value })} placeholder={t('ဥပမာ — ရန်ကုန်')} /></div>
               <div className="field"><label htmlFor="want-township">{t('မြို့နယ်')}</label><input id="want-township" className="input" value={want.township} onChange={(e) => setWant({ ...want, township: e.target.value })} placeholder={t('ဥပမာ — ဗဟန်း')} /></div>
-              <div className="field"><label htmlFor="want-bmin">{t('ဘတ်ဂျက် (အနိမ့်)')}</label><input id="want-bmin" className="input" type="number" inputMode="decimal" min="0" value={want.budget_min} onChange={(e) => setWant({ ...want, budget_min: e.target.value })} /></div>
-              <div className="field"><label htmlFor="want-bmax">{t('ဘတ်ဂျက် (အမြင့်)')}</label><input id="want-bmax" className="input" type="number" inputMode="decimal" min="0" value={want.budget_max} onChange={(e) => setWant({ ...want, budget_max: e.target.value })} /></div>
+              <div className="field"><label htmlFor="want-bmin">{t('ဘတ်ဂျက် (အနိမ့်) — သိန်း')}</label><input id="want-bmin" className="input" type="number" inputMode="decimal" min="0" step="any" placeholder="100" value={want.budget_min} onChange={(e) => setWant({ ...want, budget_min: e.target.value })} /></div>
+              <div className="field"><label htmlFor="want-bmax">{t('ဘတ်ဂျက် (အမြင့်) — သိန်း')}</label><input id="want-bmax" className="input" type="number" inputMode="decimal" min="0" step="any" placeholder="1000" value={want.budget_max} onChange={(e) => setWant({ ...want, budget_max: e.target.value })} /></div>
             </div>
             <div className="field">
               <label htmlFor="want-currency">{t('ငွေကြေး')}</label>
