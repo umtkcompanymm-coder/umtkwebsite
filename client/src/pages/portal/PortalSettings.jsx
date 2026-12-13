@@ -14,7 +14,7 @@ import { IconSettings, IconUser, IconBuilding, IconTrash, IconCard, IconMoney, I
 export default function PortalSettings() {
   const { t } = useLang();
   const { refreshUser } = useAuth();
-  const toast = useToast();
+  const { toast } = useToast();
   const confirm = useConfirm();
   const logoInputRef = useRef(null);
   const [logoBusy, setLogoBusy] = useState(false);
@@ -140,7 +140,7 @@ export default function PortalSettings() {
                   /* ⬛ icon-size system — `width/height: 100%` က သေးသော logo PNG ကို 64px အထိ ဆွဲချဲ့သည်
                      (မှုန်ဝါး)။ `max-*` cap ဖြင့်သာ ကန့်သတ်လျှင် မူရင်း အရွယ်ထက် မကြီးတော့ပါ */
                   ? <img src={me.user.agency_logo} alt="logo" style={{ width: 'auto', height: 'auto', maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
-                  : <IconBuilding />}
+                  : <IconBuilding className="portal-logo-placeholder-icon" />}
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <input ref={logoInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={uploadLogo} />

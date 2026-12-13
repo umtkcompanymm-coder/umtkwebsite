@@ -22,7 +22,7 @@ export default function DeletePropertyModal({
   editHref = '',
 }) {
   const { t } = useLang();
-  const toast = useToast();
+  const { toast } = useToast();
   const [impact, setImpact] = useState(null);
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');

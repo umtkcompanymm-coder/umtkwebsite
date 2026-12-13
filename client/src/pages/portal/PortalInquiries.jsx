@@ -14,7 +14,7 @@ const STATUS_LABELS = labelMap({ new: 'အသစ်', contacted: 'ဆက်သ�
 
 export default function PortalInquiries() {
   const { t } = useLang();
-  const toast = useToast();
+  const { toast } = useToast();
   const confirm = useConfirm();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);

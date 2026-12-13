@@ -13,7 +13,7 @@ import PropertyForm from './PropertyForm.jsx';
 // ============================================================
 export default function AdminSocialImport() {
   const { t } = useLang();
-  const toast = useToast();
+  const { toast } = useToast();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [parsed, setParsed] = useState(null);

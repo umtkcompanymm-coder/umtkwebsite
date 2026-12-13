@@ -11,7 +11,7 @@ import { IconHome, IconPlus, IconAlert, IconCard, IconStar, IconEdit, IconTrash 
 
 export default function PortalListings() {
   const { t } = useLang();
-  const toast = useToast();
+  const { toast } = useToast();
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);

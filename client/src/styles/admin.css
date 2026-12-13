@@ -2210,6 +2210,27 @@ table.data-table { width: 100%; border-collapse: separate; border-spacing: 0; fo
 .portal-quota-bar { height: 6px; background: rgba(0,0,0,0.12); border-radius: 99px; overflow: hidden; }
 .portal-quota-fill { height: 100%; background: var(--primary, #14532d); border-radius: 99px; transition: width 0.3s ease; }
 .portal-quota-text { font-size: 11.5px; opacity: 0.85; margin-top: 4px; }
+/* ⬛ Portal bare SVG icon အရွယ် — Icons.jsx ၏ svg များတွင် viewBox သာရှိ၍ width/height မရှိ၊
+   အရွယ်ကို မိဘ CSS က သတ်မှတ်ရသည်။ `.btn svg` / `.nav-item svg` စသည့် rule ရှိသော နေရာများသည်
+   ပုံမှန် ပြသော်လည်း `.badge` / `.portal-quota-text` / `<h2>` / `<b>` / `<label>` / `.hint` / `.btn-link`
+   အတွင်းရှိ icon များတွင် rule မရှိသောကြောင့် browser မူလအရွယ် (300px+) အတိုင်း ကြီးနေခဲ့သည်
+   (2026-12-13 · Agent/Portal Account icon ကြီးနေခြင်း တိုင်ချက်)။
+   scope = `.portal` သာ — Admin (`admin-shell admin`) ကို မထိခိုက်ပါ။
+   အရွယ်များ: ခေါင်းစဉ် (h1/h2) 22px · card-title 18px (base.css:991 နှင့် တူ) · စာသားတွဲ
+   (badge/quota/b/hint/label/link) 14px · ပြောင်းလဲနိုင်သော span ထဲက icon 15px (အန္တရာယ်မရှိ cap) */
+.portal h1 svg, .portal h2 svg, .portal h3 svg { width: 22px; height: 22px; flex-shrink: 0; vertical-align: -4px; }
+.portal .card-title svg { width: 18px; height: 18px; flex-shrink: 0; }
+.portal .badge svg, .portal .portal-quota-text svg, .portal b svg, .portal .hint svg,
+.portal .field label svg, .portal .btn-link svg, .portal .text-sm svg, .portal .text-xs svg { width: 14px; height: 14px; flex-shrink: 0; }
+.portal .field label svg { vertical-align: -2px; }
+.portal .hint svg { vertical-align: -2px; }
+.portal .portal-quota-text svg { vertical-align: -2px; }
+.portal span svg { max-width: 20px; max-height: 20px; flex-shrink: 0; }
+/* EmptyState action button အတွင်းရှိ IconPlus ကို `.empty svg` (56px) rule က
+   ဖုံးနေခဲ့၍ Portal တွင် ခလုတ် Icon ကို ပြန်သတ်မှတ်သည် (base `.btn svg` 16px နှင့် တူ) */
+.portal .btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+/* PortalSettings logo placeholder (64×64 box) အတွင်း IconBuilding */
+.portal .portal-logo-placeholder-icon { width: 28px; height: 28px; flex-shrink: 0; }
 
 /* ================================================================
    ✨ Modern glass layer — admin / portal (2026-09-03)

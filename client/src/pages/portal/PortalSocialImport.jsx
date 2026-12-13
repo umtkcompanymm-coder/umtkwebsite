@@ -15,7 +15,7 @@ import PropertyForm from '../admin/PropertyForm.jsx';
 
 export default function PortalSocialImport() {
   const { t } = useLang();
-  const toast = useToast();
+  const { toast } = useToast();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [parsed, setParsed] = useState(null);
