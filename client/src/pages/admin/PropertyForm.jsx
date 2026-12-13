@@ -661,6 +661,10 @@ export default function PropertyForm({ initial = null, importMode = false, impor
   const validateBeforeSave = () => {
     if (importMode) setSecOpen((m) => ({ ...m, land: true, desc: true }));
     if (!form.title.trim()) { toast(t('ခေါင်းစဉ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return false; }
+    // save() နှင့် စစ်ချက် တူညီစေ — Confirm Modal မထွက်မီ တိုင်း/ပြည်နယ် + မြို့နယ် ပယ်ရန်
+    // (ယခင်က save() မှာသာ ပယ်သဖြင့် "သိမ်းမည်" နှိပ်ပြီးမှ Toast ဖြင့် form မှာပဲ ဆက်နေရပုံ ဖြစ်ခဲ့သည်)
+    if (!form.region && !newOpts.region) { toast(t('တိုင်း/ပြည်နယ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return false; }
+    if (!form.township && !newOpts.township) { toast(t('မြို့နယ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return false; }
     if (addingAgent && !newAgent.name.trim()) { toast(t('အကျိုးဆောင်သစ် အမည် ထည့်ပါ'), 'warning'); setTab('extras'); return false; }
     if (addingOpt && !String(newOpts[addingOpt] || '').trim()) { toast(t('အသစ်ထည့်မည့် အမည် ထည့်ပါ'), 'warning'); setTab('info'); return false; }
     return true;
