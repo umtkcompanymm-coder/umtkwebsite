@@ -18,6 +18,8 @@
 //     တစ်နေရာမှ ပြန်မပို့ · web-executable အဖြစ် serve မလုပ်)
 //   · session တစ်ခုစီ၏ စုစုပေါင်း အရွယ်အစား/အပိုင်း အရေအတွက် တင်းကျပ်စွာ ကန့်သတ်
 //   · TTL (30 မိနစ်) ကုန်လျှင် ဖိုဒါ အလိုအလျောက် ဖျက် · import တကယ် ပြီးလျှင် ချက်ချင်း ဖျက်
+//   · manifest ကို disk (`manifest.json`) ပေါ်တွင်ပါ သိမ်းသည် — ဆာဗာ restart / PM2
+//     worker ပြောင်းလဲချိန်တွင်လည်း တင်ထားပြီးသား အပိုင်းများ မပျောက် (Map က cache သာ)
 // ============================================================
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -42,6 +44,12 @@ const ROOT = IMPORT_TMP_ROOT; // အတွင်းပိုင်း အသု�
 const sessions = new Map();
 /** session တစ်ခုစီတွင် ဖြတ်လျှင် savePart များ တစ်ချိန်တည်း ရေးမိနိုင်သဖြင့် queue */
 const queues = new Map();
+/** disk manifest ရေးခြင်း queue — တစ်ချိန်တည်း ရေးမိ၍ ဖိုင်ပျက်ခြင်း ကာကွယ်ရန် */
+const persistQueues = new Map();
+/** session manifest ဖိုင်အမည် (session dir အတွင်း) — restart ပြီးနောက် ပြန်ဖတ်ရန် */
+const MANIFEST_FILE = 'manifest.json';
+/** session id ပုံစံ (openSession က ထုတ်ပေးသော base64url) — disk path traversal ကာကွယ်ရန် */
+const SESSION_ID_RE = /^[A-Za-z0-9_-]{8,128}$/;
 
 export class ImportSessionError extends Error {
   constructor(message, status = 400) {
@@ -53,6 +61,86 @@ export class ImportSessionError extends Error {
 
 const isInt = (v) => Number.isInteger(v);
 const bytesLabel = (n) => `${(n / (1024 * 1024)).toFixed(1)}MB`;
+
+/** session ကို disk manifest အဖြစ် ရေးသည် (Map သာ cache — restart မှာ မှီခိုရာ) */
+async function writeManifest(s) {
+  const dir = s.dir;
+  await fs.mkdir(dir, { recursive: true });
+  const data = {
+    id: s.id,
+    kind: s.kind,
+    name: s.name,
+    hash: s.hash,
+    filesPerPart: s.filesPerPart || null,
+    totalBytes: s.totalBytes,
+    receivedBytes: s.receivedBytes,
+    createdAt: s.createdAt,
+    expiresAt: s.expiresAt,
+    parts: s.parts.map((p) => ({ index: p.index, name: p.name, size: p.size, received: p.received })),
+    stored: [...s.stored.entries()].map(([index, entries]) => [index, entries]),
+  };
+  const tmp = path.join(dir, `.manifest-${process.pid}.tmp`);
+  await fs.writeFile(tmp, JSON.stringify(data));
+  await fs.rename(tmp, path.join(dir, MANIFEST_FILE));
+}
+
+/** manifest ရေးခြင်းကို session အလိုက် queue (concurrent write မဖြစ်စေရ) */
+function enqueuePersist(s) {
+  const prev = persistQueues.get(s.id) || Promise.resolve();
+  const next = prev.then(() => writeManifest(s), () => writeManifest(s));
+  persistQueues.set(s.id, next.finally(() => { if (persistQueues.get(s.id) === next) persistQueues.delete(s.id); }));
+  return next;
+}
+
+/** disk ပေါ်မှ session ကို ပြန်ဖတ် (restart/worker ပြောင်းပြီးနောက်) — မမှန်လျှင် null */
+async function loadFromDisk(idRaw) {
+  const id = String(idRaw || '');
+  if (!SESSION_ID_RE.test(id)) return null;
+  try {
+    const raw = await fs.readFile(path.join(ROOT, id, MANIFEST_FILE), 'utf8');
+    const d = JSON.parse(raw);
+    if (d.id !== id) return null;
+    if (d.kind !== 'zip' && d.kind !== 'files') return null;
+    if (!Array.isArray(d.parts) || !d.parts.length || d.parts.length > MAX_PARTS) return null;
+    const parts = d.parts.map((p, i) => ({
+      index: i,
+      name: String(p?.name ?? '').slice(0, 400),
+      size: Number(p?.size),
+      received: !!p?.received,
+    }));
+    if (parts.some((p) => !isInt(p.size) || p.size < 0)) return null;
+    const stored = new Map();
+    for (const pair of Array.isArray(d.stored) ? d.stored : []) {
+      const idx = Number(pair?.[0]);
+      if (!isInt(idx) || idx < 0 || idx >= parts.length) continue;
+      const list = [];
+      for (const e of Array.isArray(pair?.[1]) ? pair[1] : []) {
+        const file = String(e?.file || '');
+        // server က ထုတ်ပေးသော relative path သာ (`part-<i>` သို့ `part-<i>/<k>-<name>`) — traversal မထိ
+        if (!/^part-\d+(?:\/[^/\\]+)?$/.test(file)) continue;
+        list.push({ originalname: String(e?.originalname || '').slice(0, 400), file });
+      }
+      if (list.length) stored.set(idx, list);
+    }
+    return {
+      id,
+      dir: path.join(ROOT, id),
+      user: null,
+      kind: d.kind,
+      name: String(d.name || '').slice(0, 300),
+      hash: String(d.hash || '').slice(0, 128),
+      parts,
+      totalBytes: Number(d.totalBytes) || parts.reduce((n, p) => n + p.size, 0),
+      stored,
+      filesPerPart: d.filesPerPart || null,
+      receivedBytes: Number(d.receivedBytes) || 0,
+      createdAt: Number(d.createdAt) || Date.now(),
+      expiresAt: Number(d.expiresAt) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
 
 /** session ၏ အခြေအနေ (client မြင်ရမည့် ပုံစံ — ဖိုင် မပါ) */
 function publicView(s) {
@@ -135,12 +223,25 @@ export async function openSession(manifest, user = null) {
     expiresAt: Date.now() + SESSION_TTL_MS,
   };
   sessions.set(id, s);
+  // disk ပေါ်တွင်ပါ သိမ်းသည် — restart/worker ပြောင်းချိန် Map ပျောက်လည်း ပြန်ဖတ်နိုင်ရန်
+  await enqueuePersist(s).catch(() => {});
   return publicView(s);
 }
 
-/** session ရှာ — မရှိ/TTL ကုန် ဖျက်ပြီးလျှင် 410 Gone */
-function mustGet(id) {
-  const s = sessions.get(String(id || ''));
+/** session ရှာ — မရှိ/TTL ကုန် ဖျက်ပြီးလျှင် 410 Gone (Map မရှိလျှင် disk manifest မှ ပြန်ဖတ်) */
+async function mustGetAsync(id) {
+  const rawId = String(id || '');
+  let s = sessions.get(rawId);
+  if (!s) {
+    s = await loadFromDisk(rawId);
+    if (s) {
+      // disk ပေါ်ရှိ TTL ကုန်ပြီးဖြစ်လျှင် ပြန်မသုံးပါ (သန့်ရှင်းရေး sweeper က ဖျက်မည်)
+      if (Date.now() > s.expiresAt) {
+        throw new ImportSessionError('session သက်တမ်း ကုန်သွားပါ — ဖိုင်ကို ပြန်ရွေးပါ', 410);
+      }
+      sessions.set(s.id, s);
+    }
+  }
   if (!s) throw new ImportSessionError('တင်နေသည့် session မတွေ့ပါ (သက်တမ်း ကုန်သွားနိုင်သည်) — ဖိုင်ကို ပြန်ရွေးပါ', 410);
   if (Date.now() > s.expiresAt) {
     closeSession(s.id).catch(() => {});
@@ -177,7 +278,7 @@ const safeSeg = (name, fallback) => {
  * @param {{ chunk?: {buffer: Buffer, originalname?: string}|null, files?: Array<{buffer: Buffer, originalname: string}> }} payload
  */
 export async function savePart(id, index, payload = {}) {
-  const s = mustGet(id);
+  const s = await mustGetAsync(id);
   const i = Number(index);
   if (!isInt(i) || i < 0 || i >= s.parts.length) {
     throw new ImportSessionError('အပိုင်း အညွှန်း မမှန်ပါ', 400);
@@ -216,13 +317,16 @@ export async function savePart(id, index, payload = {}) {
       part.received = true;
       s.receivedBytes += got;
     }
+    await enqueuePersist(s).catch(() => {});
     return publicView(s);
   });
 }
 
-/** session အခြေအနေ — client က ပြန်စချိန်တွင် တင်ပြီးသား အပိုင်းများ သိရန် */
-export function statusOf(id) {
-  return publicView(mustGet(id));
+/** session အခြေအနေ — client က ပြန်စချိန်တွင် တင်ပြီးသား အပိုင်းများ သိရန် (disk fallback ပါ) */
+export async function statusOf(id) {
+  const s = await mustGetAsync(id);
+  await enqueuePersist(s).catch(() => {}); // sliding TTL ကို disk manifest တွင် သိမ်းသည်
+  return publicView(s);
 }
 
 /**
@@ -231,7 +335,7 @@ export function statusOf(id) {
  *                     loose: Array<{originalname: string, buffer: Buffer}> }>}
  */
 export async function assemble(id) {
-  const s = mustGet(id);
+  const s = await mustGetAsync(id);
   const missing = s.parts.filter((p) => !p.received);
   if (missing.length) {
     throw new ImportSessionError(
@@ -256,11 +360,18 @@ export async function assemble(id) {
 
 /** session ဖျက် (ဖိုင်များပါ) — import ပြီး/ပယ်လျှင် ချက်ချင်း ခေါ်သည် */
 export async function closeSession(id) {
-  const s = sessions.get(String(id || ''));
+  const rawId = String(id || '');
+  const known = sessions.get(rawId);
+  let diskSession = null;
+  if (!known && SESSION_ID_RE.test(rawId)) diskSession = await loadFromDisk(rawId).catch(() => null);
+  const s = known || diskSession;
   if (!s) return false;
-  sessions.delete(s.id);
+  sessions.delete(rawId);
   // ⚠️ Windows တွင် ဖိုင် lock ကြောင့် ဖျက်မရနိုင်သေးလျှင် မကျစေရ (TTL cleanup က ထပ်ဖျက်မည်)
-  await fs.rm(s.dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+  const dir = s.dir;
+  if (!dir) return false;
+  persistQueues.delete(rawId);
+  await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
   return true;
 }
 

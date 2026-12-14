@@ -614,12 +614,20 @@ export default function PropertyForm({ initial = null, importMode = false, impor
     }
   };
 
+  // မထည့်မနေရ စစ်ချက် ၃ ခု (ခေါင်းစဉ် · တိုင်း/ပြည်နယ် · မြို့နယ်) — နေရာတစ်ခုတည်းတွင်သာ ထားသည်။
+  // save() နှင့် validateBeforeSave() နှစ်ခုလုံးက ဤ helper ကိုပဲ သုံးသောကြောင့် စစ်ချက် ကွဲခြားမှုမဖြစ်စေပါ။
+  // မအောင်လျှင် Toast + Tab ပြောင်းပြီး false ပြန်သည်။
+  const checkRequiredFields = () => {
+    if (!form.title.trim()) { toast(t('ခေါင်းစဉ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return false; }
+    if (!form.region && !newOpts.region) { toast(t('တိုင်း/ပြည်နယ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return false; }
+    if (!form.township && !newOpts.township) { toast(t('မြို့နယ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return false; }
+    return true;
+  };
+
   const save = async (e) => {
     e.preventDefault();
     if (importMode) setSecOpen((m) => ({ ...m, land: true, desc: true })); // အဆင်မပြေသေးလျှင် — section တွေ ဖွင့်ပြ
-    if (!form.title.trim()) { toast(t('ခေါင်းစဉ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return; }
-    if (!form.region && !newOpts.region) { toast(t('တိုင်း/ပြည်နယ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return; }
-    if (!form.township && !newOpts.township) { toast(t('မြို့နယ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return; }
+    if (!checkRequiredFields()) return;
     // ရပ်ကွက်/ကျေးရွာ — မထည့်မနေရ မဟုတ် (တချို့ စာရင်းမှာ ရပ်ကွက် မရှိ/မသိရလို့) — ကျော်လိုက်သည်
     if (addingAgent && !newAgent.name.trim()) { toast(t('အကျိုးဆောင်သစ် အမည် ထည့်ပါ'), 'warning'); setTab('extras'); return; }
     if (addingOpt && !String(newOpts[addingOpt] || '').trim()) { toast(t('အသစ်ထည့်မည့် အမည် ထည့်ပါ'), 'warning'); setTab('info'); return; }
@@ -660,11 +668,8 @@ export default function PropertyForm({ initial = null, importMode = false, impor
   // ဟုတ် → reset_last_update=true (updated_at = now) · မလို → entry_date မှ ဆက်တွက်နေမည်
   const validateBeforeSave = () => {
     if (importMode) setSecOpen((m) => ({ ...m, land: true, desc: true }));
-    if (!form.title.trim()) { toast(t('ခေါင်းစဉ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return false; }
-    // save() နှင့် စစ်ချက် တူညီစေ — Confirm Modal မထွက်မီ တိုင်း/ပြည်နယ် + မြို့နယ် ပယ်ရန်
-    // (ယခင်က save() မှာသာ ပယ်သဖြင့် "သိမ်းမည်" နှိပ်ပြီးမှ Toast ဖြင့် form မှာပဲ ဆက်နေရပုံ ဖြစ်ခဲ့သည်)
-    if (!form.region && !newOpts.region) { toast(t('တိုင်း/ပြည်နယ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return false; }
-    if (!form.township && !newOpts.township) { toast(t('မြို့နယ် ထည့်ရပါမည်'), 'warning'); setTab('info'); return false; }
+    // မထည့်မနေရ စစ်ချက် ၃ ခု — save() နှင့် တူညီသော helper ကိုသာ သုံးသည် (Confirm Modal မထွက်မီ ပယ်ရန်)
+    if (!checkRequiredFields()) return false;
     if (addingAgent && !newAgent.name.trim()) { toast(t('အကျိုးဆောင်သစ် အမည် ထည့်ပါ'), 'warning'); setTab('extras'); return false; }
     if (addingOpt && !String(newOpts[addingOpt] || '').trim()) { toast(t('အသစ်ထည့်မည့် အမည် ထည့်ပါ'), 'warning'); setTab('info'); return false; }
     return true;

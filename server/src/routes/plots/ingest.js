@@ -24,9 +24,9 @@ router.post('/import/session', async (req, res, next) => {
   }
 });
 
-router.get('/import/session/:id', (req, res, next) => {
+router.get('/import/session/:id', async (req, res, next) => {
   try {
-    res.json({ ok: true, session: statusOf(req.params.id) });
+    res.json({ ok: true, session: await statusOf(req.params.id) });
   } catch (e) {
     sessionFail(res, e, next);
   }

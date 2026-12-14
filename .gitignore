@@ -98,3 +98,6 @@ tester-team/
 # throw-away screenshots at repo root / server (visual checks — never deploy)
 /*.png
 server/*.png
+
+# throw-away tester probes dropped in server/ (canonical copies live in tester-team/, which is ignored above)
+server/tester-*.mjs
