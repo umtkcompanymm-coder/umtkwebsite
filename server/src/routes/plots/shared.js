@@ -481,8 +481,13 @@ export const serveRoutes = Router();
 export async function searchableLayers() {
   if (searchCache.layers && Date.now() - searchCache.at < TTL_MS) return searchCache.layers;
   let layers = [];
-  const rows = (await loadRows()) || [];
-  if (rows.length) {
+  const rows = await loadRows();
+  // ⚠️ null = `plot_layers` ဇယား မရှိသေး (migration မပြေး) → build-time bundle သာ သုံးသည်။
+  //    [] = ဇယား ရှိပြီး row ဗလာ = Admin က layer အားလုံး ဖျက်ထား → **bundle ကို လုံးဝ မပြန်သုံး**
+  //    (ဖျက်ပြီး data မြေပုံပေါ် ပြန်ပေါ်ခြင်း ကို ကာကွယ် — 2026-12-14 တိုင်ချက်)။
+  if (rows === null) {
+    layers = await bundleLayers();
+  } else {
     const gj = await query(`SELECT set_id, geojson FROM plot_layers LIMIT 1000`);
     const byId = new Map((gj.rows || []).map((r) => [r.set_id, r.geojson]));
     layers = rows.map((r) => packLayer({
@@ -494,8 +499,6 @@ export async function searchableLayers() {
       style: r.style,
       geojson: byId.get(r.set_id),
     })).filter(Boolean);
-  } else {
-    layers = await bundleLayers();
   }
   // 🏘 ရပ်ကွက် (area) အညွှန်း မှ အကွက် တစ်ကွက်ချင်း ဘယ် ရပ်ကွက် ထဲ ကျလဲ ချိတ်သည် —
   // "16B Ward ထဲက 103" ကဲ့သို့ ရှာနိုင်ရန် (ရလဒ်ကို cache လုပ်သဖြင့် တစ်ကြိမ်သာ တွက်)
@@ -535,8 +538,9 @@ export async function bundleLayers() {
 
 serveRoutes.get('/index.json', async (req, res, next) => {
   try {
-    const rows = (await cachedRows()) || [];
-    if (!rows.length) return next(); // build bundle ဆက်ကျွေး
+    const rows = await cachedRows();
+    // null (ဇယား မရှိ) မှသာ build bundle ဆက်ကျွေး · ဗလာ ဇယား = Admin ဖျက်ပြီး → view ဗလာ
+    if (rows === null) return next();
     res.set('Cache-Control', 'no-cache');
     res.type('application/json').send(JSON.stringify(toIndexPayload(rows)));
   } catch (e) {
@@ -569,12 +573,13 @@ serveRoutes.get('/:file', async (req, res, next) => {
   try {
     const m = /^([a-z0-9\u1000-\u109f-]+)\.geojson$/i.exec(String(req.params.file || ''));
     if (!m) return next();
-    const rows = (await cachedRows()) || [];
-    if (!rows.length) return next();
+    const rows = await cachedRows();
+    if (rows === null) return next(); // ဇယား မရှိ — build bundle ဖိုင်
     const row = rows.find((r) => r.set_id === m[1]);
-    if (!row) return next();
+    // ဇယား ရှိ၍ layer မရှိ (Admin ဖျက်ပြီး) → build bundle ဖိုင် ကို **မကျွေး** (404)
+    if (!row) return res.status(404).json({ error: 'layer မတွေ့ပါ' });
     const gj = await q1(`SELECT geojson FROM plot_layers WHERE set_id = $1`, [row.set_id]);
-    if (!gj) return next();
+    if (!gj) return res.status(404).json({ error: 'layer မတွေ့ပါ' });
     // 🗂 cache — client က `?v=<content_hash>` တပ်သဖြင့် hash မှန်လျှင် immutable (တစ်နှစ်):
     // zoom/pan/ပြန်လာသည့် user များ ဤဖိုင် (အကွက် ထောင်ချီ · MB အတော်ငယ်) ကို ပြန်မဆွဲရ။
     // hash မပါ/မမှန် လျှင် no-cache — revalidate (ဒေတာ အဟောင်း မကျန်စေရ)။

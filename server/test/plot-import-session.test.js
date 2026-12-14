@@ -12,6 +12,10 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { ZipWriter, BlobWriter, TextReader } from '@zip.js/zip.js/index-native.js';
 import { setupTestDb, dropTestDb, startTestServer, stopTestServer, login, request } from './helpers.js';
+import * as sessMain from '../src/lib/importSessions.js';
+// 🔀 production တွင် instance ၂ ခု (3001 · 3002) တပြိုင်နက် တက်သည် — module တစ်ခုစီ = process တစ်ခုစီ
+// ကဲ့သို့ သီးခြား Map ရှိရန် query ဖြင့် ဒုတိယ မိတ္တူ ဖွင့်သည် (ESM က URL အလိုက် cache လုပ်သည်)
+const sessOther = await import('../src/lib/importSessions.js?instance=2');
 
 const PLOT_GEOJSON = {
   type: 'FeatureCollection',
@@ -290,5 +294,20 @@ describe('📡 /api/plots/import/session — ပြန်စနိုင်သ�
     assert.equal(ward.style.fill, 'rgba(27,155,255,0.6666666666666667)');
     assert.equal(ward.maxZoom, 16); // layers/layers.js မှ (minResolution 1.4)
     await request(port, `/api/plots/import/session/${id}`, { method: 'DELETE', cookie: admin, csrfCookie: adminCsrf, csrfHeader: adminCsrf });
+  });
+
+  it('🔀 instance ၂ ခု — B အဟောင်း မိတ္တူ ရှိစဉ် A သိမ်းသည့် အပိုင်းကို B က မြင်ရမည် (409 မဖြစ်ရ)', async () => {
+    const m = { kind: 'zip', name: 'two-instance.zip', hash: 'two-instance:5', parts: [{ name: 'p0', size: 5 }] };
+    const opened = await sessMain.openSession(m);
+    // B က status ဖတ်သည် → B ၏ Map ထဲ received:false မိတ္တူ ရှိသွားသည် (production တွင် GET status ပြီး
+    // နောက် part upload က အခြား instance သို့ ရောက်သည့် အခြေနှင့် တူ)
+    const before = await sessOther.statusOf(opened.id);
+    assert.deepEqual(before.received, []);
+    // A က အပိုင်း သိမ်း (B မသိ)
+    await sessMain.savePart(opened.id, 0, { chunk: { buffer: Buffer.from('hello'), originalname: 'chunk.bin' } });
+    // 🐛 ယခင် အမှား — B ၏ assemble က မိတ္တူ (received:false) ကို ကြည့်၍ 409 “အပိုင်း 1 ခု မတင်ရသေးပါ”
+    const asm = await sessOther.assemble(opened.id);
+    assert.equal(asm.zip.buffer.toString(), 'hello');
+    assert.equal(await sessOther.closeSession(opened.id), true);
   });
 });

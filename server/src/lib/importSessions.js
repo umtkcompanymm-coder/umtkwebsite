@@ -62,10 +62,52 @@ export class ImportSessionError extends Error {
 const isInt = (v) => Number.isInteger(v);
 const bytesLabel = (n) => `${(n / (1024 * 1024)).toFixed(1)}MB`;
 
-/** session ကို disk manifest အဖြစ် ရေးသည် (Map သာ cache — restart မှာ မှီခိုရာ) */
+/** manifest ဖိုင်ကို ဖတ်သည် (JSON အကြမ်း) — id မမှန်/ဖိုင် မရှိ လျှင် null */
+async function readManifestJson(idRaw) {
+  const id = String(idRaw || '');
+  if (!SESSION_ID_RE.test(id)) return null;
+  try {
+    const raw = await fs.readFile(path.join(ROOT, id, MANIFEST_FILE), 'utf8');
+    const d = JSON.parse(raw);
+    return d && d.id === id ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * session ကို disk manifest အဖြစ် ရေးသည် (Map သာ cache — restart မှာ မှီခိုရာ)။
+ * ⚠️ production တွင် instance ၂ ခု (`re-app` 3001 · `re-app@3002`) တပြိုင်နက် တက်သည်။
+ * တူညီသည့် session ၏ request များက တစ်လှည့်စီ ရောက်နိုင်သဖြင့် ဟောင်းသော မိတ္တူက
+ * ရေးလျှင် အခြားတစ်ခု သိမ်းပြီးသား အပိုင်းကို ပြန်ဖျက်မိနိုင်သည် ("အပိုင်း 1 ခု မတင်ရသေးပါ" 409)။
+ * ထို့ကြောင့် disk ပေါ်ရှိ `received`/`stored` ကို **ပေါင်းပြီးမှ** ရေးသည် (union — လျော့မသွားစေရ)။
+ */
 async function writeManifest(s) {
   const dir = s.dir;
   await fs.mkdir(dir, { recursive: true });
+  const disk = await readManifestJson(s.id).catch(() => null);
+  const received = new Set(s.parts.filter((p) => p.received).map((p) => p.index));
+  const stored = new Map(s.stored);
+  for (const p of Array.isArray(disk?.parts) ? disk.parts : []) {
+    const idx = Number(p?.index);
+    if (Number.isInteger(idx) && idx >= 0 && idx < s.parts.length && p?.received) received.add(idx);
+  }
+  for (const pair of Array.isArray(disk?.stored) ? disk.stored : []) {
+    const idx = Number(pair?.[0]);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= s.parts.length || stored.has(idx)) continue;
+    const list = [];
+    for (const e of Array.isArray(pair?.[1]) ? pair[1] : []) {
+      const file = String(e?.file || '');
+      if (!/^part-\d+(?:\/[^/\\]+)?$/.test(file)) continue;
+      list.push({ originalname: String(e?.originalname || '').slice(0, 400), file });
+    }
+    if (list.length) stored.set(idx, list);
+  }
+  const receivedBytes = Math.max(Number(s.receivedBytes) || 0, Number(disk?.receivedBytes) || 0);
+  // memory ကိုပါ ညှိ — နောက် request တွင် အမှန် အတိုင်း ဖြစ်ရန်
+  for (const p of s.parts) if (received.has(p.index)) p.received = true;
+  for (const [i, list] of stored) if (!s.stored.has(i)) s.stored.set(i, list);
+  s.receivedBytes = receivedBytes;
   const data = {
     id: s.id,
     kind: s.kind,
@@ -73,15 +115,36 @@ async function writeManifest(s) {
     hash: s.hash,
     filesPerPart: s.filesPerPart || null,
     totalBytes: s.totalBytes,
-    receivedBytes: s.receivedBytes,
+    receivedBytes,
     createdAt: s.createdAt,
     expiresAt: s.expiresAt,
-    parts: s.parts.map((p) => ({ index: p.index, name: p.name, size: p.size, received: p.received })),
-    stored: [...s.stored.entries()].map(([index, entries]) => [index, entries]),
+    parts: s.parts.map((p) => ({ index: p.index, name: p.name, size: p.size, received: received.has(p.index) })),
+    stored: [...stored.entries()],
   };
   const tmp = path.join(dir, `.manifest-${process.pid}.tmp`);
   await fs.writeFile(tmp, JSON.stringify(data));
   await fs.rename(tmp, path.join(dir, MANIFEST_FILE));
+}
+
+/**
+ * 🔄 instance ၂ ခု တွင် မိတ္တူ (Map) က နောက်ကျနေနိုင်သည် — အပိုင်း မပြည့်သေးလျှင်
+ * disk manifest မှ ဖတ်၍ `received`/`stored` ကို ပေါင်းသည်။ (commit တွင် "အပိုင်း မတင်ရသေးပါ"
+ * 409 ဖြစ်ခဲ့သည့် အကြောင်းရင်း — 2026-12-14 production တိုင်ချက်)
+ */
+async function refreshFromDisk(s) {
+  if (s.parts.every((p) => p.received)) return s;
+  const d = await loadFromDisk(s.id).catch(() => null);
+  if (!d) return s;
+  let changed = false;
+  for (const p of d.parts) {
+    const cur = s.parts[p.index];
+    if (cur && p.received && !cur.received) { cur.received = true; changed = true; }
+  }
+  for (const [idx, list] of d.stored) {
+    if (!s.stored.has(idx)) { s.stored.set(idx, list); changed = true; }
+  }
+  if (changed) s.receivedBytes = Math.max(Number(s.receivedBytes) || 0, Number(d.receivedBytes) || 0);
+  return s;
 }
 
 /** manifest ရေးခြင်းကို session အလိုက် queue (concurrent write မဖြစ်စေရ) */
@@ -95,11 +158,9 @@ function enqueuePersist(s) {
 /** disk ပေါ်မှ session ကို ပြန်ဖတ် (restart/worker ပြောင်းပြီးနောက်) — မမှန်လျှင် null */
 async function loadFromDisk(idRaw) {
   const id = String(idRaw || '');
-  if (!SESSION_ID_RE.test(id)) return null;
+  const d = await readManifestJson(id);
+  if (!d) return null;
   try {
-    const raw = await fs.readFile(path.join(ROOT, id, MANIFEST_FILE), 'utf8');
-    const d = JSON.parse(raw);
-    if (d.id !== id) return null;
     if (d.kind !== 'zip' && d.kind !== 'files') return null;
     if (!Array.isArray(d.parts) || !d.parts.length || d.parts.length > MAX_PARTS) return null;
     const parts = d.parts.map((p, i) => ({
@@ -232,7 +293,9 @@ export async function openSession(manifest, user = null) {
 async function mustGetAsync(id) {
   const rawId = String(id || '');
   let s = sessions.get(rawId);
-  if (!s) {
+  if (s) {
+    await refreshFromDisk(s); // 🔀 အခြား instance က သိမ်းထားသည့် အပိုင်းကို ပါ သိ စေရ
+  } else {
     s = await loadFromDisk(rawId);
     if (s) {
       // disk ပေါ်ရှိ TTL ကုန်ပြီးဖြစ်လျှင် ပြန်မသုံးပါ (သန့်ရှင်းရေး sweeper က ဖျက်မည်)

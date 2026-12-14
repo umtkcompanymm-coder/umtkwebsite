@@ -141,7 +141,8 @@ describe('🗺 /api/plots/import-log — မှတ်တမ်း + rollback', (
     assert.equal(rb.body.restored, 0); // ဗလာ ဇယား ပြန်ရ
 
     const idx = await request(port, '/plots/index.json');
-    assert.notEqual(idx.body.source, 'db'); // build bundle ပြန်ကျွေး — DB ဗလာ
+    assert.equal(idx.body.source, 'db'); // 2026-12-14 — bundle ပြန်မကျွေး · view ဗလာ
+    assert.equal(idx.body.sets.length, 0);
 
     // snapshot တစ်ခါသုံး — ဒုတိယ rollback → 404
     const again = await request(port, `/api/plots/import-log/${first.id}/rollback`, {

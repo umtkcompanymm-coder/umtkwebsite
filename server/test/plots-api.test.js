@@ -8,7 +8,7 @@
 //     (QGIS အရောင်/label/zoom အတိအကျ · client PlotsLayer format)
 //   · folder (loose files) upload — `files` field
 //   · အဟောင်း layer များ — တစ် export လုံး ပြောင်းလျှင် ရှင်း · DELETE :id / DELETE /
-//   · /plots/index.json — DB ဗလာလျှင် build bundle (public/plots/) ဆက်ကျွေး (200)
+//   · /plots/index.json — ဇယား မရှိလျှင်သာ build bundle (public/plots/) ဆက်ကျွေး · ဇယား ရှိ၍ ဗလာ = view ဗလာ (200)
 // ============================================================
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -211,7 +211,7 @@ describe('🗺 /api/plots — QGIS export import', () => {
     assert.equal(r.status, 403);
   });
 
-  it('admin + dry=1 — preview သာ · DB မရောက် · /plots/index.json သည် build bundle ဆက်ကျွေး', async () => {
+  it('admin + dry=1 — preview သာ · DB မရောက် · /plots/index.json သည် bundle မကျွေး (view ဗလာ)', async () => {
     const buf = await qgisZip();
     const form = zipForm(buf);
     form.append('dry', '1');
@@ -228,9 +228,10 @@ describe('🗺 /api/plots — QGIS export import', () => {
 
     const idx = await request(port, '/plots/index.json');
     assert.equal(idx.status, 200);
-    // DB ဗလာ → build-time bundle (repo ထဲ ရှိပြီးသား — dagon-seikkan)
-    assert.ok(idx.body.sets.length > 0);
-    assert.notEqual(idx.body.source, 'db');
+    // 🔒 2026-12-14 — ဇယား ရှိ၍ row ဗလာဆို build-time bundle ကို မကျွေး (Admin ဖျက်ပြီး data
+    // မြေပုံပေါ် ပြန်ပေါ်ခြင်း ကာကွယ်)။ bundle က ဇယား မရှိချိန် (null) တွင်သာ။
+    assert.equal(idx.body.source, 'db');
+    assert.equal(idx.body.sets.length, 0);
   });
 
   it('admin တကယ် သွင်း — DB ထဲ → /plots/index.json (source: db) + geojson ကျွေး', async () => {
@@ -322,7 +323,11 @@ describe('🗺 /api/plots — QGIS export import', () => {
     });
     assert.equal(clear.status, 200);
     idx = await request(port, '/plots/index.json');
-    assert.notEqual(idx.body.source, 'db'); // build bundle ပြန်ကျွေး
+    assert.equal(idx.body.source, 'db'); // bundle ပြန်မကျွေး (2026-12-14)
+    assert.equal(idx.body.sets.length, 0);
+    // ဖျက်ပြီး layer ၏ geojson ကို static bundle မှ ပြန်မကျွေးရ — 404
+    const gone = await request(port, '/plots/dagon-seikkan.geojson');
+    assert.equal(gone.status, 404);
   });
 
   it('ခွင့်မရှိဘဲ anonymous → 401/403', async () => {
