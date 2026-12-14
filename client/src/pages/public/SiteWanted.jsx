@@ -84,14 +84,12 @@ export default function SiteWanted() {
             </div>
           ) : (
           <form onSubmit={submit}>
+            {/* ကွက် ၂ ကော်လံ တစ်ခုတည်း — ကွက် စီးကြောင်းအတိုင်း တန်းစီသည်
+                (အမည်·ဖုန်း / အီးမေးလ်·အမျိုးအစား / ရည်ရွယ်ချက်·တိုင်း / မြို့နယ်·ငွေကြေး / ဘတ်ဂျက် အနိမ့်·အမြင့်) */}
             <div className="grid grid-2 grid-stack">
               <div className="field"><label htmlFor="want-name">{t('အမည် *')}</label><input id="want-name" className="input" value={want.name} onChange={(e) => setWant({ ...want, name: e.target.value })} /></div>
-              <div className="grid grid-2 grid-stack">
-                <div className="field"><label htmlFor="want-phone">{t('ဖုန်း')}</label><input id="want-phone" className="input" inputMode="tel" value={want.phone} onChange={(e) => setWant({ ...want, phone: e.target.value })} /></div>
-                <div className="field"><label htmlFor="want-email">{t('အီးမေးလ်')}</label><input id="want-email" className="input" type="email" value={want.email} onChange={(e) => setWant({ ...want, email: e.target.value })} /></div>
-              </div>
-            </div>
-            <div className="grid grid-2">
+              <div className="field"><label htmlFor="want-phone">{t('ဖုန်း')}</label><input id="want-phone" className="input" inputMode="tel" value={want.phone} onChange={(e) => setWant({ ...want, phone: e.target.value })} /></div>
+              <div className="field"><label htmlFor="want-email">{t('အီးမေးလ်')}</label><input id="want-email" className="input" type="email" value={want.email} onChange={(e) => setWant({ ...want, email: e.target.value })} /></div>
               <div className="field">
                 <label htmlFor="want-type">{t('အမျိုးအစား')}</label>
                 <select id="want-type" className="input" value={want.property_type} onChange={(e) => setWant({ ...want, property_type: e.target.value })}>
@@ -109,14 +107,14 @@ export default function SiteWanted() {
               </div>
               <div className="field"><label htmlFor="want-region">{t('တိုင်း/ပြည်နယ်')}</label><input id="want-region" className="input" value={want.region} onChange={(e) => setWant({ ...want, region: e.target.value })} placeholder={t('ဥပမာ — ရန်ကုန်')} /></div>
               <div className="field"><label htmlFor="want-township">{t('မြို့နယ်')}</label><input id="want-township" className="input" value={want.township} onChange={(e) => setWant({ ...want, township: e.target.value })} placeholder={t('ဥပမာ — ဗဟန်း')} /></div>
+              <div className="field">
+                <label htmlFor="want-currency">{t('ငွေကြေး')}</label>
+                <select id="want-currency" className="input" value={want.currency} onChange={(e) => setWant({ ...want, currency: e.target.value })}>
+                  {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
               <div className="field"><label htmlFor="want-bmin">{t('ဘတ်ဂျက် (အနိမ့်) — သိန်း')}</label><input id="want-bmin" className="input" type="number" inputMode="decimal" min="0" step="any" placeholder="100" value={want.budget_min} onChange={(e) => setWant({ ...want, budget_min: e.target.value })} /></div>
               <div className="field"><label htmlFor="want-bmax">{t('ဘတ်ဂျက် (အမြင့်) — သိန်း')}</label><input id="want-bmax" className="input" type="number" inputMode="decimal" min="0" step="any" placeholder="1000" value={want.budget_max} onChange={(e) => setWant({ ...want, budget_max: e.target.value })} /></div>
-            </div>
-            <div className="field">
-              <label htmlFor="want-currency">{t('ငွေကြေး')}</label>
-              <select id="want-currency" className="input" value={want.currency} onChange={(e) => setWant({ ...want, currency: e.target.value })}>
-                {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
             </div>
             <div className="field"><label htmlFor="want-notes">{t('အသေးစိတ် / မှတ်ချက်')}</label><textarea id="want-notes" className="textarea" value={want.notes} onChange={(e) => setWant({ ...want, notes: e.target.value })} placeholder={t('ဥပမာ — အိပ်ခန်း ၂ ခန်း၊ ကားပါကင် ပါသော တိုက်ခန်း လိုပါသည်')} /></div>
             <button className="btn btn-primary btn-block" disabled={busy}>{busy ? t('တင်နေသည်…') : t('🛒 ဝယ်လိုသည့် စာရင်း တင်မည်')}</button>
