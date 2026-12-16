@@ -786,12 +786,21 @@ CREATE TABLE IF NOT EXISTS wanted_listings (
   budget_max NUMERIC,
   currency TEXT NOT NULL DEFAULT 'MMK',
   notes TEXT DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'new',          -- new | contacted | matched | closed
+  status TEXT NOT NULL DEFAULT 'new',          -- new | contacted | closed
   matched_property_id INTEGER REFERENCES properties(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_wanted_created ON wanted_listings (created_at DESC);
+
+-- Wanted ↔ အိမ်ခြံမြေ ချိတ်ဆက်မှု (စာရင်း တစ်ခုထက်ပို) (047) — matched_property_id ကော်လံကို primary အဖြစ် ဆက်ထား
+CREATE TABLE IF NOT EXISTS wanted_property_matches (
+  wanted_id INTEGER NOT NULL REFERENCES wanted_listings(id) ON DELETE CASCADE,
+  property_id INTEGER NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (wanted_id, property_id)
+);
+CREATE INDEX IF NOT EXISTS idx_wanted_matches_property ON wanted_property_matches (property_id);
 
 -- Customer testimonials — ဖောက်သည် ချီးကျူးစာများ (Admin က ထည့်/အတည်ပြု → About page မှာ ပြသည်)
 CREATE TABLE IF NOT EXISTS testimonials (

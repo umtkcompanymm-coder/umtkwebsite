@@ -122,7 +122,9 @@ export function wantedFilter({ status, q } = {}) {
 export async function fetchWantedRows(filter) {
   const { where, params } = wantedFilter(filter);
   return query(
-    `SELECT w.*, mp.code AS matched_code, mp.title AS matched_title, c.name AS client_name
+    `SELECT w.*, mp.code AS matched_code, mp.title AS matched_title,
+            COALESCE((SELECT string_agg(q.code, ', ') FROM wanted_property_matches wm JOIN properties q ON q.id = wm.property_id WHERE wm.wanted_id = w.id), mp.code) AS matched_codes,
+            c.name AS client_name
      FROM wanted_listings w
      LEFT JOIN properties mp ON mp.id = w.matched_property_id
      LEFT JOIN clients c ON c.id = w.client_id
@@ -131,7 +133,7 @@ export async function fetchWantedRows(filter) {
   );
 }
 
-export const WANTED_STATUS_L = { new: 'အသစ်', contacted: 'ဆက်သွယ်ပြီး', matched: 'စာရင်းနှင့်တွဲပြီး', closed: 'ပိတ်ပြီး' };
+export const WANTED_STATUS_L = { new: 'အသစ်', contacted: 'ဆက်သွယ်ပြီး', closed: 'ပိတ်ပြီး' };
 export const WANTED_PURPOSE_L = { sale: 'ဝယ်ရန်', rent: 'ငှားရန်', both: 'နှစ်မျိုးလုံး' };
 export const fmtWantedBudget = (r) => {
   if (r.budget_min == null && r.budget_max == null) return '—';

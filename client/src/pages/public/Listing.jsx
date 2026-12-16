@@ -11,6 +11,7 @@ import { LAND_TYPE_OPTIONS, DOC_TYPE_OPTIONS, labelOptions } from '../../compone
 import { useLocationLabels, nameLabel } from '../../lib/locationNames.js';
 import { alertSchema, parseOr400 } from '../../../../shared/schemas.js';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
+import { priceLakhOptions } from '../../lib/priceRanges.js';
 
 // 🗺 မြေပုံ (SiteMap) ကို **lazy** ခွဲထားသည် — SiteMap နှင့်အတူ leaflet (~216KB) + map.css (~28KB) ပါလာသည်။
 // /properties ပထမ load တွင် မြေပုံသည် အောက်ဘက် (ကတ်စာရင်း အောက်) တွင် ရှိသဖြင့် စာမျက်နှာ ပထမ paint
@@ -402,13 +403,13 @@ export default function Listing() {
           }} emptyLabel={t('မြို့နယ်အားလုံး')} placeholder={t('မြို့နယ်')} />
           <SearchableSelect options={wardOptions.map((x) => ({ value: x, label: nameLabel(locNames, x) }))} value={ward} onChange={(v) => setParam('ward', v)} emptyLabel={t('ရပ်ကွက်အားလုံး')} placeholder={t('ရပ်ကွက်/ကျေးရွာ')} />
           <SearchableSelect options={[{ value: 'newest', label: t('အသစ်ဆုံး') }, { value: 'price_low', label: t('ဈေးနည်းဆုံး') }, { value: 'price_high', label: t('ဈေးအများဆုံး (sort)') }]} value={sort} onChange={(v) => setParam('sort', v)} placeholder={t('စီရန်')} />
-          {/* ဈေး (သိန်း) — အနည်းဆုံး ↔ အများဆုံး တွဲတည်း (grid cell ၂ ခု ကျယ်) */}
+          {/* ဈေးနှုန်း (သိန်း) — iMyanmarHouse ပုံစံ dropdown step စာရင်း (100 … 100,000 သိန်း) ·
+              value သည် URL param `min_price`/`max_price` (သိန်း) အတိုင်းသာ — API သို့ lakhToKyat ဖြင့် ကျပ်အဖြစ် ပို့သည့်အပြင် မ ပြောင်း ·
+              step စာရင်းထဲ မပါသော legacy တန်ဖိုး (သိမ်းထားသော link) ရှိလျှင် option အဖြစ် ပေါင်းထည့်ပေးသည် (priceRanges.js) */}
           <div className="sf-price">
-            {/* 🐛 Audit F-02 — ဖုန်းတွင် placeholder အပြည့် မဆံ့သဖြင့် "(သိန်း" ဖြတ်ခံရသည် —
-                စာ တိုတို ပြီး ကွက် အမည် အပြည့်ကို aria-label တွင် ထား */}
-            <input className="input" type="number" min="0" inputMode="decimal" placeholder={t('အနည်းဆုံး (သိန်း)')} aria-label={t('ဈေးအနည်းဆုံး (သိန်း)')} value={min_price} onChange={(e) => setParam('min_price', e.target.value)} />
+            <SearchableSelect options={priceLakhOptions(min_price, t('သိန်း'))} value={min_price} onChange={(v) => setParam('min_price', v)} emptyLabel={t('ဈေးနှုန်း (မှ)')} placeholder={t('ဈေးအနည်းဆုံး (သိန်း)')} />
             <span className="sf-price-sep" aria-hidden="true">–</span>
-            <input className="input" type="number" min="0" inputMode="decimal" placeholder={t('အများဆုံး (သိန်း)')} aria-label={t('ဈေးအများဆုံး (သိန်း)')} value={max_price} onChange={(e) => setParam('max_price', e.target.value)} />
+            <SearchableSelect options={priceLakhOptions(max_price, t('သိန်း'), { andAbove: t('နှင့်အထက်') })} value={max_price} onChange={(v) => setParam('max_price', v)} emptyLabel={t('ဈေးနှုန်း (အတွင်း)')} placeholder={t('ဈေးအများဆုံး (သိန်း)')} />
           </div>
         </div>
 

@@ -1454,6 +1454,8 @@
 /* ဈေး အနည်းဆုံး ↔ အများဆုံး — တွဲတည်း ထား (row မကွဲစေရ) */
 .site-filters .sf-price { grid-column: span 2; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .site-filters .sf-price .input { flex: 1 1 0; min-width: 0; }
+/* ဈေးနှုန်း dropdown (SearchableSelect) — number input အစား သုံးသောကြောင့် flex ကို လိုက်ညှိ */
+.site-filters .sf-price .searchable-select { flex: 1 1 0; min-width: 0; }
 .site-filters .sf-price .sf-price-sep { color: var(--text-3, var(--text-2)); font-weight: 600; }
 
 /* 🔔 + 💾 Listing tools — ချုံ့ထားချိန် slim pill ၂ လုံး တစ်တန်းတည်း (ဗလာ card ကြီး ၂ ခု မဆင်ရန်) ·
@@ -1508,9 +1510,10 @@
   .site-hero { padding-top: 52px; padding-bottom: 34px; }
   .site-filters { display: none; }
   .site-filters.open { display: grid; }
-  /* 🐛 Audit F-02 — ကျဉ်းသော ကွက်တွင် placeholder တို ဖြင့် ပြသည် */
+  /* 🐛 Audit F-02 — ကျဉ်းသော ကွက်တွင် စာသား တိုတို နှင့် ပြသည် (trigger စာသား တိုသွားခြင်းကိုပါ လိုက်ညှိ) */
   .site-filters .sf-price .input::placeholder { font-size: 11.5px; }
   .site-filters .sf-price .input { padding-left: 9px; padding-right: 9px; }
+  .site-filters .sf-price .ss-trigger { padding-left: 9px; padding-right: 4px; font-size: 12.5px; }
 }
 
 .type-pills { display: flex; gap: 8px; flex-wrap: wrap; }

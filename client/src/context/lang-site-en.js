@@ -530,5 +530,9 @@ const SITE_EN = {
   // ⌨️ a11y — dropzone "ဖိုင်ရွေးရန်" button/aria-label (MediaUploader · PropertyForm · Knowledge)
   "ဖိုင်ရွေးရန်": "Choose file",
   "ရွေးရန်": "Select",
+  // 💰 ဈေးနှုန်း dropdown (Listing) — ဘာသာပြန်သော သိန်း စကားလုံး · max step ၏ "နှင့်အထက်"
+  "နှင့်အထက်": "and above",
+  "ဈေးနှုန်း (မှ)": "Price (from)",
+  "ဈေးနှုန်း (အတွင်း)": "Price (up to)",
 };
 export default SITE_EN;

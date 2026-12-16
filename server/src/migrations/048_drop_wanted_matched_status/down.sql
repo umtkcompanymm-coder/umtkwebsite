@@ -1,0 +1,3 @@
+-- 048 down — ပြောင်းခဲ့သော «စာရင်းနှင့်တွဲပြီး» တန်းများကို ပြန်လှန်၍မရပါ (ဒေတာ irreversibility)
+-- မှတ်ချက် — status «matched» သို့ ပြန်ပြောင်းရန် မည်သည့် rows မှန်းမသိနိုင်သဖြင့် no-op ထားသည်။
+-- ဤ migration ထုတ်ယူလျှင် application code (STATUS_OPTS / WANTED_STATUSES) ကလည်း matched ပြန်ထည့်ရမည်။

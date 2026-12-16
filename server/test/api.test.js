@@ -1015,6 +1015,78 @@ describe('Excel — export/import round-trip (exceljs)', () => {
     assert.equal(anon.status, 401);
   });
 
+  it('🔗 wanted M:N — စာရင်း တစ်ခုထက်ပို ချိတ် · primary match · mail ပို့ (dev console)', async () => {
+    // --- setup: ဝယ်လိုသူ (email ပါ) + စာရင်း ၂ ခု ဖန် ---
+    const w = await request(port, '/api/public/wanted', {
+      method: 'POST',
+      body: { name: 'Wanted Match Tester', phone: '09997776665', email: 'buyer-match@example.com', property_type: 'house', purpose: 'sale' },
+    });
+    assert.equal(w.status, 201, JSON.stringify(w.body));
+    const wantedId = w.body.wanted.id;
+    const mk = async (title) => {
+      const r = await request(port, '/api/properties', {
+        method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+        body: { title, type: 'house', purpose: 'sale', price: 150000000 },
+      });
+      assert.ok(r.body.property?.id, `property ဖန်၍ရမည်: ${JSON.stringify(r.body)}`);
+      return r.body.property.id;
+    };
+    const p1 = await mk('Wanted Match Listing Alpha');
+    const p2 = await mk('Wanted Match Listing Beta');
+
+    // --- တစ်ခုထက်ပို ချိတ် (matched_properties) — PATCH transaction ---
+    const linked = await request(port, `/api/admin/wanted/${wantedId}`, {
+      method: 'PATCH', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { matched_properties: [p1, p2] },
+    });
+    assert.equal(linked.status, 200, JSON.stringify(linked.body));
+    assert.equal(linked.body.wanted.matched_property_id, p1, 'primary match = ပထမဆုံး ချိတ်ထားသော စာရင်း');
+    assert.equal(linked.body.wanted.status, 'new', 'status မပြောင်းပါ (matched status ဖယ်ရှားပြီးနောက်)');
+
+    // --- detail/list တွင် matched_properties (M:N) ပါရမည် ---
+    const detail = await request(port, `/api/admin/wanted/${wantedId}`, { cookie: adminCookie });
+    assert.equal(detail.status, 200);
+    const ids = (detail.body.wanted.matched_properties || []).map((p) => p.id).sort();
+    assert.deepEqual(ids, [p1, p2].sort(), 'detail တွင် ချိတ်ထားသော စာရင်း ၂ ခု ပါရမည်');
+
+    // --- legacy: matched_property_id တစ်ခုတည်း PATCH လျှင် M:N ကို အစားထိုး ---
+    const legacy = await request(port, `/api/admin/wanted/${wantedId}`, {
+      method: 'PATCH', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { matched_property_id: p2 },
+    });
+    assert.equal(legacy.status, 200, JSON.stringify(legacy.body));
+    const detail2 = await request(port, `/api/admin/wanted/${wantedId}`, { cookie: adminCookie });
+    assert.deepEqual((detail2.body.wanted.matched_properties || []).map((p) => p.id), [p2], 'legacy PATCH က M:N ကို တစ်ခုတည်း အစားထိုးရမည်');
+
+    // --- ပြန် ၂ ခု ချိတ် + mail ပို့ (MAIL_DEV_CONSOLE=1 — test server env တွင် ဖွင့်ထား) ---
+    await request(port, `/api/admin/wanted/${wantedId}`, {
+      method: 'PATCH', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: { matched_properties: [p1, p2] },
+    });
+    const mailed = await request(port, `/api/admin/wanted/${wantedId}/email`, {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf,
+      body: {},
+    });
+    assert.equal(mailed.status, 200, JSON.stringify(mailed.body));
+    assert.equal(mailed.body.count, 2, 'mail တွင် စာရင်း ၂ ခု ပါရမည်');
+    assert.ok(String(mailed.body.message).includes('buyer-match@example.com'), 'ဝယ်လိုသူ email သို့ ပို့ရမည်');
+
+    // --- mail guard: တွဲထားသော စာရင်း မရှိလျှင် 400 ---
+    const w2 = await request(port, '/api/public/wanted', {
+      method: 'POST',
+      body: { name: 'Wanted NoMatch Tester', phone: '09997776664', email: 'nomatch@example.com', property_type: 'land', purpose: 'sale' },
+    });
+    assert.equal(w2.status, 201);
+    const noProps = await request(port, `/api/admin/wanted/${w2.body.wanted.id}/email`, {
+      method: 'POST', cookie: adminCookie, csrfCookie: adminCsrf, csrfHeader: adminCsrf, body: {},
+    });
+    assert.equal(noProps.status, 400, 'စာရင်း မတွဲထားလျှင် mail မ ပို့ရ');
+
+    // --- auth: cookie မပါလျှင် 401 ---
+    const anon = await request(port, `/api/admin/wanted/${wantedId}/email`, { method: 'POST', body: {} });
+    assert.equal(anon.status, 401);
+  });
+
   it('xlsxBuffer builds an importable file — import/preview sees headers + rows', async () => {
     const xl = await xlsxBuffer({
       sheets: [{
@@ -5062,7 +5134,7 @@ describe('M-7 — CORS dev origins are env-gated', () => {
     // throwaway production server — dev origin ပိတ် (startTestServer က အသစ် port ပြန်ပေးသည်)
     // 🔐 F-04 — SKIP_RATE_LIMITS=1 (helper default) သည် production တွင် fail-fast ဖြစ်သွားသည် —
     // ထို့ကြောင့် ဤ production boot တွင် flag ကို ဖယ်ရမည် (CORS စစ်ရန် အတွက်သာ)
-    const prodPort = await startTestServer({ NODE_ENV: 'production', PDF_WARM: '0', SKIP_RATE_LIMITS: '' });
+    const prodPort = await startTestServer({ NODE_ENV: 'production', PDF_WARM: '0', SKIP_RATE_LIMITS: '', OTP_DEV_ECHO: '0' });
     try {
       const bad = await fetch(`http://127.0.0.1:${prodPort}/api/health`, {
         method: 'OPTIONS', headers: { Origin: 'http://localhost:5173', 'Access-Control-Request-Method': 'GET' },

@@ -633,5 +633,9 @@ const SITE_ZH = {
   // ⌨️ a11y — dropzone "ဖိုင်ရွေးရန်" button/aria-label (MediaUploader · PropertyForm · Knowledge)
   "ဖိုင်ရွေးရန်": "选择文件",
   "ရွေးရန်": "选择",
+  // 💰 价格下拉（Listing）—— 翻译后的“十万”一词 · 最高档的“以上”
+  "နှင့်အထက်": "以上",
+  "ဈေးနှုန်း (မှ)": "价格（从）",
+  "ဈေးနှုန်း (အတွင်း)": "价格（到）",
 };
 export default SITE_ZH;

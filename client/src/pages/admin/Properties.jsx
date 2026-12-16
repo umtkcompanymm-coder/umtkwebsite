@@ -16,6 +16,7 @@ import {
 
 import ImgFallback from '../../components/ImgFallback.jsx';
 import SearchableSelect from '../../components/SearchableSelect.jsx';
+import { priceLakhOptions } from '../../lib/priceRanges.js';
 import { useColumnResize, ResizeHandle, ResizeCols } from '../../components/TableResize.jsx';
 import TableMoreHint from '../../components/TableMoreHint.jsx';
 import PdfPageOptions, { usePdfPrefs, pdfPrefsQuery } from '../../components/PdfPageOptions.jsx';
@@ -228,7 +229,7 @@ export default function Properties() {
   });
   const [data, setData] = useState({ items: [], total: 0 });
   const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState({ q: '', type: '', status: '', purpose: '', land_type: '', doc_type: '', region: '', township: '', ward: '', agent: '', min_price: '', max_price: '', min_area: '', max_area: '', area_mismatch: '' });
+  const [filters, setFilters] = useState({ q: '', type: '', status: '', land_type: '', doc_type: '', region: '', township: '', ward: '', agent: '', min_price: '', max_price: '', min_area: '', max_area: '', area_mismatch: '' });
   const [page, setPage] = useState(1);
   // ကော်လံအလိုက် စီခြင်း — ဈေးနှုန်း (price) · Last Update (updated_at) · ကြည့်ရှုမှု (views) — export အစီအစဉ်ကိုပါ သက်ရောက်သည်
   const [sort, setSort] = useState('created_at');
@@ -327,7 +328,7 @@ export default function Properties() {
   // cascade — ရွေးစာရင်းများ (တိုင်း → မြို့နယ် → ရပ်ကွက်)
   const townshipOpts = filters.region ? (locs.townshipsByRegion[filters.region] || []) : locs.townships;
   const wardOpts = filters.township ? (locs.wardsByTownship[filters.township] || []) : locs.wards;
-  const resetFilters = () => { setQInput(''); setFilters({ q: '', type: '', status: '', purpose: '', land_type: '', doc_type: '', region: '', township: '', ward: '', agent: '', min_price: '', max_price: '', min_area: '', max_area: '', area_mismatch: '' }); setPage(1); };
+  const resetFilters = () => { setQInput(''); setFilters({ q: '', type: '', status: '', land_type: '', doc_type: '', region: '', township: '', ward: '', agent: '', min_price: '', max_price: '', min_area: '', max_area: '', area_mismatch: '' }); setPage(1); };
 
   // စာရင်း row ရွေး/ဖယ် — ကွက် အလွတ် ရှိလျှင် ဖြည့်၊ ပြည့်နေလျှင် တိတ်ဆိတ် no-op မဖြစ်ရ (R5)
   const toggleSelect = (id) => {
@@ -635,7 +636,6 @@ export default function Properties() {
         <SearchableSelect options={typeOptions.map((o) => ({ value: o.key, label: o.label }))} value={filters.type} onChange={(v) => setF('type', v)} emptyLabel={t('အမျိုးအစားအားလုံး')} placeholder={t('အမျိုးအစား')} />
         {/* 🌐 label သာ ဘာသာပြန် — value (available_sale …) က စစ်ထုတ်သည့် တန်ဖိုး */}
         <SearchableSelect options={STATUS_FILTER_OPTIONS.map((o) => ({ value: o.value, label: t(o.label) }))} value={filters.status} onChange={(v) => setF('status', v)} emptyLabel={t('အခြေအနေအားလုံး')} placeholder={t('အခြေအနေ')} />
-        <SearchableSelect options={Object.entries(PURPOSE_LABELS).map(([k, v]) => ({ value: k, label: v }))} value={filters.purpose} onChange={(v) => setF('purpose', v)} emptyLabel={t('ရည်ရွယ်ချက်အားလုံး')} placeholder={t('ရည်ရွယ်ချက်')} />
         {/* 🌐 labelOptions — value က မြန်မာမူရင်း (DB တန်ဖိုး) · label သာ ဘာသာပြန် */}
         <SearchableSelect options={labelOptions(OPTIONS.land_types)} value={filters.land_type} onChange={(v) => setF('land_type', v)} emptyLabel={t('မြေအမျိုးအစားအားလုံး')} placeholder={t('မြေအမျိုးအစား')} />
         <SearchableSelect options={labelOptions(OPTIONS.doc_types)} value={filters.doc_type} onChange={(v) => setF('doc_type', v)} emptyLabel={t('စာရွက်စာတမ်းအားလုံး (ဂရံ)')} placeholder={t('စာရွက်စာတမ်း')} />
@@ -647,8 +647,10 @@ export default function Properties() {
           if (filters.ward && ws.length && !ws.includes(filters.ward)) setF('ward', '');
         }} emptyLabel={t('မြို့နယ်အားလုံး')} placeholder={t('မြို့နယ်')} />
         <SearchableSelect options={wardOpts} value={filters.ward} onChange={(v) => setF('ward', v)} emptyLabel={t('ရပ်ကွက်အားလုံး')} placeholder={t('ရပ်ကွက်/ကျေးရွာ')} />
-        <input className="input" type="number" min="0" placeholder={t('ဈေး အနည်းဆုံး (သိန်း)')} value={filters.min_price} onChange={(e) => setF('min_price', e.target.value)} style={{ width: 150 }} />
-        <input className="input" type="number" min="0" placeholder={t('ဈေး အများဆုံး (သိန်း)')} value={filters.max_price} onChange={(e) => setF('max_price', e.target.value)} style={{ width: 150 }} />
+        {/* ဈေးနှုန်း (သိန်း) — iMyanmarHouse ပုံစံ dropdown step စာရင်း · value သည် filters.min_price/max_price (သိန်း) အတိုင်းသာ —
+            withPriceLakh() က ကျပ်သို့ ပြောင်းပို့သည့်အပြင် မ ပြောင်း · step မပါသော legacy တန်ဖိုးကို option အဖြစ် ပေါင်းထည့်ပေးသည် (priceRanges.js) */}
+        <SearchableSelect options={priceLakhOptions(filters.min_price, t('သိန်း'))} value={filters.min_price} onChange={(v) => setF('min_price', v)} emptyLabel={t('ဈေး အနည်းဆုံး (သိန်း)')} placeholder={t('ဈေး အနည်းဆုံး')} />
+        <SearchableSelect options={priceLakhOptions(filters.max_price, t('သိန်း'), { andAbove: t('နှင့်အထက်') })} value={filters.max_price} onChange={(v) => setF('max_price', v)} emptyLabel={t('ဈေး အများဆုံး (သိန်း)')} placeholder={t('ဈေး အများဆုံး')} />
 
         <SearchableSelect options={agents.map((a) => ({ value: a.name, label: a.name }))} value={filters.agent} onChange={(v) => setF('agent', v)} emptyLabel={t('အကျိုးဆောင်အားလုံး')} placeholder={t('အကျိုးဆောင်')} />
         {/* ⚠️ ဧရိယာ မကိုက်ညီ (dim_length×dim_width ≠ area_value) စာရင်းများသာ စစ်ထုတ်ရန် — ဇယား/ကတ် တွင် ⚠️ badge ဖြင့် ပြသည် */}

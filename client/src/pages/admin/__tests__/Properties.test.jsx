@@ -53,6 +53,38 @@ describe('Properties page — integration', () => {
       expect(screen.getAllByText('UMTK-003').length).toBeGreaterThan(0);
     }, { timeout: 5000 });
   });
+
+  it('does not render the purpose filter dropdown', async () => {
+    renderProperties();
+    await waitFor(() => {
+      expect(screen.getAllByText('UMTK-001').length).toBeGreaterThan(0);
+    }, { timeout: 5000 });
+    expect(screen.queryByText('ရည်ရွယ်ချက်')).toBeNull();
+    expect(screen.queryByText('ရည်ရွယ်ချက်အားလုံး')).toBeNull();
+  });
+
+  it('renders the price-min/max dropdowns (not number inputs) and sends lakh→kyat on select', async () => {
+    const seen = [];
+    server.use(http.get('/api/properties', ({ request }) => {
+      const u = new URL(request.url);
+      seen.push({ min: u.searchParams.get('min_price'), max: u.searchParams.get('max_price') });
+      return HttpResponse.json({ items: [], total: 0, page: 1, per_page: 15 });
+    }));
+    const user = userEvent.setup();
+    renderProperties();
+    // စာရင်း ဗလာဖြစ်စေ trigger များ ပေါ်လာခြင်းဖြင့် page render ပြီးကြောင်း စောင့်သည်
+    const minTrigger = await screen.findByText('ဈေး အနည်းဆုံး', { exact: true }, { timeout: 5000 });
+    // number input မရှိရ — dropdown trigger နှစ်ခု (ဈေးအနည်းဆုံး / ဈေးအများဆုံး) ရှိရမည်
+    expect(document.querySelector('input[type="number"]')).toBeFalsy();
+    const maxTrigger = screen.getByText('ဈေး အများဆုံး', { exact: true });
+    await user.click(minTrigger);
+    const opt = await screen.findByText('1,000 (သိန်း)');
+    await user.click(opt);
+    await waitFor(() => {
+      expect(seen.some((s) => s.min === '100000000')).toBe(true); // 1000 သိန်း × 100000
+    });
+    expect(maxTrigger).toBeTruthy();
+  }, 20000);
 });
 
 // ---------------------------------------------------------------------------

@@ -1,9 +1,15 @@
-// 🧩 admin — WANTED — list · export · pdf · detail
+// 🧩 admin — WANTED — list · export · pdf · detail · M:N matches · mail
 // ⚠️ route order ကို မ ပြောင်းရ (sub-path နှင့် `:id` တိုက်မိမှု)
+// စာရင်း တစ်ခုထက်ပို ချိတ်ရန် `wanted_property_matches` (047) ကို သုံးသည်။
+// `matched_property_id` ကော်လံက ပထမဆုံး/primary match ကို ဆက်ပြသည် (old export/UI ဆက်အလုပ်လုပ်ရန်)။
+const WANTED_STATUSES = ['new', 'contacted', 'closed'];
+const SITE_URL = () => (process.env.SITE_URL || 'http://localhost:3001').replace(/\/$/, '');
 import { Router } from 'express';
-import { query, q1 } from '../../db.js';
+import { pool, query, q1 } from '../../db.js';
 import { requirePerm } from '../../lib/permissions.js';
 import { logActivity } from '../../lib/audit.js';
+import { getSetting } from '../../lib/settings.js';
+import { getSmtpConfig, sendMail, escapeHtml } from '../../lib/mail.js';
 import { XLSX_MIME, xlsxFile } from '../../lib/excel.js';
 import { buildBrandedPdfFile, pdfPageOptions } from '../../lib/pdf.js';
 import { streamFileAndDelete } from '../../lib/tempArtifacts.js';
@@ -28,6 +34,7 @@ router.get('/wanted', requirePerm('wanted.manage'), async (req, res) => {
   const count = await q1(`SELECT COUNT(*)::int AS n FROM wanted_listings w WHERE ${where.join(' AND ')}`, params);
   const rows = await query(
     `SELECT w.*, mp.title AS matched_property_title, mp.code AS matched_property_code,
+            COALESCE((SELECT jsonb_agg(q ORDER BY qm.created_at, q.id) FROM wanted_property_matches qm JOIN properties q ON q.id = qm.property_id WHERE qm.wanted_id = w.id), '[]'::jsonb) AS matched_properties,
             c.name AS client_name
      FROM wanted_listings w
      LEFT JOIN properties mp ON mp.id = w.matched_property_id
@@ -54,7 +61,7 @@ router.get('/wanted/export', requirePerm('wanted.manage'), async (req, res) => {
     budget_min: r.budget_min,
     budget_max: r.budget_max,
     currency: r.currency || 'MMK',
-    matched_code: r.matched_code || '',
+    matched_code: r.matched_codes || r.matched_code || '',
     matched_title: r.matched_title || '',
     status: WANTED_STATUS_L[r.status] || r.status || '',
     client_name: r.client_name || '',
@@ -102,7 +109,7 @@ router.get('/wanted/pdf', requirePerm('wanted.manage'), async (req, res) => {
       type: `${r.property_type || '—'} · ${WANTED_PURPOSE_L[r.purpose] || r.purpose || '—'}`,
       area: [r.region, r.township].filter(Boolean).join('၊ ') || '—',
       budget: fmtWantedBudget(r),
-      matched: r.matched_code || '—',
+      matched: r.matched_codes || r.matched_code || '—',
       status: WANTED_STATUS_L[r.status] || r.status || '—',
     })),
     // totals row မ ထည့်ပါ — subtitle တွင် စုစုပေါင်း ပါပြီး; တန်း ၁ ခုတည်း စာမျက်နှာ အသစ်သို့ ကျော်တက်တတ်သဖြင့်
@@ -118,6 +125,7 @@ router.get('/wanted/:id', requirePerm('wanted.manage'), async (req, res) => {
   if (!id) return res.status(400).json({ error: 'id မမှန်ပါ' });
   const row = await q1(
     `SELECT w.*, mp.title AS matched_property_title, mp.code AS matched_property_code,
+            COALESCE((SELECT jsonb_agg(q ORDER BY qm.created_at, q.id) FROM wanted_property_matches qm JOIN properties q ON q.id = qm.property_id WHERE qm.wanted_id = w.id), '[]'::jsonb) AS matched_properties,
             c.name AS client_name, c.phone AS client_phone, c.email AS client_email
      FROM wanted_listings w
      LEFT JOIN properties mp ON mp.id = w.matched_property_id
@@ -129,20 +137,135 @@ router.get('/wanted/:id', requirePerm('wanted.manage'), async (req, res) => {
 });
 
 
-// status (new/contacted/matched/closed) · matched_property_id (ကိုက်ညီသော စာရင်း) · notes
+// status (new/contacted/closed) · matched_properties (M:N — ပေးလျှင် wanted_property_matches ကို အစားထိုး) ·
+// matched_property_id (legacy — matched_properties မ ပေးလျှင် တစ်ခုတည်း ချိတ်) · notes
+// ⚠️ pool.connect() transaction — link ပြောင်းလဲမှုနှင့် status/primary match ကို တချိန်တည်း ပြောင်းသည် (partial update မ ဖြစ်)
 router.patch('/wanted/:id', requirePerm('wanted.manage'), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!id) return res.status(400).json({ error: 'id မမှန်ပါ' });
   const b = req.body || {};
+  const status = WANTED_STATUSES.includes(b.status) ? b.status : null;
+  if (b.matched_properties !== undefined && !Array.isArray(b.matched_properties)) {
+    return res.status(400).json({ error: 'matched_properties သည် စာရင်း [] ဖြစ်ရမည်' });
+  }
+  if (Array.isArray(b.matched_properties) && b.matched_properties.length > 50) {
+    return res.status(400).json({ error: 'တစ်ကြိမ်တွင် စာရင်း ၅၀ ခု အထိသာ ချိတ်နိုင်သည်' });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const cur = await client.query('SELECT status, matched_property_id, notes FROM wanted_listings WHERE id = $1 FOR UPDATE', [id]);
+    if (!cur.rows.length) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'စာရင်း မတွေ့ပါ' }); }
+    const row = cur.rows[0];
+    let propertyIds = null;
+    let newPrimary = row.matched_property_id;
+    if (Array.isArray(b.matched_properties)) {
+      propertyIds = [...new Set(b.matched_properties.map((v) => parseInt(v, 10)).filter((v) => Number.isInteger(v) && v > 0))].slice(0, 50);
+      if (propertyIds.length) {
+        const found = await client.query('SELECT id FROM properties WHERE id = ANY($1::int[])', [propertyIds]);
+        const foundIds = new Set(found.rows.map((r) => r.id));
+        const missing = propertyIds.filter((v) => !foundIds.has(v));
+        if (missing.length) { await client.query('ROLLBACK'); return res.status(400).json({ error: `စာရင်း မတွေ့ပါ: ${missing.join(', ')}` }); }
+      }
+      await client.query('DELETE FROM wanted_property_matches WHERE wanted_id = $1', [id]);
+      for (const pid of propertyIds) {
+        await client.query('INSERT INTO wanted_property_matches (wanted_id, property_id) VALUES ($1, $2)', [id, pid]);
+      }
+      newPrimary = propertyIds[0] || null;
+    } else if (b.matched_property_id !== undefined) {
+      const pid = b.matched_property_id ? parseInt(b.matched_property_id, 10) : null;
+      if (pid && Number.isInteger(pid) && pid > 0) {
+        const found = await client.query('SELECT id FROM properties WHERE id = $1', [pid]);
+        if (!found.rows.length) { await client.query('ROLLBACK'); return res.status(400).json({ error: `စာရင်း မတွေ့ပါ: ${pid}` }); }
+        propertyIds = [pid];
+        await client.query('DELETE FROM wanted_property_matches WHERE wanted_id = $1', [id]);
+        await client.query('INSERT INTO wanted_property_matches (wanted_id, property_id) VALUES ($1, $2)', [id, pid]);
+        newPrimary = pid;
+      } else {
+        propertyIds = [];
+        await client.query('DELETE FROM wanted_property_matches WHERE wanted_id = $1', [id]);
+        newPrimary = null;
+      }
+    }
+    const newStatus = status || row.status;
+    const notes = b.notes !== undefined ? String(b.notes) : row.notes;
+    const upd = await client.query(
+      `UPDATE wanted_listings SET status = $1, matched_property_id = $2, notes = $3, updated_at = now() WHERE id = $4 RETURNING *`,
+      [newStatus, newPrimary, notes, id]
+    );
+    await client.query('COMMIT');
+    res.json({ wanted: upd.rows[0] });
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
+});
+
+
+// ✉️ ဝယ်လိုသူ email သို့ ကိုက်ညီသော စာရင်းများ ပို့ခြင်း — ပို့ထားသော စာရင်းများကို ပြန်ပြ (`matched_properties`) ·
+//    recipient ကို override လုပ်နိုင်သည် (စမ်း/ပြင်ပ လိပ်စာ) · subject/message ကို agent က ချိန်နိုင်သည်
+//    body — { to?, subject?, message?, property_ids? } · property_ids မ ပေးလျှင် တွဲထားသော စာရင်း အားလုံး ပို့သည်
+router.post('/wanted/:id/email', requirePerm('wanted.manage'), async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!id) return res.status(400).json({ error: 'id မမှန်ပါ' });
+  const b = req.body || {};
   const row = await q1(
-    `UPDATE wanted_listings SET status = $1, matched_property_id = $2, notes = COALESCE($3, notes), updated_at = now()
-     WHERE id = $4 RETURNING *`,
-    [['new', 'contacted', 'matched', 'closed'].includes(b.status) ? b.status : 'new',
-     b.matched_property_id ? parseInt(b.matched_property_id, 10) : null,
-     b.notes !== undefined ? String(b.notes) : null,
-     id]
+    `SELECT w.*,
+            COALESCE((SELECT jsonb_agg(q ORDER BY qm.created_at, q.id) FROM wanted_property_matches qm JOIN properties q ON q.id = qm.property_id WHERE qm.wanted_id = w.id), '[]'::jsonb) AS matched_properties
+     FROM wanted_listings w WHERE w.id = $1`, [id]
   );
-  res.json({ wanted: row });
+  if (!row) return res.status(404).json({ error: 'စာရင်း မတွေ့ပါ' });
+  const to = String(b.to || row.email || '').trim();
+  if (!to) return res.status(400).json({ error: 'လက်ခံသူ email မရှိပါ — စာရင်းတွင် email ထည့်ပါ (သို့) to ဖြင့် သတ်မှတ်ပေးပါ' });
+  let props = Array.isArray(row.matched_properties) ? row.matched_properties : [];
+  if (Array.isArray(b.property_ids) && b.property_ids.length) {
+    const ids = [...new Set(b.property_ids.map((v) => parseInt(v, 10)).filter((v) => Number.isInteger(v) && v > 0))].slice(0, 50);
+    if (!ids.length) return res.status(400).json({ error: 'property_ids မမှန်ပါ' });
+    const found = await query('SELECT * FROM properties WHERE id = ANY($1::int[]) ORDER BY id', [ids]);
+    if (found.rows.length !== ids.length) return res.status(400).json({ error: 'အိမ်ခြံမြေ စာရင်း တစ်ခု (သို့) တစ်ခုထက်ပို မတွေ့ပါ' });
+    props = found.rows;
+  }
+  if (!props.length) return res.status(400).json({ error: 'ပို့ရန် တွဲထားသော စာရင်း မရှိပါ — အရင် စာရင်း ချိတ်ပါ' });
+  const company = (await getSetting('company_name')) || 'အိမ်ခြံမြေစနစ်';
+  const subject = String(b.subject || '').trim() || `${company} — သင့်လိုအပ်ချက်နှင့် ကိုက်ညီသော စာရင်းများ`;
+  const message = String(b.message || '').trim();
+  const fmtPrice = (p) => {
+    const v = p.purpose === 'rent' ? p.rent_price : p.price;
+    if (v == null || v === '') return '—';
+    return `${Number(v).toLocaleString()} ${p.currency || 'MMK'}${p.purpose === 'rent' ? ' /လ' : ''}`;
+  };
+  const cards = props.map((p) => {
+    const url = `${SITE_URL()}/properties/${p.id}`;
+    const area = [p.region, p.township].filter(Boolean).join('၊ ');
+    return `<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;margin:0 0 10px">
+      <p style="margin:0 0 4px"><b>${escapeHtml(p.title || '')}</b>${p.code ? ` <span style="color:#64748b">(${escapeHtml(p.code)})</span>` : ''}</p>
+      <p style="margin:0;color:#475569;font-size:13px">${area ? `${escapeHtml(area)} · ` : ''}<b>${escapeHtml(fmtPrice(p))}</b></p>
+      <p style="margin:8px 0 0"><a href="${escapeHtml(url)}" style="color:#14532d;text-decoration:none;font-weight:bold">အသေးစိတ် ကြည့်ရန် →</a></p>
+    </div>`;
+  }).join('');
+  const html = `
+    <div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden">
+      <div style="background:#14532d;color:#fff;padding:14px 20px;font-size:16px"><b>${escapeHtml(company)} — ကိုက်ညီသော အိမ်ခြံမြေ စာရင်းများ</b></div>
+      <div style="padding:20px;color:#0f172a">
+        <p>မင်္ဂလာပါ <b>${escapeHtml(row.name || '')}</b> — သင်တင်ထားသော လိုအပ်ချက်နှင့် ကိုက်ညီသည့် စာရင်း <b>${props.length} ခု</b> ကို ဤတွင် ဖော်ပြပေးလိုက်ပါသည်။</p>
+        ${cards}
+        ${message ? `<p style="white-space:pre-wrap;line-height:1.7">${escapeHtml(message)}</p>` : ''}
+        <p style="color:#64748b;font-size:13px;margin-top:16px">${escapeHtml(company)} မှ ပို့ပါသည် — မေးမြန်းလိုပါက ဤ email ကို ပြန်ကြည့်နိုင်ပါသည်။</p>
+      </div>
+    </div>`;
+  try {
+    const devMail = process.env.MAIL_DEV_CONSOLE === '1';
+    const cfg = devMail ? { kind: 'dev' } : await getSmtpConfig();
+    if (!cfg) return res.status(400).json({ error: 'အီးမေးလ်စနစ် မဖွင့်ရသေးပါ — Administration → ဆက်တင်မှ အီးမေးလ် ဖွင့်ပါ' });
+    await sendMail(cfg, { to, subject, html });
+  } catch (e) {
+    return res.status(400).json({ error: `Email ပို့၍မရပါ: ${e.message}` });
+  }
+  await logActivity(req.user, 'wanted_email', 'wanted_listing', id, { to, count: props.length, property_ids: props.map((p) => p.id) });
+  await q1("UPDATE wanted_listings SET status = CASE WHEN status = 'new' THEN 'contacted' ELSE status END, updated_at = now() WHERE id = $1", [id]);
+  res.json({ ok: true, message: `Email ကို ${to} သို့ ပို့ပြီးပါပြီ (${props.length} ခု)`, count: props.length });
 });
 
 

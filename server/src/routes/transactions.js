@@ -5,6 +5,7 @@ import { requirePerm } from '../lib/permissions.js';
 import { logActivity, diffFields } from '../lib/audit.js';
 import { syncPropertyStatus } from '../lib/propertyStatus.js';
 import { withUrlAll, PHOTOS_COL } from '../lib/media.js';
+import { resolveTransactionSort } from '../lib/transactionSort.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -40,7 +41,8 @@ router.get('/', requirePerm('transactions.view'), async (req, res) => {
 
   const limit = Math.min(parseInt(per_page, 10) || 20, 100);
   const offset = (Math.max(parseInt(page, 10) || 1, 1) - 1) * limit;
-  const dirSql = dir === 'asc' ? 'ASC' : 'DESC';
+  // 🔐 allowlist မှသာ column/direction ရယူသည် (C-1 — user input တိုက်ရိုက် interpolate မလုပ်)
+  const { sortCol, dirSql } = resolveTransactionSort(sort, dir);
   const joins = 'FROM transactions t LEFT JOIN properties p ON p.id=t.property_id LEFT JOIN clients c ON c.id=t.client_id';
 
   // 🏠 အိမ်ခြံမြေ အလိုက် စုစည်းမှု — property တစ်ခုကို လိုင်း တစ်ခု (အသေးစိတ် ဖတ်ချက် အပေါ်)
@@ -97,7 +99,7 @@ router.get('/', requirePerm('transactions.view'), async (req, res) => {
      LEFT JOIN clients c ON c.id = t.client_id
      LEFT JOIN users u ON u.id = t.created_by
      WHERE ${where.join(' AND ')}
-     ORDER BY t.${sort} ${dirSql} NULLS LAST, t.id DESC
+     ORDER BY t.${sortCol} ${dirSql} NULLS LAST, t.id DESC
      LIMIT $${params.length+1} OFFSET $${params.length+2}`,
     [...params, limit, offset]
   );
