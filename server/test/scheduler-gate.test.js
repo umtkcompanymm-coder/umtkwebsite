@@ -18,6 +18,7 @@ import { startTempSweeper } from '../src/lib/tempArtifacts.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const INDEX_SRC = fs.readFileSync(path.join(here, '..', 'src', 'index.js'), 'utf8');
+const BG_SRC = fs.readFileSync(path.join(here, '..', 'src', 'backgroundJobs.js'), 'utf8');
 
 describe('schedulerGate — lock ဖြင့် job ပတ်ခြင်း', () => {
   it('ဖွင့်ထားလျှင် withLeader(job, ttl, fn) ကို ခေါ်ပြီး fn run သည်', async () => {
@@ -62,7 +63,7 @@ describe('index.js — job ၆ ခုလုံး leader-lock ဖြင့် �
 
   for (const job of JOBS) {
     it(`'${job}' ကို gate ဖြင့် ပတ်ထားသည်`, () => {
-      assert.ok(INDEX_SRC.includes(`'${job}'`), `${job} ကို index.js တွင် မ တွေ့`);
+      assert.ok(BG_SRC.includes(`'${job}'`), `${job} ကို backgroundJobs.js တွင် မ တွေ့`);
     });
   }
 
@@ -73,9 +74,9 @@ describe('index.js — job ၆ ခုလုံး leader-lock ဖြင့် �
 
   it('timer က ပတ်ပြီးသား job ကို ခေါ်သည် (runAlertJob ကို တိုက်ရိုက် မ ခေါ်တော့)', () => {
     assert.ok(!/setInterval\(\(\) => runAlertJob\(\)/.test(INDEX_SRC), 'alert timer က gate မ ဖြတ်ဘဲ ခေါ်နေသည်');
-    assert.match(INDEX_SRC, /setInterval\(alertsJob, ALERT_INTERVAL\)/);
-    assert.match(INDEX_SRC, /setInterval\(followUpJob, 60 \* 60 \* 1000\)/);
-    assert.match(INDEX_SRC, /setInterval\(planExpiryJob, 60 \* 60 \* 1000\)/);
+    assert.match(BG_SRC, /setInterval\(alertsJob, ALERT_INTERVAL\)/);
+    assert.match(BG_SRC, /setInterval\(followUpJob, 60 \* 60 \* 1000\)/);
+    assert.match(BG_SRC, /setInterval\(planExpiryJob, 60 \* 60 \* 1000\)/);
   });
 });
 

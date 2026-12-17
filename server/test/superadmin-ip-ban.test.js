@@ -283,45 +283,56 @@ describe('🚫 IP Ban ကို အမှန်တကယ် ကျင့်သ�
     // API က ငြင်းသဖြင့် DB မှ တိုက်ရိုက် ရေးပြီး server ကို ပြန်စတင်သည် (cache ရှင်းရန်)
     // ⚠️ IPv4 (127.0.0.1) နှင့် IPv6 (::1) နှစ်မျိုးလုံး — req.ip သည် OS ပေါ် မူတည်၍
     // `::1` သိုမဟုတ် `127.0.0.1` ဖြစ်နိုင်သည် (guard က normalize လုပ်သော်လည်း exact rule လိုသည်)
-    await db.query(
-      `INSERT INTO ip_bans (ip, note, created_by_name, expires_at)
-       VALUES ('127.0.0.1', 'test lockout', 'test', NULL),
-              ('::1', 'test lockout v6', 'test', NULL)
-       ON CONFLICT (ip) DO UPDATE SET expires_at = NULL`
-    );
-    await stopTestServer();
-    port = await startTestServer();
+    try {
+      await db.query(
+        `INSERT INTO ip_bans (ip, note, created_by_name, expires_at)
+         VALUES ('127.0.0.1', 'test lockout', 'test', NULL),
+                ('::1', 'test lockout v6', 'test', NULL)
+         ON CONFLICT (ip) DO UPDATE SET expires_at = NULL`
+      );
+      await stopTestServer();
+      port = await startTestServer();
 
-    const blocked = await request(port, '/api/properties', { cookie: saCookie });
-    assert.equal(blocked.status, 403, JSON.stringify(blocked.body));
-    assert.equal(blocked.body.code, 'ip_banned');
+      const blocked = await request(port, '/api/properties', { cookie: saCookie });
+      assert.equal(blocked.status, 403, JSON.stringify(blocked.body));
+      assert.equal(blocked.body.code, 'ip_banned');
 
-    // health — ban ရှိလျှင်ပါ ရရမည် (monitoring မကျိုးစေရ)
-    const health = await request(port, '/api/health');
-    assert.equal(health.status, 200);
+      // health — ban ရှိလျှင်ပါ ရရမည် (monitoring မကျိုးစေရ)
+      const health = await request(port, '/api/health');
+      assert.equal(health.status, 200);
 
-    // recovery လမ်း — /api/security ကို guard က မကျော်ရ (auth+superadmin ကာကွယ်ပြီး)
-    const list = await sa('/api/security');
-    assert.equal(list.status, 200, JSON.stringify(list.body));
-    const lockoutBans = list.body.bans.filter((b) => b.ip === '127.0.0.1' || b.ip === '::1');
-    assert.ok(lockoutBans.length, 'lockout ban မတွေ့ပါ');
-    for (const ban of lockoutBans) {
-      const del = await sa(`/api/security/ip-bans/${ban.id}`, { method: 'DELETE' });
-      assert.equal(del.status, 200, JSON.stringify(del.body));
+      // recovery လမ်း — /api/security ကို guard က မကျော်ရ (auth+superadmin ကာကွယ်ပြီး)
+      const list = await sa('/api/security');
+      assert.equal(list.status, 200, JSON.stringify(list.body));
+      const lockoutBans = list.body.bans.filter((b) => b.ip === '127.0.0.1' || b.ip === '::1');
+      assert.ok(lockoutBans.length, 'lockout ban မတွေ့ပါ');
+      for (const ban of lockoutBans) {
+        const del = await sa(`/api/security/ip-bans/${ban.id}`, { method: 'DELETE' });
+        assert.equal(del.status, 200, JSON.stringify(del.body));
+      }
+
+      // ဖြုတ်ပြီးနောက် ပုံမှန် ပြန်ရ
+      const ok = await request(port, '/api/properties', { cookie: saCookie });
+      assert.notEqual(ok.status, 403, 'ban ဖြုတ်ပြီးနောက် မပိတ်ရ');
+
+      // logSecurityEvent (ip_ban_blocked) မှတ်မိကြောင်း — fire-and-forget ဖြစ်၍ စောင့်သည်
+      let rows = [];
+      for (let i = 0; i < 20 && !rows.length; i++) {
+        const r = await db.query("SELECT details FROM activity_logs WHERE action = 'ip_ban_blocked' ORDER BY id DESC LIMIT 1");
+        rows = r.rows;
+        if (!rows.length) await new Promise((res) => setTimeout(res, 100));
+      }
+      assert.ok(rows.length, 'ip_ban_blocked event မှတ်မထားပါ');
+    } finally {
+      // Crash-safe cleanup: remove only this test's inserted ban rows,
+      // even if startTestServer() threw or an assertion failed.
+      // Filter by created_by_name = 'test' so pre-existing bans are preserved.
+      try {
+        if (db) await db.query("DELETE FROM ip_bans WHERE ip IN ('127.0.0.1', '::1') AND created_by_name = 'test'");
+      } catch (_) { /* ignore cleanup errors to preserve original failure */ }
+      // Stop any server this test started (no-op if none running or already dead).
+      try { await stopTestServer(); } catch (_) { /* ignore */ }
     }
-
-    // ဖြုတ်ပြီးနောက် ပုံမှန် ပြန်ရ
-    const ok = await request(port, '/api/properties', { cookie: saCookie });
-    assert.notEqual(ok.status, 403, 'ban ဖြုတ်ပြီးနောက် မပိတ်ရ');
-
-    // logSecurityEvent (ip_ban_blocked) မှတ်မိကြောင်း — fire-and-forget ဖြစ်၍ စောင့်သည်
-    let rows = [];
-    for (let i = 0; i < 20 && !rows.length; i++) {
-      const r = await db.query("SELECT details FROM activity_logs WHERE action = 'ip_ban_blocked' ORDER BY id DESC LIMIT 1");
-      rows = r.rows;
-      if (!rows.length) await new Promise((res) => setTimeout(res, 100));
-    }
-    assert.ok(rows.length, 'ip_ban_blocked event မှတ်မထားပါ');
   });
 
   it('သက်တမ်းကုန်သော ban သည် အလိုအလျောက် အာဏာမသက်ရောက်', async () => {
@@ -459,7 +470,10 @@ describe('🧩 wiring guard — ချိတ်ဆက်မှု မပြတ�
     assert.ok(cli.includes("from '../../shared/roles.js'"), 'role အမည်ကို တစ်နေရာတည်းမှ မယူပါ');
     assert.ok(cli.includes('DELETE FROM user_sessions'), 'role ပြောင်းလျှင် session မဖြတ်ပါ');
     // CI/repo test list ထဲ ပါဝင်ကြောင်း (မဟုတ်လျှင် ဤ test ကိုယ်တိုင် guard ဖြစ်မည် မဟုတ်)
-    assert.ok(pkg.scripts.test.includes('test/superadmin-ip-ban.test.js'), 'server test list တွင် မပါပါ');
+    // ယခု full test list သည် run-tests.mjs (SUITES.full) တွင် ရှိသည် — package.json က runner ကိုသာ ခေါ်သည်
+    assert.ok(String(pkg.scripts.test).includes('node test/run-tests.mjs full'), 'full suite runner မခေါ်ပါ');
+    const runnerSrc = read('test/run-tests.mjs');
+    assert.ok(runnerSrc.includes("'test/superadmin-ip-ban.test.js'"), 'server full test list တွင် မပါပါ');
   });
 
   it('securityAlerts.js — enable ဆက်တင် + အပို email + superadmin ပါဝင်မှု', () => {

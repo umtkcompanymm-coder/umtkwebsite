@@ -144,9 +144,12 @@ describe('cpu pool — dispatch wiring (source guard)', () => {
     const { execFileSync } = await import('node:child_process');
     const { fileURLToPath } = await import('node:url');
     const cwd = fileURLToPath(new URL('..', import.meta.url));
+    // Color off: under full-suite load Node may color inspect() output in the child,
+    // which turns "2" into "\x1B[33m2\x1B[39m" and breaks the strict numeric check.
+    const cleanEnv = { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' };
     const run = (envVal) => execFileSync(process.execPath, ['--input-type=module', '-e',
       "const m = await import('./src/lib/cpuPool.js'); console.log(m.cpuPoolStats().limits.pdf);"],
-    { cwd, encoding: 'utf8', env: { ...process.env, ...(envVal ? { CPU_PDF_PARALLEL: envVal } : {}) } }).trim();
+    { cwd, encoding: 'utf8', env: { ...cleanEnv, ...(envVal ? { CPU_PDF_PARALLEL: envVal } : {}) } }).trim();
     assert.equal(run('2'), '2');
     assert.equal(run('9'), '2', 'pool size (2) ထက် မ ကျော်ရ');
     assert.equal(run('0'), '1', '0 သည် ၁ အထိ တင်ရမည်');
@@ -179,8 +182,8 @@ describe('cpu pool — dispatch wiring (source guard)', () => {
   });
 
   it('/api/health တွင် cpu pool stats ပြရမည် (ops စစ်ရန်)', () => {
-    const idx = read('src/index.js');
-    assert.ok(idx.includes('cpu: cpuPoolStats()'), 'health တွင် cpu stats မ ပါ');
-    assert.ok(idx.includes("import { cpuPoolStats } from './lib/cpuPool.js'"));
+    const health = read('src/routes/health.js');
+    assert.ok(health.includes('cpu: cpuPoolStats()'), 'health တွင် cpu stats မ ပါ');
+    assert.ok(health.includes("import { cpuPoolStats } from '../lib/cpuPool.js'"));
   });
 });

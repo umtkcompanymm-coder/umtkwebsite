@@ -14,6 +14,7 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const workerSrc = read('../src/workers/cpuWorker.js');
 const poolSrc = read('../src/lib/cpuPool.js');
 const pdfSrc = read('../src/lib/pdf-html.js');
+const shutdownSrc = read('../src/lib/shutdown.js');
 const indexSrc = read('../src/index.js');
 
 test('cpuWorker — cpu.shutdown message ကို browser ပိတ်ခြင်းဖြင့် ဖြေ', () => {
@@ -43,9 +44,16 @@ test('closeSharedBrowser — ပိတ်မရလျှင် SIGKILL · pool w
 });
 
 test('index shutdown — 4s race ကို ဖယ် · စုစုပေါင်း ≥ 8s ခွင့်ပြုရမည်', () => {
-  const fn = indexSrc.slice(indexSrc.indexOf('const shutdown = ()'));
+  const fn = shutdownSrc.slice(shutdownSrc.indexOf('const shutdown = ()'));
   assert.match(fn, /closeSharedBrowser\(\)/, 'shutdown က closeSharedBrowser ကို ခေါ်ရမည်');
   const m = fn.match(/setTimeout\(r, ([\d_]+)\)/);
   assert.ok(m, 'shutdown timeout ရှိရမည်');
   assert.ok(Number(m[1].replace(/_/g, '')) >= 8000, `timeout က ≥ 8000ms ဖြစ်ရမည် (လက်ရှိ ${m[1]})`);
+});
+
+test('index.js wires extracted shutdown (MA-01 Phase 5)', () => {
+  assert.match(indexSrc, /registerShutdownHandlers\s*\(\s*\{/, 'index.js က registerShutdownHandlers ကို ခေါ်ရမည်');
+  assert.match(indexSrc, /closeMega,/, 'closeMega ကို pass ရမည်');
+  assert.match(indexSrc, /closeSharedBrowser:\s*\(\)\s*=>\s*import\(['"]\.\/lib\/pdf-html\.js['"]\)\.then\(\(m\)\s*=>\s*m\.closeSharedBrowser\(\)\)/, 'dynamic pdf-html import ကို shutdown wiring တွင် ထိန်းရမည်');
+  assert.doesNotMatch(indexSrc, /process\.on\('SIGTERM',\s*shutdown\)/, 'inline shutdown handler index.js တွင် မကျန်ရ');
 });

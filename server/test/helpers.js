@@ -27,6 +27,30 @@ const SCHEMA_PATH = path.join(SERVER_DIR, 'src', 'schema.sql');
 //  ကွက်ကျန်ခဲ့သော DB များကို `npm test` မစမီ `test/sweep-test-dbs.mjs` က ရှင်းသည်။
 //  လိုအပ်လျှင် TEST_DB_NAME env ဖြင့် တိကျသည့် အမည် ပေးနိုင်သည်။
 const TEST_DB = (process.env.TEST_DB_NAME || `realestate_test_${process.pid}`).toLowerCase();
+const TEST_DB_NAME_RE = /^realestate_test(?:_[0-9]+)?$/;
+
+export function isTestDbNameAllowed(name) {
+  return TEST_DB_NAME_RE.test(String(name || ''));
+}
+
+export function parseTestDbOwnerPid(name) {
+  const m = /^realestate_test_([0-9]+)$/.exec(String(name || ''));
+  if (!m) return null;
+  const pid = Number(m[1]);
+  return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
+
+export function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    if (e && e.code === 'EPERM') return true; // exists but no permission
+    if (e && e.code === 'ESRCH') return false;
+    return true; // unknown error: fail closed (treat as alive)
+  }
+}
 
 // ------------------------------------------------------------
 // DB URLs
@@ -151,13 +175,16 @@ export async function dropTestDb() {
 
 // ------------------------------------------------------------
 // ⚠️ Test များ ပျက်ကျ/ကြားဖြတ်ရပ်လျှင် (watchdog · Ctrl+C) ကိုယ့် DB ကို ပြန်မဖျက်နိုင်တော့ဘဲ
-//    ကွက်ကျန်သည် — ထို့ကြောင့် run တစ်ခု **မစမီ** တစ်ကြိမ် ရှင်းသည် (test/sweep-test-dbs.mjs)။
-//    worker တိုင်းက မရှင်းပါ — တစ်ပြိုင်နက် run နေသည့် အခြား worker ရဲ့ DB ကို ဖျက်မိမည်။
+//    ကွက်ကျန်သည် — ထို့ကြောင့် run တစ်ခု **မစမီ** တစ်ကြိမ် ရှင်းသည် (run-tests.mjs / sweep-test-dbs.mjs)။
+//    run တစ်ခုလုံးကို test-run lock က ကာကွယ်သည် (lock မရလျှင် sweep မလုပ်)။
+//    ဤ function သည် shared sweep logic သာ ဖြစ်ပြီး lock ကို မယူပါ။
 // ------------------------------------------------------------
-export async function sweepStaleTestDbs() {
+export async function sweepStaleTestDbs(options = {}) {
+  const { isPidAliveFn = isPidAlive } = options;
   const admin = new pg.Client({ connectionString: adminDbUrl(), ssl: sslOpt() });
   await admin.connect();
   const dropped = [];
+  const skipped = [];
   try {
     const { rows } = await admin.query(
       `SELECT datname FROM pg_database
@@ -165,7 +192,30 @@ export async function sweepStaleTestDbs() {
         ORDER BY datname`
     );
     for (const { datname } of rows) {
-      if (datname === TEST_DB) continue; // ကိုယ့် DB — မထိရ
+      if (!isTestDbNameAllowed(datname)) {
+        skipped.push({ datname, reason: 'invalid-name' });
+        continue;
+      }
+      if (datname === TEST_DB) {
+        skipped.push({ datname, reason: 'current-process-db' });
+        continue; // ကိုယ့် DB — မထိရ
+      }
+
+      const ownerPid = parseTestDbOwnerPid(datname);
+      if (ownerPid !== null) {
+        // PID-based test DB: preserve when owner is alive (EPERM => alive).
+        // Drop only when owner PID is confirmed dead (ESRCH).
+        if (isPidAliveFn(ownerPid)) {
+          skipped.push({ datname, reason: 'owner-alive', ownerPid });
+          continue;
+        }
+      } else {
+        // Legacy exact name `realestate_test` (no owner PID in name).
+        // Keep it only when it is this process's own TEST_DB (handled above).
+        // Otherwise it is eligible for cleanup under the entry-point lock contract.
+      }
+
+      // SQL identifier is safe after strict allowlist validation above.
       try {
         await admin.query(`DROP DATABASE IF EXISTS "${datname}" WITH (FORCE)`);
       } catch {
@@ -176,7 +226,7 @@ export async function sweepStaleTestDbs() {
   } finally {
     await admin.end();
   }
-  return dropped;
+  return { dropped, skipped };
 }
 
 // ------------------------------------------------------------
@@ -225,6 +275,8 @@ export async function startTestServer(env = {}) {
       DOTENV_NO_OVERRIDE: '1',
       // test ထဲ rate limit / brute-force lock မဖြစ်စေရန် (request အရေအတွက် များသည်)
       SKIP_RATE_LIMITS: '1',
+      // test ထဲ PDF/Chromium warm-up မလုပ်စေရန် (concurrent test-server load တွင် native crash ကို လျှော့ချရန်)
+      PDF_WARM: '0',
       // test ထဲ email မပို့ — console သို့ ရေးသည် (register OTP အတည်ပြုမှု စမ်းသပ်နိုင်ရန်)
       MAIL_DEV_CONSOLE: '1',
       // 🔐 M-5 — test server တွင် settings-secrets encryption ဖွင့်သည် (default key) —

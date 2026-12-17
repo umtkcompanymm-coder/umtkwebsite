@@ -61,8 +61,9 @@ describe('🗺 cache policy ချိတ်ဆက်မှု — route မျ�
   it('index.js — build-time bundle (/plots) သည် hash ပါလျှင် immutable · မပါလျှင် no-cache', () => {
     const src = read('src/index.js');
     assert.match(src, /plotDataCacheControl\(v\)/);
-    // `/plots/` fallback (CLIENT_DIST) သည် no-cache ဆက်ဖြစ်ရမည် (static-cache-policy.test.js က စစ်သည်)
-    assert.match(src, /p\.includes\('\/plots\/'\)\)\s*res\.setHeader\('Cache-Control',\s*'no-cache'\)/);
+    // `/plots/` fallback (CLIENT_DIST) သည် no-cache ဆက်ဖြစ်ရမည် (staticServing.js က စစ်သည်)
+    const staticSrc = read('src/middleware/staticServing.js');
+    assert.match(staticSrc, /p\.includes\('\/plots\/'\)\)\s*res\.setHeader\('Cache-Control',\s*'no-cache'\)/);
   });
 
   it('index.json သည် no-cache ဆက်ဖြစ်ရမည် (Admin ချိန်ညှိချက်/hash အသစ် ချက်ချင်း ရောက်ရန်)', () => {

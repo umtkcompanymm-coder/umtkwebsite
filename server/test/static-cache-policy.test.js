@@ -43,7 +43,7 @@ describe('brotli-static.js — /assets/ immutable cache', () => {
 });
 
 describe('index.js — missing asset 404 (SPA fallback က HTML မ ပြန်ရ)', () => {
-  const src = read('src/index.js');
+    const src = read('src/middleware/staticServing.js');
 
   it('/assets · /plots အောက် ဖိုင်မရှိလျှင် 404 — index.html (text/html) မ ပြန်ရ', () => {
     // 200 text/html ပြန်လျှင် browser က “Expected a JavaScript module script … MIME type of
@@ -60,20 +60,22 @@ describe('index.js — missing asset 404 (SPA fallback က HTML မ ပြန်
 });
 
 describe('index.js — express.static cache policy', () => {
-  const src = read('src/index.js');
+    const src = read('src/middleware/staticServing.js');
 
   it('index.html + sw.js → no-cache (deploy အသစ် ချက်ချင်း သက်ရောက်)', () => {
     assert.match(src, /filePath\.endsWith\('index\.html'\)\s*\|\|\s*filePath\.endsWith\('sw\.js'\)\)\s*res\.setHeader\('Cache-Control',\s*'no-cache'\)/);
   });
 
   it('uploads သည် ၇ ရက် cache (immutable မဟုတ် — in-place watermark rewrite ရှိသဖြင့်)', () => {
-    assert.match(src, /express\.static\(UPLOAD_DIR,\s*\{\s*maxAge:\s*'7d'/);
+    const uploadSrc = read('src/middleware/uploadServing.js');
+    assert.match(uploadSrc, /express\.static\(UPLOAD_DIR,\s*\{\s*maxAge:\s*'7d'/);
   });
 
   // 🔐 F-07 — protected document downloads (property/client/transaction) သည် shared cache/proxy တွင်
   // မသိမ်းစေရန် — guard သည် Cache-Control: private, no-store ထည့်ရမည်
   it('uploads/document guard → protected downloads carry Cache-Control private no-store (F-07)', () => {
-    const guard = src.match(/app\.use\('\/uploads\/document'[\s\S]*?\n\}\);/);
+    const uploadSrc = read('src/middleware/uploadServing.js');
+    const guard = uploadSrc.match(/app\.use\('\/uploads\/document'[\s\S]*?\n\}\);/);
     assert.ok(guard, 'uploads/document guard must exist');
     assert.match(guard[0], /Cache-Control',\s*'private, no-store'/);
     // guard သည် knowledge files ကိုသာ anonymous ကျွေးရမည် — property_media public pass-through မကျန်ရ
@@ -176,7 +178,7 @@ describe('/assets/ cache policy — Node နှင့် nginx တူညီရ�
   });
 
   it('index.js — express.static သည် /assets/ တွင် တူညီသော Cache-Control ပေးရမည်', () => {
-    const src = read('src/index.js');
+    const src = read('src/middleware/staticServing.js');
     const ok = /p\.includes\('\/assets\/'\)\)\s*res\.setHeader\('Cache-Control',\s*ASSET_CACHE_CONTROL\)/.test(src);
     assert.ok(ok, 'index.js ၏ setHeaders တွင် /assets/ branch မရှိ');
   });
