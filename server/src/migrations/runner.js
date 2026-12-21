@@ -121,16 +121,38 @@ async function applyMigration(pool, migration) {
 
 /**
  * Rollback a single migration (down.sql).
+ * @exports rollbackMigration
  * @param {import('pg').Pool} pool
  * @param {{ version: string, name: string, dir: string }} migration
  */
-async function rollbackMigration(pool, migration) {
+export async function rollbackMigration(pool, migration) {
   const downPath = path.join(migration.dir, 'down.sql');
   if (!fs.existsSync(downPath)) {
     console.warn(`  ⚠️  ${migration.name} has no down.sql — skipping rollback`);
     return;
   }
   const downSql = fs.readFileSync(downPath, 'utf8');
+
+  // 🔐 MA-03 Package 5 — protect unresolved restore recovery evidence.
+  // Migration 049 creates restore_attempt_markers. Rolling it back drops the
+  // table and destroys evidence needed to reconcile COMMIT acknowledgement loss.
+  if (migration.name === '049_restore_attempt_markers') {
+    try {
+      const exists = await pool.query("SELECT to_regclass('public.restore_attempt_markers') AS t");
+      if (exists.rows?.[0]?.t) {
+        const countRes = await pool.query('SELECT count(*)::int AS n FROM restore_attempt_markers');
+        const markerCount = countRes.rows?.[0]?.n || 0;
+        const force = String(process.env.ALLOW_RESTORE_MARKER_ROLLBACK || '').toLowerCase() === 'true';
+        if (markerCount > 0 && !force) {
+          throw new Error(`Rollback of ${migration.name} is blocked: restore_attempt_markers contains ${markerCount} row(s). Export or reconcile them first, or set ALLOW_RESTORE_MARKER_ROLLBACK=true to override.`);
+        }
+      }
+    } catch (e) {
+      if (/Rollback of .* is blocked/.test(e?.message || '')) throw e;
+      // If the guard query fails, fail closed for this migration.
+      throw new Error(`Rollback of ${migration.name} is blocked: could not verify restore_attempt_markers (${e?.message || e}).`);
+    }
+  }
 
   console.log(`  ◀ Rolling back ${migration.name}…`);
   await pool.query('BEGIN');

@@ -30,11 +30,35 @@ export async function setZipPassword(plain) {
 
 export async function getZipPassword() {
   const r = await q1(`SELECT value FROM settings WHERE key = $1`, [ZIP_PASSWORD_KEY]);
+  const stored = r?.value;
+  if (!stored) {
+    const err = new Error('Backup encryption is not configured');
+    err.status = 503;
+    throw err;
+  }
+  let plain;
   try {
-    return r?.value ? decryptSecret(r.value) : '';
+    plain = decryptSecret(stored);
   } catch (e) {
-    // key ပြောင်းနေ/ပျက် — ZIP password မဖြည်ရ → empty (backup create က password မပါ mode ဆီ ကျဆင်း)
+    // fail-closed: do not expose key/decrypt details or fall back to plaintext
     console.error('[zipPassword] settings[zip_password] decrypt မရ:', e.message);
-    return '';
+    const err = new Error('Backup encryption is not available');
+    err.status = 503;
+    throw err;
+  }
+  if (!plain) {
+    const err = new Error('Backup encryption is not configured');
+    err.status = 503;
+    throw err;
+  }
+  return plain;
+}
+
+export async function isZipPasswordConfigured() {
+  try {
+    await getZipPassword();
+    return true;
+  } catch {
+    return false;
   }
 }

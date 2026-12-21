@@ -1,842 +1,3331 @@
 import { Router } from 'express';
+
 import crypto from 'crypto';
+
 import fs from 'fs';
+
 import path from 'path';
+
 import { Writable } from 'stream';
+
 import multer from 'multer';
+
 import bcrypt from 'bcryptjs';
+
 import { ZipWriter, ZipReader, BlobReader, Uint8ArrayWriter, TextReader, configure } from '@zip.js/zip.js/index-native.js';
+
 // Node — Web Worker မသုံး (embedded JS zlib)
+
 configure({ useWebWorkers: false });
+
 import { fileURLToPath } from 'url';
+
 import { query, q1, pool } from '../db.js';
-import { getSetting, getSettings } from '../lib/settings.js';
+
+import { getSetting } from '../lib/settings.js';
+
 import { requireAuth } from '../middleware/auth.js';
+
 import { requirePerm } from '../lib/permissions.js';
+
 import { logActivity } from '../lib/audit.js';
-import { cloudConfig, sendTelegramMessage, testMega, pushBackup, pushCloudFile, hasCloudDestination } from '../lib/cloudBackup.js';
+
+import { cloudConfig, sendTelegramMessage, testMega, pushBackup, pushCloudFile, recordCloudBackupPending, getCloudBackupStatus, CLOUD_OUTCOME } from '../lib/cloudBackup.js';
+
 import { UPLOAD_DIR, verifyUploadContent } from '../middleware/upload.js';
-import { getZipPassword, setZipPassword } from '../lib/zipPassword.js';
-import { ensureTempRoot, newTempPath, readHeadBytes, safeUnlink } from '../lib/tempArtifacts.js';
+
+import { getZipPassword, setZipPassword, isZipPasswordConfigured } from '../lib/zipPassword.js';
+
+import { ensureTempRoot, newTempPath, readHeadBytes, safeUnlink, safeRm } from '../lib/tempArtifacts.js';
+
+import { acquireRestoreLock } from '../lib/restoreLock.js';
+
+import { RESET_SCOPES, resetDataHandler as resetDataHandlerImpl } from '../lib/backupReset.js';
+import { configureRestoreRecovery, restoreJournalPath, writeRestoreJournal, readRestoreJournal, isPathWithinConfiguredRoot, isSafeConfiguredPath, readJsonNoFollow, rejectSymlinkFinding, safeRecoveryId, classifyRestoreRecoveryJournal, recordRestoreRecoveryScan, getLastRestoreRecoveryScan, inspectRestoreRecovery, getLastRestoreRecoveryFindings, queryRestoreAttemptMarker, getRestoreAttemptMarker, reconcileRestoreCommitOutcome, reconcileRestoreAttempt, reconcileRestoreRecovery } from '../lib/backupRecovery.js';
+import { configureBackupCreate, collectUploadFiles, buildFullZipFile } from '../lib/backupCreate.js';
+import { createCloudBackup, rescheduleCloudAutoBackup, startCloudAutoBackup, stopCloudAutoBackupTimers } from '../lib/backupCloudOrchestrator.js';
 import { readOnlySideEffectGate } from '../lib/readOnlyStartup.js';
 
+
+
 const router = Router();
+
 router.use(requireAuth, requirePerm('backup.manage'));
 
+
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
 export const BACKUP_DIR = path.join(__dirname, '../../backups');
-// 🔒 MA-06 Phase 6E — read-only startup must not create the backup directory.
+
+// 🔒 MA-06 Phase 6E — read-only startup must not create backup/restore directories.
 // Invalid MA06_READ_ONLY_STARTUP values throw here before any mkdir side effect.
 if (readOnlySideEffectGate()) {
   console.log('[backup] read-only mode — skipped BACKUP_DIR creation');
 } else {
-  fs.mkdirSync(BACKUP_DIR, { recursive: true });
+  fs.mkdirSync(BACKUP_DIR, { recursive: true, mode: 0o700 });
 }
+
+// Durable, non-swept restore staging and replaced-file journals. These are never
+
+// deleted automatically by the temp sweeper; incomplete artifacts remain for
+
+// operator recovery after a crash or interrupted promotion.
+
+export const RESTORE_STAGING_ROOT = path.join(BACKUP_DIR, 'restore-staging');
+
+export const RESTORE_REPLACED_ROOT = path.join(BACKUP_DIR, 'restore-replaced');
+
+if (readOnlySideEffectGate()) {
+  console.log('[backup] read-only mode — skipped restore staging directory creation');
+} else {
+  fs.mkdirSync(RESTORE_STAGING_ROOT, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(RESTORE_REPLACED_ROOT, { recursive: true, mode: 0o700 });
+}
+configureRestoreRecovery({ stagingRoot: RESTORE_STAGING_ROOT, replacedRoot: RESTORE_REPLACED_ROOT });
+
+
 
 const TABLES = [
-  'settings', 'user_groups', 'users', 'activity_logs', 'properties', 'property_media', 'property_history',
-  // Website view log (unique visitor dedup) — properties ပြီးမှ re-insert (FK: property_id → properties)
-  'property_view_log',
+
+  // Application-owned persistent tables — complete backup/restore coverage (C-2).
+  // Order is topologically sorted by foreign-key dependency (parents before
+  // children) so restore can re-insert in TABLES order and wipe in reverse.
+  // `backups` is deliberately last so it is wiped first and re-inserted last
+  // (FK: backups.created_by -> users.id).
+  //
+  // Intentionally excluded (documented):
+  //   - schema_migrations: migration bookkeeping managed by the runner; restoring
+  //     it would desync migration state.
+  //   - restore_attempt_markers: recovery evidence for an in-flight restore; must
+  //     survive restore so it is never wiped/overwritten.
+  //   - user_sessions, device_tokens: preserved across restore by M-1 logic
+  //     (restoring stale sessions would resurrect expired/revoked logins).
+  'settings', 'user_groups', 'users', 'plans', 'plan_expiry_notifications', 'activity_logs',
+  'security_alerts_sent', 'ip_bans', 'properties', 'property_media', 'property_history',
+  'customer_favorites', 'customer_saved_searches', 'customer_notifications', 'customer_broadcasts',
   'clients', 'client_notes', 'client_media', 'follow_ups', 'transactions', 'transaction_media',
-  'inquiries', 'locations', 'announcements', 'sales_stats',
-  // အကျိုးဆောင်များ (agents) နှင့် ကြော်ငြာမှတ်တမ်း (ads — Market Watch) —
-  // backup/restore တွင် ပါဝင်စေရန် (ads.property_id → properties ON DELETE CASCADE ဖြစ်၍
-  // restore စဉ် DELETE FROM properties က ads ကိုပါ cascade ဖျက်နိုင်သည် — TABLES ထဲမပါလျှင် ပျောက်သွားမည်)
-  'agents', 'ads',
-  // Backup ဖိုင်စာရင်း (registry) — backup/restore တွင် ပါဝင်စေရန်။
-  // TABLES ၏ နောက်ဆုံးတွင် ထားသည် — wipe (reverse order) က backups ကို users မဖျက်မီ အရင်ဖျက်၍၊
-  // re-insert (TABLES order) က backups ကို users ပြီးမှ ထည့်သည် (FK: backups.created_by → users.id)
-  'backups',
+  'inquiries', 'inquiry_replies', 'locations', 'announcements', 'agents', 'ads', 'sales_stats',
+  'property_view_log', 'knowledge', 'knowledge_files', 'knowledge_view_log', 'property_reports',
+  'wanted_listings', 'wanted_property_matches', 'testimonials', 'help_overrides', 'help_section_views',
+  'property_alerts', 'property_alert_sends', 'chatbot_faqs', 'chatbot_logs', 'plot_layers',
+  'lead_unlocks', 'plot_import_log', 'plot_layers_backup', 'chat_threads', 'chat_presence',
+  'chat_messages', 'chat_thread_events', 'cloud_backup_attempts', 'backups',
+
 ];
 
+
+
+// 🔐 Package A — safe SQL identifier helpers and restore validation.
+
+// Backup JSON can contain arbitrary object keys, so it must never be interpolated
+
+// into SQL. Identifiers are validated against database metadata first; quoting is
+
+// defense in depth only.
+
+function quoteSqlIdentifier(identifier) {
+
+  return `"${String(identifier).replace(/"/g, '""')}"`;
+
+}
+
+
+
+function invalidBackupError(message = 'Invalid backup data') {
+
+  const err = new Error(message);
+
+  err.status = 400;
+
+  return err;
+
+}
+
+
+
+// 🔐 Package D — authenticated backup integrity metadata.
+
+// A plain digest stored next to the data can be recomputed by anyone who edits
+
+// the backup. The digest is therefore an HMAC keyed by the server secret, so a
+
+// backup can only be altered by someone who also knows that secret.
+
+function stableStringify(value) {
+
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+
+  const keys = Object.keys(value).sort();
+
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`).join(',')}}`;
+
+}
+
+
+
+function backupIntegrityKey() {
+
+  return process.env.BACKUP_INTEGRITY_SECRET || process.env.JWT_SECRET || '';
+
+}
+
+
+
+function computeBackupIntegrity(data) {
+
+  const key = backupIntegrityKey();
+
+  if (!key) return null;
+
+  // Normalize through JSON first so Date/BigInt-like values are represented exactly
+
+  // the same way they are stored in backup.json.
+
+  const normalized = JSON.parse(JSON.stringify(data));
+
+  return crypto.createHmac('sha256', key).update(stableStringify(normalized)).digest('hex');
+
+}
+
+configureBackupCreate({ tables: TABLES, computeBackupIntegrity });
+
+
+
+function verifyBackupIntegrity(backup) {
+
+  if (!backup || !backup.integrity) return; // Legacy backups without integrity remain compatible.
+
+  const meta = backup.integrity;
+
+  if (!meta || meta.algorithm !== 'hmac-sha256' || typeof meta.digest !== 'string'
+
+      || !/^[0-9a-f]{64}$/i.test(meta.digest)) {
+
+    throw invalidBackupError('Invalid backup integrity metadata');
+
+  }
+
+  const key = backupIntegrityKey();
+
+  if (!key) throw invalidBackupError('Backup integrity cannot be verified');
+
+  const expected = computeBackupIntegrity(backup.data);
+
+  if (!expected) throw invalidBackupError('Backup integrity cannot be verified');
+
+  const a = Buffer.from(expected, 'hex');
+
+  const b = Buffer.from(meta.digest, 'hex');
+
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+
+    throw invalidBackupError('Backup integrity check failed');
+
+  }
+
+}
+
+
+
 // ---------------- ZERO SETTINGS (ဒေတာသုညပြန်ချခြင်း) ----------------
+
 // scope → ရှင်းမည့် table များ (child → parent အစဉ် — FK-safe DELETE အတွက်)
+
 // မှတ်ချက်: transactions.property_id → properties ON DELETE CASCADE ဖြစ်၍ —
+
 // အိမ်ခြံမြေစာရင်း scope ဖျက်လျှင် ဆက်စပ် အရောင်း/ငှားမှတ်တမ်းများလည်း ပါဖျက်သည် (ထို scope ထဲတွင် အတူစုထားသည်)
-const RESET_SCOPES = {
-  properties: {
-    label: 'အိမ်ခြံမြေစာရင်းများ (+ အရောင်း/ငှားမှတ်တမ်း)',
-    desc: 'အိမ်ခြံမြေစာရင်း + ပုံ/ဗီဒီယို/ဖိုင် + Timeline + ကြော်ငြာမှတ်တမ်း (Market Watch) — ဆက်စပ် အရောင်း/ငှားမှတ်တမ်းများလည်း ပါဖျက်မည် (FK မှီခို)',
-    tables: ['ads', 'property_history', 'property_media', 'transaction_media', 'transactions', 'properties'],
-  },
-  transactions: {
-    label: 'အရောင်း/ငှား မှတ်တမ်း',
-    desc: 'အရောင်း/အဝယ်/အငှား မှတ်တမ်း + ပူးတွဲဖိုင်များ — အိမ်ခြံမြေစာရင်းများကို မထိပါ',
-    tables: ['transaction_media', 'transactions'],
-  },
-  clients: {
-    label: 'Client CRM',
-    desc: 'Client များ + မှတ်စု/ပုံ + Follow-up — အရောင်း/ငှားမှတ်တမ်းများမှ Client ချိတ်ဆက်မှု ဖြုတ်ခံရမည် (SET NULL)',
-    tables: ['follow_ups', 'client_media', 'client_notes', 'clients'],
-  },
-  sales_stats: {
-    label: 'ဈေးကွက်စာရင်း (Market Watch)',
-    desc: 'လက်စွဲ/နှစ်ဟောင်း ဈေးကွက်စာရင်း — ဒေသ Line ဇယားအတွက် ထည့်ထားသော စာရင်းများ',
-    tables: ['sales_stats'],
-  },
-  inquiries: {
-    label: 'Website မေးမြန်းချက်များ',
-    desc: 'Website Contact နှင့် အိမ်ခြံမြေအသေးစိတ်မှ မေးမြန်းချက်များ',
-    tables: ['inquiries'],
-  },
-  ads: {
-    label: 'ကြော်ငြာ/သတင်းများ',
-    desc: 'Website ကြော်ငြာ Banner ၊ သတင်းများ နှင့် ၎င်းတို့၏ ပုံ/ဗီဒီယိုများ',
-    tables: ['announcements'],
-  },
-  users: {
-    label: 'User များနှင့် အဖွဲ့များ',
-    desc: 'User အကောင့်အားလုံး + User အဖွဲ့များ (လက်ရှိဝင်ထားသော စီမံခန့်ခွဲသူ ကိုယ်တိုင် မပါ)',
-    tables: ['users', 'user_groups'],
-  },
-  settings: {
-    label: 'ဆက်တင်များ',
-    desc: 'ကုမ္ပဏီအမည်/လိုဂို/အရောင်/ဖောင့်၊ dropdown စာရင်းများ စသည် — မူလပုံစံသို့ ပြန်ထား',
-    tables: ['settings'],
-  },
-  logs: {
-    label: 'မှတ်တမ်းများ',
-    desc: 'လုပ်ဆောင်ချက်မှတ်တမ်း (Activity) နှင့် Backup ဖိုင်စာရင်း',
-    tables: ['activity_logs', 'backups'],
-  },
-};
+
 
 // scope တစ်ခုချင်းစီ၏ ရှင်းမည့် အရေအတွက်
+
 router.get('/reset-preview', async (req, res) => {
+
   const scopes = {};
+
   for (const [key, scope] of Object.entries(RESET_SCOPES)) {
+
     let count = 0;
+
     for (const t of scope.tables) {
+
       const r = await q1(`SELECT COUNT(*)::int AS n FROM ${t} LIMIT 1`);
+
       count += r.n;
+
     }
+
     scopes[key] = { label: scope.label, desc: scope.desc, count };
+
   }
+
   res.json({ scopes });
+
 });
+
+
 
 // scope များ သုညပြန်ချခြင်း
-router.post('/reset', async (req, res) => {
-  const scopes = Array.isArray(req.body?.scopes) ? req.body.scopes : [];
-  const valid = [...new Set(scopes.filter((s) => RESET_SCOPES[s]))];
-  if (!valid.length) return res.status(400).json({ error: 'ရွေးစရာ အနည်းဆုံးတစ်ခု ရွေးပါ' });
 
-  const files = []; // ဖျက်ရမည့် upload ဖိုင်များ (relative — DB အောင်မြင်မှသာ ဖျက်မည်)
-  const backupFiles = []; // backup ဖိုင်များ (full path — DB အောင်မြင်မှသာ ဖျက်မည်)
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
+export async function resetDataHandler(req, res) {
+  return resetDataHandlerImpl(req, res, { backupDir: BACKUP_DIR });
+}
 
-    // ဒေတာ scope များ — FK-safe DELETE (child → parent) + serial sequence ပြန်ချိန်
-    // (TRUNCATE CASCADE မသုံး — scope တစ်ခုခွဲဖျက်လျှင် အခြားဇယားများကို မတော်တဆ ပါမဖျက်စေရန်)
-    const collectMediaRows = async (table) => {
-      // 🗑 reset မတိုင်မီ ဖိုင် **အားလုံး** ကို စုရသည် — LIMIT ထည့်လျှင် ဖိုင် ကျန်မည် (arch:full-scan)
-      const r = await client.query(`SELECT kind, filename FROM ${table} /* arch:full-scan */`);
-      r.rows.forEach((row) => { if (row.filename) files.push(path.join(row.kind, row.filename)); });
-    };
-    const resetSeq = (table) => client.query(
-      `SELECT setval(pg_get_serial_sequence('${table}', 'id'), COALESCE((SELECT MAX(id) FROM ${table}), 0) + 1, false) LIMIT 1`
-    );
-    const clearTables = async (tables) => {
-      for (const t of tables) { await client.query(`DELETE FROM ${t}`); await resetSeq(t); }
-    };
+router.post('/reset', resetDataHandler);
 
-    if (valid.includes('properties')) {
-      await collectMediaRows('property_media');
-      await collectMediaRows('transaction_media');
-      await clearTables(RESET_SCOPES.properties.tables);
-    }
-    if (valid.includes('transactions')) {
-      await collectMediaRows('transaction_media');
-      await clearTables(RESET_SCOPES.transactions.tables);
-    }
-    if (valid.includes('clients')) {
-      await collectMediaRows('client_media');
-      await clearTables(RESET_SCOPES.clients.tables);
-    }
-    if (valid.includes('sales_stats')) {
-      await clearTables(RESET_SCOPES.sales_stats.tables);
-    }
-    if (valid.includes('inquiries')) {
-      await clearTables(RESET_SCOPES.inquiries.tables);
-    }
 
-    if (valid.includes('ads')) {
-      const a = await client.query('SELECT image, video FROM announcements /* arch:full-scan */');
-      a.rows.forEach((r) => {
-        for (const u of [r.image, r.video]) {
-          if (u && u.startsWith('/uploads/')) files.push(u.replace(/^\/uploads\//, ''));
-        }
-      });
-      await client.query('TRUNCATE announcements RESTART IDENTITY CASCADE');
-    }
-
-    if (valid.includes('users')) {
-      await client.query('DELETE FROM user_groups');
-      await client.query('DELETE FROM users WHERE id <> $1', [req.user.id]);
-      await client.query('UPDATE users SET group_id = NULL, role = $2 WHERE id = $1', [req.user.id, 'admin']);
-      await client.query(`SELECT setval(pg_get_serial_sequence('users', 'id'), COALESCE((SELECT MAX(id) FROM users), 1), false) LIMIT 1`);
-      await client.query(`SELECT setval(pg_get_serial_sequence('user_groups', 'id'), 1, false) LIMIT 1`);
-    }
-
-    if (valid.includes('settings')) {
-      const logo = await getSetting('logo', { exec: (sql, params) => client.query(sql, params) });
-      if (logo && logo.startsWith('/uploads/')) files.push(logo.replace(/^\/uploads\//, ''));
-      await client.query('TRUNCATE settings RESTART IDENTITY CASCADE');
-    }
-
-    if (valid.includes('logs')) {
-      const b = await client.query('SELECT filename FROM backups /* arch:full-scan */');
-      b.rows.forEach((r) => { if (r.filename) backupFiles.push(path.join(BACKUP_DIR, r.filename)); });
-      await client.query('TRUNCATE activity_logs, backups RESTART IDENTITY CASCADE');
-    }
-
-    await client.query('COMMIT');
-  } catch (e) {
-    await client.query('ROLLBACK');
-    return res.status(400).json({ error: `သုညပြန်ချရန် မအောင်မြင်ပါ: ${e.message}` });
-  }
-
-  // upload ဖိုင်များ ရှင်းလင်း — best-effort (path traversal မဖြစ်အောင် စစ်ထားသည်)
-  for (const rel of files) {
-    try {
-      if (!rel || rel.includes('..') || path.isAbsolute(rel)) continue;
-      const p = path.join(UPLOAD_DIR, rel);
-      if (p.startsWith(UPLOAD_DIR + path.sep) && fs.existsSync(p)) fs.unlinkSync(p);
-    } catch {}
-  }
-  // backup ဖိုင်များ ရှင်းလင်း — best-effort
-  for (const p of backupFiles) {
-    try { if (fs.existsSync(p) && p.startsWith(BACKUP_DIR)) fs.unlinkSync(p); } catch {}
-  }
-
-  await logActivity(req.user, 'reset_data', 'system', null, { scopes: valid });
-  res.json({ ok: true, message: 'ရွေးထားသော အကြောင်းအရာများ သုညပြန်ချပြီးပါပြီ' });
-});
 
 // ---------------- CREATE BACKUP (လက်ဖြင့် + အလိုအလျောက် နှစ်မျိုးလုံး သုံးသည့် core function) ----------------
+
 export async function createBackup({ note = '', userId = null, activity = null } = {}) {
-  const data = {};
-  for (const t of TABLES) {
-    // 📦 backup သည် ဇယား **အားလုံး** လိုသည် (LIMIT ထည့်လျှင် backup မ ပြည့် · restore တွင် ဒေတာ ပျောက်)
-    const rows = await query(`SELECT * FROM ${t} /* arch:full-scan */`);
-    data[t] = rows.rows;
-  }
+
+  // 📦 MA-05 Package 1 — streaming backup creation (bounded memory)
+  // ---------------------------------------------------------------
+  //  ယခင် (v1) က ဇယား **အားလုံး** ကို RAM ထဲ စုပြီး JSON.stringify တစ်ခုတည်း
+  //  fs.writeFileSync ဖြင့် ရေးခဲ့သည် (ဒေတာ ပမာဏနှင့် တိုး)။ ယခု —
+  //   · ဇယားတစ်ခုစီကို ctid အစဉ်ဖြင့် chunk (BATCH) ဖတ်ပြီး stream ရေးသည်
+  //   · တစ်ချိန်တည်း RAM ထဲ ရှိသည်မှာ chunk တစ်ခုစီသာ (bounded)
+  //   · ဇယား key များကို **alphabetical** အစဉ် ရေးသည် — stableStringify ၏
+  //     object-key sort နှင့် ကိုက်ညီစေရန် (HMAC compatibility)
+  //   · HMAC ကို canonical data bytes အပေါ်သာ တွက်သည် (header/integrity မပါ)
+  //   · REPEATABLE READ transaction တစ်ခုတည်းဖြင့် snapshot တစ်ခုသာ သုံးသည်
+  //     (concurrent writes ကြောင့် mixed snapshot မဖြစ်စေရန်)
+  //   · temp file → fsync → atomic rename → DB record → cloud upload (§ file safety)
+  //
+  //  ⚠️ ctid pagination သည် ဤ REPEATABLE READ transaction အတွင်း သာ လုံခြုံသည် —
+  //     snapshot ပြင်ပတွင် ctid က ပြောင်းနိုင်သည် (VACUUM/UPDATE)။ ဤ transaction
+  //     ပြင်ပ မ သုံးရ။
+  //  ⚠️ request cancellation — Express 4 က AbortSignal မပေးပါ။ ဤ အဆင့်တွင်
+  //     cancellation ကို မ ထည့်ပါ (scope ပြင်ပ)။
+
+  const BATCH = 500;
+
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
   const filename = `backup_${stamp}.json`;
-  const content = JSON.stringify({ app: 're-app', version: 1, created_at: new Date().toISOString(), note, data }, null, 1);
-  const filePath = path.join(BACKUP_DIR, filename);
-  fs.writeFileSync(filePath, content, 'utf8');
-  const row = await q1(
-    `INSERT INTO backups (filename, size, note, created_by) VALUES ($1,$2,$3,$4) RETURNING *`,
-    [filename, Buffer.byteLength(content), note, userId]
-  );
-  // နောက်ဆုံး keep ခုသာ သိမ်းမည် — disk ပြည့်မသွားစေရန် (auto_backup_keep ဆက်တင်မှ)
-  let keep = 30;
+  const finalPath = path.join(BACKUP_DIR, filename);
+  const tmpPath = path.join(BACKUP_DIR, `.${filename}.tmp-${process.pid}-${Date.now()}`);
+
+  const created_at = new Date().toISOString();
+
+  const key = backupIntegrityKey();
+  const hmac = key ? crypto.createHmac('sha256', key) : null;
+
+  // ဇယား key များကို alphabetical အစဉ် (stableStringify ၏ object-key sort နှင့် ကိုက်ညီ)
+  const sortedTables = [...TABLES].sort();
+
+  const client = await pool.connect();
+  let committed = false;
+  let published = false;
   try {
-    const keepVal = await getSetting('auto_backup_keep');
-    if (keepVal) keep = Math.max(1, Math.min(500, parseInt(keepVal, 10) || 30));
-  } catch {}
-  // နောက်ဆုံး keep ခုသာ သိမ်းမည် — OFFSET (keep-1) ဖြင့် ဖျက်သည်
-  // (WHERE id <> $1 က အသစ်ထည့်ထားသော row ကို ဖယ်ထားလို့ — OFFSET keep ဆိုလျှင်
-  //  စုစုပေါင်း keep+1 ဖြစ်နေချိန်တွင် ဘာမှ မဖျက်ဖြစ်ဘဲ အရေအတွက် keep+1 မှာ ကပ်နေသည်)
-  const old = await query(
-    `SELECT id, filename FROM backups WHERE id <> $1 ORDER BY created_at DESC OFFSET ${Math.max(0, keep - 1)}`,
-    [row.id]
-  );
-  for (const o of old.rows) {
-    try { if (fs.existsSync(path.join(BACKUP_DIR, o.filename))) fs.unlinkSync(path.join(BACKUP_DIR, o.filename)); } catch {}
-    await q1('DELETE FROM backups WHERE id = $1', [o.id]);
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+
+    // write stream + backpressure helper
+    const stream = fs.createWriteStream(tmpPath, { encoding: 'utf8' });
+    let streamError = null;
+    stream.on('error', (e) => { streamError = e; });
+
+    const writeChunk = (chunk) => new Promise((resolve, reject) => {
+      if (streamError) return reject(streamError);
+      const cb = (err) => { if (err) reject(err); else resolve(); };
+      const ok = stream.write(chunk, cb);
+      if (!ok) {
+        // backpressure — drain ဖြစ်မှ ဆက် (callback က drain ပြီးမှ ခေါ်သည်)
+      }
+    });
+
+    try {
+      // header (note က undefined လျှင် ယခင် JSON.stringify ပုံစံအတိုင်း key ကို ချန်ထား)
+      let header = `{"app":"re-app","version":1,"created_at":${JSON.stringify(created_at)}`;
+      if (note !== undefined) header += `,"note":${JSON.stringify(note)}`;
+      header += `,"data":{`;
+      await writeChunk(header);
+
+      let firstTable = true;
+      for (const t of sortedTables) {
+        if (!firstTable) await writeChunk(',');
+        firstTable = false;
+        await writeChunk(`${JSON.stringify(t)}:[`);
+
+        let offset = 0;
+        let firstRow = true;
+        while (true) {
+          const res = await client.query(
+            `SELECT * FROM ${quoteSqlIdentifier(t)} ORDER BY ctid LIMIT $1 OFFSET $2 /* arch:full-scan */`,
+            [BATCH, offset]
+          );
+          const rows = res.rows || [];
+          if (rows.length === 0) break;
+          for (const row of rows) {
+            if (!firstRow) await writeChunk(',');
+            firstRow = false;
+            // JSON round-trip normalization (computeBackupIntegrity နှင့် တူညီစေရန်)
+            const normalized = JSON.parse(JSON.stringify(row));
+            const canonical = stableStringify(normalized);
+            await writeChunk(canonical);
+            if (hmac) hmac.update(canonical);
+          }
+          offset += rows.length;
+          if (rows.length < BATCH) break;
+        }
+        await writeChunk(']');
+      }
+      await writeChunk('}');
+
+      // integrity field (optional, key ရှိမှ)
+      if (key && hmac) {
+        const digest = hmac.digest('hex');
+        await writeChunk(`,"integrity":{"algorithm":"hmac-sha256","digest":${JSON.stringify(digest)}}`);
+      }
+      await writeChunk('}');
+
+      await new Promise((resolve, reject) => {
+        stream.end((err) => { if (err) reject(err); else resolve(); });
+      });
+      if (streamError) throw streamError;
+    } catch (streamErr) {
+      try { stream.destroy(); } catch {}
+      throw streamErr;
+    }
+
+    await client.query('COMMIT');
+    committed = true;
+
+    // fsync + atomic rename (publication)
+    const fd = fs.openSync(tmpPath, 'r+');
+    try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    fs.renameSync(tmpPath, finalPath);
+    published = true;
+
+    const size = fs.statSync(finalPath).size;
+    const row = await q1(
+      `INSERT INTO backups (filename, size, note, created_by) VALUES ($1,$2,$3,$4) RETURNING *`,
+      [filename, size, note, userId]
+    );
+
+    // နောက်ဆုံး keep ခုသာ သိမ်းမည် — disk ပြည့်မသွားစေရန်
+    let keep = 30;
+    try {
+      const keepVal = await getSetting('auto_backup_keep');
+      if (keepVal) keep = Math.max(1, Math.min(500, parseInt(keepVal, 10) || 30));
+    } catch {}
+    const old = await query(
+      `SELECT id, filename FROM backups WHERE id <> $1 ORDER BY created_at DESC OFFSET ${Math.max(0, keep - 1)}`,
+      [row.id]
+    );
+    for (const o of old.rows) {
+      try { if (fs.existsSync(path.join(BACKUP_DIR, o.filename))) fs.unlinkSync(path.join(BACKUP_DIR, o.filename)); } catch {}
+      await q1('DELETE FROM backups WHERE id = $1', [o.id]);
+    }
+
+    if (activity) await logActivity(activity, 'create_backup', 'backup', row.id, { filename });
+
+    return row;
+  } catch (e) {
+    if (!committed) {
+      try { await client.query('ROLLBACK'); } catch (rbErr) {
+        console.error('[backup/create] rollback failed:', rbErr?.message || rbErr);
+      }
+    }
+    try { fs.unlinkSync(tmpPath); } catch {}
+    if (published) {
+      try { fs.unlinkSync(finalPath); } catch {}
+    }
+    throw e;
+  } finally {
+    client.release();
   }
-  if (activity) await logActivity(activity, 'create_backup', 'backup', row.id, { filename });
-  // Cloud Backup (Telegram / MEGA) — ဖွင့်ထားလျှင် ဖိုင် upload (fire-and-forget — backup ဖန်တီးခြင်းကို မနှောင့်ရန်)
-  pushBackup(filePath, filename).catch((e) => console.error('[cloud-backup] push failed:', e.message));
-  return row;
 }
+
+
 
 router.post('/create', async (req, res) => {
+
   const row = await createBackup({ note: req.body?.note || '', userId: req.user.id, activity: req.user });
-  res.status(201).json({ backup: row });
+
+  const filePath = path.join(BACKUP_DIR, row.filename);
+
+  const attemptId = `create-${row.id}-${Date.now()}-${crypto.randomUUID()}`;
+
+  const attemptAt = new Date().toISOString();
+
+  const pending = await recordCloudBackupPending({ backupId: row.id, attemptId, attemptAt });
+
+  // Cloud upload is intentionally asynchronous so the local backup response is
+
+  // not blocked by Telegram/MEGA. Start it only when the pending tracking record
+
+  // was durably persisted; otherwise report persisted:false honestly.
+
+  if (pending.persisted) {
+
+    pushBackup(filePath, row.filename, { backupId: row.id, attemptId, attemptAt })
+
+      .catch((e) => console.error('[cloud-backup] push failed:', e?.message || e));
+
+  } else {
+
+    console.error('[cloud-backup] pending status was not persisted; upload not started for backup', row.id);
+
+  }
+
+  res.status(201).json({
+
+    backup: row,
+
+    cloud: {
+
+      aggregate: pending.aggregate,
+
+      backup_id: row.id,
+
+      attempt_id: attemptId,
+
+      attempt_at: attemptAt,
+
+      persisted: pending.persisted,
+
+      status_url: `/api/backup/cloud-status?backup_id=${row.id}`,
+
+    },
+
+  });
+
 });
+
+
 
 // uploads/ အောက်ရှိ ဖိုင်အစစ်အားလုံး စာရင်း — full backup (ZIP) တွင် ထည့်ရန်
-// (rel = uploads/ နှင့် ဆက်စပ်သော လမ်းကြောင်း · thumbnails (thumb-*.webp) ပါ ပါဝင်သည်)
-function collectUploadFiles() {
-  const out = [];
-  if (!fs.existsSync(UPLOAD_DIR)) return out;
-  const walk = (dir, rel) => {
-    let entries = [];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      const abs = path.join(dir, e.name);
-      const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) walk(abs, r);
-      else if (e.isFile()) {
-        let size = 0;
-        try { size = fs.statSync(abs).size; } catch {}
-        out.push({ rel: `uploads/${r}`, abs, size });
-      }
-    }
-  };
-  walk(UPLOAD_DIR, '');
-  return out;
-}
 
-// Full backup ZIP တည်ဆောက်ခြင်း — ⚠️ temp **ဖိုင်သို့ stream ရေးသည်** (RAM ထဲ လုံးဝ မဆောက်) —
-// 1) DB dump (ဇယား ၂၁ ခုလုံး — activity_logs အပါအဝင်) → backup.json
-// 2) uploads/ အောက်ရှိ ဖိုင်အစစ်အားလုံး (photo/video/document/brand) → uploads/…
-// 3) manifest.json (အသေးစိတ်) → ZIP ထဲ ထည့်
-// 4) password ပေးထားလျှင် WinZIP AES-256 ဖြင့် ကာကွယ် (zip.js) — မပေးလျှင် ကာကွယ်မှုမရှိ
-//
-// 🚨 OOM ကာကွယ်ချက် (2026-10-14) — ယခင် အကောင်အထည်ဖော်မှုသည် ZIP တစ်ခုလုံးကို
-// `Uint8ArrayWriter` ဖြင့် RAM ထဲ ဆောက်ပြီး `Buffer.from(uint8)` ဖြင့် ထပ်ကူး၊ Telegram ပို့ရန်
-// `new Blob([buf])` ဖြင့် နောက်တစ်ကြိမ် ထပ်ကူးခဲ့သည်။ media 752 MB ရှိသော server တွင်
-// peak ~3.5 GB ဖြစ်၍ kernel OOM killer က process ကို သတ်ခဲ့သည် (2026-10-14 — ၅ ကြိမ်)။
-// ယခု — ZIP ကို `Writable.toWeb(fs.createWriteStream(...))` သို့ တိုက်ရိုက် stream ရေးပြီး
-// ဖိုင်တစ်ခုချင်းကို `fs.openAsBlob()` ၏ file-backed Blob အဖြစ် chunk အလိုက် ဖတ်သည် —
-// ထို့ကြောင့် RAM အသုံးသည် media အရွယ်အစားနှင့် မတိုးတော့ပါ။
-// ဖိုင်သည် `lib/tempArtifacts.js` ၏ `umtk-tmp` ဖိုဒါ (mode 0700 — client စာရွက်စာတမ်းများ ပါနိုင်သဖြင့်)
-// ထဲတွင် ခေတ္တ ရှိပြီး caller က အသုံးပြုပြီးချင်း ဖျက်သည် — `server/backups/` ထဲ လုံးဝ မဝင်ပါ (cloud-first မူ မပြောင်း)။
-// crash/ကွက်ကျန်ခဲ့လျှင်လည်း temp sweeper က အလိုအလျောက် ရှင်းသည်။
-async function buildFullZipFile({ note = '', password = '' } = {}) {
-  // 🔐 fail-open warning — ZIP password သည် admin စကားဝှက် (settings[zip_password]) မှ လာသည်။
-  // key ပျောက်/ပြောင်းလျှင် getZipPassword() က '' ပြန်သဖြင့် backup သည် **မစာဝှက်** ဖြစ်သွားသည်
-  // (DB + upload ဖိုင် အားလုံး ပါသည်)။ ထို case ကို တိတ်တဆိတ် မ ဖြတ်ရ — ops က log တွင် မြင်ရမည်။
-  if (!password) {
-    console.warn('[backup] ⚠️ ZIP password မရ — ဤ backup ကို စာဝှက် မလုပ်နိုင်ပါ (PII အပြည့် ပါသည်) — settings[zip_password] နှင့် SETTINGS_ENCRYPTION_KEY ကို စစ်ပါ');
-  }
-  const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
-  const filename = `full-backup_${stamp}.zip`;
-  const data = {};
-  for (const t of TABLES) {
-    // 📦 backup သည် ဇယား **အားလုံး** လိုသည် (LIMIT ထည့်လျှင် backup မ ပြည့် · restore တွင် ဒေတာ ပျောက်)
-    const rows = await query(`SELECT * FROM ${t} /* arch:full-scan */`);
-    data[t] = rows.rows;
-  }
-  const files = collectUploadFiles();
-  const created_at = new Date().toISOString();
-  // 🗂️ ဖန်တီးထားသော ZIP သည် `umtk-tmp` ထဲတွင်သာ ခဏ ရှိပြီး upload ပြီးချင်း ဖျက်သည်
-  // (ဖိုင် အမည်တွင် pid + ms + random ပါသဖြင့် backup ၂ ခု တစ်ပြိုင်နက် run လျှင်လည်း မတိုက်မိ)
-  const tmpPath = newTempPath('.zip', 'full-backup');
-  const zipWriter = new ZipWriter(Writable.toWeb(fs.createWriteStream(tmpPath, { mode: 0o600 })), password ? { password } : {});
-  try {
-    await zipWriter.add('backup.json', new TextReader(JSON.stringify({ app: 're-app', version: 1, created_at, note, data }, null, 1)));
-    await zipWriter.add('manifest.json', new TextReader(JSON.stringify({
-      app: 're-app', type: 'full', created_at, note, encrypted: !!password,
-      tables: TABLES.length, media_files: files.length, media_bytes: files.reduce((n, f) => n + f.size, 0),
-    }, null, 1)));
-    for (const f of files) {
-      try {
-        // BlobReader + openAsBlob — ဖိုင်တစ်ခုလုံးကို RAM ထဲ မဖတ်တော့ပါ (chunk အလိုက် ဆွဲသည်)
-        await zipWriter.add(f.rel, new BlobReader(await fs.openAsBlob(f.abs)));
-      } catch { /* ဖိုင် ပျောက်နေလျှင် ကျော် */ }
-    }
-    await zipWriter.close();
-  } catch (e) {
-    try { fs.unlinkSync(tmpPath); } catch {}
-    throw e;
-  }
-  return { path: tmpPath, filename, size: fs.statSync(tmpPath).size, media_files: files.length, encrypted: !!password };
-}
+
+
 
 // Encrypted/unencrypted ZIP ဖတ်ခြင်း — backup.json + uploads ဖိုင်များ ပြန်ထုတ်
+
 // password မှားလျှင် (သို့) ZIP ပျက်နေလျှင် → throw (caller က ကိုင်တွယ်သည်)
+
 //
+
 // 🔐 L-6 — ZIP password verification (restore ဘက်):
+
 // Backup သည် WinZIP AES-256 (zip.js `password` option) ဖြင့် ကာကွယ်ထားပြီး — entry.getData()
+
 // ခေါ်တိုင်း AES HMAC auth tag ကို အတည်ပြုသည်။ စကားဝှက် မှားလျှင် decrypt/auth fail → throw
+
 // → ဤ function က null backup ပြန်ပြီး caller က 400 (စကားဝှက် မှားနေပါသည်) ပြန်သည် —
+
 // ဆိုလိုသည်မှာ မှားယွင်းသော စကားဝှက်ဖြင့် restore လုပ်၍ မရ (tamper လုပ်ထားသော ZIP လည်း
+
 // auth tag ကြောင့် မဖွင့်နိုင်)။ unencrypted (အဟောင်း) ZIP များ ဆက်လည်ပတ်ရန် '' ဖြင့် ပြန်စမ်းသည်။
+
 // ⚠️ (2026-10-14) ယခင် `extractFullZip(buf)` သည် archive တစ်ခုလုံးကို RAM ထဲ ဖတ်ပြီး uploads ဖိုင်အားလုံးကို
+
 // `out.files` တွင် Buffer အဖြစ် စုခဲ့သည် (752 MB uploads → 752 MB RAM → OOM)။ ယခု **အဆင့် ၂ ဆင့်** ဖြင့်
+
 // ဖိုင်လမ်းကြောင်းမှ ဖတ်ပြီး entry တစ်ခုချင်းသာ RAM ထဲ ရှိသည် — archive အရွယ်အစားနှင့် မတိုးတော့ပါ။
+
 // အစီအစဉ် မူ မပြောင်း — ① backup.json ဖတ်၍ password စစ် → ② DB restore → ③ uploads ဖိုင်များ disk ပေါ် ရေး။
+
 //
+
 // အဆင့် ၁ — `backup.json` ကိုသာ ဖတ်သည် (ကျန် entry များ၏ data ကို မဖတ်) · password မှားလျှင် throw
+
 // (zip.js AES HMAC auth tag — L-6 verification မူ အတိုင်း) · ဖိုင်မရှိ/မဖွင့်နိုင်လျှင်လည်း throw
+
 async function extractFullZipBackup(filePath, password = '') {
+
   const zipReader = new ZipReader(new BlobReader(await fs.openAsBlob(filePath)), password ? { password } : {});
+
   try {
+
     const entries = await zipReader.getEntries();
+
     const entry = entries.find((e) => !e.directory && e.filename === 'backup.json');
+
     if (!entry) return { backup: null, password };
+
     const data = await entry.getData(new Uint8ArrayWriter());
+
     return { backup: Buffer.from(data).toString('utf8'), password };
+
   } finally {
+
     try { await zipReader.close(); } catch {}
+
   }
+
 }
 
-// အဆင့် ၃ — `uploads/` entry တစ်ခုချင်းကို disk ပေါ် တိုက်ရိုက် ရေးသည် (အားလုံးကို RAM ထဲ မစု)။
-// `onFile(name, buf)` က ရေးပြီးလျှင် true ပြန်ရမည် — ရေးခဲ့သည့် ဖိုင် အရေအတွက် ပြန်သည်။
-async function extractFullZipUploads(filePath, password = '', onFile) {
-  const zipReader = new ZipReader(new BlobReader(await fs.openAsBlob(filePath)), password ? { password } : {});
-  let written = 0;
-  try {
-    const entries = await zipReader.getEntries();
-    for (const entry of entries) {
-      if (entry.directory || !entry.filename.startsWith('uploads/')) continue;
-      const data = await entry.getData(new Uint8ArrayWriter());
-      try { if (onFile(entry.filename, Buffer.from(data))) written++; } catch { /* entry တစ်ခု မအောင်လျှင် ကျော် */ }
-    }
-    return written;
-  } finally {
-    try { await zipReader.close(); } catch {}
+
+
+
+
+
+function normalizeZipUploadRel(name) {
+
+  const raw = String(name || '');
+
+  if (!raw.startsWith('uploads/')) return null;
+
+  const rel = raw.slice('uploads/'.length);
+
+  if (!rel) return null;
+
+  if (rel.includes(String.fromCharCode(92)) || rel.includes(String.fromCharCode(0))) throw invalidBackupError('Invalid backup archive entry');
+
+  if (path.isAbsolute(rel) || path.win32.isAbsolute(rel)) throw invalidBackupError('Invalid backup archive entry');
+
+  const normalized = path.posix.normalize(rel);
+
+  if (!normalized || normalized === '.' || normalized.startsWith('../') || normalized.includes('/../')) {
+
+    throw invalidBackupError('Invalid backup archive entry');
+
   }
+
+  const segments = normalized.split('/');
+
+  if (segments.some((seg) => !seg || seg === '.' || seg === '..')) {
+
+    throw invalidBackupError('Invalid backup archive entry');
+
+  }
+
+  const dest = path.resolve(UPLOAD_DIR, ...segments);
+
+  const root = path.resolve(UPLOAD_DIR) + path.sep;
+
+  if (!dest.startsWith(root)) throw invalidBackupError('Invalid backup archive entry');
+
+  return { rel: segments.join('/'), dest, segments };
+
 }
+
+
+
+async function stageFullZipUploads(filePath, password = '', stageDir) {
+
+  const zipReader = new ZipReader(new BlobReader(await fs.openAsBlob(filePath)), password ? { password } : {});
+
+  const staged = [];
+
+  const seen = new Set();
+
+  try {
+
+    const entries = await zipReader.getEntries();
+
+    for (const entry of entries) {
+
+      if (entry.directory) {
+
+        if (String(entry.filename || '').startsWith('uploads/')) {
+
+          // Directory entries are ignored; files create needed directories.
+
+        }
+
+        continue;
+
+      }
+
+      if (!String(entry.filename || '').startsWith('uploads/')) continue;
+
+      const normalized = normalizeZipUploadRel(entry.filename);
+
+      if (!normalized) continue;
+
+      const key = normalized.rel.toLowerCase();
+
+      if (seen.has(key)) throw invalidBackupError('Invalid backup archive entry');
+
+      seen.add(key);
+
+      const data = Buffer.from(await entry.getData(new Uint8ArrayWriter()));
+
+      const stagePath = path.join(stageDir, ...normalized.segments);
+
+      fs.mkdirSync(path.dirname(stagePath), { recursive: true, mode: 0o700 });
+
+      fs.writeFileSync(stagePath, data);
+
+      staged.push({ rel: normalized.rel, stagePath, dest: normalized.dest, size: data.length });
+
+    }
+
+    return staged;
+
+  } catch (e) {
+
+    if (e?.status === 400) throw e;
+
+    throw invalidBackupError('Invalid backup file');
+
+  } finally {
+
+    try { await zipReader.close(); } catch {}
+
+  }
+
+}
+
+
+
+function backupExistingUploadFiles(stagedFiles, backupDir) {
+
+  const backups = [];
+
+  for (const file of stagedFiles) {
+
+    const existed = fs.existsSync(file.dest);
+
+    const record = { rel: file.rel, dest: file.dest, existed, backupPath: null };
+
+    if (existed) {
+
+      const backupPath = path.join(backupDir, ...file.rel.split('/'));
+
+      fs.mkdirSync(path.dirname(backupPath), { recursive: true, mode: 0o700 });
+
+      fs.copyFileSync(file.dest, backupPath);
+
+      record.backupPath = backupPath;
+
+    }
+
+    backups.push(record);
+
+  }
+
+  return backups;
+
+}
+
+
+
+async function promoteStagedUploads(stagedFiles, journal, stageDir, lockCheck = null) {
+
+  const promoted = [];
+
+  for (const file of stagedFiles) {
+
+    if (typeof lockCheck === 'function') {
+
+      const healthy = await lockCheck();
+
+      if (!healthy) {
+
+        const err = new Error('Restore lock connection lost during filesystem promotion');
+
+        err.status = 503;
+
+        throw err;
+
+      }
+
+    }
+
+    await fs.promises.mkdir(path.dirname(file.dest), { recursive: true, mode: 0o755 });
+
+    const tmpDest = `${file.dest}.restore-tmp-${process.pid}-${Date.now()}`;
+
+    await fs.promises.copyFile(file.stagePath, tmpDest);
+
+    await fs.promises.rename(tmpDest, file.dest);
+
+    promoted.push(file.rel);
+
+    journal.promoted = promoted.slice();
+
+    writeRestoreJournal(stageDir, journal);
+
+  }
+
+  return promoted;
+
+}
+
+
+
+async function rollbackPromotedUploads(journal, lockCheck = null) {
+
+  const replaced = Array.isArray(journal?.replaced) ? journal.replaced : [];
+
+  const errors = [];
+
+  let lockLost = false;
+
+  for (const item of replaced) {
+
+    if (typeof lockCheck === 'function') {
+
+      const healthy = await lockCheck();
+
+      if (!healthy) {
+
+        lockLost = true;
+
+        errors.push('restore lock connection lost during rollback; rollback stopped and recovery artifacts retained');
+
+        break;
+
+      }
+
+    }
+
+    try {
+
+      if (item.existed && item.backupPath) {
+
+        await fs.promises.mkdir(path.dirname(item.dest), { recursive: true, mode: 0o755 });
+
+        const tmpDest = `${item.dest}.restore-rollback-tmp-${process.pid}-${Date.now()}`;
+
+        await fs.promises.copyFile(item.backupPath, tmpDest);
+
+        await fs.promises.rename(tmpDest, item.dest);
+
+      } else if (!item.existed && item.dest) {
+
+        try {
+
+          await fs.promises.access(item.dest);
+
+          await fs.promises.unlink(item.dest);
+
+        } catch (e) {
+
+          if (e.code !== 'ENOENT') throw e;
+
+        }
+
+      }
+
+    } catch (e) {
+
+      errors.push(`${item.rel}: ${e.message}`);
+
+    }
+
+  }
+
+  if (lockLost) {
+
+    errors.push('remaining replaced files were not rolled back because lock ownership was lost');
+
+  }
+
+  return errors;
+
+}
+
+
+
+function cleanupRestoreArtifacts(stageDir, replacedDir) {
+
+  safeRm(stageDir);
+
+  safeRm(replacedDir);
+
+  safeUnlink(restoreJournalPath(stageDir));
+
+}
+
+
+
+// ---------------- Package 5 — read-only restore recovery inspection ----------------
+
+// Startup and operator inspection only. This code never deletes, repairs, promotes,
+
+// or rolls back artifacts. It reports safe metadata only.
+
+
+
 
 // Cloud-first manual backup — App တစ်ခုလုံး (ဒေတာ + ပုံ/ဗီဒီယို/ဖိုင်အစစ်အကုန်)
+
 // admin စကားဝှက်ဖြင့် AES-ကာကွယ်ထားသော ZIP အဖြစ် server တွင် လုံးဝ မသိမ်းဘဲ PC သို့ တိုက်ရိုက် download —
+
 // 1) ZIP တည်ဆောက် → 2) ဖွင့်ထားသော cloud (Telegram/MEGA) သို့ ဦးစားပေး ပို့ → 3) browser သို့ attachment ပြန်ပို့
+
 // ⚠️ ZIP ကို RAM ထဲ မကိုင်တော့ပါ — temp ဖိုင်မှ browser သို့ stream ဖြင့် ပို့သည် (OOM ကာကွယ်ချက်)
+
 router.post('/create-download', async (req, res) => {
+
   let built = null;
+
   try {
+
     const note = req.body?.note || '';
+
+    const suppliedKey = (req.body?.idempotency_key || req.body?.idempotencyKey || '').trim();
+    if (!suppliedKey) {
+      return res.status(400).json({ error: 'idempotency_key is required for /create-download retries' });
+    }
+
     const password = await getZipPassword(); // admin ၏ စကားဝှက် (settings မှ)
+
     built = await buildFullZipFile({ note, password });
+
     // Cloud (Telegram / MEGA) — ပထမဦးစားပေး (ပြီးသည်အထိ စောင့်ပြီး ရလဒ်ကို cloud_status တွင် မှတ်သည်)
-    await pushCloudFile(built.path, built.filename, built.size);
-    await logActivity(req.user, 'create_backup', 'backup', null, { filename: built.filename, cloud: true, server_storage: false, full: true, media_files: built.media_files, encrypted: built.encrypted });
-    res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="${built.filename}"`);
-    res.setHeader('Content-Length', built.size);
-    // temp ဖိုင်မှ browser သို့ stream — header ပို့ပြီးနောက် error ဖြစ်လျှင် JSON ပြန်၍ မရတော့သဖြင့် ချိတ်ဆက်မှုကို ရပ်သည်
-    await new Promise((resolve, reject) => {
-      const rs = fs.createReadStream(built.path);
-      rs.on('error', reject);
-      res.on('close', () => { rs.destroy(); resolve(); });
-      rs.on('end', resolve);
-      rs.pipe(res);
+
+    // The download itself remains available even if every cloud destination fails.
+
+    const cloudAttemptId = suppliedKey;
+
+    const cloudAttemptAt = new Date().toISOString();
+
+    const cloudOutcome = await pushCloudFile(built.path, built.filename, built.size, {
+
+      backupId: null,
+
+      attemptId: cloudAttemptId,
+
+      attemptAt: cloudAttemptAt,
+
+      idempotencyKey: cloudAttemptId,
+
     });
+
+    res.setHeader('X-Cloud-Backup-Aggregate', cloudOutcome.aggregate);
+
+    res.setHeader('X-Cloud-Backup-Attempt-Id', cloudOutcome.attempt_id);
+
+    res.setHeader('X-Cloud-Backup-Attempt-At', cloudOutcome.attempt_at);
+
+    await logActivity(req.user, 'create_backup', 'backup', null, { filename: built.filename, cloud: true, server_storage: false, full: true, media_files: built.media_files, encrypted: built.encrypted, cloud_aggregate: cloudOutcome.aggregate });
+
+    res.setHeader('Content-Type', 'application/zip');
+
+    res.setHeader('Content-Disposition', `attachment; filename="${built.filename}"`);
+
+    res.setHeader('Content-Length', built.size);
+
+    // temp ဖိုင်မှ browser သို့ stream — header ပို့ပြီးနောက် error ဖြစ်လျှင် JSON ပြန်၍ မရတော့သဖြင့် ချိတ်ဆက်မှုကို ရပ်သည်
+
+    await new Promise((resolve, reject) => {
+
+      const rs = fs.createReadStream(built.path);
+
+      rs.on('error', reject);
+
+      res.on('close', () => { rs.destroy(); resolve(); });
+
+      rs.on('end', resolve);
+
+      rs.pipe(res);
+
+    });
+
   } catch (e) {
+
     if (!res.headersSent) res.status(400).json({ error: `Backup ဖန်တီးမှု မအောင်ပါ: ${e.message}` });
+
   } finally {
+
     if (built?.path) { try { fs.unlinkSync(built.path); } catch {} }
+
   }
+
 });
+
+
 
 // Backup ZIP password အခြေအနေ — သတ်မှတ်ပြီးပြီလား (တန်ဖိုး မပြ · set ရ/မရ သာ)
+
 router.get('/zip-password-status', async (req, res) => {
-  res.json({ set: !!(await getZipPassword()) });
+
+  res.json({ set: await isZipPasswordConfigured() });
+
 });
+
+
 
 // Backup ZIP password သတ်မှတ်ခြင်း — admin ၏ စကားဝှက် မှန်ကြောင်း စစ်ပြီးမှသာ သိမ်းသည်
+
 // (admin စကားဝှက် = ZIP password ဖြစ်ကြောင်း အာမခံ — မှားရိုက်ထည့်၍ မရ)
+
 router.post('/zip-password', async (req, res) => {
+
   try {
+
     const { password } = req.body || {};
+
     if (!password || password.length < 8) {
+
       return res.status(400).json({ error: 'စကားဝှက် အနည်းဆုံး 8 လုံး ရှိရမည်' });
+
     }
+
     const admin = await q1(`SELECT * FROM users WHERE role IN ('admin','superadmin') ORDER BY id ASC LIMIT 1`);
+
     if (!admin) return res.status(400).json({ error: 'admin အကောင့် မတွေ့ပါ' });
+
     const ok = await bcrypt.compare(password, admin.password_hash);
+
     if (!ok) return res.status(400).json({ error: 'admin စကားဝှက် မမှန်ပါ — ZIP password သည် admin ၏ စကားဝှက် ဖြစ်ရမည်' });
+
     await setZipPassword(password);
+
     await logActivity(req.user, 'update_settings', 'settings', null, { keys: ['zip_password'] });
+
     res.json({ ok: true, message: '✅ Backup ZIP password = admin စကားဝှက် — သတ်မှတ်ပြီးပါပြီ' });
+
   } catch (e) {
+
     res.status(400).json({ error: e.message });
+
   }
+
 });
+
+
 
 // Telegram bot အချက်အလက် — သိမ်းထားသော token မှ bot username (@...) ကို getMe ဖြင့် ပြန်
+
 // (bot ကို channel ထဲ မှန်မှန် ထည့်နိုင်ရန် — token မှားလျှင်လည်း ဒီမှာ သိမည်)
+
 // ⚠️ သိမ်းထားသော token ဖြင့်သာ စစ်သည် — ဖောင်ထဲ ရိုက်ထည့်ထားသော မသိမ်းရသေးသော token မဟုတ်
+
 router.get('/telegram-bot-info', async (req, res) => {
+
   try {
+
     const cfg = await cloudConfig();
+
     if (!cfg.tg_token) return res.json({ ok: false, error: 'token-not-saved', message: 'Bot token မသိမ်းရသေးပါ — ဆက်တင် သိမ်းပြီးမှ bot နာမည် ပြနိုင်မည်' });
+
     const r = await fetch(`https://api.telegram.org/bot${cfg.tg_token}/getMe`, { signal: AbortSignal.timeout(15000) });
+
     const data = await r.json();
+
     if (!data.ok) return res.json({ ok: false, error: 'invalid-token', message: data.description || 'Token မမှန်ပါ' });
+
     res.json({
+
       ok: true,
+
       // ⚠️ `@` ကို ဤနေရာတွင် မထည့်ရ — client (BackupPage.jsx) က `🤖 @{username}` ဖြင့် ပြသသဖြင့်
+
       //    နှစ်ဖက်လုံး ထည့်လျှင် `@@umtkbackupbot` ကဲ့သို့ ထပ်နေသည် (username သည် raw ဖြစ်ရမည်)
+
       username: data.result.username ? String(data.result.username).replace(/^@+/, '') : '',
+
       name: data.result.first_name || '',
+
       bot_id: data.result.id,
+
     });
+
   } catch (e) {
+
     res.status(400).json({ error: `Bot အချက်အလက် ရယူ၍ မရပါ: ${e.message}` });
+
   }
+
 });
+
+
 
 // Cloud Backup ဆက်တင် စမ်းသပ်ချက် — Telegram: test message ပို့ · MEGA: ချိတ်ဆက်မှု စစ်
+
 // (သိမ်းထားပြီးသား ဆက်တင်များဖြင့် — ဖောင်ထဲက မသိမ်းရသေးသော တန်ဖိုးနှင့် စမ်းရန် body.tg_token စသည် ထည့်နိုင်)
+
 router.post('/test-cloud', async (req, res) => {
+
   const b = req.body || {};
+
   const cfg = await cloudConfig();
+
   const merged = { ...cfg, ...Object.fromEntries(Object.entries(b).filter(([, v]) => v !== undefined && v !== null && v !== '')) };
+
   // 🔐 မျက်နှာဖုံး (••••••••abcd) ကို client က ပြန်ပို့မိလျှင် — သိမ်းထားသည့် token ကို သုံးမည် (mask ဖြင့် Telegram API မခေါ်ရ)
+
   if (String(merged.tg_token || '').includes('•')) merged.tg_token = cfg.tg_token;
+
   try {
+
     if (b.service === 'telegram') {
+
       if (!merged.tg_token || !merged.tg_chat_id) return res.status(400).json({ error: 'Telegram token + Chat ID နှစ်ခုလုံး ဖြည့်ပါ' });
+
       await sendTelegramMessage(merged.tg_token, merged.tg_chat_id, '✅ Cloud Backup စနစ် — Telegram ချိတ်ဆက်မှု အောင်မြင်ပါပြီ');
+
       res.json({ ok: true, message: '✅ Telegram စမ်းသပ်မှု အောင်မြင်ပါပြီ — Channel/chat ထဲ ဝင်ကြည့်ပါ' });
+
     } else if (b.service === 'mega') {
+
       if (!merged.mega_email || !merged.mega_password) return res.status(400).json({ error: 'MEGA email + password နှစ်ခုလုံး ဖြည့်ပါ' });
+
       await testMega(merged);
+
       res.json({ ok: true, message: '✅ MEGA ချိတ်ဆက်မှု အောင်မြင်ပါပြီ' });
+
     } else {
+
       return res.status(400).json({ error: 'service = telegram သို့မဟုတ် mega ဖြစ်ရမည်' });
+
     }
+
   } catch (e) {
+
     res.status(400).json({ error: `စမ်းသပ်မှု မအောင်ပါ: ${e.message}` });
+
   }
+
 });
 
-// ---------------- CLOUD AUTO BACKUP (cloud ကိုပဲ — local မသိမ်း) ----------------
-// ဖွင့်ထားသော cloud service (Telegram/MEGA) များသို့ backup ကို နာရီအလိုက် အလိုအလျောက်
-// ပို့သည် — local ဖိုင် / backups ဇယား row လုံးဝ မသိမ်း (disk မကုန်)
-let cloudTimer = null;
-let cloudFirstRunTimer = null;
 
-export async function createCloudBackup({ note = '☁️ Cloud Auto Backup' } = {}) {
-  // Auto backup လည်း manual ကဲ့သို့ပင် — admin စကားဝှက်ဖြင့် ကာကွယ်ထားသော full ZIP (cloud ကိုသာ — local မသိမ်း)
-  const password = await getZipPassword();
-  const built = await buildFullZipFile({ note, password });
-  try {
-    await pushCloudFile(built.path, built.filename, built.size);
-  } finally {
-    // upload ပြီး/မအောင် ဖြစ်ပါစေ temp ဖိုင် ချက်ချင်း ဖျက်သည် (disk မကုန်စေရ)
-    try { fs.unlinkSync(built.path); } catch {}
-  }
-  return { filename: built.filename, size: built.size, media_files: built.media_files, encrypted: built.encrypted };
-}
 
-// စမ်းသပ်ရန် — schedule စောင့်စရာမလိုဘဲ cloud backup ချက်ချင်း ပို့
+// ---------------- MANUAL CLOUD-ONLY BACKUP ----------------
+
 router.post('/create-cloud', async (req, res) => {
+
   try {
-    const r = await createCloudBackup({ note: req.body?.note || '☁️ Cloud Auto Backup' });
-    res.status(201).json({ ok: true, message: `☁️ Cloud backup "${r.filename}" ပို့ပြီးပါပြီ`, filename: r.filename });
+
+    const suppliedKey = (req.body?.idempotency_key || req.body?.idempotencyKey || '');
+
+    const idempotencyKey = suppliedKey && String(suppliedKey).trim() ? String(suppliedKey).trim() : null;
+
+    const suppliedAttemptId = req.body?.attempt_id || req.body?.attemptId || null;
+
+    const r = await createCloudBackup({
+
+      note: req.body?.note || '☁️ Cloud Auto Backup',
+
+      idempotencyKey,
+
+      attemptId: suppliedAttemptId || idempotencyKey,
+
+    });
+
+    const aggregate = r?.cloud?.aggregate;
+
+    const succeeded = aggregate === CLOUD_OUTCOME.CLOUD_SUCCESS || aggregate === CLOUD_OUTCOME.PARTIAL_CLOUD_SUCCESS;
+
+    if (aggregate === CLOUD_OUTCOME.CLOUD_AMBIGUOUS) {
+
+      return res.status(409).json({
+
+        ok: false,
+
+        error: 'Cloud backup outcome is ambiguous; do not retry automatically',
+
+        filename: r?.filename,
+
+        cloud: r?.cloud,
+
+      });
+
+    }
+
+    if (!succeeded || r?.cloud?.persisted === false) {
+
+      return res.status(400).json({
+
+        ok: false,
+
+        error: `Cloud backup မအောင်ပါ: ${aggregate || 'unknown'}`,
+
+        filename: r?.filename,
+
+        cloud: r?.cloud,
+
+      });
+
+    }
+
+    res.status(201).json({
+
+      ok: true,
+
+      message: `☁️ Cloud backup "${r.filename}" ပို့ပြီးပါပြီ`,
+
+      filename: r.filename,
+
+      cloud: r.cloud,
+
+    });
+
   } catch (e) {
+
     res.status(400).json({ error: `Cloud backup မအောင်ပါ: ${e.message}` });
+
   }
+
 });
 
-async function cloudAutoConfig() {
-  const cfg = { enabled: '0', hours: '24' };
+
+
+// ---------------- CLOUD STATUS (read-only aggregate outcome) ----------------
+
+router.get('/cloud-status', async (req, res) => {
+
   try {
-    const v = await getSettings(['cloud_auto_enabled', 'cloud_auto_hours']);
-    if (v.cloud_auto_enabled !== undefined) cfg.enabled = v.cloud_auto_enabled;
-    if (v.cloud_auto_hours !== undefined) cfg.hours = v.cloud_auto_hours;
-  } catch { /* settings table missing / startup race — defaults */ }
-  return cfg;
-}
 
-/**
- * @param {object} [opts]
- * @param {boolean} [opts.firstRun] boot ပြီး ၅ မိနစ်အကြာ ပထမဆုံး run
- * @param {((fn: Function) => Function)|null} [opts.wrap] — run တိုင်းကို ပတ်ပေးသည်
- *        (index.js က scheduler leader-lock ဖြင့် ပတ်ရန် ပေးသည် — instance ၂ ခု ဖွင့်လျှင်
- *         backup ZIP (၇၆၃ MB အထိ) နှစ်ခု တပြိုင်နက် ဆောက်ခြင်းကို ကာသည်)
- */
-export async function rescheduleCloudAutoBackup({ firstRun = true, wrap = null } = {}) {
-  if (cloudTimer) { clearInterval(cloudTimer); cloudTimer = null; }
-  if (cloudFirstRunTimer) { clearTimeout(cloudFirstRunTimer); cloudFirstRunTimer = null; }
-  const cfg = await cloudAutoConfig();
-  if (cfg.enabled !== '1') {
-    console.log('[cloud-backup] auto disabled — no schedule');
-    return;
-  }
-  const hours = Math.max(1, Math.min(720, parseInt(cfg.hours, 10) || 24));
-  const run = async () => {
-    try {
-      const c = await cloudConfig();
-      if (!hasCloudDestination(c)) {
-        console.log('[cloud-backup] auto skip — no cloud destination configured');
-        return;
-      }
-      const r = await createCloudBackup();
-      console.log(`[cloud-backup] auto pushed ${r.filename} (${r.size} bytes)`);
-    } catch (e) {
-      console.error('[cloud-backup] auto push failed:', e.message);
+    const backupId = req.query?.backup_id;
+
+    const status = await getCloudBackupStatus({ backupId });
+
+    if (!status) {
+
+      return res.status(404).json({
+
+        error: 'No cloud backup status is available for the requested attempt',
+
+        scope: backupId ? 'backup_id' : 'global_latest',
+
+      });
+
     }
-  };
-  const gatedRun = wrap ? wrap(run) : run;
-  cloudTimer = setInterval(gatedRun, hours * 60 * 60 * 1000);
-  cloudTimer.unref?.();
-  // ပထမဆုံးအကြိမ် — server စတင်ပြီး ၅ မိနစ်အကြာတွင် (restart တိုင်း ချက်ချင်း မလုပ်ဘဲ)
-  if (firstRun) {
-    cloudFirstRunTimer = setTimeout(gatedRun, 5 * 60 * 1000);
-    cloudFirstRunTimer.unref?.();
-  }
-  console.log(`[cloud-backup] auto scheduled — every ${hours}h (cloud only, no local)`);
-}
 
-// backward-compat — index.js မှ ခေါ်သည်
-export function startCloudAutoBackup({ wrap = null } = {}) {
-  rescheduleCloudAutoBackup({ wrap });
-}
+    res.json({
+
+      scope: backupId ? 'backup_id' : 'global_latest',
+
+      cloud: status,
+
+    });
+
+  } catch (e) {
+
+    res.status(400).json({ error: `Cloud status ရယူ၍ မရပါ: ${e.message}` });
+
+  }
+
+});
+
+
+
+// ---------------- CLOUD AUTO BACKUP (extracted: lib/backupCloudOrchestrator.js) ----------------
+
+export { createCloudBackup, rescheduleCloudAutoBackup, startCloudAutoBackup, stopCloudAutoBackupTimers };
+
+
 
 // ---------------- LIST ----------------
+
 router.get('/', async (req, res) => {
+
   const rows = await query(
+
     `SELECT b.*, u.full_name AS creator_name FROM backups b LEFT JOIN users u ON u.id=b.created_by ORDER BY b.created_at DESC LIMIT 200`);
+
   res.json({ items: rows.rows });
+
 });
+
+
 
 // ---------------- DOWNLOAD ----------------
+
 router.get('/:id/download', async (req, res) => {
+
   const row = await q1('SELECT * FROM backups WHERE id = $1', [parseInt(req.params.id, 10)]);
+
   if (!row) return res.status(404).json({ error: 'Backup not found' });
+
   const filePath = path.join(BACKUP_DIR, row.filename);
+
   if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Backup file missing' });
+
   res.download(filePath);
+
 });
+
+
 
 // ---------------- DELETE ----------------
+
 router.delete('/:id', async (req, res) => {
+
   const row = await q1('SELECT * FROM backups WHERE id = $1', [parseInt(req.params.id, 10)]);
+
   if (!row) return res.status(404).json({ error: 'Backup not found' });
+
   try { fs.unlinkSync(path.join(BACKUP_DIR, row.filename)); } catch {}
+
   await q1('DELETE FROM backups WHERE id = $1', [row.id]);
+
   res.json({ ok: true });
+
 });
+
+
 
 // ---------------- RESTORE ----------------
+
 // Full backup (ZIP — ဒေတာ + ပုံ/ဖိုင်) အတွက် ပိုကြီးသော ကန့်သတ်ချက် (1GB)
+
 // 🚨 (2026-10-14) memoryStorage → **diskStorage** — 1 GB အထိရှိသော ZIP ကို RAM ထဲ လုံးဝ တင်တော့သည်
+
 // မဟုတ်ပါ (ယခင် ကုဒ်သည် `req.file.buffer` အဖြစ် တစ်ခုလုံး RAM ထဲ ရောက်သဖြင့် backup restore တစ်ကြိမ်
+
 // လုပ်လျှင်ပင် OOM ဖြစ်နိုင်ခဲ့သည်)။ ဖိုင်သည် `umtk-tmp` ထဲ ရောက်ပြီး route ပြီးချင်း ဖျက်သည်။
+
 // `verifyUploadContent` ကို diskStorage အတွက် ပြင်ထားပြီးသား (buffer မရှိလျှင် readHead(path) သုံးသည်)။
+
 const RESTORE_MAX_BYTES = 1024 * 1024 * 1024; // 1 GB (full backup ZIP)
+
 const upload = multer({
+
   storage: multer.diskStorage({
+
     destination: (req, file, cb) => cb(null, ensureTempRoot()),
+
     filename: (req, file, cb) => cb(null, `restore-${process.pid}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.up`),
+
   }),
+
   limits: { fileSize: RESTORE_MAX_BYTES },
+
 });
+
+
 
 /**
+
  * 🗂️ temp upload ကို response ပိတ်ချိန်တွင် သေချာ ရှင်းသည်။
+
  *
+
  * ဘာကြောင့် လိုအပ်လဲ — diskStorage သည် multer ဖတ်နေစဉ်အတွင်းမှာပင် ဖိုင်ကို disk ပေါ် တကယ် ရေးသည်။
+
  * route handler ကို **မရောက်ဘဲ** (abort / `verifyUploadContent` က ငြင်း / multer limit) သို့မဟုတ်
+
  * handler က try မဝင်မီ throw လုပ်လျှင် ၎င်း၏ `finally { safeUnlink() }` မ run နိုင်သဖြင့် ဖိုင် ကျန်နိုင်သည်
+
  * (ယခင် `memoryStorage` ခေတ်တွင် buffer သာ ဖြစ်၍ disk ပေါ် ဘာမှ မကျန်ခဲ့ပါ)။
+
  * `safeUnlink()` သည် idempotent (မရှိလျှင် မပေါက်) ဖြစ်သဖြင့် ထပ်ဖျက်လျှင်လည်း အန္တရာယ် မရှိပါ။
+
  */
+
 function sweepUploadTempOnClose(req, res, next) {
+
   res.once('close', () => {
+
     if (req.__uploadCleaned) return; // route က ကိုယ်တိုင် ရှင်းပြီးသား
+
     const files = [req.file, ...(Array.isArray(req.files) ? req.files : [])].filter(Boolean);
+
     for (const f of files) if (f.path) safeUnlink(f.path);
+
   });
+
   next();
+
 }
+
+
 
 // 🔐 M-1 — restore သည် `DELETE FROM users` ဖြင့် FK CASCADE အားဖြင့် user_sessions/device_tokens
+
 // အားလုံးပါ ဖျက်ပစ်သည် (ဤဇယားများသည် backup TABLES ထဲတွင် မပါ — ရည်ရွယ်ချက်ရှိသည်:
+
 // ဟောင်းနေသော backup မှ session များ ပြန်ရှင်လာခြင်း မဖြစ်စေရန်)။
+
 // Restore က login အားလုံးကို မဖြုတ်ချသင့်သောကြောင့် — wipe မတိုင်မီ လက်ရှိ sessions/device tokens
+
 // များကို သိမ်း၍ re-insert ပြီးနောက် ပြန်ထည့်သည် (ထို session ၏ user သည် restore ပြီးနောက်
+
 // ရှိနေမှသာ — backup ထဲ မပါသော user ၏ session ကို ကျော်သည်)
+
 const SESSION_COLS = ['user_id', 'token_jti', 'user_agent', 'ip', 'last_seen'];
+
 const DEVICE_COLS = ['user_id', 'token_hash', 'user_agent', 'ip', 'created_at', 'expires_at'];
 
-// restore core — upload (ဖိုင်ရွေး) နှင့် by-id (စာရင်းထဲက ဖိုင်တိုက်ရိုက်) နှစ်မျိုးလုံး သုံးသည်
-async function performRestore(backup) {
-  if (!backup?.data || backup.app !== 're-app') {
-    const err = new Error('Not a valid backup from this system');
-    err.status = 400;
-    throw err;
+
+
+async function loadAllowedRestoreColumns(client) {
+
+  // Trusted database metadata only. Table names come from the fixed TABLES list.
+
+  const result = await client.query(
+
+    `SELECT table_name, column_name
+
+     FROM information_schema.columns
+
+     WHERE table_schema = 'public'
+
+       AND table_name = ANY($1::text[])
+
+       AND COALESCE(is_generated, 'NEVER') <> 'ALWAYS'
+
+       AND COALESCE(is_identity, 'NO') <> 'YES'`,
+
+    [TABLES]
+
+  );
+
+  const allowed = new Map(TABLES.map((t) => [t, new Set()]));
+
+  for (const row of result.rows) {
+
+    allowed.get(row.table_name)?.add(row.column_name);
+
   }
-  const client = await pool.connect();
-  try {
-    // 🔐 M-1 — wipe မတိုင်မီ လက်ရှိ sessions + remember-device tokens ကို သိမ်းထားသည်
-    const keptSessions = (await client.query(
-      `SELECT ${SESSION_COLS.join(', ')} FROM user_sessions /* arch:full-scan */`
-    )).rows;
-    const keptDevices = (await client.query(
-      `SELECT ${DEVICE_COLS.join(', ')} FROM device_tokens /* arch:full-scan */`
-    )).rows;
-    // JSONB/json ကော်လံများ — plain-string တန်ဖိုးများကို JSON အနေနှင့် ပြန်ထည့်ရန်
-    // (property_history.old_value/new_value ကဲ့သို့ စာသားတန်ဖိုးများ — "invalid input syntax for type json" မဖြစ်စေရန်)
-    const jsonCols = {};
-    try {
-      const jc = await client.query(
-        `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='public' AND data_type IN ('json','jsonb')`
-      );
-      for (const r of jc.rows) (jsonCols[r.table_name] = jsonCols[r.table_name] || []).push(r.column_name);
-    } catch { /* information_schema ရနိုင်မှသာ — မရပါက JSONB ကော်လံ မပါ (မဖြစ်နိုင်သော်လည်း) */ }
-    const toDbValue = (t, c, v) => {
-      // JSONB/json ကော်လံမှ ပြန်ရလာသော JS string သည် မူလက JSON string ဖြစ်သည်
-      // (JSONB က string တန်ဖိုးများကို unquote လုပ်ပြန်သည်) — ပြန်ထည့်ရန် re-stringify
-      if (v === null || v === undefined) return v;
-      if (jsonCols[t]?.includes(c) && typeof v === 'string') return JSON.stringify(v);
-      return v;
-    };
-    await client.query('BEGIN');
-    // wipe in dependency order — TRUNCATE ... CASCADE မသုံးပါ (CASCADE သည် TABLES ထဲမပါသော FK-table
-    // များကိုပါ ဖျက်ပစ်နိုင်သည် — restore ပြီးနောက် ရည်ရွယ်ထားသော ဒေတာများ ပျောက်မသွားစေရန်
-    // DELETE FROM (children → parents) အသုံးပြုသည် — backups ကို TABLES ၏ နောက်ဆုံးတွင် ထားသောကြောင့်
-    // wipe စဉ် users မဖျက်မီ အရင်ဖျက်ခံရသည် — sequence များကို အောက်တွင် ပြန်ညှိသည်)
-    for (const t of [...TABLES].reverse()) {
-      await client.query(`DELETE FROM ${t}`);
+
+  for (const t of TABLES) {
+
+    if (!allowed.get(t)?.size) {
+
+      throw invalidBackupError('Backup restore is not available for this database');
+
     }
-    for (const t of TABLES) {
-      const rows = backup.data[t] || [];
-      for (const row of rows) {
-        const cols = Object.keys(row);
-        if (!cols.length) continue;
-        const vals = cols.map((c) => toDbValue(t, c, row[c]));
-        const placeholders = vals.map((_, i) => `$${i + 1}`).join(', ');
-        await client.query(
-          `INSERT INTO ${t} (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${placeholders})`,
-          vals
-        );
-      }
-    }
-    // sequence များ ပြန်ညှိ — restore ပြီးနောက် အသစ်ထည့်တိုင်း duplicate key (id) မဖြစ်စေရန်
-    // ⚠️ ၂ ဆင့် ကာကွယ်ထားသည်:
-    //   1) id ကော်လံရှိမှသာ စစ်သည် — settings (key PRIMARY KEY) ကဲ့သို့ id မရှိသော ဇယားမှာ
-    //      pg_get_serial_sequence က error ဖြစ်၍ PostgreSQL က transaction တစ်ခုလုံး abort လုပ်သည်
-    //      (JS try/catch က transaction ကို ပြန်မကောင်းစေဘဲ COMMIT → ROLLBACK silent-fail ဖြစ်ခဲ့သည်)
-    //   2) SAVEPOINT ဖြင့် တစ်ခုချင်း ခွဲထား — မမျှော်လင့်သော error ဖြစ်ပါက ထို table ကိုသာ ကျော်သည်
-    for (const t of TABLES) {
-      try {
-        const hasId = await client.query(
-          `SELECT COUNT(*)::int AS n FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 AND column_name='id'`,
-          [t]
-        );
-        if (!hasId.rows[0]?.n) continue; // id column မရှိသော ဇယား — ကျော်သည်
-        const s = await client.query(`SELECT pg_get_serial_sequence($1, 'id') AS seq LIMIT 1`, [t]);
-        const seq = s.rows[0]?.seq;
-        if (!seq) continue;
-        await client.query('SAVEPOINT seq_reset');
-        try {
-          await client.query(
-            `SELECT setval($1, COALESCE((SELECT MAX(id) FROM ${t}), 1), (SELECT MAX(id) FROM ${t}) IS NOT NULL) LIMIT 1`,
-            [seq]
-          );
-          await client.query('RELEASE SAVEPOINT seq_reset');
-        } catch {
-          await client.query('ROLLBACK TO SAVEPOINT seq_reset').catch(() => {});
-        }
-      } catch { /* မမျှော်လင့်သော error — ထို ဇယားကိုသာ ကျော်သည် */ }
-    }
-    // 🔐 M-1 — wipe မတိုင်မီ သိမ်းထားသော လက်ရှိ sessions + remember-device tokens ပြန်ထည့်
-    // (user သည် restore ပြီးနောက် ရှိနေမှသာ — backup ထဲ မပါသော user ၏ row ကို ကျော်)
-    const restoredUserIds = new Set((await client.query('SELECT id FROM users /* arch:full-scan */')).rows.map((r) => r.id));
-    for (const s of keptSessions) {
-      if (!restoredUserIds.has(s.user_id)) continue;
-      await client.query(
-        `INSERT INTO user_sessions (${SESSION_COLS.join(', ')})
-         VALUES ($1,$2,$3,$4,$5) ON CONFLICT (token_jti) DO NOTHING`,
-        [s.user_id, s.token_jti, s.user_agent || '', s.ip || '', s.last_seen]
-      );
-    }
-    for (const d of keptDevices) {
-      if (!restoredUserIds.has(d.user_id)) continue;
-      await client.query(
-        `INSERT INTO device_tokens (${DEVICE_COLS.join(', ')})
-         VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (token_hash) DO NOTHING`,
-        [d.user_id, d.token_hash, d.user_agent || '', d.ip || '', d.created_at, d.expires_at]
-      );
-    }
-    await client.query('COMMIT');
-  } catch (e) {
-    await client.query('ROLLBACK');
-    const err = new Error(`Restore failed: ${e.message}`);
-    err.status = 400;
-    throw err;
+
   }
+
+  return allowed;
+
 }
 
-// Restore #1 — ဖိုင်ရွေးတင်ခြင်း (JSON backup သို့မဟုတ် full ZIP backup — ဒေတာ + ပုံ/ဖိုင်ပြန်ထည့်)
-router.post('/restore', sweepUploadTempOnClose, upload.single('file'), verifyUploadContent, async (req, res) => {
-  if (!req.file) return res.status(400).json({ error: 'Backup file is required' });
-  // diskStorage — ဖိုင်က disk ပေါ် · magic-byte ကို ထိပ်ပိုင်း ၄ byte သာ ဖတ်သည် (RAM ထဲ မတင်)
-  const upPath = req.file.path;
-  let isZip = false;
-  let backup;
-  let restoredFiles = 0;
-  try {
-    // ⚠️ readHeadBytes သည် try **အတွင်း** ရှိရမည် — အပြင်တွင် throw လုပ်လျှင် အောက်က
-    // finally မ run ဘဲ temp ဖိုင် ကျန်ခဲ့မည် (ထိုအခြေအနေကို `sweepUploadTempOnClose` က ဖုံးသည်)
-    const head = readHeadBytes(upPath, 4);
-    isZip = head.length >= 4
-      && head[0] === 0x50 && head[1] === 0x4b
-      && head[2] === 0x03 && head[3] === 0x04;
-    if (isZip) {
-      // Full backup (ZIP — admin စကားဝှက်ဖြင့် ကာကွယ်ထားနိုင်) — backup.json ဖတ်၍ DB restore ပြီး
-      // 🔐 L-6 — password verify ပုံ — extractFullZipBackup() က zip.js AES HMAC auth tag ဖြင့် စကားဝှက်
-      // အတည်ပြုသည် (မှားလျှင် throw → အောက်တွင် 400 ပြန်) · အစီအစဉ် — '' (unencrypted/အဟောင်း) ဖြင့်
-      // အရင်စမ်း → မရလျှင် settings မှ admin စကားဝှက် (getZipPassword) ဖြင့် ပြန်စမ်း → မရလျှင် 400
-      // uploads/ ဖိုင်များ ပြန်ထည့် · password မရှိသော (အဟောင်း) ZIP များလည်း ဖွင့်နိုင်
-      let ext = null;
-      try { ext = await extractFullZipBackup(upPath, ''); } catch { ext = null; }
-      if (!ext?.backup) {
-        // encrypted ZIP — admin စကားဝှက်ဖြင့် ပြန်စမ်း
-        const pw = await getZipPassword();
-        try { ext = await extractFullZipBackup(upPath, pw); } catch { ext = null; }
-      }
-      if (!ext?.backup) {
-        return res.status(400).json({ error: 'ZIP ဖွင့်၍မရပါ — backup.json မတွေ့ပါ (သို့) စကားဝှက် မှားနေပါသည် (admin စကားဝှက်ဖြင့် ကာကွယ်ထားသော ZIP ဖြစ်ရမည်)' });
-      }
-      backup = JSON.parse(ext.backup);
-      await performRestore(backup);
-      // uploads ဖိုင်များကို တစ်ခုချင်း disk ပေါ် ရေးသည် (archive တစ်ခုလုံး RAM ထဲ မစု)
-      restoredFiles = await extractFullZipUploads(upPath, ext.password, (name, buf) => {
-        const rel = name.slice('uploads/'.length);
-        if (!rel || rel.includes('..') || path.isAbsolute(rel)) return false; // path traversal ကာကွယ်
-        const dest = path.join(UPLOAD_DIR, rel);
-        if (!dest.startsWith(UPLOAD_DIR + path.sep)) return false;
-        try {
-          fs.mkdirSync(path.dirname(dest), { recursive: true });
-          fs.writeFileSync(dest, buf);
-          return true;
-        } catch { return false; /* ဖိုင် တစ်ခုမအောင်လျှင် ကျော် (best-effort) */ }
-      });
-    } else {
-      backup = JSON.parse(fs.readFileSync(upPath, 'utf8'));
-      await performRestore(backup);
+
+
+function validateRestoreBackupData(data, allowedColumns) {
+
+  const allowedTables = new Set(TABLES);
+
+  // Package D: every canonical table is a required restore section.
+
+  for (const tableName of TABLES) {
+
+    if (!Object.prototype.hasOwnProperty.call(data, tableName)) {
+
+      throw invalidBackupError('Invalid backup data');
+
     }
-  } catch (e) {
-    if (e.message?.includes('Unexpected token') || e instanceof SyntaxError) {
-      return res.status(400).json({ error: 'Invalid backup file (must be JSON/ZIP exported from this system)' });
-    }
-    return res.status(e.status || 400).json({ error: e.message });
-  } finally {
-    // 🗂️ temp upload — အောင်သည်/ကျသည်ပါစေ ဖျက်သည် (client စာရွက်များ ကျန်မနေရ)
-    safeUnlink(upPath);
-    req.__uploadCleaned = true; // `sweepUploadTempOnClose` က ထပ်မဖျက်ရ
+
   }
-  await logActivity(req.user, 'restore_backup', 'backup', null, { file: req.file.originalname, full: isZip, media_files: restoredFiles });
-  res.json({ ok: true, message: isZip
-    ? `✅ Full backup ပြန်သွင်းပြီးပါပြီ — ဒေတာများ + ဖိုင် ${restoredFiles} ခု (ပုံ/ဗီဒီယို/စာရွက်)`
-    : 'Backup restored successfully' });
+
+  for (const tableName of Object.keys(data)) {
+
+    if (!allowedTables.has(tableName)) {
+
+      throw invalidBackupError('Invalid backup data');
+
+    }
+
+    const rows = data[tableName];
+
+    if (!Array.isArray(rows)) {
+
+      throw invalidBackupError('Invalid backup data');
+
+    }
+
+    const allowed = allowedColumns.get(tableName) || new Set();
+
+    for (const row of rows) {
+
+      if (row === null || typeof row !== 'object' || Array.isArray(row)) {
+
+        throw invalidBackupError('Invalid backup data');
+
+      }
+
+      for (const columnName of Object.keys(row)) {
+
+        if (!allowed.has(columnName)) {
+
+          throw invalidBackupError('Invalid backup data');
+
+        }
+
+      }
+
+    }
+
+  }
+
+}
+
+
+
+// restore core — upload (ဖိုင်ရွေး) နှင့် by-id (စာရင်းထဲက ဖိုင်တိုက်ရိုက်) နှစ်မျိုးလုံး သုံးသည်
+
+function normalizeRestoreAttempt(value) {
+
+  if (value == null) return { id: null, kind: 'restore', backupId: null };
+
+  if (typeof value === 'string') return { id: value, kind: 'restore', backupId: null };
+
+  if (typeof value === 'object') {
+
+    const id = value.restoreAttemptId || value.attemptId || value.attempt_id || value.id || null;
+
+    return {
+
+      id: (typeof id === 'string' && id) ? id : null,
+
+      kind: value.restoreKind || value.kind || value.restore_kind || 'restore',
+
+      backupId: value.backupId ?? value.backup_id ?? null,
+
+    };
+
+  }
+
+  return { id: null, kind: 'restore', backupId: null };
+
+}
+
+
+
+export async function performRestore(backup, restoreAttempt = null) {
+
+  const attempt = normalizeRestoreAttempt(restoreAttempt);
+
+  if (!backup || typeof backup !== 'object' || Array.isArray(backup)
+
+      || !backup.data || typeof backup.data !== 'object' || Array.isArray(backup.data)
+
+      || backup.app !== 're-app') {
+
+    throw invalidBackupError('Not a valid backup from this system');
+
+  }
+
+  verifyBackupIntegrity(backup);
+
+
+
+  const client = await pool.connect();
+
+  let commitAttempted = false;
+
+  try {
+
+    // Package A: validate every backup table/column against trusted DB metadata
+
+    // before reading sessions or performing any destructive operation.
+
+    const allowedColumns = await loadAllowedRestoreColumns(client);
+
+    validateRestoreBackupData(backup.data, allowedColumns);
+
+
+
+    // 🔐 M-1 — wipe မတိုင်မီ လက်ရှိ sessions + remember-device tokens ကို သိမ်းထားသည်
+
+    const keptSessions = (await client.query(
+
+      `SELECT ${SESSION_COLS.map(quoteSqlIdentifier).join(', ')} FROM ${quoteSqlIdentifier('user_sessions')} /* arch:full-scan */`
+
+    )).rows;
+
+    const keptDevices = (await client.query(
+
+      `SELECT ${DEVICE_COLS.map(quoteSqlIdentifier).join(', ')} FROM ${quoteSqlIdentifier('device_tokens')} /* arch:full-scan */`
+
+    )).rows;
+
+    // JSONB/json ကော်လံများ — plain-string တန်ဖိုးများကို JSON အနေနှင့် ပြန်ထည့်ရန်
+
+    // (property_history.old_value/new_value ကဲ့သို့ စာသားတန်ဖိုးများ — "invalid input syntax for type json" မဖြစ်စေရန်)
+
+    const jsonCols = {};
+
+    try {
+
+      const jc = await client.query(
+
+        `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='public' AND data_type IN ('json','jsonb')`
+
+      );
+
+      for (const r of jc.rows) (jsonCols[r.table_name] = jsonCols[r.table_name] || []).push(r.column_name);
+
+    } catch { /* information_schema ရနိုင်မှသာ — မရပါက JSONB ကော်လံ မပါ (မဖြစ်နိုင်သော်လည်း) */ }
+
+    const toDbValue = (t, c, v) => {
+
+      // JSONB/json ကော်လံမှ ပြန်ရလာသော JS string သည် မူလက JSON string ဖြစ်သည်
+
+      // (JSONB က string တန်ဖိုးများကို unquote လုပ်ပြန်သည်) — ပြန်ထည့်ရန် re-stringify
+
+      if (v === null || v === undefined) return v;
+
+      if (jsonCols[t]?.includes(c) && typeof v === 'string') return JSON.stringify(v);
+
+      return v;
+
+    };
+
+    await client.query('BEGIN');
+
+    // wipe in dependency order — TRUNCATE ... CASCADE မသုံးပါ (CASCADE သည် TABLES ထဲမပါသော FK-table
+
+    // များကိုပါ ဖျက်ပစ်နိုင်သည် — restore ပြီးနောက် ရည်ရွယ်ထားသော ဒေတာများ ပျောက်မသွားစေရန်
+
+    // DELETE FROM (children → parents) အသုံးပြုသည် — backups ကို TABLES ၏ နောက်ဆုံးတွင် ထားသောကြောင့်
+
+    // wipe စဉ် users မဖျက်မီ အရင်ဖျက်ခံရသည် — sequence များကို အောက်တွင် ပြန်ညှိသည်)
+
+    for (const t of [...TABLES].reverse()) {
+
+      await client.query(`DELETE FROM ${quoteSqlIdentifier(t)}`);
+
+    }
+
+    for (const t of TABLES) {
+
+      const rows = backup.data[t] || [];
+
+      for (const row of rows) {
+
+        const cols = Object.keys(row);
+
+        if (!cols.length) continue;
+
+        const vals = cols.map((c) => toDbValue(t, c, row[c]));
+
+        const placeholders = vals.map((_, i) => `$${i + 1}`).join(', ');
+
+        await client.query(
+
+          `INSERT INTO ${quoteSqlIdentifier(t)} (${cols.map(quoteSqlIdentifier).join(', ')}) VALUES (${placeholders})`,
+
+          vals
+
+        );
+
+      }
+
+    }
+
+    // Durable restore-attempt marker. Written in the SAME transaction as the
+
+    // restored data. A committed row proves that this specific attempt committed.
+
+    // No committed row after a failed authoritative query is evidence that this
+
+    // attempt did not commit. The marker table is excluded from TABLES so a
+
+    // restore cannot delete or overwrite its own recovery evidence.
+
+    if (attempt.id) {
+
+      await client.query(
+
+        `INSERT INTO "restore_attempt_markers" ("attempt_id", "restore_kind", "backup_id", "outcome")
+
+         VALUES ($1, $2, $3, 'committed')`,
+
+        [attempt.id, attempt.kind, attempt.backupId]
+
+      );
+
+    }
+
+    // sequence များ ပြန်ညှိ — restore ပြီးနောက် အသစ်ထည့်တိုင်း duplicate key (id) မဖြစ်စေရန်
+
+    // ⚠️ ၂ ဆင့် ကာကွယ်ထားသည်:
+
+    //   1) id ကော်လံရှိမှသာ စစ်သည် — settings (key PRIMARY KEY) ကဲ့သို့ id မရှိသော ဇယားမှာ
+
+    //      pg_get_serial_sequence က error ဖြစ်၍ PostgreSQL က transaction တစ်ခုလုံး abort လုပ်သည်
+
+    //      (JS try/catch က transaction ကို ပြန်မကောင်းစေဘဲ COMMIT → ROLLBACK silent-fail ဖြစ်ခဲ့သည်)
+
+    //   2) SAVEPOINT ဖြင့် တစ်ခုချင်း ခွဲထား — မမျှော်လင့်သော error ဖြစ်ပါက ထို table ကိုသာ ကျော်သည်
+
+    for (const t of TABLES) {
+
+      try {
+
+        const hasId = await client.query(
+
+          `SELECT COUNT(*)::int AS n FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 AND column_name='id'`,
+
+          [t]
+
+        );
+
+        if (!hasId.rows[0]?.n) continue; // id column မရှိသော ဇယား — ကျော်သည်
+
+        const s = await client.query(`SELECT pg_get_serial_sequence($1, 'id') AS seq LIMIT 1`, [t]);
+
+        const seq = s.rows[0]?.seq;
+
+        if (!seq) continue;
+
+        await client.query('SAVEPOINT seq_reset');
+
+        try {
+
+          await client.query(
+
+            `SELECT setval($1, COALESCE((SELECT MAX(id) FROM ${quoteSqlIdentifier(t)}), 1), (SELECT MAX(id) FROM ${quoteSqlIdentifier(t)}) IS NOT NULL) LIMIT 1`,
+
+            [seq]
+
+          );
+
+          await client.query('RELEASE SAVEPOINT seq_reset');
+
+        } catch {
+
+          await client.query('ROLLBACK TO SAVEPOINT seq_reset').catch(() => {});
+
+        }
+
+      } catch { /* မမျှော်လင့်သော error — ထို ဇယားကိုသာ ကျော်သည် */ }
+
+    }
+
+    // 🔐 M-1 — wipe မတိုင်မီ သိမ်းထားသော လက်ရှိ sessions + remember-device tokens ပြန်ထည့်
+
+    // (user သည် restore ပြီးနောက် ရှိနေမှသာ — backup ထဲ မပါသော user ၏ row ကို ကျော်)
+
+    const restoredUserIds = new Set((await client.query('SELECT id FROM users /* arch:full-scan */')).rows.map((r) => r.id));
+
+    for (const s of keptSessions) {
+
+      if (!restoredUserIds.has(s.user_id)) continue;
+
+      await client.query(
+
+        `INSERT INTO ${quoteSqlIdentifier('user_sessions')} (${SESSION_COLS.map(quoteSqlIdentifier).join(', ')})
+
+         VALUES ($1,$2,$3,$4,$5) ON CONFLICT (${quoteSqlIdentifier('token_jti')}) DO NOTHING`,
+
+        [s.user_id, s.token_jti, s.user_agent || '', s.ip || '', s.last_seen]
+
+      );
+
+    }
+
+    for (const d of keptDevices) {
+
+      if (!restoredUserIds.has(d.user_id)) continue;
+
+      await client.query(
+
+        `INSERT INTO ${quoteSqlIdentifier('device_tokens')} (${DEVICE_COLS.map(quoteSqlIdentifier).join(', ')})
+
+         VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (${quoteSqlIdentifier('token_hash')}) DO NOTHING`,
+
+        [d.user_id, d.token_hash, d.user_agent || '', d.ip || '', d.created_at, d.expires_at]
+
+      );
+
+    }
+
+    commitAttempted = true;
+
+    await client.query('COMMIT');
+
+  } catch (e) {
+
+    let rollbackError = null;
+
+    try { await client.query('ROLLBACK'); } catch (rbErr) {
+
+      rollbackError = rbErr;
+
+      console.error('[backup restore] rollback failed:', rbErr?.message || rbErr);
+
+    }
+
+    console.error('[backup restore] failed:', e?.message || e);
+
+    const err = new Error('Restore failed');
+
+    err.status = 400;
+
+    err.cause = e;
+
+    err.commitOutcome = commitAttempted ? 'unknown' : 'rolled-back';
+
+    if (attempt.id) err.restoreAttemptId = attempt.id;
+
+    if (rollbackError) err.rollbackError = rollbackError;
+
+    throw err;
+
+  } finally {
+
+    client.release();
+
+  }
+
+}
+
+
+
+// ---------------- PACKAGE D — RESTORE CONFIRMATION / REPLAY PROTECTION ----------------
+
+const RESTORE_CONFIRMATION_PHRASE = 'RESTORE';
+
+const RESTORE_CONFIRMATION_TTL_MS = 5 * 60 * 1000;
+
+const restoreConfirmations = new Map();
+
+
+
+function pruneRestoreConfirmations() {
+
+  const now = Date.now();
+
+  for (const [token, record] of restoreConfirmations.entries()) {
+
+    if (record.consumed || record.expiresAt <= now) {
+
+      if (record.stagedPath) safeUnlink(record.stagedPath);
+
+      const journal = record.stagingDir ? readRestoreJournal(record.stagingDir) : null;
+
+      const keepRecoveryArtifacts = journal && String(journal.status || '').startsWith('failed');
+
+      if (!keepRecoveryArtifacts) {
+
+        if (record.stagingDir) safeRm(record.stagingDir);
+
+        if (record.replacedDir) safeRm(record.replacedDir);
+
+      }
+
+      restoreConfirmations.delete(token);
+
+    }
+
+  }
+
+}
+
+
+
+function getConfirmationToken(body) {
+
+  if (!body || typeof body !== 'object') return '';
+
+  return String(body.confirmationToken || body.restoreToken || body.confirm_token || body.token || '').trim();
+
+}
+
+
+
+function getConfirmationText(body) {
+
+  if (!body || typeof body !== 'object') return '';
+
+  return String(body.confirmationText ?? body.confirm ?? body.confirmation ?? body.typedConfirmation ?? body.confirmText ?? '').trim();
+
+}
+
+
+
+function issueRestoreConfirmation(record) {
+
+  pruneRestoreConfirmations();
+
+  const token = crypto.randomBytes(32).toString('hex');
+
+  const now = Date.now();
+
+  const fullRecord = {
+
+    ...record,
+
+    token,
+
+    createdAt: now,
+
+    expiresAt: now + RESTORE_CONFIRMATION_TTL_MS,
+
+    consumed: false,
+
+  };
+
+  restoreConfirmations.set(token, fullRecord);
+
+  const timer = setTimeout(() => {
+
+    const current = restoreConfirmations.get(token);
+
+    if (current && !current.consumed) {
+
+      if (current.stagedPath) safeUnlink(current.stagedPath);
+
+      const currentJournal = current.stagingDir ? readRestoreJournal(current.stagingDir) : null;
+
+      const keepCurrentRecoveryArtifacts = currentJournal && String(currentJournal.status || '').startsWith('failed');
+
+      if (!keepCurrentRecoveryArtifacts) {
+
+        if (current.stagingDir) safeRm(current.stagingDir);
+
+        if (current.replacedDir) safeRm(current.replacedDir);
+
+      }
+
+      restoreConfirmations.delete(token);
+
+    }
+
+  }, RESTORE_CONFIRMATION_TTL_MS);
+
+  timer.unref?.();
+
+  return {
+
+    confirmationToken: token,
+
+    expiresAt: new Date(fullRecord.expiresAt).toISOString(),
+
+    requiredConfirmation: RESTORE_CONFIRMATION_PHRASE,
+
+  };
+
+}
+
+
+
+function getValidRestoreConfirmation(token, userId) {
+
+  pruneRestoreConfirmations();
+
+  const record = restoreConfirmations.get(token);
+
+  if (!record) throw invalidBackupError('Invalid or expired restore confirmation token');
+
+  if (record.userId !== userId) {
+
+    const err = new Error('Restore confirmation token does not belong to this administrator');
+
+    err.status = 403;
+
+    throw err;
+
+  }
+
+  if (record.consumed || record.expiresAt <= Date.now()) {
+
+    restoreConfirmations.delete(token);
+
+    throw invalidBackupError('Invalid or expired restore confirmation token');
+
+  }
+
+  return record;
+
+}
+
+
+
+// Run a destructive restore under a cross-process PostgreSQL advisory lock.
+
+// The lock is session-level and database-scoped. It serializes restores only;
+
+// it does NOT guarantee database/filesystem atomicity.
+
+async function runRestoreWithLock(work) {
+
+  const lock = await acquireRestoreLock();
+
+  try {
+
+    return await work(lock);
+
+  } finally {
+
+    await lock.release();
+
+  }
+
+}
+
+
+
+function isZipBackupFile(filePath) {
+
+  try {
+
+    const head = readHeadBytes(filePath, 4);
+
+    return head.length >= 4 && head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04;
+
+  } catch {
+
+    return false;
+
+  }
+
+}
+
+
+
+async function validateRestoreBackupObject(backup, client) {
+
+  if (!backup || typeof backup !== 'object' || Array.isArray(backup)
+
+      || !backup.data || typeof backup.data !== 'object' || Array.isArray(backup.data)
+
+      || backup.app !== 're-app') {
+
+    throw invalidBackupError('Not a valid backup from this system');
+
+  }
+
+  verifyBackupIntegrity(backup);
+
+  const allowedColumns = await loadAllowedRestoreColumns(client);
+
+  validateRestoreBackupData(backup.data, allowedColumns);
+
+  return allowedColumns;
+
+}
+
+
+
+async function readBackupFromUploadPath(filePath) {
+
+  if (isZipBackupFile(filePath)) {
+
+    let ext = null;
+
+    try { ext = await extractFullZipBackup(filePath, ''); } catch { ext = null; }
+
+    if (!ext?.backup) {
+
+      try { ext = await extractFullZipBackup(filePath, await getZipPassword()); } catch { ext = null; }
+
+    }
+
+    if (!ext?.backup) {
+
+      throw invalidBackupError('ZIP ဖွင့်၍မရပါ — backup.json မတွေ့ပါ (သို့) စကားဝှက် မှားနေပါသည်');
+
+    }
+
+    let backup;
+
+    try { backup = JSON.parse(ext.backup); } catch {
+
+      throw invalidBackupError('Invalid backup file');
+
+    }
+
+    return { backup, isZip: true, password: ext.password };
+
+  }
+
+  let backup;
+
+  try {
+
+    backup = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+
+  } catch {
+
+    throw invalidBackupError('Invalid backup file');
+
+  }
+
+  return { backup, isZip: false, password: '' };
+
+}
+
+
+
+async function prepareUploadRestore(req) {
+
+  const upPath = req.file.path;
+
+  let stageDir = null;
+
+  let replacedDir = null;
+
+  try {
+
+    const parsed = await readBackupFromUploadPath(upPath);
+
+    const client = await pool.connect();
+
+    try {
+
+      await validateRestoreBackupObject(parsed.backup, client);
+
+    } finally {
+
+      client.release();
+
+    }
+
+
+
+    // Stage archive uploads and create a recovery base before any database or
+
+    // live-filesystem change. JSON-only restores use the same journal format
+
+    // even though they have no staged media files.
+
+    let stagedFiles = [];
+
+    stageDir = path.join(RESTORE_STAGING_ROOT, `restore-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`);
+
+    fs.mkdirSync(stageDir, { recursive: true, mode: 0o700 });
+
+    if (parsed.isZip) {
+
+      stagedFiles = await stageFullZipUploads(upPath, parsed.password, stageDir);
+
+    }
+
+
+
+    req.__uploadCleaned = true; // Keep the staged upload file until confirmation or expiry.
+
+    const execute = async (lock) => {
+
+      let ownedLock = false;
+
+      if (!lock) {
+
+        lock = await acquireRestoreLock();
+
+        ownedLock = true;
+
+      }
+
+      try {
+
+        if (!(await lock.probe())) {
+
+          const err = new Error('Restore lock connection is not healthy before restore');
+
+          err.status = 503;
+
+          throw err;
+
+        }
+
+
+
+        const parsedAgain = await readBackupFromUploadPath(upPath);
+
+        const c2 = await pool.connect();
+
+        try { await validateRestoreBackupObject(parsedAgain.backup, c2); } finally { c2.release(); }
+
+
+
+        // Preserve files that will be replaced before promotion.
+
+        replacedDir = path.join(RESTORE_REPLACED_ROOT, `restore-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`);
+
+        fs.mkdirSync(replacedDir, { recursive: true, mode: 0o700 });
+
+        const replaced = parsedAgain.isZip ? backupExistingUploadFiles(stagedFiles, replacedDir) : [];
+
+        const restoreAttemptId = crypto.randomUUID();
+
+        const journal = {
+
+          status: 'staged',
+
+          createdAt: new Date().toISOString(),
+
+          stageDir,
+
+          replacedDir,
+
+          replaced,
+
+          promoted: [],
+
+          restoreAttemptId,
+
+          attemptId: restoreAttemptId,
+
+          ...(parsedAgain.isZip ? {} : { restoreKind: 'upload-json' }),
+
+        };
+
+        try {
+
+          writeRestoreJournal(stageDir, journal);
+
+        } catch (journalError) {
+
+          // No database or live-file change has started. Remove only the fresh
+
+          // recovery artifacts and fail before destructive work begins.
+
+          cleanupRestoreArtifacts(stageDir, replacedDir);
+
+          stageDir = null;
+
+          replacedDir = null;
+
+          const err = new Error('Restore journal could not be created. Restore was not started.');
+
+          err.status = 503;
+
+          err.cause = journalError;
+
+          err.restoreAttemptId = restoreAttemptId;
+
+          throw err;
+
+        }
+
+
+
+        // Database restore transaction first. Filesystem promotion happens only
+
+        // after a successful commit.
+
+        if (!(await lock.probe())) {
+
+          const err = new Error('Restore lock connection is not healthy before database restore');
+
+          err.status = 503;
+
+          throw err;
+
+        }
+
+        try {
+
+          await performRestore(parsedAgain.backup, { restoreAttemptId, restoreKind: 'upload', backupId: null });
+
+        } catch (restoreError) {
+
+          const commitOutcome = restoreError?.commitOutcome || 'unknown';
+
+          if (commitOutcome === 'unknown') {
+
+            journal.status = 'commit-outcome-unknown';
+
+            journal.restoreAttemptId = restoreAttemptId;
+
+            journal.attemptId = restoreAttemptId;
+
+            journal.recovery = {
+
+              dbMayBeRestored: true,
+
+              filesystemPromotionStarted: false,
+
+              action: 'Database commit outcome is unknown. Do not retry automatically. Reconcile using the durable restore attempt marker and inspect preserved artifacts.',
+
+            };
+
+            if (stageDir) {
+
+              try { writeRestoreJournal(stageDir, journal); }
+
+              catch (journalError) { console.error('[backup-restore] upload unknown-outcome journal write failed:', { attemptId: restoreAttemptId, stageDir, error: journalError?.message || String(journalError) }); }
+
+            }
+
+            const err = new Error('Database restore commit outcome is unknown. Operator verification and durable marker reconciliation are required.');
+
+            err.status = 503;
+
+            err.cause = restoreError;
+
+            err.restoreAttemptId = restoreAttemptId;
+
+            err.commitOutcome = 'unknown';
+
+            throw err;
+
+          }
+
+          journal.status = 'failed';
+
+          journal.error = restoreError?.message || String(restoreError);
+
+          if (stageDir) {
+
+            try { writeRestoreJournal(stageDir, journal); } catch (journalError) { console.error('[backup-restore] restore journal write failed:', { stageDir, error: journalError?.message || String(journalError) }); }
+
+          }
+
+          throw restoreError;
+
+        }
+
+
+
+        let restoredFiles = 0;
+
+        if (parsedAgain.isZip) {
+
+          // Record a durable database-committed state before any filesystem promotion.
+
+          journal.status = 'db-committed';
+
+          journal.dbCommittedAt = new Date().toISOString();
+
+          if (stageDir) {
+
+            try {
+
+              writeRestoreJournal(stageDir, journal);
+
+            } catch (journalError) {
+
+              journal.journalWriteError = journalError?.message || String(journalError);
+
+              journal.recovery = {
+
+                dbMayBeRestored: true,
+
+                filesystemPromotionStarted: false,
+
+                action: 'Database committed, but journal persistence failed. Inspect DB state and staged/replaced artifacts before any manual recovery.',
+
+              };
+
+              try { writeRestoreJournal(stageDir, journal); } catch (journalError) { console.error('[backup-restore] restore journal write failed:', { stageDir, error: journalError?.message || String(journalError) }); }
+
+              const err = new Error('Database restore committed, but the restore journal could not be persisted. Filesystem promotion did not start. Operator recovery is required.');
+
+              err.status = 503;
+
+              throw err;
+
+            }
+
+          }
+
+
+
+          // Critical boundary: DB committed. Do not promote if lock ownership is no longer healthy.
+
+          if (!(await lock.probe())) {
+
+            journal.status = 'failed-lock-lost-after-db-commit';
+
+            journal.error = 'Restore lock connection lost after database commit; filesystem promotion did not start';
+
+            journal.recovery = {
+
+              dbMayBeRestored: true,
+
+              filesystemPromotionStarted: false,
+
+              action: 'Inspect DB state and staged/replaced artifacts before any manual recovery.',
+
+            };
+
+            if (stageDir) writeRestoreJournal(stageDir, journal);
+
+            const err = new Error('Restore lock connection lost after database commit. Database may be restored but filesystem promotion did not start. Operator recovery is required.');
+
+            err.status = 503;
+
+            throw err;
+
+          }
+
+
+
+          journal.status = 'promoting';
+
+          if (stageDir) {
+
+            try {
+
+              writeRestoreJournal(stageDir, journal);
+
+            } catch (journalError) {
+
+              journal.journalWriteError = journalError?.message || String(journalError);
+
+              journal.recovery = {
+
+                dbMayBeRestored: true,
+
+                filesystemPromotionStarted: false,
+
+                action: 'Database committed, but promotion journal state could not be persisted. Inspect artifacts before any manual recovery.',
+
+              };
+
+              try { writeRestoreJournal(stageDir, journal); } catch (journalError) { console.error('[backup-restore] restore journal write failed:', { stageDir, error: journalError?.message || String(journalError) }); }
+
+              const err = new Error('Database restore committed, but the promotion journal state could not be persisted. Filesystem promotion did not start. Operator recovery is required.');
+
+              err.status = 503;
+
+              throw err;
+
+            }
+
+          }
+
+          try {
+
+            await promoteStagedUploads(stagedFiles, journal, stageDir, () => lock.probe());
+
+            journal.status = 'completed';
+
+            if (stageDir) writeRestoreJournal(stageDir, journal);
+
+          } catch (promoteError) {
+
+            const lockLost = !(lock.isHealthy());
+
+            journal.status = lockLost ? 'failed-lock-lost-during-promotion' : 'failed';
+
+            journal.promotionError = promoteError?.message || String(promoteError);
+
+            if (stageDir) writeRestoreJournal(stageDir, journal);
+
+            const rollbackErrors = await rollbackPromotedUploads(journal, () => lock.probe());
+
+            journal.rollbackErrors = rollbackErrors;
+
+            if (lockLost || rollbackErrors.some((x) => String(x).includes('lock connection lost during rollback'))) {
+
+              journal.status = 'failed-rollback-incomplete-lock-lost';
+
+              journal.recovery = {
+
+                dbMayBeRestored: true,
+
+                filesystemPromotionStarted: true,
+
+                rollbackCompleted: false,
+
+                action: 'Do not retry automatically. Inspect journal, replaced files, and live upload paths before manual recovery.',
+
+              };
+
+            } else {
+
+              journal.status = rollbackErrors.length ? 'failed-rollback-incomplete' : 'failed-rolled-back';
+
+              if (rollbackErrors.length) {
+
+                journal.recovery = {
+
+                  dbMayBeRestored: true,
+
+                  filesystemPromotionStarted: true,
+
+                  rollbackCompleted: false,
+
+                  action: 'Inspect journal and replaced files before manual recovery.',
+
+                };
+
+              }
+
+            }
+
+            if (stageDir) writeRestoreJournal(stageDir, journal);
+
+            // Leave stageDir, replacedDir, and journal for recovery.
+
+            throw promoteError;
+
+          }
+
+          restoredFiles = stagedFiles.length;
+
+        } else {
+
+          // JSON-only restore: DB transaction already committed inside performRestore.
+
+          if (!(await lock.probe())) {
+
+            journal.status = 'commit-outcome-unknown';
+
+            journal.recovery = {
+
+              dbMayBeRestored: true,
+
+              filesystemPromotionStarted: false,
+
+              action: 'Database restore completed, but restore lock health could not be confirmed. Do not retry automatically. Reconcile using the durable restore attempt marker and inspect preserved artifacts.',
+
+            };
+
+            try { writeRestoreJournal(stageDir, journal); }
+
+            catch (journalError) { console.error('[backup-restore] JSON restore lock-lost journal write failed:', { attemptId: restoreAttemptId, stageDir, error: journalError?.message || String(journalError) }); }
+
+            const err = new Error('Restore lock connection was lost after database restore. Operator verification is required.');
+
+            err.status = 503;
+
+            err.restoreAttemptId = restoreAttemptId;
+
+            err.commitOutcome = 'unknown';
+
+            throw err;
+
+          }
+
+          journal.status = 'completed';
+
+          journal.completedAt = new Date().toISOString();
+
+          try {
+
+            writeRestoreJournal(stageDir, journal);
+
+          } catch (journalError) {
+
+            console.error('[backup-restore] JSON restore completed-outcome journal write failed:', { attemptId: restoreAttemptId, stageDir, error: journalError?.message || String(journalError) });
+
+            const err = new Error('Database restore completed, but the restore journal could not record completion. Operator recovery is required.');
+
+            err.status = 503;
+
+            err.restoreAttemptId = restoreAttemptId;
+
+            throw err;
+
+          }
+
+        }
+
+
+
+        // Successful restore: remove staging and replaced-file backup artifacts.
+
+        if (stageDir) cleanupRestoreArtifacts(stageDir, replacedDir);
+
+        stageDir = null;
+
+        replacedDir = null;
+
+        safeUnlink(upPath);
+
+        return { restoredFiles, full: parsedAgain.isZip };
+
+      } finally {
+
+        if (ownedLock) await lock.release();
+
+      }
+
+    };
+
+    const confirmation = issueRestoreConfirmation({
+
+      userId: req.user.id,
+
+      kind: 'upload',
+
+      stagedPath: upPath,
+
+      stagingDir: stageDir,
+
+      originalName: req.file.originalname,
+
+      execute,
+
+    });
+
+    return confirmation;
+
+  } catch (e) {
+
+    if (stageDir) safeRm(stageDir);
+
+    if (replacedDir) safeRm(replacedDir);
+
+    safeUnlink(upPath);
+
+    req.__uploadCleaned = true;
+
+    throw e;
+
+  }
+
+}
+
+
+
+async function prepareByIdRestore(req, row) {
+
+  const filePath = path.join(BACKUP_DIR, row.filename);
+
+  if (!fs.existsSync(filePath)) {
+
+    const err = new Error('Backup file missing');
+
+    err.status = 404;
+
+    throw err;
+
+  }
+
+  let backup;
+
+  try {
+
+    backup = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+
+  } catch {
+
+    throw invalidBackupError('Invalid backup file');
+
+  }
+
+  const client = await pool.connect();
+
+  try {
+
+    await validateRestoreBackupObject(backup, client);
+
+  } finally {
+
+    client.release();
+
+  }
+
+  const execute = async (lock) => {
+
+    if (lock && !(await lock.probe())) {
+
+      const err = new Error('Restore lock connection is not healthy before restore');
+
+      err.status = 503;
+
+      throw err;
+
+    }
+
+    const fresh = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+
+    const restoreAttemptId = crypto.randomUUID();
+
+    const byIdStageDir = path.join(RESTORE_STAGING_ROOT, restoreAttemptId);
+
+    const byIdJournal = {
+
+      status: 'staged',
+
+      createdAt: new Date().toISOString(),
+
+      restoreAttemptId,
+
+      attemptId: restoreAttemptId,
+
+      restoreKind: 'by-id',
+
+      backupId: row.id,
+
+      promoted: [],
+
+    };
+
+    try { writeRestoreJournal(byIdStageDir, byIdJournal); }
+
+    catch (journalError) { console.error('[backup-restore] by-id restore attempt journal write failed:', { attemptId: restoreAttemptId, backupId: row.id, error: journalError?.message || String(journalError) }); }
+
+    try {
+
+      await performRestore(fresh, { restoreAttemptId, restoreKind: 'by-id', backupId: row.id });
+
+    } catch (restoreError) {
+
+      if (restoreError?.commitOutcome === 'unknown') {
+
+        byIdJournal.status = 'commit-outcome-unknown';
+
+        byIdJournal.restoreAttemptId = restoreAttemptId;
+
+        byIdJournal.attemptId = restoreAttemptId;
+
+        byIdJournal.recovery = {
+
+          dbMayBeRestored: true,
+
+          filesystemPromotionStarted: false,
+
+          action: 'Database commit outcome is unknown. Do not retry automatically. Reconcile using the durable restore attempt marker and inspect preserved artifacts.',
+
+        };
+
+        try { writeRestoreJournal(byIdStageDir, byIdJournal); }
+
+        catch (journalError) { console.error('[backup-restore] by-id unknown-outcome journal write failed:', { attemptId: restoreAttemptId, backupId: row.id, error: journalError?.message || String(journalError) }); }
+
+        const err = new Error('Database restore commit outcome is unknown. Operator verification and durable marker reconciliation are required.');
+
+        err.status = 503;
+
+        err.cause = restoreError;
+
+        err.restoreAttemptId = restoreAttemptId;
+
+        err.commitOutcome = 'unknown';
+
+        throw err;
+
+      }
+
+      byIdJournal.status = 'failed';
+
+      byIdJournal.error = restoreError?.message || String(restoreError);
+
+      try { writeRestoreJournal(byIdStageDir, byIdJournal); }
+
+      catch (journalError) { console.error('[backup-restore] by-id failed-outcome journal write failed:', { attemptId: restoreAttemptId, backupId: row.id, error: journalError?.message || String(journalError) }); }
+
+      throw restoreError;
+
+    }
+
+    if (lock && !(await lock.probe())) {
+
+      // Database transaction may already be committed. By-ID restore performs no
+
+      // filesystem promotion, so no upload files were changed by this path.
+
+      byIdJournal.status = 'commit-outcome-unknown';
+
+      byIdJournal.recovery = {
+
+        dbMayBeRestored: true,
+
+        filesystemPromotionStarted: false,
+
+        action: 'Database commit outcome is unknown. Do not retry automatically. Reconcile using the durable restore attempt marker and inspect preserved artifacts.',
+
+      };
+
+      try { writeRestoreJournal(byIdStageDir, byIdJournal); }
+
+      catch (journalError) { console.error('[backup-restore] by-id lock-lost journal write failed:', { attemptId: restoreAttemptId, backupId: row.id, error: journalError?.message || String(journalError) }); }
+
+      const err = new Error('Restore lock connection was lost after database restore. The database transaction may already be committed; no filesystem promotion occurs for by-ID restore. Operator verification is required.');
+
+      err.status = 503;
+
+      err.restoreAttemptId = restoreAttemptId;
+
+      err.commitOutcome = 'unknown';
+
+      throw err;
+
+    }
+
+    byIdJournal.status = 'completed';
+
+    byIdJournal.completedAt = new Date().toISOString();
+
+    try { writeRestoreJournal(byIdStageDir, byIdJournal); }
+
+    catch (journalError) { console.error('[backup-restore] by-id completed journal write failed:', { attemptId: restoreAttemptId, backupId: row.id, error: journalError?.message || String(journalError) }); }
+
+    return { restoredFiles: 0, full: false };
+
+  };
+
+  return issueRestoreConfirmation({
+
+    userId: req.user.id,
+
+    kind: 'by-id',
+
+    backupId: row.id,
+
+    execute,
+
+  });
+
+}
+
+
+
+async function confirmRestoreToken(req, token, confirmationText) {
+
+  const userId = req.user.id;
+
+  const record = getValidRestoreConfirmation(token, userId);
+
+  if (confirmationText !== RESTORE_CONFIRMATION_PHRASE) {
+
+    throw invalidBackupError('Typed confirmation does not match');
+
+  }
+
+  record.consumed = true;
+
+  restoreConfirmations.delete(token);
+
+  try {
+
+    const result = await runRestoreWithLock((lock) => record.execute(lock));
+
+    if (record.stagedPath) safeUnlink(record.stagedPath);
+
+    return result;
+
+  } catch (e) {
+
+    if (record.stagedPath) safeUnlink(record.stagedPath);
+
+    throw e;
+
+  }
+
+}
+
+
+
+
+
+// Restore #1 — ဖိုင်ရွေးတင်ခြင်း (JSON backup သို့မဟုတ် full ZIP backup — ဒေတာ + ပုံ/ဖိုင်ပြန်ထည့်)
+
+// Package D: a restore no longer runs immediately. The first request validates the
+
+// backup and returns a short-lived confirmation token; the destructive restore runs
+
+// only after the administrator sends that token plus the typed word "RESTORE".
+
+router.post('/restore', sweepUploadTempOnClose, upload.single('file'), verifyUploadContent, async (req, res) => {
+
+  const token = getConfirmationToken(req.body || {});
+
+  if (!token && !req.file) return res.status(400).json({ error: 'Backup file is required' });
+
+  if (!token) {
+
+    try {
+
+      const confirmation = await prepareUploadRestore(req);
+
+      return res.status(409).json({
+
+        error: 'Restore confirmation required',
+
+        message: 'Review the backup, then repeat this request with confirmationToken and confirmationText "RESTORE".',
+
+        ...confirmation,
+
+      });
+
+    } catch (e) {
+
+      if (e.message?.includes('Unexpected token') || e instanceof SyntaxError) {
+
+        return res.status(400).json({ error: 'Invalid backup file (must be JSON/ZIP exported from this system)' });
+
+      }
+
+      return res.status(e.status || 400).json({ error: e.message });
+
+    }
+
+  }
+
+  try {
+
+    const result = await confirmRestoreToken(req, token, getConfirmationText(req.body || {}));
+
+    await logActivity(req.user, 'restore_backup', 'backup', null, { file: req.file?.originalname || null, full: result.full, media_files: result.restoredFiles });
+
+    return res.json({ ok: true, message: result.full
+
+      ? `✅ Full backup ပြန်သွင်းပြီးပါပြီ — ဒေတာများ + ဖိုင် ${result.restoredFiles} ခု (ပုံ/ဗီဒီယို/စာရွက်)`
+
+      : 'Backup restored successfully' });
+
+  } catch (e) {
+
+    return res.status(e.status || 400).json({
+
+      error: e.message,
+
+      ...(e.restoreAttemptId ? { restoreAttemptId: e.restoreAttemptId } : {}),
+
+      ...(e.commitOutcome ? { commitOutcome: e.commitOutcome } : {}),
+
+    });
+
+  }
+
 });
 
-// Restore #2 — စာရင်းထဲက backup ကို ဖိုင်ရွေးစရာမလိုဘဲ တိုက်ရိုက် ပြန်သွင်းခြင်း
-// 🔐 L-6 — ဤ path သည် local `backups/` ထဲက JSON file (server ကိုယ်တိုင် ဖန်တီးထားသော) ကိုသာ
-// ဖတ်သည် — ZIP/password မပါ (ZIP များကို `POST /restore` (upload) မှသာ လက်ခံသည်)။
-// server-local ဖိုင် ဖြစ်သောကြောင့် အခြားသူ စကားဝှက်ထည့်ပြင်၍ မရ — password verify မလို။
-router.post('/:id/restore', async (req, res) => {
-  const row = await q1('SELECT * FROM backups WHERE id = $1', [parseInt(req.params.id, 10)]);
-  if (!row) return res.status(404).json({ error: 'Backup not found' });
-  const filePath = path.join(BACKUP_DIR, row.filename);
-  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'Backup file missing' });
-  let backup;
+
+
+router.post('/restore/prepare', sweepUploadTempOnClose, upload.single('file'), verifyUploadContent, async (req, res) => {
+
+  if (!req.file) return res.status(400).json({ error: 'Backup file is required' });
+
   try {
-    backup = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch {
-    return res.status(400).json({ error: 'Invalid backup file (must be JSON exported from this system)' });
-  }
-  try {
-    await performRestore(backup);
+
+    const confirmation = await prepareUploadRestore(req);
+
+    return res.status(202).json({ ok: true, message: 'Restore prepared; confirmation required before destructive restore.', ...confirmation });
+
   } catch (e) {
+
+    if (e.message?.includes('Unexpected token') || e instanceof SyntaxError) {
+
+      return res.status(400).json({ error: 'Invalid backup file (must be JSON/ZIP exported from this system)' });
+
+    }
+
     return res.status(e.status || 400).json({ error: e.message });
+
   }
-  await logActivity(req.user, 'restore_backup', 'backup', row.id, { file: row.filename });
-  res.json({ ok: true, message: `Backup "${row.filename}" ပြန်လည်သွင်းပြီးပါပြီ` });
+
 });
+
+
+
+router.post('/restore/confirm', async (req, res) => {
+
+  const token = getConfirmationToken(req.body || {});
+
+  if (!token) return res.status(400).json({ error: 'Restore confirmation token is required' });
+
+  try {
+
+    const result = await confirmRestoreToken(req, token, getConfirmationText(req.body || {}));
+
+    await logActivity(req.user, 'restore_backup', 'backup', null, { full: result.full, media_files: result.restoredFiles, confirmed: true });
+
+    return res.json({ ok: true, message: result.full
+
+      ? `✅ Full backup ပြန်သွင်းပြီးပါပြီ — ဒေတာများ + ဖိုင် ${result.restoredFiles} ခု (ပုံ/ဗီဒီယို/စာရွက်)`
+
+      : 'Backup restored successfully' });
+
+  } catch (e) {
+
+    return res.status(e.status || 400).json({ error: e.message });
+
+  }
+
+});
+
+
+
+// Restore #2 — စာရင်းထဲက backup ကို ဖိုင်ရွေးစရာမလိုဘဲ တိုက်ရိုက် ပြန်သွင်းခြင်း
+
+// Package D: same two-step confirmation as upload restore.
+
+router.post('/:id/restore', async (req, res) => {
+
+  const row = await q1('SELECT * FROM backups WHERE id = $1', [parseInt(req.params.id, 10)]);
+
+  if (!row) return res.status(404).json({ error: 'Backup not found' });
+
+  const token = getConfirmationToken(req.body || {});
+
+  if (!token) {
+
+    try {
+
+      const confirmation = await prepareByIdRestore(req, row);
+
+      return res.status(409).json({
+
+        error: 'Restore confirmation required',
+
+        message: 'Review the backup, then repeat this request with confirmationToken and confirmationText "RESTORE".',
+
+        ...confirmation,
+
+      });
+
+    } catch (e) {
+
+      return res.status(e.status || 400).json({ error: e.message });
+
+    }
+
+  }
+
+  try {
+
+    const result =     await confirmRestoreToken(req, token, getConfirmationText(req.body || {}));
+    await logActivity(req.user, 'restore_backup', 'backup', row.id, { file: row.filename, confirmed: true });
+    return res.json({ ok: true, message: `Backup "${row.filename}" ပြန်လည်သွင်းပြီးပါပြီ` });
+  } catch (e) {
+    return res.status(e.status || 400).json({
+      error: e.message,
+      ...(e.restoreAttemptId ? { restoreAttemptId: e.restoreAttemptId } : {}),
+      ...(e.commitOutcome ? { commitOutcome: e.commitOutcome } : {}),
+    });
+  }
+});
+
+
+
+router.post('/:id/restore/prepare', async (req, res) => {
+
+  const row = await q1('SELECT * FROM backups WHERE id = $1', [parseInt(req.params.id, 10)]);
+
+  if (!row) return res.status(404).json({ error: 'Backup not found' });
+
+  try {
+
+    const confirmation = await prepareByIdRestore(req, row);
+
+    return res.status(202).json({ ok: true, message: 'Restore prepared; confirmation required before destructive restore.', ...confirmation });
+
+  } catch (e) {
+
+    return res.status(e.status || 400).json({ error: e.message });
+
+  }
+
+});
+
+
+
+router.post('/:id/restore/confirm', async (req, res) => {
+
+  const row = await q1('SELECT * FROM backups WHERE id = $1', [parseInt(req.params.id, 10)]);
+
+  if (!row) return res.status(404).json({ error: 'Backup not found' });
+
+  const token = getConfirmationToken(req.body || {});
+
+  if (!token) return res.status(400).json({ error: 'Restore confirmation token is required' });
+
+  try {
+
+        await confirmRestoreToken(req, token, getConfirmationText(req.body || {}));
+    await logActivity(req.user, 'restore_backup', 'backup', row.id, { file: row.filename, confirmed: true });
+    return res.json({ ok: true, message: `Backup "${row.filename}" ပြန်လည်သွင်းပြီးပါပြီ` });
+  } catch (e) {
+    return res.status(e.status || 400).json({
+      error: e.message,
+      ...(e.restoreAttemptId ? { restoreAttemptId: e.restoreAttemptId } : {}),
+      ...(e.commitOutcome ? { commitOutcome: e.commitOutcome } : {}),
+    });
+  }
+});
+
+
+
+// Package 5 — operator-facing read-only recovery status. Router-level auth/permission
+
+// middleware already protects this route.
+
+const RECOVERY_GUIDANCE = {
+
+  'commit-outcome-unknown': 'Database commit outcome is unknown. Do not retry automatically. Reconcile using the durable restore attempt marker, then inspect preserved artifacts.',
+
+  'database-committed-promotion-not-started': 'Database committed but filesystem promotion did not start. Promote staged files manually after verification.',
+
+  'staged-database-not-confirmed': 'Staged artifacts exist but the database outcome is not confirmed. Verify database state before any action.',
+
+};
+
+
+
+function databaseOutcomeForState(state) {
+
+  if (state === 'commit-outcome-unknown') return 'unknown';
+
+  if (state === 'database-committed-promotion-not-started' || state === 'database-committed-promotion-not-started-lock-lost') return 'committed';
+
+  if (state === 'failed-rolled-back-artifacts-retained') return 'rolled-back';
+
+  if (state === 'failed' || state === 'failed-rolled-back-artifacts-retained') return 'rolled-back';
+
+  return null;
+
+}
+
+
+
+function recoveryResponse(findings) {
+
+  return findings.map((f) => ({
+
+    recoveryId: f.recoveryId,
+
+    state: f.state,
+
+    createdAt: f.createdAt,
+
+    promotedCount: f.promotedCount,
+
+    rollbackErrorCount: f.rollbackErrorCount,
+
+    lockLost: f.lockLost,
+
+    legacy: f.legacy,
+
+    restoreAttemptId: f.restoreAttemptId || null,
+
+    restoreType: f.restoreType || null,
+
+    backupId: (f.backupId != null) ? f.backupId : null,
+
+    databaseOutcome: databaseOutcomeForState(f.state),
+
+    reconciliationStatus: (f.state === 'commit-outcome-unknown') ? 'pending' : 'not-applicable',
+
+    guidance: RECOVERY_GUIDANCE[f.state] || 'Inspect recovery artifacts and database state before taking action.',
+
+  }));
+
+}
+
+
+
+function scanResponse(scan) {
+
+  return {
+
+    source: scan.source,
+
+    scannedAt: scan.scannedAt,
+
+    status: scan.status,
+
+    ...(scan.status === 'failed' && scan.error ? { error: scan.error } : {}),
+
+  };
+
+}
+
+
+
+router.get('/restore-recovery', (_req, res) => {
+
+  const findings = getLastRestoreRecoveryFindings();
+
+  const scan = getLastRestoreRecoveryScan();
+
+  res.json({
+
+    recoveries: recoveryResponse(findings),
+
+    scan: scanResponse(scan),
+
+  });
+
+});
+
+
+
+// Explicit read-only rescan. It never accepts caller-supplied paths or roots.
+
+router.post('/restore-recovery/rescan', (_req, res) => {
+
+  try {
+
+    const findings = inspectRestoreRecovery({ source: 'rescan' });
+
+    const scan = getLastRestoreRecoveryScan();
+
+    if (scan.status !== 'success') {
+
+      return res.status(500).json({
+
+        error: 'Restore recovery rescan failed',
+
+        scan: scanResponse(scan),
+
+      });
+
+    }
+
+    return res.json({
+
+      recoveries: recoveryResponse(findings),
+
+      scan: scanResponse(scan),
+
+    });
+
+  } catch (e) {
+
+    const scan = getLastRestoreRecoveryScan();
+
+    return res.status(500).json({
+
+      error: e?.message || 'Restore recovery rescan failed',
+
+      scan: scanResponse(scan.status === 'not-run' ? { source: 'rescan', scannedAt: new Date().toISOString(), status: 'failed', error: e?.message || e } : scan),
+
+    });
+
+  }
+
+});
+
+
+
+// Read-only reconciliation of a single durable restore attempt. Inherited auth + backup.manage from router middleware.
+
+router.get('/restore-attempt/:attemptId', async (req, res) => {
+
+  const attemptId = String(req.params.attemptId || '').trim();
+
+  if (!attemptId) return res.status(400).json({ error: 'Restore attempt ID is required' });
+
+  try {
+
+    const result = await reconcileRestoreCommitOutcome(attemptId);
+
+    // Sanitize marker to safe operational fields only.
+
+    const marker = result.marker ? {
+
+      attemptId: result.marker.attempt_id,
+
+      restoreKind: result.marker.restore_kind,
+
+      backupId: result.marker.backup_id,
+
+      createdAt: result.marker.created_at,
+
+      committedAt: result.marker.committed_at,
+
+      outcome: result.marker.outcome,
+
+    } : null;
+
+    return res.json({
+
+      attemptId: result.attemptId,
+
+      outcome: result.outcome,
+
+      committed: result.committed,
+
+      marker,
+
+      ...(result.reason ? { reason: result.reason } : {}),
+
+      ...(result.error ? { error: result.error } : {}),
+
+    });
+
+  } catch (e) {
+
+    return res.status(500).json({ error: e?.message || 'Restore attempt reconciliation failed' });
+
+  }
+
+});
+
+
+
+router.post('/restore-recovery/reconcile', async (req, res) => {
+
+  const attemptId = String((req.body && (req.body.attemptId || req.body.attempt_id || req.body.id)) || '').trim();
+
+  if (!attemptId) return res.status(400).json({ error: 'Restore attempt ID is required' });
+
+  try {
+
+    const result = await reconcileRestoreCommitOutcome(attemptId);
+
+    const marker = result.marker ? {
+
+      attemptId: result.marker.attempt_id,
+
+      restoreKind: result.marker.restore_kind,
+
+      backupId: result.marker.backup_id,
+
+      createdAt: result.marker.created_at,
+
+      committedAt: result.marker.committed_at,
+
+      outcome: result.marker.outcome,
+
+    } : null;
+
+    return res.json({
+
+      attemptId: result.attemptId,
+
+      outcome: result.outcome,
+
+      committed: result.committed,
+
+      marker,
+
+      ...(result.reason ? { reason: result.reason } : {}),
+
+      ...(result.error ? { error: result.error } : {}),
+
+    });
+
+  } catch (e) {
+
+    return res.status(500).json({ error: e?.message || 'Restore attempt reconciliation failed' });
+
+  }
+
+});
+
+
+
+// Package A focused-test helpers (filesystem restore staging).
+
+export {
+
+  normalizeZipUploadRel,
+
+  stageFullZipUploads,
+
+  backupExistingUploadFiles,
+
+  promoteStagedUploads,
+
+  rollbackPromotedUploads,
+
+  prepareUploadRestore,
+
+  getValidRestoreConfirmation,
+
+  TABLES,
+
+  inspectRestoreRecovery,
+
+  getLastRestoreRecoveryFindings,
+
+  getLastRestoreRecoveryScan,
+
+  classifyRestoreRecoveryJournal,
+
+  restoreJournalPath,
+
+  writeRestoreJournal,
+
+  readRestoreJournal,
+
+  isPathWithinConfiguredRoot,
+
+  isSafeConfiguredPath,
+
+  readJsonNoFollow,
+
+  rejectSymlinkFinding,
+
+  safeRecoveryId,
+
+  recordRestoreRecoveryScan,
+
+  queryRestoreAttemptMarker,
+
+  getRestoreAttemptMarker,
+
+  reconcileRestoreCommitOutcome,
+
+  reconcileRestoreAttempt,
+
+  reconcileRestoreRecovery,
+
+};
+
+
 
 export default router;

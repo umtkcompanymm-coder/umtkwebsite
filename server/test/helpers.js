@@ -118,7 +118,8 @@ export async function setupTestDb() {
        ('otp_enabled','0'),('code_prefix','TEST'),('company_name','Test Co'),
        ('smtp_pass','smtp-secret-test'),('smtp_host','smtp.test.example'),('mail_api_key','mail-api-secret-test'),
        ('tg_token','tg-secret-test'),('mega_password','mega-secret-test'),
-       ('gemini_api_key','gemini-secret-test'),('google_maps_api_key','maps-secret-test')
+       ('gemini_api_key','gemini-secret-test'),('google_maps_api_key','maps-secret-test'),
+       ('zip_password','admin123')
      ON CONFLICT (key) DO NOTHING`
   );
 

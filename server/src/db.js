@@ -6,7 +6,7 @@ import { createReadRouter } from './lib/readReplica.js';
 
 loadServerEnv();
 
-const { Pool, types } = pg;
+const { Pool, types, Client } = pg;
 
 // 🔢 PostgreSQL NUMERIC/BIGINT → JS number (string မဟုတ်ရန်)
 // ------------------------------------------------------------
@@ -55,7 +55,7 @@ const POOL_OPTS = {
   idleTimeoutMillis: intEnv('PG_IDLE_TIMEOUT_MS', 30000),
   connectionTimeoutMillis: intEnv('PG_CONNECTION_TIMEOUT_MS', 10000),
 };
-const STMT_TIMEOUT = intEnv('PG_STATEMENT_TIMEOUT_MS', 0);
+export const STMT_TIMEOUT = intEnv('PG_STATEMENT_TIMEOUT_MS', 0);
 if (STMT_TIMEOUT > 0) POOL_OPTS.statement_timeout = STMT_TIMEOUT;
 
 // Cloud DB (Supabase/Neon) များသည် SSL လိုအပ်သည် — server/.env တွင် DB_SSL=true ထည့်ပါ
@@ -64,6 +64,35 @@ if (STMT_TIMEOUT > 0) POOL_OPTS.statement_timeout = STMT_TIMEOUT;
 // (`lib/dbSsl.js` — DB_SSL_INSECURE=1 ကိုယ်တိုင် ဖွင့်မှသာ ပိတ်သည်)
 import { pgSslOptions, describePgSslMode } from './lib/dbSsl.js';
 export const DB_SSL_OPTS = pgSslOptions();
+
+/**
+ * Standalone (non-pooled) PostgreSQL connection config.
+ * Used for long-held session locks (for example backup restore advisory lock)
+ * so the lock session is never returned to the shared pool by mistake.
+ */
+export function createStandaloneClientConfig() {
+  const url = parseDbUrl(process.env.DATABASE_URL);
+  const statementTimeout = STMT_TIMEOUT > 0 ? { statement_timeout: STMT_TIMEOUT } : {};
+  if (url) {
+    return {
+      ...url,
+      ssl: DB_SSL_OPTS,
+      connectionTimeoutMillis: POOL_OPTS.connectionTimeoutMillis,
+      ...statementTimeout,
+    };
+  }
+  return {
+    connectionString: process.env.DATABASE_URL,
+    ssl: DB_SSL_OPTS,
+    connectionTimeoutMillis: POOL_OPTS.connectionTimeoutMillis,
+    ...statementTimeout,
+  };
+}
+
+export function createStandaloneClient() {
+  return new Client(createStandaloneClientConfig());
+}
+
 export const pool = dbUrl
   ? new Pool({
       ...dbUrl,

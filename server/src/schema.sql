@@ -1125,3 +1125,52 @@ CREATE INDEX IF NOT EXISTS idx_plan_expiry_user ON plan_expiry_notifications (us
 CREATE INDEX IF NOT EXISTS idx_users_phone ON users (phone) WHERE phone <> '';
 CREATE INDEX IF NOT EXISTS idx_properties_project_status ON properties (project_status) WHERE project_status <> '';
 CREATE INDEX IF NOT EXISTS idx_security_alerts_sent_ip ON security_alerts_sent (ip);
+
+-- 049 — Durable restore attempt markers for PostgreSQL COMMIT outcome reconciliation
+CREATE TABLE IF NOT EXISTS restore_attempt_markers (
+  attempt_id     TEXT PRIMARY KEY,
+  restore_kind   TEXT NOT NULL,
+  backup_id      INTEGER,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  committed_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  outcome        TEXT NOT NULL DEFAULT 'committed'
+);
+
+CREATE INDEX IF NOT EXISTS idx_restore_attempt_markers_created_at
+  ON restore_attempt_markers (created_at);
+
+-- 050 — Durable cloud backup attempt claims for idempotency and recovery
+CREATE TABLE IF NOT EXISTS cloud_backup_attempts (
+  idempotency_key  TEXT PRIMARY KEY,
+  attempt_id       TEXT NOT NULL,
+  backup_id        INTEGER,
+  status           TEXT NOT NULL DEFAULT 'claimed',
+  attempt_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  lease_expires_at TIMESTAMPTZ NOT NULL DEFAULT now() + interval '10 minutes',
+  result_json      JSONB,
+  error_text       TEXT,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_cloud_backup_attempts_status
+  ON cloud_backup_attempts (status);
+
+CREATE INDEX IF NOT EXISTS idx_cloud_backup_attempts_lease
+  ON cloud_backup_attempts (lease_expires_at);
+
+-- 051 — Claim ownership fencing and completion evidence
+ALTER TABLE cloud_backup_attempts
+  ADD COLUMN IF NOT EXISTS owner_token TEXT,
+  ADD COLUMN IF NOT EXISTS upload_completed_at TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS idx_cloud_backup_attempts_owner
+  ON cloud_backup_attempts (owner_token);
+
+-- 052 — Telegram MTProto durable random_id for idempotent backup publication
+ALTER TABLE cloud_backup_attempts
+  ADD COLUMN IF NOT EXISTS telegram_random_id BIGINT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cloud_backup_attempts_telegram_random_id
+  ON cloud_backup_attempts (telegram_random_id)
+  WHERE telegram_random_id IS NOT NULL;
