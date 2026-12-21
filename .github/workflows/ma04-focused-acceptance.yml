@@ -56,7 +56,7 @@ jobs:
       - name: Run focused Linux filesystem MA-04 tests
         working-directory: server
         run: >-
-          node --test
+          node --test --test-concurrency=1
           test/backup-reset-containment.test.js
           test/backup-recovery-journal.test.js
           test/backup-json-restore-journal.test.js
