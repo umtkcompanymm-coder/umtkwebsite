@@ -1,4 +1,4 @@
-name: MA-06 Phase 6D Isolated Linux Validation (CANDIDATE - NOT REVIEWED)
+name: MA-06 Phase 6E Linux Runtime Validation
 
 # CANDIDATE workflow. Do not run until independently reviewed.
 # Phase 6E: imported from the external Phase 6D candidate
@@ -30,12 +30,12 @@ permissions:
 
 # Package B — serialize identical workflow/ref runs; never cancel evidence in flight.
 concurrency:
-  group: ma06-phase6d-${{ github.workflow }}-${{ github.ref }}
+  group: ma06-phase6e-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  ma06-phase6d-linux-validation:
-    name: MA-06 Phase 6D Linux validation (isolated, no migrations)
+  ma06-phase6e-linux-validation:
+    name: MA-06 Phase 6E Linux validation (isolated, no migrations)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -64,7 +64,7 @@ jobs:
       # GitHub Actions service containers map host 55439 -> container 5432.
       # This flag allows only that explicit mapping + private bridge address.
       MA06_SYNTHETIC_CONTAINER_MODE: '1'
-      JWT_SECRET: ci-ma06-phase6d-only-not-secret-${{ github.run_id }}-${{ github.run_attempt }}
+      JWT_SECRET: ci-ma06-phase6e-only-not-secret-${{ github.run_id }}-${{ github.run_attempt }}
       DB_SSL: 'false'
       SETTINGS_ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
       # AUTO_SETUP intentionally NOT defined (no migrations).
@@ -266,7 +266,7 @@ jobs:
                 args: ['--disable-dev-shm-usage', '--font-render-hinting=none'],
               });
               const page = await browser.newPage();
-              await page.setContent('<html><body><h1>MA-06 Phase 6D PDF Smoke</h1><p>Linux x64 validation</p></body></html>');
+              await page.setContent('<html><body><h1>MA-06 Phase 6E PDF Smoke</h1><p>Linux x64 validation</p></body></html>');
               const pdf = await page.pdf({ format: 'A4' });
               console.log('PDF bytes:', pdf.length);
               const header = pdf.slice(0, 5).toString('latin1');
@@ -804,7 +804,7 @@ jobs:
               *) emit "$name: FAIL (unknown outcome: ${outcome:-empty})"; FAILED=1 ;;
             esac
           }
-          emit "=== MA-06 Phase 6D/6E validation status ==="
+          emit "=== MA-06 Phase 6E validation status ==="
           emit "--- STATIC validation ---"
           classify "STATIC safety preflight" "${PREFLIGHT:-skipped}" 1 0
           classify "STATIC checkout" "${CHECKOUT:-skipped}" 1 0
@@ -872,7 +872,7 @@ jobs:
             fi
           } > /tmp/ma06-evidence/node-version.txt 2>&1 || true
           {
-            echo "MA-06 Phase 6D candidate validation evidence"
+            echo "MA-06 Phase 6E validation evidence"
             echo "Date (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "Run ID: ${{ github.run_id }}"
             echo "Run attempt: ${{ github.run_attempt }}"
@@ -897,7 +897,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 pinned (SHA verified via GitHub API)
         with:
-          name: ma06-phase6d-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ma06-phase6e-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: /tmp/ma06-evidence/
           if-no-files-found: warn
           retention-days: 30
