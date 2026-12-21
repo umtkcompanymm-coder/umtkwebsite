@@ -10,6 +10,8 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { loadServerEnv, ENV_PATH } from './lib/loadEnv.js';
+// 🔒 MA-06 Phase 6E — deterministic read-only startup switch (default off)
+import { assertReadOnlyStartupConfig } from './lib/readOnlyStartup.js';
 import { query, q1 } from './db.js';
 import { ensureSetup } from './lib/ensureSetup.js';
 // 📁 uploads/ တည်နေရာ — `UPLOAD_DIR` env ဖြင့် ပြောင်းနိုင် (instance ၂ ခု shared volume · lib/paths.js)
@@ -41,6 +43,13 @@ import { captchaEnabled } from './lib/captcha.js';
 // API က random port ပေါ် တက်၍ client proxy (3001) နှင့် မကိုက်ပဲ API request အားလုံး 500 ဖြစ်သည်။
 // (db.js ကလည်း ခေါ်ပြီးသား — idempotent ဖြစ်၍ warning တစ်ကြိမ်သာ ထွက်သည်)
 loadServerEnv();
+
+// 🔒 MA-06 Phase 6E — read-only startup mode. Invalid values fail fast here
+// (before any DB, Redis, Chrome, Telegram, or background work).
+const READ_ONLY_STARTUP = assertReadOnlyStartupConfig();
+if (READ_ONLY_STARTUP) {
+  console.log('[startup] MA06_READ_ONLY_STARTUP=1 — read-only startup mode active (boot side effects suppressed)');
+}
 
 // ⚠️ Safety net — မှားယွင်းသော request တစ်ခု (ဥပမာ id=NaN) ကြောင့် server တစ်ခုလုံး
 // crash မဖြစ်စေရန် — error ကို log လုပ်ပြီး ဆက်လက်လည်ပတ်သည် (log ဖြင့် နောက်ကြောင်း ရှာနိုင်သည်)
@@ -77,7 +86,7 @@ if (process.env.AUTO_SETUP === 'true' && process.env.NODE_ENV === 'production') 
 // 🔐 H-2 **fail-closed**: key မရှိ (သို့) အားနည်းလျှင် `encryptSecret()` က throw လုပ်သဖြင့်
 // production တွင် server ကို လုံးဝ မစတင်တော့ပါ (plaintext credential သိမ်းနိုင်သော အခြေအနေကို ပိတ်)။
 // ဤစစ်ချက်သည် boot အစတွင် (DB မချိတ်မီ) ပြေးသည် — settings.js/CI .env မှားမိလျှင် ချက်ချင်း သိရသည်။
-if (process.env.NODE_ENV !== 'production' && process.env.SETTINGS_ENCRYPTION_KEY === undefined) {
+if (!READ_ONLY_STARTUP && process.env.NODE_ENV !== 'production' && process.env.SETTINGS_ENCRYPTION_KEY === undefined) {
   try {
     const newKey = crypto.randomBytes(32).toString('hex');
     const stamp = new Date().toISOString().slice(0, 10);
@@ -206,7 +215,12 @@ if (trustProxy) {
 app.use(ipBanGuard);
 
 // static files
-ensureUploadDir(UPLOAD_DIR);
+// 🔒 MA-06 Phase 6E — read-only startup skips filesystem directory creation.
+if (READ_ONLY_STARTUP) {
+  console.log('[uploads] read-only mode — skipped UPLOAD_DIR creation');
+} else {
+  ensureUploadDir(UPLOAD_DIR);
+}
 // instance ၂ ခု ဖွင့်လျှင် `UPLOAD_DIR` ကို shared volume/NFS သို့ ညီညွတ်စွာ ထားရမည် —
 // boot log တွင် တကယ် သုံးနေသည့် လမ်းကို ပြသည် (မှားထားလျှင် ဖိုင် တစ်ဖက်တွင် မ ပေါ်)
 console.log(`[uploads] ${UPLOAD_DIR}${process.env.UPLOAD_DIR ? ' (UPLOAD_DIR env)' : ' (default)'}`);
@@ -376,7 +390,10 @@ if (!captchaEnabled() && process.env.NODE_ENV === 'production') {
 async function start() {
   // AUTO_SETUP=true (Render / GitHub Actions Lighthouse စသည့် fresh DB) — boot ချိန်တွင်
   // schema + admin + defaults ကို idempotent လုပ်ပေးသည် (CI: lighthouse.yml က empty postgres ပေးသည်)
-  if (process.env.AUTO_SETUP === 'true') {
+  if (READ_ONLY_STARTUP && process.env.AUTO_SETUP === 'true') {
+    console.warn('[auto-setup] suppressed — MA06_READ_ONLY_STARTUP=1 wins over AUTO_SETUP=true');
+  }
+  if (!READ_ONLY_STARTUP && process.env.AUTO_SETUP === 'true') {
     // 🔐 M-2/F-04 — AUTO_SETUP=true သည် CI/fresh-DB အတွက်သာ — production တွင် boot ချိန်တိုင်း
     // schema reset/ensure လုပ်နိုင်သည် → **fail-fast: server မစတင်ပါ** (CI မှလွဲ၍ မည်သူမှ မဖွင့်ရ)
     if (process.env.NODE_ENV === 'production') {
@@ -412,7 +429,9 @@ async function start() {
   // Telegram Bot webhook — boot ချိန်တွင်လည်း မှတ်ပုံတင်သည် (token သိမ်းပြီးသားဆိုလျှင်)
   // user က /start link နှိပ်လျှင် /api/auth/telegram/webhook သို့ message ပြန်ရောက်ရန်
   // (Telegram OTP ချိတ်ဆက်မှုအတွက် — settings သိမ်းချိန်တွင်လည်း ပြန်မှတ်သည်)
-  {
+  if (READ_ONLY_STARTUP) {
+    console.log('[telegram] webhook registration skipped (read-only mode)');
+  } else {
     const tBase = String(process.env.SITE_URL || '').trim().replace(/\/$/, '');
     if (tBase) {
       import('./lib/telegram.js')
@@ -423,7 +442,9 @@ async function start() {
   // PDF (Puppeteer) browser ကို boot ချိန်တွင် background မှ ကြိုဖွင့်ထားသည် (warm-up)
   // — ပထမဆုံး PDF export မှာ Chrome launch ၌ ၁ မိနစ်ခန့် ကြာတတ်၍ မြန်စေရန်။
   // PDF_WARM=0 ထားလျှင် ပိတ်နိုင်သည် (Chrome memory မလိုသော server များအတွက်)
-  if (process.env.PDF_WARM !== '0') {
+  if (READ_ONLY_STARTUP) {
+    console.log('[pdf-html] warm-up skipped (read-only mode)');
+  } else if (process.env.PDF_WARM !== '0') {
     import('./lib/pdf-html.js')
       .then((m) => m.warmUpPdf())
       .catch((e) => console.error('[pdf-html] warm-up failed:', e.message));
@@ -431,7 +452,11 @@ async function start() {
   // 🔴 T2 — rate-limit Redis ကို boot ချိန်တွင် ကြိုချိတ်သည် — lazy connect ကြောင့်
   // traffic မတိုင်မီ /api/health က 'memory' ပြနေသည့် အခြေအနေ ဖယ်ရန် (ops signal မှန်ရမည်)။
   // Redis မရလျှင် fail-open — boot ကို မ ရပ်ပါ (function ကိုယ်တိုင် catch လုပ်သည်)
-  await warmRateLimitStore();
+  if (READ_ONLY_STARTUP) {
+    console.log('[rate-limit] read-only mode: skipped Redis warm-up (memory backend)');
+  } else {
+    await warmRateLimitStore();
+  }
   // 🔒 B3 — leader-lock အခြေအနေကို boot log တွင် ပြသည် (ops က log မှ သိရန်)
   // · SINGLE_INSTANCE=1 → lock ပိတ် (instance ၁ ခုသာ ဖွင့်ရမည်)
   // · REDIS_URL မရှိ → memory mode (instance ၁ ခုသာ) — ယခင် အပြုအမူ အတိုင်း
@@ -445,6 +470,11 @@ async function start() {
   }
   app.listen(PORT, () => {
     console.log(`✅ Real Estate API running on http://localhost:${PORT}`);
+    // 🔒 MA-06 Phase 6E — read-only startup registers no background jobs.
+    if (READ_ONLY_STARTUP) {
+      console.log('[background-jobs] skipped (MA06_READ_ONLY_STARTUP=1)');
+      return;
+    }
     // 🔒 B3 — job တိုင်းကို leader-lock ဖြင့် ပတ်သည် (`SINGLE_INSTANCE=1` ဆိုလျှင် gate က no-op)
     // TTL ကို interval ထက် ~၂၀% နည်းထားသည် — job တစ်ခု ပြီးဆုံးချိန်နှင့် နောက် tick တွဲ မကျစေရ
     const gate = createSchedulerGate({ lock: schedulerLock, disabled: SCHED_LOCK_OFF });

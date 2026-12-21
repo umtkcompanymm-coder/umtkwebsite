@@ -6,11 +6,17 @@ import { startViewLogCleanup } from './lib/views.js';
 import { startAuditLogCleanup } from './lib/retention.js';
 import { runFollowUpReminders } from './lib/followUpReminders.js';
 import { runPlanExpiryReminders } from './lib/planExpiryReminders.js';
+import { isReadOnlyStartup } from './lib/readOnlyStartup.js';
 
 // Recurring background-job registration — extracted from index.js (MA-01 Phase 6).
 // Behavior, registration order, scheduling intervals, arguments, gate usage,
 // logging, and error handling are preserved exactly.
 export function registerBackgroundJobs({ gate }) {
+  // 🔒 MA-06 Phase 6E — defense in depth: never register jobs in read-only mode.
+  if (isReadOnlyStartup()) {
+    console.log('[background-jobs] skipped (MA06_READ_ONLY_STARTUP=1)');
+    return;
+  }
   // Cloud Auto Backup — cloud ကိုပဲ (Telegram/MEGA) — server စတင်ပြီးနောက် ၅ မိနစ်မှ ပထမဆုံးအကြိမ်
   startCloudAutoBackup({ wrap: gate('cloud-auto-backup', 20 * 60 * 60 * 1000) });
   // 🗂️ Temp artifact sweeper — backup ZIP / PDF / report temp များ crash ကြောင့် ကွက်ကျန်ခဲ့ပါက

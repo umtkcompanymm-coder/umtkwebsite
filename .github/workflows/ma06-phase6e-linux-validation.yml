@@ -1,0 +1,903 @@
+name: MA-06 Phase 6D Isolated Linux Validation (CANDIDATE - NOT REVIEWED)
+
+# CANDIDATE workflow. Do not run until independently reviewed.
+# Phase 6E: imported from the external Phase 6D candidate
+# (SHA-256 a79048434830e84f0c85cb1f600e86724205d823e689c464cb776f42d9715137),
+# then updated with the classify() set -e fix and Linux runtime smoke wiring.
+# Manual-only. Focused validation matrix only. No full test suite. No deploy.
+# No production credentials/data. No migrations. No AUTO_SETUP.
+#
+# SAFETY NOTES:
+# - MA06_READ_ONLY_STARTUP=1 is enforced by server code since Phase 6E
+#   (server/src/lib/readOnlyStartup.js + gates in index.js/backgroundJobs.js).
+# - AUTO_SETUP is deliberately absent. No automatic migrations.
+# - Runtime smoke uses a dedicated synthetic PostgreSQL service on loopback
+#   port 55439 (never port 5432, never production). DATABASE_URL is NOT defined
+#   at job level; the synthetic guard validates MA06_SYNTHETIC_DB_URL before
+#   only the server child process receives it as DATABASE_URL.
+# - Runtime smoke verifies read-only startup, /api/health, /api/public/properties,
+#   auth guard on /api/backup, real SIGTERM, bounded shutdown, port release, and
+#   orphan process cleanup. GitHub Actions execution of this workflow is still
+#   pending a manual dispatch by an authorized reviewer.
+# - Node checksums are verified against a GPG-signed SHASUMS256.txt.asc.
+# - Third-party Actions are pinned to commit SHAs verified via GitHub API.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Package B — serialize identical workflow/ref runs; never cancel evidence in flight.
+concurrency:
+  group: ma06-phase6d-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ma06-phase6d-linux-validation:
+    name: MA-06 Phase 6D Linux validation (isolated, no migrations)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # Dedicated synthetic-only credentials (throwaway CI service).
+          POSTGRES_USER: ma06_synth_ci
+          POSTGRES_PASSWORD: ma06_synth_ci_throwaway_pw
+          POSTGRES_DB: ma06_synthetic_ci
+        ports:
+          # Never 5432: the isolation guard refuses the default PostgreSQL port.
+          - 55439:5432
+        options: >-
+          --health-cmd "pg_isready -U ma06_synth_ci -d ma06_synthetic_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      # Synthetic-only throwaway CI values. No production credentials.
+      # DATABASE_URL is intentionally NOT defined at job level; the runtime
+      # preflight validates MA06_SYNTHETIC_DB_URL through the isolation guard
+      # and only the server child process receives it as DATABASE_URL.
+      MA06_SYNTHETIC_DB_PORT: '55439'
+      MA06_SYNTHETIC_DB_URL: postgres://ma06_synth_ci:ma06_synth_ci_throwaway_pw@127.0.0.1:55439/ma06_synthetic_ci
+      # GitHub Actions service containers map host 55439 -> container 5432.
+      # This flag allows only that explicit mapping + private bridge address.
+      MA06_SYNTHETIC_CONTAINER_MODE: '1'
+      JWT_SECRET: ci-ma06-phase6d-only-not-secret-${{ github.run_id }}-${{ github.run_attempt }}
+      DB_SSL: 'false'
+      SETTINGS_ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+      # AUTO_SETUP intentionally NOT defined (no migrations).
+      MA06_READ_ONLY_STARTUP: '1'
+      PDF_WARM: '0'
+      PORT: '3099'
+      SITE_URL: ''
+      NODE_OPTIONS: ''
+      SKIP_RATE_LIMITS: '1'
+      DOTENV_NO_OVERRIDE: '1'
+      # Isolated temp/upload dirs (prepared before any app start attempt).
+      UPLOAD_DIR: /tmp/ma06-uploads
+      TEMP_DIR: /tmp/ma06-tmp
+      QGIS_SESSION_TTL_MS: '60000'
+      # Runtime smoke checks are wired in Phase 6 below.
+    steps:
+      # ------------------------------------------------------------------
+      # Phase 0 — Safety preflight
+      # ------------------------------------------------------------------
+      - name: Safety preflight (no AUTO_SETUP, read-only intent)
+        id: preflight
+        run: |
+          set -euo pipefail
+          echo "MA06_READ_ONLY_STARTUP=${MA06_READ_ONLY_STARTUP}"
+          if ! command -v gpgv >/dev/null 2>&1; then
+            echo "FAIL: gpgv is not installed"; exit 1
+          fi
+          if [ "${AUTO_SETUP:-}" = "true" ]; then
+            echo "FAIL: AUTO_SETUP must not be true"; exit 1
+          fi
+          if [ "${MA06_READ_ONLY_STARTUP:-}" != "1" ]; then
+            echo "FAIL: MA06_READ_ONLY_STARTUP must be 1"; exit 1
+          fi
+          if [ "${PDF_WARM:-}" != "0" ]; then
+            echo "FAIL: PDF_WARM must be 0"; exit 1
+          fi
+          echo "PASS: safety preflight"
+
+      # ------------------------------------------------------------------
+      # Phase 1 — Checkout (pinned SHA)
+      # ------------------------------------------------------------------
+      - name: Checkout
+        id: checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4 pinned (SHA verified via GitHub API)
+
+      # ------------------------------------------------------------------
+      # Phase 2 — Acquire and verify exact Node v24.24.0
+      # ------------------------------------------------------------------
+      - name: Download official Node v24.24.0 + verify checksum + GPG signature
+        id: node_setup
+        run: |
+          set -euo pipefail
+          NODE_VERSION="v24.24.0"
+          NODE_DIST="https://nodejs.org/dist/${NODE_VERSION}"
+          ARCHIVE="node-${NODE_VERSION}-linux-x64.tar.xz"
+          WORK="/tmp/ma06-node"
+          mkdir -p "$WORK"
+          cd "$WORK"
+          echo "Downloading ${ARCHIVE}..."
+          curl -fsSLO "${NODE_DIST}/${ARCHIVE}"
+          curl -fsSLO "${NODE_DIST}/SHASUMS256.txt"
+          curl -fsSLO "${NODE_DIST}/SHASUMS256.txt.asc"
+          echo "Downloading Node.js release keyring (nodejs/release-keys)..."
+          curl -fsSLo nodejs-keyring.kbx "https://github.com/nodejs/release-keys/raw/HEAD/gpg/pubring.kbx"
+          echo "Verifying SHASUMS256.txt.asc signature with gpgv..."
+          gpgv --keyring="./nodejs-keyring.kbx" --output SHASUMS256.txt.verified < SHASUMS256.txt.asc
+          echo "Verifying archive SHA-256 against verified SHASUMS256.txt..."
+          grep " ${ARCHIVE}$" SHASUMS256.txt.verified | sha256sum -c -
+          echo "Signature and checksum verified."
+          echo "Extracting..."
+          tar -xf "$ARCHIVE"
+          NODE_ROOT="$WORK/node-${NODE_VERSION}-linux-x64"
+          echo "NODE_ROOT=$NODE_ROOT" >> "$GITHUB_ENV"
+          echo "$NODE_ROOT/bin" >> "$GITHUB_PATH"
+          "$NODE_ROOT/bin/node" --version
+          "$NODE_ROOT/bin/npm" --version
+
+      - name: Verify Node identity and record versions
+        id: node_verify
+        run: |
+          set -euo pipefail
+          echo "node: $(node --version)"
+          echo "npm:  $(npm --version)"
+          node -e "console.log(JSON.stringify(process.versions, null, 2))"
+          echo "---"
+          echo "node binary: $(which node)"
+          sha256sum "$(which node)"
+          node -e "console.log('modules:', process.versions.modules, 'napi:', process.versions.napi, 'openssl:', process.versions.openssl, 'v8:', process.versions.v8)"
+
+      # ------------------------------------------------------------------
+      # Phase 3 — Isolated dependency installation
+      # ------------------------------------------------------------------
+      - name: Install repo-root deps (zod for shared/schemas.js)
+        id: deps_root
+        run: npm ci
+
+      - name: Install server deps (sharp, pdf-lib, pg, puppeteer)
+        id: deps_server
+        working-directory: server
+        run: npm ci
+
+      - name: Install client deps (for Rollup native check)
+        id: deps_client
+        working-directory: client
+        run: npm ci
+
+      # ------------------------------------------------------------------
+      # Phase 4 — Linux native module loading
+      # ------------------------------------------------------------------
+      - name: Native module loading — sharp (PNG encode)
+        id: native_sharp
+        working-directory: server
+        run: |
+          set -euo pipefail
+          node -e "
+            const sharp = require('sharp');
+            console.log('sharp:', JSON.stringify(sharp.versions));
+            const img = sharp({ create: { width: 8, height: 8, channels: 3, background: { r:255, g:0, b:0 } } });
+            img.png().toBuffer().then(b => {
+              console.log('sharp PNG bytes:', b.length);
+              if (b.length <= 0) { console.error('FAIL: empty PNG'); process.exit(1); }
+              console.log('PASS: sharp native load + PNG encode');
+            }).catch(e => { console.error('FAIL:', e.message); process.exit(1); });
+          "
+
+      - name: Native module loading — @napi-rs/canvas (PNG encode)
+        id: native_canvas
+        working-directory: server
+        run: |
+          set -euo pipefail
+          node -e "
+            const { createCanvas } = require('@napi-rs/canvas');
+            const c = createCanvas(8, 8);
+            const buf = c.toBuffer('image/png');
+            console.log('@napi-rs/canvas PNG bytes:', buf.length);
+            if (buf.length <= 0) { console.error('FAIL: empty PNG'); process.exit(1); }
+            console.log('PASS: @napi-rs/canvas native load + PNG encode');
+          "
+
+      - name: Native module loading — Rollup (client)
+        id: native_rollup
+        working-directory: client
+        run: |
+          set -euo pipefail
+          node -e "
+            const rollup = require('rollup');
+            console.log('rollup version:', rollup.VERSION);
+            console.log('PASS: Rollup native module load');
+          "
+
+      - name: Enumerate and verify .node native binaries
+        id: native_ldd
+        run: |
+          set -euo pipefail
+          echo "=== .node files in server/node_modules ==="
+          find server/node_modules -name '*.node' | sort | head -30
+          echo "=== .node files in client/node_modules ==="
+          find client/node_modules -name '*.node' | sort | head -30
+          echo "=== ldd check on all .node binaries (missing libs = FAIL) ==="
+          MISSING=0
+          mapfile -t NODE_BINARIES < <(find server/node_modules client/node_modules -name '*.node' | sort)
+          echo "Total .node binaries checked: ${#NODE_BINARIES[@]}"
+          if [ "${#NODE_BINARIES[@]}" -eq 0 ]; then
+            echo "FAIL: no .node binaries found"
+            exit 1
+          fi
+          for f in "${NODE_BINARIES[@]}"; do
+            echo "Checking: $f"
+            if ldd "$f" 2>/dev/null | grep -i "not found"; then
+              echo "FAIL: missing shared library for $f"
+              MISSING=1
+            fi
+          done
+          if [ "$MISSING" -ne 0 ]; then
+            echo "FAIL: one or more native binaries have missing shared libraries"
+            exit 1
+          fi
+          echo "PASS: no missing shared libraries detected in checked .node binaries"
+
+      # ------------------------------------------------------------------
+      # Phase 5 — Puppeteer/Chromium + PDF smoke
+      # ------------------------------------------------------------------
+      - name: Install Chrome system deps + sandbox profile (PDF export)
+        id: chrome_deps
+        run: sudo bash deploy/install-chrome-deps.sh
+
+      - name: Puppeteer/Chromium launch + PDF smoke
+        id: pdf_smoke
+        working-directory: server
+        env:
+          PDF_WARM: '0'
+        run: |
+          set -euo pipefail
+          node -e "
+            const puppeteer = require('puppeteer');
+            (async () => {
+              const browser = await puppeteer.launch({
+                headless: true,
+                args: ['--disable-dev-shm-usage', '--font-render-hinting=none'],
+              });
+              const page = await browser.newPage();
+              await page.setContent('<html><body><h1>MA-06 Phase 6D PDF Smoke</h1><p>Linux x64 validation</p></body></html>');
+              const pdf = await page.pdf({ format: 'A4' });
+              console.log('PDF bytes:', pdf.length);
+              const header = pdf.slice(0, 5).toString('latin1');
+              console.log('PDF header:', header);
+              if (pdf.length <= 0 || header !== '%PDF-') {
+                console.error('FAIL: invalid PDF output');
+                await browser.close();
+                process.exit(1);
+              }
+              await browser.close();
+              console.log('PASS: Chromium launched, PDF generated, browser closed cleanly');
+            })().catch(e => { console.error('FAIL:', e.stack || e.message); process.exit(1); });
+          "
+
+      # ------------------------------------------------------------------
+      # Phase 6 — Isolated dirs + BLOCKED application smoke
+      # ------------------------------------------------------------------
+      - name: Prepare isolated temp and upload directories (no prod/staging paths)
+        id: isolated_dirs
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ma06-uploads/photo /tmp/ma06-uploads/video /tmp/ma06-uploads/document
+          mkdir -p /tmp/ma06-tmp
+          chmod 700 /tmp/ma06-uploads /tmp/ma06-tmp
+          echo "UPLOAD_DIR=/tmp/ma06-uploads"
+          echo "TEMP_DIR=/tmp/ma06-tmp"
+          ls -la /tmp/ma06-uploads /tmp/ma06-tmp
+
+      - name: Runtime preflight — synthetic DB isolation (no existing DATABASE_URL)
+        id: runtime_preflight
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          echo "--- runtime isolation preflight ---"
+          if [ -n "${DATABASE_URL:-}" ]; then
+            echo "FAIL: DATABASE_URL must not be set in the workflow environment"
+            exit 1
+          fi
+          if [ -f server/.env ]; then
+            echo "FAIL: server/.env must not exist in an isolated CI checkout"
+            exit 1
+          fi
+          if [ "${AUTO_SETUP:-}" = "true" ]; then
+            echo "FAIL: AUTO_SETUP must not be true"
+            exit 1
+          fi
+          if [ -z "${MA06_SYNTHETIC_DB_URL:-}" ] || [ -z "${MA06_SYNTHETIC_DB_PORT:-}" ]; then
+            echo "FAIL: MA06_SYNTHETIC_DB_URL and MA06_SYNTHETIC_DB_PORT are required"
+            exit 1
+          fi
+          if [ "${MA06_SYNTHETIC_DB_PORT}" = "5432" ]; then
+            echo "FAIL: default PostgreSQL port 5432 is refused"
+            exit 1
+          fi
+          node --input-type=module <<'NODE'
+          import { assertSyntheticDbUrl } from './server/test/helpers/ma06SyntheticDb.js';
+          const target = assertSyntheticDbUrl(process.env.MA06_SYNTHETIC_DB_URL, process.env);
+          console.log(`PASS: synthetic DB guard accepted ${target.host}:${target.port}/${target.database} (user ${target.user})`);
+          NODE
+
+      - name: Load synthetic fixture into isolated synthetic database
+        id: synthetic_db
+        working-directory: server
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          if [ -n "${DATABASE_URL:-}" ]; then
+            echo "FAIL: DATABASE_URL must not be set before the synthetic guard"
+            exit 1
+          fi
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import pg from 'pg';
+          import { assertSyntheticDbUrl, assertVerifiedSyntheticTarget } from './test/helpers/ma06SyntheticDb.js';
+          const target = assertSyntheticDbUrl(process.env.MA06_SYNTHETIC_DB_URL, process.env);
+          const client = new pg.Client({ connectionString: target.url, ssl: false });
+          await client.connect();
+          try {
+            const row = await assertVerifiedSyntheticTarget(client, target, process.env);
+            console.log('Verified synthetic target:', row.database, row.username, row.server_addr, row.server_port, row.data_directory);
+            const sql = fs.readFileSync('./test/fixtures/ma06-synthetic-schema.sql', 'utf8');
+            await client.query(sql);
+            const seed = await client.query("SELECT code FROM properties WHERE code = 'MA06-SYNTH-0001'");
+            if (seed.rows.length !== 1) {
+              console.error('FAIL: synthetic seed row MA06-SYNTH-0001 is missing');
+              process.exit(1);
+            }
+            console.log('PASS: synthetic fixture loaded; seed row MA06-SYNTH-0001 present');
+          } finally {
+            await client.end();
+          }
+          NODE
+
+      - name: Runtime — start server in read-only mode (exit-code capture)
+        id: runtime_start
+        timeout-minutes: 3
+        working-directory: server
+        env:
+          NODE_ENV: test
+          MA06_READ_ONLY_STARTUP: '1'
+          PDF_WARM: '0'
+          SKIP_RATE_LIMITS: '0'
+          SINGLE_INSTANCE: '1'
+          REDIS_URL: ''
+          SITE_URL: ''
+          DB_SSL: 'false'
+          DOTENV_NO_OVERRIDE: '1'
+          PORT: '3099'
+          UPLOAD_DIR: /tmp/ma06-runtime-uploads
+          TEMP_DIR: /tmp/ma06-runtime-temp
+        run: |
+          set -euo pipefail
+          if [ -n "${DATABASE_URL:-}" ]; then
+            echo "FAIL: existing DATABASE_URL must not be set"
+            exit 1
+          fi
+          if [ -z "${MA06_SYNTHETIC_DB_URL:-}" ]; then
+            echo "FAIL: MA06_SYNTHETIC_DB_URL is required"
+            exit 1
+          fi
+          for tool in node curl pgrep ss; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+              echo "FAIL: required tool missing: $tool"
+              exit 1
+            fi
+          done
+          node --input-type=module <<'NODE'
+          import { assertSyntheticDbUrl } from './test/helpers/ma06SyntheticDb.js';
+          assertSyntheticDbUrl(process.env.MA06_SYNTHETIC_DB_URL, process.env);
+          NODE
+          rm -rf /tmp/ma06-runtime-uploads /tmp/ma06-runtime-temp
+          rm -f /tmp/ma06-server.log /tmp/ma06-server.pid /tmp/ma06-server.exit /tmp/ma06-server-wrapper.pid /tmp/ma06-server.started
+          if ss -tlnp 2>/dev/null | grep -q ':3099 '; then
+            echo "FAIL: port 3099 is already in use before start"
+            exit 1
+          fi
+          START_OK=0
+          stop_pidfile() {
+            pf="$1"
+            if [ -s "$pf" ]; then
+              opid=$(cat "$pf" 2>/dev/null || true)
+              if [ -n "$opid" ] && kill -0 "$opid" 2>/dev/null; then
+                kill -TERM "$opid" 2>/dev/null || true
+                for _ in 1 2 3 4 5; do
+                  kill -0 "$opid" 2>/dev/null || break
+                  sleep 0.2
+                done
+                kill -KILL "$opid" 2>/dev/null || true
+              fi
+            fi
+          }
+          cleanup_on_error() {
+            rc=$?
+            trap - EXIT
+            if [ "$START_OK" -ne 1 ]; then
+              stop_pidfile /tmp/ma06-server.pid
+              stop_pidfile /tmp/ma06-server-wrapper.pid
+            fi
+            exit "$rc"
+          }
+          trap cleanup_on_error EXIT
+          export DATABASE_URL="$MA06_SYNTHETIC_DB_URL"
+          # Narrow wrapper: writes the real node PID and its exit code. Passing the
+          # entry path as "$0" keeps the literal "node src/index.js" out of the
+          # wrapper command line, so the anchored orphan pattern matches only the
+          # real Node application process.
+          nohup bash -c 'node "$0" & child=$!; echo $child > /tmp/ma06-server.pid; wait $child; rc=$?; echo $rc > /tmp/ma06-server.exit' src/index.js > /tmp/ma06-server.log 2>&1 &
+          echo "$!" > /tmp/ma06-server-wrapper.pid
+          READY=0
+          for i in $(seq 1 60); do
+            if curl -sf --connect-timeout 2 --max-time 5 http://127.0.0.1:3099/api/health > /dev/null 2>&1; then
+              echo "Server ready after ${i}s"
+              READY=1
+              break
+            fi
+            if [ -f /tmp/ma06-server.exit ]; then
+              echo "FAIL: server exited before becoming ready (exit code $(cat /tmp/ma06-server.exit 2>/dev/null || echo unknown))"
+              tail -50 /tmp/ma06-server.log || true
+              exit 1
+            fi
+            sleep 1
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "FAIL: server did not become healthy within 60s"
+            tail -50 /tmp/ma06-server.log || true
+            exit 1
+          fi
+          if [ ! -s /tmp/ma06-server.pid ]; then
+            echo "FAIL: server PID file is missing"
+            exit 1
+          fi
+          echo "Server PID: $(cat /tmp/ma06-server.pid)"
+          touch /tmp/ma06-server.started
+          START_OK=1
+
+      - name: Runtime smoke — read-only startup, health, public API, auth guard
+        id: startup_smoke
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ma06-evidence
+          SMOKE_OK=0
+          stop_pidfile() {
+            pf="$1"
+            if [ -s "$pf" ]; then
+              opid=$(cat "$pf" 2>/dev/null || true)
+              if [ -n "$opid" ] && kill -0 "$opid" 2>/dev/null; then
+                kill -TERM "$opid" 2>/dev/null || true
+                for _ in 1 2 3 4 5; do
+                  kill -0 "$opid" 2>/dev/null || break
+                  sleep 0.2
+                done
+                kill -KILL "$opid" 2>/dev/null || true
+              fi
+            fi
+          }
+          cleanup_on_error() {
+            rc=$?
+            trap - EXIT
+            if [ "$SMOKE_OK" -ne 1 ]; then
+              stop_pidfile /tmp/ma06-server.pid
+              stop_pidfile /tmp/ma06-server-wrapper.pid
+            fi
+            exit "$rc"
+          }
+          trap cleanup_on_error EXIT
+          if [ ! -s /tmp/ma06-server.pid ]; then
+            echo "FAIL: server PID file missing"
+            exit 1
+          fi
+          if ! kill -0 "$(cat /tmp/ma06-server.pid)" 2>/dev/null; then
+            echo "FAIL: server process is not running"
+            tail -50 /tmp/ma06-server.log || true
+            exit 1
+          fi
+          HEALTH_STATUS=$(curl -sS --connect-timeout 2 --max-time 5 -o /tmp/ma06-evidence/runtime-health.json -D /tmp/ma06-evidence/runtime-health.headers -w '%{http_code}' http://127.0.0.1:3099/api/health)
+          echo "Health HTTP status: $HEALTH_STATUS"
+          if [ "$HEALTH_STATUS" != "200" ]; then
+            echo "FAIL: /api/health returned $HEALTH_STATUS"
+            cat /tmp/ma06-evidence/runtime-health.json || true
+            cat /tmp/ma06-server.log || true
+            exit 1
+          fi
+          if grep -qi '^x-powered-by:' /tmp/ma06-evidence/runtime-health.headers; then
+            echo "FAIL: x-powered-by header must be absent"
+            exit 1
+          fi
+          if ! grep -qi '^content-security-policy:' /tmp/ma06-evidence/runtime-health.headers; then
+            echo "FAIL: helmet Content-Security-Policy header must be present"
+            exit 1
+          fi
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const h = JSON.parse(fs.readFileSync('/tmp/ma06-evidence/runtime-health.json', 'utf8'));
+          if (h.ok !== true || h.db !== 'ok' || h.rateLimit !== 'memory') {
+            console.error('FAIL: unexpected health payload', JSON.stringify(h));
+            process.exit(1);
+          }
+          console.log('PASS: health ok=true db=ok rateLimit=memory');
+          NODE
+          PROP_STATUS=$(curl -sS --connect-timeout 2 --max-time 5 -o /tmp/ma06-evidence/runtime-properties.json -w '%{http_code}' http://127.0.0.1:3099/api/public/properties)
+          echo "Public properties HTTP status: $PROP_STATUS"
+          if [ "$PROP_STATUS" != "200" ]; then
+            echo "FAIL: /api/public/properties returned $PROP_STATUS"
+            exit 1
+          fi
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const body = JSON.parse(fs.readFileSync('/tmp/ma06-evidence/runtime-properties.json', 'utf8'));
+          if (!Array.isArray(body.items) || !body.items.some((p) => p.code === 'MA06-SYNTH-0001')) {
+            console.error('FAIL: synthetic property MA06-SYNTH-0001 not listed');
+            process.exit(1);
+          }
+          console.log('PASS: synthetic property MA06-SYNTH-0001 listed');
+          NODE
+          AUTH_STATUS=$(curl -sS --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:3099/api/backup)
+          echo "Protected /api/backup HTTP status: $AUTH_STATUS"
+          if [ "$AUTH_STATUS" != "401" ]; then
+            echo "FAIL: /api/backup must require auth (expected 401, got $AUTH_STATUS)"
+            exit 1
+          fi
+          if [ -e /tmp/ma06-runtime-uploads ] || [ -e /tmp/ma06-runtime-temp ]; then
+            echo "FAIL: read-only startup created upload/temp directories"
+            exit 1
+          fi
+          cp /tmp/ma06-server.log /tmp/ma06-evidence/server-log.txt || true
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const log = fs.readFileSync('/tmp/ma06-evidence/server-log.txt', 'utf8');
+          const required = [
+            'MA06_READ_ONLY_STARTUP=1 — read-only startup mode active',
+            '[telegram] webhook registration skipped (read-only mode)',
+            '[pdf-html] warm-up skipped (read-only mode)',
+            '[rate-limit] read-only mode: skipped Redis warm-up',
+            '[background-jobs] skipped (MA06_READ_ONLY_STARTUP=1)',
+            '[uploads] read-only mode — skipped UPLOAD_DIR creation',
+          ];
+          for (const line of required) {
+            if (!log.includes(line)) {
+              console.error('FAIL: missing read-only log marker:', line);
+              process.exit(1);
+            }
+          }
+          if (log.includes('[auto-setup] done')) {
+            console.error('FAIL: AUTO_SETUP ran');
+            process.exit(1);
+          }
+          console.log('PASS: read-only startup side-effect suppression markers present');
+          NODE
+          SMOKE_OK=1
+
+      - name: Runtime — real SIGTERM, bounded shutdown, exit code, port release
+        id: runtime_sigterm
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ma06-evidence
+          if [ ! -s /tmp/ma06-server.pid ]; then
+            echo "FAIL: server PID file missing"
+            exit 1
+          fi
+          PID=$(cat /tmp/ma06-server.pid)
+          cleanup_on_error() {
+            rc=$?
+            trap - EXIT
+            if [ -n "${PID:-}" ] && kill -0 "$PID" 2>/dev/null; then
+              kill -KILL "$PID" 2>/dev/null || true
+            fi
+            exit "$rc"
+          }
+          trap cleanup_on_error EXIT
+          START_EPOCH=$(date +%s)
+          echo "Sending real OS SIGTERM to PID $PID"
+          kill -TERM "$PID"
+          EXITED=0
+          for i in $(seq 1 15); do
+            if ! kill -0 "$PID" 2>/dev/null; then
+              EXITED=1
+              echo "Process exited after ${i}s"
+              break
+            fi
+            sleep 1
+          done
+          if [ "$EXITED" -ne 1 ]; then
+            echo "FAIL: process did not exit within 15s after SIGTERM"
+            kill -KILL "$PID" 2>/dev/null || true
+            exit 1
+          fi
+          for i in $(seq 1 20); do
+            if [ -f /tmp/ma06-server.exit ]; then break; fi
+            sleep 0.25
+          done
+          set +e
+          EXIT_CODE=$(cat /tmp/ma06-server.exit 2>/dev/null)
+          set -e
+          END_EPOCH=$(date +%s)
+          ELAPSED=$((END_EPOCH - START_EPOCH))
+          echo "Shutdown exit code: ${EXIT_CODE:-unknown}; elapsed: ${ELAPSED}s"
+          {
+            echo "pid=$PID"
+            echo "signal=SIGTERM"
+            echo "exit_code=${EXIT_CODE:-unknown}"
+            echo "elapsed_seconds=$ELAPSED"
+            echo "bounded_seconds=15"
+          } > /tmp/ma06-evidence/sigterm-result.txt
+          if [ "${EXIT_CODE:-}" != "0" ]; then
+            echo "FAIL: expected graceful exit code 0, got ${EXIT_CODE:-unknown}"
+            tail -50 /tmp/ma06-server.log || true
+            exit 1
+          fi
+          if [ "$ELAPSED" -gt 15 ]; then
+            echo "FAIL: shutdown exceeded 15s bound (${ELAPSED}s)"
+            exit 1
+          fi
+          sleep 1
+          if ss -tlnp 2>/dev/null | grep -q ':3099 '; then
+            echo "FAIL: port 3099 still in use after shutdown"
+            ss -tlnp 2>/dev/null | grep ':3099' || true
+            exit 1
+          fi
+          echo "PASS: SIGTERM handled, exit code 0 within ${ELAPSED}s, port 3099 released"
+          {
+            echo "port_released=true"
+            echo "port=3099"
+          } > /tmp/ma06-evidence/port-release.txt
+
+      - name: Runtime — orphan process check (always runs)
+        id: runtime_orphans
+        timeout-minutes: 2
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ma06-evidence
+          sleep 1
+          STARTED=0
+          if [ -f /tmp/ma06-server.started ]; then STARTED=1; fi
+          if [ -s /tmp/ma06-server-wrapper.pid ]; then
+            WPID=$(cat /tmp/ma06-server-wrapper.pid 2>/dev/null || true)
+            if [ -n "$WPID" ]; then
+              for _ in 1 2 3 4 5 6 7 8 9 10; do
+                kill -0 "$WPID" 2>/dev/null || break
+                sleep 0.2
+              done
+              if kill -0 "$WPID" 2>/dev/null; then
+                echo "FAIL: wrapper process $WPID still alive after server stop"
+                kill -TERM "$WPID" 2>/dev/null || true
+                kill -KILL "$WPID" 2>/dev/null || true
+                exit 1
+              fi
+            fi
+          fi
+          ORPHANS=0
+          if pgrep -f "chrome|chromium" >/dev/null 2>&1; then
+            ORPHANS=$(pgrep -f "chrome|chromium" 2>/dev/null | wc -l | tr -d ' ')
+          fi
+          echo "Orphan Chrome/Chromium processes: $ORPHANS"
+          if [ "$ORPHANS" -gt 0 ]; then
+            echo "FAIL: orphan Chrome/Chromium processes found (acceptance criterion: 0)"
+            pgrep -af "chrome|chromium" 2>/dev/null || true
+            exit 1
+          fi
+          echo "PASS: no orphan Chrome/Chromium processes"
+          ORPHAN_NODES=0
+          if pgrep -f '^node src/index\.js$' >/dev/null 2>&1; then
+            ORPHAN_NODES=$(pgrep -f '^node src/index\.js$' 2>/dev/null | wc -l | tr -d ' ')
+          fi
+          echo "Orphan 'node src/index.js' processes: $ORPHAN_NODES"
+          if [ "$ORPHAN_NODES" -gt 0 ]; then
+            echo "FAIL: orphan 'node src/index.js' processes found (acceptance criterion: 0)"
+            pgrep -af '^node src/index\.js$' 2>/dev/null || true
+            exit 1
+          fi
+          echo "PASS: no orphan 'node src/index.js' processes"
+          {
+            echo "runtime_started=$STARTED"
+            echo "chrome_orphans=$ORPHANS"
+            echo "node_orphans=$ORPHAN_NODES"
+            echo "acceptance=0"
+            if [ "$STARTED" -eq 1 ]; then echo "status=pass"; else echo "status=not_applicable"; fi
+          } > /tmp/ma06-evidence/orphan-check.txt
+
+      # ------------------------------------------------------------------
+      # Phase 7 — Syntax checks
+      # ------------------------------------------------------------------
+      - name: Syntax checks (node --check)
+        id: syntax_checks
+        working-directory: server
+        run: |
+          set -euo pipefail
+          FILES="src/index.js src/lib/shutdown.js src/lib/pdf-html.js src/lib/cpuPool.js src/routes/health.js src/lib/readOnlyStartup.js src/backgroundJobs.js src/middleware/upload.js src/routes/settings.js src/routes/backup.js"
+          for f in $FILES; do
+            node --check "$f"
+            echo "OK: $f"
+          done
+          echo "PASS: syntax checks"
+
+      # ------------------------------------------------------------------
+      # Phase 8 — Shutdown-related focused tests (not full suite)
+      # ------------------------------------------------------------------
+      - name: Focused shutdown tests (not full suite)
+        id: focused_tests
+        working-directory: server
+        env:
+          PDF_WARM: '0'
+          MA06_READ_ONLY_STARTUP: '1'
+          DOTENV_NO_OVERRIDE: '1'
+        run: |
+          set -euo pipefail
+          node --test \
+            test/cpu-pool-shutdown.test.js \
+            test/shutdown-chrome-leak.test.js \
+            test/shutdown-module.test.js \
+            test/pdf-idle-close.test.js
+
+      # ------------------------------------------------------------------
+      # Phase 9 — Final status summary (always runs; never masks failures)
+      # Status model: PASS | FAIL | WARN | BLOCKED | SKIPPED
+      # ------------------------------------------------------------------
+      - name: Final status summary (never masks failures)
+        id: final_summary
+        if: always()
+        env:
+          PREFLIGHT: ${{ steps.preflight.outcome }}
+          CHECKOUT: ${{ steps.checkout.outcome }}
+          NODE_SETUP: ${{ steps.node_setup.outcome }}
+          NODE_VERIFY: ${{ steps.node_verify.outcome }}
+          DEPS_ROOT: ${{ steps.deps_root.outcome }}
+          DEPS_SERVER: ${{ steps.deps_server.outcome }}
+          DEPS_CLIENT: ${{ steps.deps_client.outcome }}
+          NATIVE_SHARP: ${{ steps.native_sharp.outcome }}
+          NATIVE_CANVAS: ${{ steps.native_canvas.outcome }}
+          NATIVE_ROLLUP: ${{ steps.native_rollup.outcome }}
+          NATIVE_LDD: ${{ steps.native_ldd.outcome }}
+          CHROME_DEPS: ${{ steps.chrome_deps.outcome }}
+          PDF_SMOKE: ${{ steps.pdf_smoke.outcome }}
+          ISOLATED_DIRS: ${{ steps.isolated_dirs.outcome }}
+          RUNTIME_PREFLIGHT: ${{ steps.runtime_preflight.outcome }}
+          SYNTHETIC_DB: ${{ steps.synthetic_db.outcome }}
+          RUNTIME_START: ${{ steps.runtime_start.outcome }}
+          STARTUP_SMOKE: ${{ steps.startup_smoke.outcome }}
+          RUNTIME_SIGTERM: ${{ steps.runtime_sigterm.outcome }}
+          RUNTIME_ORPHANS: ${{ steps.runtime_orphans.outcome }}
+          SYNTAX_CHECKS: ${{ steps.syntax_checks.outcome }}
+          FOCUSED_TESTS: ${{ steps.focused_tests.outcome }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ma06-evidence
+          STATUS_FILE=/tmp/ma06-evidence/status-summary.txt
+          : > "$STATUS_FILE"
+          emit() { echo "$1"; echo "$1" >> "$STATUS_FILE"; }
+          FAILED=0
+          BLOCKED=0
+          SKIPPED=0
+          WARNED=0
+          classify() {
+            name="$1"; outcome="$2"; required="$3"; blocked="$4"
+            if [ "$blocked" = "1" ] && [ "$outcome" = "success" ]; then
+              emit "$name: BLOCKED"; BLOCKED=1; return 0
+            fi
+            # Use explicit if blocks: `[ ... ] && VAR=1` returns non-zero when the
+            # test is false, which aborts the script under `set -e` before the
+            # FINAL STATUS line and final-status.txt are written.
+            case "$outcome" in
+              success) emit "$name: PASS" ;;
+              failure)
+                emit "$name: FAIL"
+                if [ "$required" = "1" ]; then FAILED=1; fi
+                ;;
+              cancelled) emit "$name: FAIL (cancelled)"; FAILED=1 ;;
+              skipped)
+                emit "$name: SKIPPED"
+                if [ "$required" = "1" ]; then SKIPPED=1; fi
+                ;;
+              warn) emit "$name: WARN"; WARNED=1 ;;
+              *) emit "$name: FAIL (unknown outcome: ${outcome:-empty})"; FAILED=1 ;;
+            esac
+          }
+          emit "=== MA-06 Phase 6D/6E validation status ==="
+          emit "--- STATIC validation ---"
+          classify "STATIC safety preflight" "${PREFLIGHT:-skipped}" 1 0
+          classify "STATIC checkout" "${CHECKOUT:-skipped}" 1 0
+          classify "STATIC node setup + GPG + SHA-256" "${NODE_SETUP:-skipped}" 1 0
+          classify "STATIC node identity" "${NODE_VERIFY:-skipped}" 1 0
+          classify "STATIC deps root install" "${DEPS_ROOT:-skipped}" 1 0
+          classify "STATIC deps server install" "${DEPS_SERVER:-skipped}" 1 0
+          classify "STATIC deps client install" "${DEPS_CLIENT:-skipped}" 1 0
+          classify "STATIC native sharp load" "${NATIVE_SHARP:-skipped}" 1 0
+          classify "STATIC native canvas load" "${NATIVE_CANVAS:-skipped}" 1 0
+          classify "STATIC native Rollup load" "${NATIVE_ROLLUP:-skipped}" 1 0
+          classify "STATIC .node ldd coverage" "${NATIVE_LDD:-skipped}" 1 0
+          classify "STATIC Chrome deps install" "${CHROME_DEPS:-skipped}" 1 0
+          classify "STATIC Chromium PDF smoke" "${PDF_SMOKE:-skipped}" 1 0
+          classify "STATIC isolated directory preparation" "${ISOLATED_DIRS:-skipped}" 1 0
+          classify "STATIC syntax checks" "${SYNTAX_CHECKS:-skipped}" 1 0
+          classify "STATIC focused shutdown tests" "${FOCUSED_TESTS:-skipped}" 1 0
+          emit "--- RUNTIME validation ---"
+          classify "RUNTIME synthetic DB isolation preflight" "${RUNTIME_PREFLIGHT:-skipped}" 1 0
+          classify "RUNTIME synthetic fixture load + identity verification" "${SYNTHETIC_DB:-skipped}" 1 0
+          classify "RUNTIME read-only server start + exit capture" "${RUNTIME_START:-skipped}" 1 0
+          classify "RUNTIME startup/health/public API/auth guard" "${STARTUP_SMOKE:-skipped}" 1 0
+          classify "RUNTIME SIGTERM/bounded shutdown/port release" "${RUNTIME_SIGTERM:-skipped}" 1 0
+          if [ "${RUNTIME_START:-skipped}" = "success" ]; then
+            classify "RUNTIME orphan process cleanup" "${RUNTIME_ORPHANS:-skipped}" 1 0
+          elif [ "${RUNTIME_ORPHANS:-skipped}" = "failure" ]; then
+            classify "RUNTIME orphan process cleanup" "failure" 1 0
+          else
+            emit "RUNTIME orphan process cleanup: SKIPPED (runtime server did not start)"
+            SKIPPED=1
+          fi
+          OVERALL=PASS
+          if [ "$FAILED" -eq 1 ]; then OVERALL=FAIL
+          elif [ "$BLOCKED" -eq 1 ]; then OVERALL=BLOCKED
+          elif [ "$SKIPPED" -eq 1 ]; then OVERALL=SKIPPED
+          elif [ "$WARNED" -eq 1 ]; then OVERALL=WARN
+          fi
+          emit "FINAL STATUS: $OVERALL"
+          echo "$OVERALL" > /tmp/ma06-evidence/final-status.txt
+          if [ "$OVERALL" != "PASS" ]; then
+            emit "NOT PASS: workflow cannot be treated as fully validated (final status: $OVERALL)"
+            exit 1
+          fi
+          emit "PASS: all required static and runtime validation checks passed"
+
+      # ------------------------------------------------------------------
+      # Phase 10 — Collect and upload sanitized evidence (always runs)
+      # ------------------------------------------------------------------
+      - name: Collect evidence
+        id: evidence_collect
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ma06-evidence
+          if [ -f /tmp/ma06-server.log ]; then cp /tmp/ma06-server.log /tmp/ma06-evidence/server-log.txt || true; fi
+          if [ -f /tmp/ma06-server.exit ]; then cp /tmp/ma06-server.exit /tmp/ma06-evidence/server-exit-code.txt || true; fi
+          if [ -f /tmp/ma06-server.pid ]; then cp /tmp/ma06-server.pid /tmp/ma06-evidence/server-pid.txt || true; fi
+          {
+            echo "Node version: $(node --version 2>/dev/null || echo 'unknown')"
+            echo "npm version: $(npm --version 2>/dev/null || echo 'unknown')"
+            echo "Node binary: $(which node 2>/dev/null || echo 'unknown')"
+            if command -v node >/dev/null 2>&1; then
+              sha256sum "$(which node)" || true
+              node -e "console.log('modules:', process.versions.modules); console.log('napi:', process.versions.napi); console.log('openssl:', process.versions.openssl); console.log('v8:', process.versions.v8);" || true
+            fi
+          } > /tmp/ma06-evidence/node-version.txt 2>&1 || true
+          {
+            echo "MA-06 Phase 6D candidate validation evidence"
+            echo "Date (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "Run ID: ${{ github.run_id }}"
+            echo "Run attempt: ${{ github.run_attempt }}"
+            echo "Runner: $(uname -a)"
+            echo "Node: $(node --version 2>/dev/null || echo 'unknown')"
+            echo "Final status: $(cat /tmp/ma06-evidence/final-status.txt 2>/dev/null || echo 'unknown')"
+          } > /tmp/ma06-evidence/summary.txt || true
+          {
+            echo "Port 3099 listeners:"
+            ss -tlnp 2>/dev/null | grep ':3099' || echo "none"
+            echo ""
+            echo "Node processes:"
+            pgrep -af "node" 2>/dev/null | head -20 || echo "none"
+            echo ""
+            echo "Chrome processes:"
+            pgrep -af "chrome|chromium" 2>/dev/null | head -20 || echo "none"
+          } > /tmp/ma06-evidence/process-snapshot.txt || true
+          echo "Evidence collected:"
+          ls -la /tmp/ma06-evidence/
+
+      - name: Upload evidence artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 pinned (SHA verified via GitHub API)
+        with:
+          name: ma06-phase6d-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /tmp/ma06-evidence/
+          if-no-files-found: warn
+          retention-days: 30

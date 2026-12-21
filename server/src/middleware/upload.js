@@ -3,6 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { UPLOAD_DIR, ensureUploadDir } from '../lib/paths.js';
+import { readOnlySideEffectGate } from '../lib/readOnlyStartup.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // ⚠️ တည်နေရာကို `lib/paths.js` မှ ဆုံးဖြတ်သည် (`UPLOAD_DIR` env · shared volume) —
@@ -14,7 +15,13 @@ export const KINDS = ['photo', 'video', 'document'];
 function ensureDir() {
   ensureUploadDir(UPLOAD_DIR);
 }
-ensureDir();
+// 🔒 MA-06 Phase 6E — read-only startup must not create upload directories at import time.
+// Invalid MA06_READ_ONLY_STARTUP values throw here before any mkdir side effect.
+if (readOnlySideEffectGate()) {
+  console.log('[uploads] read-only mode — skipped upload middleware directory creation');
+} else {
+  ensureDir();
+}
 
 const storage = multer.diskStorage({
   destination(req, file, cb) {

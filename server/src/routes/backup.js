@@ -18,13 +18,20 @@ import { cloudConfig, sendTelegramMessage, testMega, pushBackup, pushCloudFile, 
 import { UPLOAD_DIR, verifyUploadContent } from '../middleware/upload.js';
 import { getZipPassword, setZipPassword } from '../lib/zipPassword.js';
 import { ensureTempRoot, newTempPath, readHeadBytes, safeUnlink } from '../lib/tempArtifacts.js';
+import { readOnlySideEffectGate } from '../lib/readOnlyStartup.js';
 
 const router = Router();
 router.use(requireAuth, requirePerm('backup.manage'));
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const BACKUP_DIR = path.join(__dirname, '../../backups');
-fs.mkdirSync(BACKUP_DIR, { recursive: true });
+// 🔒 MA-06 Phase 6E — read-only startup must not create the backup directory.
+// Invalid MA06_READ_ONLY_STARTUP values throw here before any mkdir side effect.
+if (readOnlySideEffectGate()) {
+  console.log('[backup] read-only mode — skipped BACKUP_DIR creation');
+} else {
+  fs.mkdirSync(BACKUP_DIR, { recursive: true });
+}
 
 const TABLES = [
   'settings', 'user_groups', 'users', 'activity_logs', 'properties', 'property_media', 'property_history',

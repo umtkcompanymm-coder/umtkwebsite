@@ -26,10 +26,17 @@ import { sanitizeI18n, TRANSLATABLE, localizeSettings, langOf } from '../lib/i18
 import { encryptSecret, decryptSecret, decryptSecretsInPlace, isEncryptedSecret, encryptionKeyConfigured, SECRET_KEYS, SecretsKeyError } from '../lib/secretCrypto.js';
 // 🛡️ Trusted login IP — OTP ပို့မှု fail အခါ password login fallback
 import { clearTrustedIpCache } from '../lib/trustedLoginIps.js';
+import { readOnlySideEffectGate } from '../lib/readOnlyStartup.js';
 
 const router = Router();
 const BRAND_DIR = path.join(UPLOAD_DIR, 'brand');
-fs.mkdirSync(BRAND_DIR, { recursive: true });
+// 🔒 MA-06 Phase 6E — read-only startup must not create brand directories at import time.
+// Invalid MA06_READ_ONLY_STARTUP values throw here before any mkdir side effect.
+if (readOnlySideEffectGate()) {
+  console.log('[settings] read-only mode — skipped BRAND_DIR creation');
+} else {
+  fs.mkdirSync(BRAND_DIR, { recursive: true });
+}
 
 const DEFAULTS = {
   company_name: 'အိမ်ခြံမြေ စနစ်',
