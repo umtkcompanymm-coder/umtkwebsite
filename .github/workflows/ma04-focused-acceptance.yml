@@ -1,0 +1,73 @@
+name: MA-04 Focused Linux Acceptance
+
+# Manual-only workflow for MA-04 operational closure verification.
+# Runs ONLY the focused Linux filesystem and isolated PostgreSQL acceptance
+# tests. It never runs the full test suite, never deploys, and never publishes.
+# A YAML parse alone is not acceptance evidence: a real ubuntu-latest run must
+# succeed before Linux acceptance can be marked PASS.
+on:
+  workflow_dispatch:
+
+jobs:
+  ma04-linux-acceptance:
+    name: MA-04 Linux filesystem + isolated PostgreSQL acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      # Throwaway CI-only values for an isolated PostgreSQL service container.
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      JWT_SECRET: ci-ma04-linux-${{ github.run_id }}-${{ github.run_attempt }}-0123456789abcdef
+      DB_SSL: 'false'
+      SETTINGS_ENCRYPTION_KEY: ci-settings-key-0123456789abcdef0123456789
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+
+      - name: Install repo-root deps (zod for shared/schemas.js)
+        run: npm ci
+
+      - name: Install server deps
+        working-directory: server
+        run: npm ci
+
+      - name: Run focused Linux filesystem MA-04 tests
+        working-directory: server
+        run: >-
+          node --test
+          test/backup-reset-containment.test.js
+          test/backup-recovery-journal.test.js
+          test/backup-json-restore-journal.test.js
+          test/backup-restore-recovery.test.js
+          test/backup-restore-remediation.test.js
+          test/backup-restore-crash-recovery.test.js
+
+      - name: Run focused isolated PostgreSQL MA-04 tests
+        working-directory: server
+        run: >-
+          node --test
+          test/backup-restore-postgres-commit-crash.test.js
+          test/backup-restore-ma03-postgres.integration.test.js
+          test/backup-restore-lock.test.js
