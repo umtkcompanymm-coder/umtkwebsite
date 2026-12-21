@@ -269,7 +269,7 @@ jobs:
               await page.setContent('<html><body><h1>MA-06 Phase 6E PDF Smoke</h1><p>Linux x64 validation</p></body></html>');
               const pdf = await page.pdf({ format: 'A4' });
               console.log('PDF bytes:', pdf.length);
-              const header = pdf.slice(0, 5).toString('latin1');
+              const header = Buffer.from(pdf).subarray(0, 5).toString('latin1');
               console.log('PDF header:', header);
               if (pdf.length <= 0 || header !== '%PDF-') {
                 console.error('FAIL: invalid PDF output');
