@@ -10,6 +10,7 @@ process.env.DOTENV_NO_OVERRIDE = '1';
 
 const backupMod = await import('../src/routes/backup.js');
 const dbMod = await import('../src/db.js');
+const { UPLOAD_DIR } = await import('../src/lib/paths.js');
 const {
   prepareUploadRestore,
   getValidRestoreConfirmation,
@@ -54,15 +55,59 @@ function makeFakeClient() {
   };
 }
 
+const fakeRestoreConfirmations = new Map();
+
 function patchPool() {
   const originalConnect = pool.connect.bind(pool);
   const originalQuery = pool.query.bind(pool);
   pool.connect = async () => makeFakeClient();
-  pool.query = async () => ({ rows: [] });
+  pool.query = async (text, params) => {
+    const sql = String(text || '');
+    if (sql.includes('INSERT INTO restore_confirmations')) {
+      const p = params || [];
+      const expiresAt = new Date(Date.now() + Number(p[9] || 0)).toISOString();
+      fakeRestoreConfirmations.set(p[0], {
+        token_hash: p[0],
+        user_id: p[1],
+        restore_kind: p[2],
+        backup_id: p[3],
+        staged_path: p[4],
+        staging_dir: p[5],
+        replaced_dir: p[6],
+        original_name: p[7],
+        staged_files: p[8] ? JSON.parse(p[8]) : [],
+        expires_at: expiresAt,
+        consumed_at: null,
+      });
+      return { rows: [{ expires_at: expiresAt }] };
+    }
+    if (sql.includes('FROM restore_confirmations')) {
+      const p = params || [];
+      const row = fakeRestoreConfirmations.get(p[0]);
+      if (!row) return { rows: [] };
+      const expired = new Date(row.expires_at).getTime() <= Date.now();
+      return { rows: [{ ...row, is_expired: expired, is_consumed: !!row.consumed_at }] };
+    }
+    if (sql.includes('UPDATE restore_confirmations')) {
+      const p = params || [];
+      const row = fakeRestoreConfirmations.get(p[0]);
+      if (!row || row.user_id !== p[1] || row.consumed_at || new Date(row.expires_at).getTime() <= Date.now()) {
+        return { rows: [] };
+      }
+      row.consumed_at = new Date().toISOString();
+      fakeRestoreConfirmations.set(p[0], row);
+      return { rows: [row] };
+    }
+    if (sql.includes('DELETE FROM restore_confirmations')) {
+      return { rows: [] };
+    }
+    return { rows: [] };
+  };
   return {
     restore() {
       pool.connect = originalConnect;
       pool.query = originalQuery;
+      fakeRestoreConfirmations.clear();
     },
   };
 }
@@ -81,7 +126,8 @@ function cleanupNewEntries(dir, before) {
 }
 
 function createContext({ JSON: json = true } = {}) {
-  const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'umtk-restore-upload-'));
+  fs.mkdirSync(RESTORE_STAGING_ROOT, { recursive: true });
+  const uploadDir = fs.mkdtempSync(path.join(RESTORE_STAGING_ROOT, 'restore-upload-test-'));
   const uploadPath = path.join(uploadDir, json ? 'backup.json' : 'backup.zip');
   if (json) {
     fs.writeFileSync(uploadPath, JSON.stringify(makeValidBackup()));
@@ -93,10 +139,11 @@ function createContext({ JSON: json = true } = {}) {
   return { uploadDir, uploadPath, req };
 }
 
-async function createZipBackup(uploadPath) {
+async function createZipBackup(uploadPath, withUpload = false) {
   const writer = new ZipWriter(Writable.toWeb(fs.createWriteStream(uploadPath)));
   try {
     await writer.add('backup.json', new TextReader(JSON.stringify(makeValidBackup())));
+    if (withUpload) await writer.add('uploads/probe.txt', new TextReader('probe'));
   } finally {
     await writer.close();
   }
@@ -133,7 +180,7 @@ test('JSON-only restore creates a journal before destructive work and cleans it 
   const patch = patchPool();
   try {
     const confirmation = await prepareUploadRestore(ctx.req);
-    record = getValidRestoreConfirmation(confirmation.confirmationToken, 1);
+    record = await getValidRestoreConfirmation(confirmation.confirmationToken, 1);
     journalPath = restoreJournalPath(record.stagingDir);
     executing = true;
     const lock = makeLock((n) => {
@@ -177,7 +224,7 @@ test('journal creation failure prevents JSON-only destructive restore work', asy
   let journalPath = null;
   try {
     const confirmation = await prepareUploadRestore(ctx.req);
-    record = getValidRestoreConfirmation(confirmation.confirmationToken, 1);
+    record = await getValidRestoreConfirmation(confirmation.confirmationToken, 1);
     journalPath = restoreJournalPath(record.stagingDir);
     fs.mkdirSync(journalPath, { recursive: true });
     executing = true;
@@ -211,7 +258,7 @@ test('failed JSON-only restore retains failed journal and recovery artifacts', a
   const patch = patchPool();
   try {
     const confirmation = await prepareUploadRestore(ctx.req);
-    record = getValidRestoreConfirmation(confirmation.confirmationToken, 1);
+    record = await getValidRestoreConfirmation(confirmation.confirmationToken, 1);
     journalPath = restoreJournalPath(record.stagingDir);
     executing = true;
     await assert.rejects(
@@ -253,7 +300,7 @@ test('unknown JSON-only commit outcome retains recovery journal and attempt iden
   const patch = patchPool();
   try {
     const confirmation = await prepareUploadRestore(ctx.req);
-    record = getValidRestoreConfirmation(confirmation.confirmationToken, 1);
+    record = await getValidRestoreConfirmation(confirmation.confirmationToken, 1);
     journalPath = restoreJournalPath(record.stagingDir);
     executing = true;
     await assert.rejects(
@@ -291,7 +338,7 @@ test('JSON-only restore lock loss after DB commit marks outcome unknown and reta
   const patch = patchPool();
   try {
     const confirmation = await prepareUploadRestore(ctx.req);
-    record = getValidRestoreConfirmation(confirmation.confirmationToken, 1);
+    record = await getValidRestoreConfirmation(confirmation.confirmationToken, 1);
     journalPath = restoreJournalPath(record.stagingDir);
     executing = true;
     await assert.rejects(
@@ -338,7 +385,7 @@ test('ZIP restore keeps its existing staged, db-committed, completed journal lif
   const patch = patchPool();
   try {
     const confirmation = await prepareUploadRestore(ctx.req);
-    record = getValidRestoreConfirmation(confirmation.confirmationToken, 1);
+    record = await getValidRestoreConfirmation(confirmation.confirmationToken, 1);
     journalPath = restoreJournalPath(record.stagingDir);
     executing = true;
     const lock = makeLock((n) => {
@@ -354,6 +401,46 @@ test('ZIP restore keeps its existing staged, db-committed, completed journal lif
     assert.equal(fs.existsSync(journalPath), false);
     assert.deepEqual([...snapshotDir(RESTORE_STAGING_ROOT)].filter((n) => !stagingBefore.has(n)), []);
     assert.deepEqual([...snapshotDir(RESTORE_REPLACED_ROOT)].filter((n) => !replacedBefore.has(n)), []);
+  } finally {
+    executing = false;
+    queryHook = null;
+    patch.restore();
+    cleanupNewEntries(RESTORE_STAGING_ROOT, stagingBefore);
+    cleanupNewEntries(RESTORE_REPLACED_ROOT, replacedBefore);
+    fs.rmSync(ctx.uploadDir, { recursive: true, force: true });
+  }
+});
+
+test('ZIP restore revalidates persisted staged destinations immediately before promotion', async () => {
+  const ctx = createContext({ JSON: false });
+  await createZipBackup(ctx.uploadPath, true);
+  const stagingBefore = snapshotDir(RESTORE_STAGING_ROOT);
+  const replacedBefore = snapshotDir(RESTORE_REPLACED_ROOT);
+  const outsideTarget = path.resolve(UPLOAD_DIR, '..', `promotion-escape-${process.pid}-${Date.now()}.txt`);
+  let record = null;
+  let journalPath = null;
+  const patch = patchPool();
+  try {
+    const confirmation = await prepareUploadRestore(ctx.req);
+    record = await getValidRestoreConfirmation(confirmation.confirmationToken, 1);
+    assert.ok(record.stagedFiles.length > 0, 'ZIP upload must have staged files');
+    journalPath = restoreJournalPath(record.stagingDir);
+    queryHook = ({ upper, executing: active }) => {
+      if (active && upper === 'COMMIT' && record) {
+        // Mutate persisted path after the initial check, immediately before promotion.
+        record.stagedFiles[0].dest = outsideTarget;
+      }
+    };
+    executing = true;
+    await assert.rejects(
+      () => record.execute(makeLock()),
+      (err) => err?.status === 400,
+    );
+    assert.equal(fs.existsSync(outsideTarget), false);
+    assert.equal(fs.existsSync(journalPath), true);
+    assert.equal(fs.existsSync(record.stagingDir), true);
+    const journal = readRestoreJournal(record.stagingDir);
+    assert.equal(journal.promoted.length, 0);
   } finally {
     executing = false;
     queryHook = null;

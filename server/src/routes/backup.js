@@ -36,12 +36,13 @@ import { UPLOAD_DIR, verifyUploadContent } from '../middleware/upload.js';
 
 import { getZipPassword, setZipPassword, isZipPasswordConfigured } from '../lib/zipPassword.js';
 
-import { ensureTempRoot, newTempPath, readHeadBytes, safeUnlink, safeRm } from '../lib/tempArtifacts.js';
+import { newTempPath, readHeadBytes, safeUnlink, safeRm } from '../lib/tempArtifacts.js';
 
 import { acquireRestoreLock } from '../lib/restoreLock.js';
 
 import { RESET_SCOPES, resetDataHandler as resetDataHandlerImpl } from '../lib/backupReset.js';
 import { configureRestoreRecovery, restoreJournalPath, writeRestoreJournal, readRestoreJournal, isPathWithinConfiguredRoot, isSafeConfiguredPath, readJsonNoFollow, rejectSymlinkFinding, safeRecoveryId, classifyRestoreRecoveryJournal, recordRestoreRecoveryScan, getLastRestoreRecoveryScan, inspectRestoreRecovery, getLastRestoreRecoveryFindings, queryRestoreAttemptMarker, getRestoreAttemptMarker, reconcileRestoreCommitOutcome, reconcileRestoreAttempt, reconcileRestoreRecovery } from '../lib/backupRecovery.js';
+import { configureRestoreConfirmations, issueRestoreConfirmation as issueRestoreConfirmationDb, getValidRestoreConfirmation as getValidRestoreConfirmationDb, consumeRestoreConfirmation as consumeRestoreConfirmationDb, pruneExpiredRestoreConfirmations, validateRestorePlanPaths, assertRestoreRootsSafe, assertSharedRestoreStorageConfigured } from '../lib/restoreConfirmations.js';
 import { configureBackupCreate, collectUploadFiles, buildFullZipFile } from '../lib/backupCreate.js';
 import { createCloudBackup, rescheduleCloudAutoBackup, startCloudAutoBackup, stopCloudAutoBackupTimers } from '../lib/backupCloudOrchestrator.js';
 import { readOnlySideEffectGate } from '../lib/readOnlyStartup.js';
@@ -56,7 +57,10 @@ router.use(requireAuth, requirePerm('backup.manage'));
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export const BACKUP_DIR = path.join(__dirname, '../../backups');
+const CONFIGURED_BACKUP_DIR = String(process.env.BACKUP_DIR || '').trim();
+export const BACKUP_DIR = CONFIGURED_BACKUP_DIR
+  ? path.resolve(CONFIGURED_BACKUP_DIR)
+  : path.join(__dirname, '../../backups');
 
 // 🔒 MA-06 Phase 6E — read-only startup must not create backup/restore directories.
 // Invalid MA06_READ_ONLY_STARTUP values throw here before any mkdir side effect.
@@ -72,9 +76,15 @@ if (readOnlySideEffectGate()) {
 
 // operator recovery after a crash or interrupted promotion.
 
-export const RESTORE_STAGING_ROOT = path.join(BACKUP_DIR, 'restore-staging');
+const CONFIGURED_RESTORE_STAGING = String(process.env.RESTORE_STAGING_ROOT || '').trim();
+export const RESTORE_STAGING_ROOT = CONFIGURED_RESTORE_STAGING
+  ? path.resolve(CONFIGURED_RESTORE_STAGING)
+  : path.join(BACKUP_DIR, 'restore-staging');
 
-export const RESTORE_REPLACED_ROOT = path.join(BACKUP_DIR, 'restore-replaced');
+const CONFIGURED_RESTORE_REPLACED = String(process.env.RESTORE_REPLACED_ROOT || '').trim();
+export const RESTORE_REPLACED_ROOT = CONFIGURED_RESTORE_REPLACED
+  ? path.resolve(CONFIGURED_RESTORE_REPLACED)
+  : path.join(BACKUP_DIR, 'restore-replaced');
 
 if (readOnlySideEffectGate()) {
   console.log('[backup] read-only mode — skipped restore staging directory creation');
@@ -83,6 +93,16 @@ if (readOnlySideEffectGate()) {
   fs.mkdirSync(RESTORE_REPLACED_ROOT, { recursive: true, mode: 0o700 });
 }
 configureRestoreRecovery({ stagingRoot: RESTORE_STAGING_ROOT, replacedRoot: RESTORE_REPLACED_ROOT });
+configureRestoreConfirmations({
+  stagingRoot: RESTORE_STAGING_ROOT,
+  replacedRoot: RESTORE_REPLACED_ROOT,
+  uploadRoot: UPLOAD_DIR,
+  backupRoot: BACKUP_DIR,
+});
+if (!readOnlySideEffectGate()) {
+  assertRestoreRootsSafe();
+  assertSharedRestoreStorageConfigured();
+}
 
 
 
@@ -101,7 +121,8 @@ const TABLES = [
   //     survive restore so it is never wiped/overwritten.
   //   - user_sessions, device_tokens: preserved across restore by M-1 logic
   //     (restoring stale sessions would resurrect expired/revoked logins).
-  'settings', 'user_groups', 'users', 'plans', 'plan_expiry_notifications', 'activity_logs',
+  // `plans` must come before `users` because users.plan_id references plans(id).
+  'settings', 'plans', 'user_groups', 'users', 'plan_expiry_notifications', 'activity_logs',
   'security_alerts_sent', 'ip_bans', 'properties', 'property_media', 'property_history',
   'customer_favorites', 'customer_saved_searches', 'customer_notifications', 'customer_broadcasts',
   'clients', 'client_notes', 'client_media', 'follow_ups', 'transactions', 'transaction_media',
@@ -341,12 +362,19 @@ export async function createBackup({ note = '', userId = null, activity = null }
       if (note !== undefined) header += `,"note":${JSON.stringify(note)}`;
       header += `,"data":{`;
       await writeChunk(header);
+      if (hmac) hmac.update('{');
 
       let firstTable = true;
       for (const t of sortedTables) {
-        if (!firstTable) await writeChunk(',');
+        if (!firstTable) {
+          await writeChunk(',');
+          if (hmac) hmac.update(',');
+        }
         firstTable = false;
-        await writeChunk(`${JSON.stringify(t)}:[`);
+        const tableKey = JSON.stringify(t);
+        const tablePrefix = `${tableKey}:[`;
+        await writeChunk(tablePrefix);
+        if (hmac) hmac.update(tablePrefix);
 
         let offset = 0;
         let firstRow = true;
@@ -358,7 +386,10 @@ export async function createBackup({ note = '', userId = null, activity = null }
           const rows = res.rows || [];
           if (rows.length === 0) break;
           for (const row of rows) {
-            if (!firstRow) await writeChunk(',');
+            if (!firstRow) {
+              await writeChunk(',');
+              if (hmac) hmac.update(',');
+            }
             firstRow = false;
             // JSON round-trip normalization (computeBackupIntegrity နှင့် တူညီစေရန်)
             const normalized = JSON.parse(JSON.stringify(row));
@@ -370,8 +401,10 @@ export async function createBackup({ note = '', userId = null, activity = null }
           if (rows.length < BATCH) break;
         }
         await writeChunk(']');
+        if (hmac) hmac.update(']');
       }
       await writeChunk('}');
+      if (hmac) hmac.update('}');
 
       // integrity field (optional, key ရှိမှ)
       if (key && hmac) {
@@ -604,7 +637,7 @@ function normalizeZipUploadRel(name) {
 
 
 
-async function stageFullZipUploads(filePath, password = '', stageDir) {
+async function stageFullZipUploads(filePath, password = '', stageDir, reservedPath = null) {
 
   const zipReader = new ZipReader(new BlobReader(await fs.openAsBlob(filePath)), password ? { password } : {});
 
@@ -645,6 +678,9 @@ async function stageFullZipUploads(filePath, password = '', stageDir) {
       const data = Buffer.from(await entry.getData(new Uint8ArrayWriter()));
 
       const stagePath = path.join(stageDir, ...normalized.segments);
+      if (reservedPath && path.resolve(stagePath) === path.resolve(reservedPath)) {
+        throw invalidBackupError('Invalid backup archive entry');
+      }
 
       fs.mkdirSync(path.dirname(stagePath), { recursive: true, mode: 0o700 });
 
@@ -678,6 +714,16 @@ function backupExistingUploadFiles(stagedFiles, backupDir) {
 
   for (const file of stagedFiles) {
 
+    const uploadRoot = path.resolve(UPLOAD_DIR);
+
+    const replacedRoot = path.resolve(RESTORE_REPLACED_ROOT);
+
+    if (!isSafeConfiguredPath(file.dest, uploadRoot)) {
+      const err = new Error('Restore upload destination path is not safe');
+      err.status = 400;
+      throw err;
+    }
+
     const existed = fs.existsSync(file.dest);
 
     const record = { rel: file.rel, dest: file.dest, existed, backupPath: null };
@@ -685,6 +731,12 @@ function backupExistingUploadFiles(stagedFiles, backupDir) {
     if (existed) {
 
       const backupPath = path.join(backupDir, ...file.rel.split('/'));
+
+      if (!isSafeConfiguredPath(backupPath, replacedRoot)) {
+        const err = new Error('Restore replaced backup path is not safe');
+        err.status = 400;
+        throw err;
+      }
 
       fs.mkdirSync(path.dirname(backupPath), { recursive: true, mode: 0o700 });
 
@@ -726,9 +778,23 @@ async function promoteStagedUploads(stagedFiles, journal, stageDir, lockCheck = 
 
     }
 
-    await fs.promises.mkdir(path.dirname(file.dest), { recursive: true, mode: 0o755 });
+    const uploadRoot = path.resolve(UPLOAD_DIR);
+
+    if (!stageDir || !isSafeConfiguredPath(file.stagePath, path.resolve(stageDir)) || !isSafeConfiguredPath(file.dest, uploadRoot)) {
+      const err = new Error('Restore promotion path is not safe');
+      err.status = 400;
+      throw err;
+    }
 
     const tmpDest = `${file.dest}.restore-tmp-${process.pid}-${Date.now()}`;
+
+    if (!isSafeConfiguredPath(tmpDest, uploadRoot)) {
+      const err = new Error('Restore promotion path is not safe');
+      err.status = 400;
+      throw err;
+    }
+
+    await fs.promises.mkdir(path.dirname(file.dest), { recursive: true, mode: 0o755 });
 
     await fs.promises.copyFile(file.stagePath, tmpDest);
 
@@ -776,11 +842,27 @@ async function rollbackPromotedUploads(journal, lockCheck = null) {
 
     try {
 
+      const uploadRoot = path.resolve(UPLOAD_DIR);
+
+      const replacedRoot = path.resolve(RESTORE_REPLACED_ROOT);
+
+      if (!item.dest || !isSafeConfiguredPath(item.dest, uploadRoot)) {
+        throw new Error('unsafe rollback destination path');
+      }
+
       if (item.existed && item.backupPath) {
 
-        await fs.promises.mkdir(path.dirname(item.dest), { recursive: true, mode: 0o755 });
+        if (!isSafeConfiguredPath(item.backupPath, replacedRoot)) {
+          throw new Error('unsafe rollback backup path');
+        }
 
         const tmpDest = `${item.dest}.restore-rollback-tmp-${process.pid}-${Date.now()}`;
+
+        if (!isSafeConfiguredPath(tmpDest, uploadRoot)) {
+          throw new Error('unsafe rollback temp path');
+        }
+
+        await fs.promises.mkdir(path.dirname(item.dest), { recursive: true, mode: 0o755 });
 
         await fs.promises.copyFile(item.backupPath, tmpDest);
 
@@ -824,11 +906,43 @@ async function rollbackPromotedUploads(journal, lockCheck = null) {
 
 function cleanupRestoreArtifacts(stageDir, replacedDir) {
 
-  safeRm(stageDir);
+  const stagingRoot = path.resolve(RESTORE_STAGING_ROOT);
 
-  safeRm(replacedDir);
+  const replacedRoot = path.resolve(RESTORE_REPLACED_ROOT);
 
-  safeUnlink(restoreJournalPath(stageDir));
+  if (stageDir) {
+
+    if (!isSafeConfiguredPath(stageDir, stagingRoot)) {
+      const err = new Error('Restore staging cleanup path is not safe');
+      err.status = 400;
+      throw err;
+    }
+
+    const journalPath = restoreJournalPath(stageDir);
+
+    if (!isSafeConfiguredPath(journalPath, stagingRoot)) {
+      const err = new Error('Restore journal cleanup path is not safe');
+      err.status = 400;
+      throw err;
+    }
+
+    safeRm(stageDir);
+
+    safeUnlink(journalPath);
+
+  }
+
+  if (replacedDir) {
+
+    if (!isSafeConfiguredPath(replacedDir, replacedRoot)) {
+      const err = new Error('Restore replaced cleanup path is not safe');
+      err.status = 400;
+      throw err;
+    }
+
+    safeRm(replacedDir);
+
+  }
 
 }
 
@@ -1272,9 +1386,17 @@ const upload = multer({
 
   storage: multer.diskStorage({
 
-    destination: (req, file, cb) => cb(null, ensureTempRoot()),
+    destination: (req, file, cb) => {
+      try {
+        const stageDir = path.join(RESTORE_STAGING_ROOT, `restore-upload-${process.pid}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`);
+        fs.mkdirSync(stageDir, { recursive: true, mode: 0o700 });
+        cb(null, stageDir);
+      } catch (e) {
+        cb(e);
+      }
+    },
 
-    filename: (req, file, cb) => cb(null, `restore-${process.pid}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.up`),
+    filename: (req, file, cb) => cb(null, `restore-upload-${crypto.randomBytes(12).toString('hex')}.up`),
 
   }),
 
@@ -1302,6 +1424,19 @@ const upload = multer({
 
  */
 
+function cleanupIncomingRestoreUpload(f) {
+  if (!f || !f.path) return;
+  safeUnlink(f.path);
+  const stageDir = path.dirname(path.resolve(f.path));
+  const stagingRoot = path.resolve(RESTORE_STAGING_ROOT);
+  const rel = path.relative(stagingRoot, stageDir);
+  if (rel && !rel.includes(path.sep) && !rel.startsWith('..') && !path.isAbsolute(rel)
+      && path.basename(stageDir).startsWith('restore-upload-')
+      && isSafeConfiguredPath(stageDir, stagingRoot)) {
+    try { if (fs.existsSync(stageDir) && fs.readdirSync(stageDir).length === 0) fs.rmdirSync(stageDir); } catch {}
+  }
+}
+
 function sweepUploadTempOnClose(req, res, next) {
 
   res.once('close', () => {
@@ -1310,7 +1445,7 @@ function sweepUploadTempOnClose(req, res, next) {
 
     const files = [req.file, ...(Array.isArray(req.files) ? req.files : [])].filter(Boolean);
 
-    for (const f of files) if (f.path) safeUnlink(f.path);
+    for (const f of files) cleanupIncomingRestoreUpload(f);
 
   });
 
@@ -1762,38 +1897,13 @@ const RESTORE_CONFIRMATION_PHRASE = 'RESTORE';
 
 const RESTORE_CONFIRMATION_TTL_MS = 5 * 60 * 1000;
 
-const restoreConfirmations = new Map();
-
-
+// Process-local Map is no longer authoritative. Confirmations are persisted in
+// PostgreSQL (restore_confirmations) so multiple instances share state.
+// Process-local timers may be used only as optional cleanup optimizations.
 
 function pruneRestoreConfirmations() {
-
-  const now = Date.now();
-
-  for (const [token, record] of restoreConfirmations.entries()) {
-
-    if (record.consumed || record.expiresAt <= now) {
-
-      if (record.stagedPath) safeUnlink(record.stagedPath);
-
-      const journal = record.stagingDir ? readRestoreJournal(record.stagingDir) : null;
-
-      const keepRecoveryArtifacts = journal && String(journal.status || '').startsWith('failed');
-
-      if (!keepRecoveryArtifacts) {
-
-        if (record.stagingDir) safeRm(record.stagingDir);
-
-        if (record.replacedDir) safeRm(record.replacedDir);
-
-      }
-
-      restoreConfirmations.delete(token);
-
-    }
-
-  }
-
+  // Best-effort conservative cleanup; live references and journals are retained.
+  pruneExpiredRestoreConfirmations().catch(() => {});
 }
 
 
@@ -1818,100 +1928,44 @@ function getConfirmationText(body) {
 
 
 
-function issueRestoreConfirmation(record) {
-
-  pruneRestoreConfirmations();
-
-  const token = crypto.randomBytes(32).toString('hex');
-
-  const now = Date.now();
-
-  const fullRecord = {
-
-    ...record,
-
-    token,
-
-    createdAt: now,
-
-    expiresAt: now + RESTORE_CONFIRMATION_TTL_MS,
-
-    consumed: false,
-
-  };
-
-  restoreConfirmations.set(token, fullRecord);
-
-  const timer = setTimeout(() => {
-
-    const current = restoreConfirmations.get(token);
-
-    if (current && !current.consumed) {
-
-      if (current.stagedPath) safeUnlink(current.stagedPath);
-
-      const currentJournal = current.stagingDir ? readRestoreJournal(current.stagingDir) : null;
-
-      const keepCurrentRecoveryArtifacts = currentJournal && String(currentJournal.status || '').startsWith('failed');
-
-      if (!keepCurrentRecoveryArtifacts) {
-
-        if (current.stagingDir) safeRm(current.stagingDir);
-
-        if (current.replacedDir) safeRm(current.replacedDir);
-
-      }
-
-      restoreConfirmations.delete(token);
-
-    }
-
-  }, RESTORE_CONFIRMATION_TTL_MS);
-
-  timer.unref?.();
-
-  return {
-
-    confirmationToken: token,
-
-    expiresAt: new Date(fullRecord.expiresAt).toISOString(),
-
-    requiredConfirmation: RESTORE_CONFIRMATION_PHRASE,
-
-  };
-
+function buildRestoreExecutor(plan) {
+  if (!plan) return async () => { throw invalidBackupError('Invalid restore confirmation'); };
+  if (plan.restoreKind === 'by-id') {
+    return async (lock) => executeByIdRestorePlan(plan, lock);
+  }
+  return async (lock) => executeUploadRestorePlan(plan, lock);
 }
 
-
-
-function getValidRestoreConfirmation(token, userId) {
-
+async function issueRestoreConfirmation(record) {
   pruneRestoreConfirmations();
+  const tokenResult = await issueRestoreConfirmationDb({
+    userId: record.userId,
+    restoreKind: record.kind || record.restoreKind || 'upload',
+    backupId: record.backupId ?? null,
+    stagedPath: record.stagedPath ?? null,
+    stagingDir: record.stagingDir,
+    replacedDir: record.replacedDir ?? null,
+    originalName: record.originalName ?? null,
+    stagedFiles: record.stagedFiles ?? [],
+    ttlMs: RESTORE_CONFIRMATION_TTL_MS,
+  });
+  const plan = await getValidRestoreConfirmationDb(tokenResult.confirmationToken, record.userId, {});
+  return {
+    confirmationToken: tokenResult.confirmationToken,
+    expiresAt: tokenResult.expiresAt,
+    requiredConfirmation: RESTORE_CONFIRMATION_PHRASE,
+    execute: buildRestoreExecutor(plan),
+  };
+}
 
-  const record = restoreConfirmations.get(token);
+async function getValidRestoreConfirmation(token, userId, expected = {}) {
+  const plan = await getValidRestoreConfirmationDb(token, userId, expected || {});
+  return { ...plan, execute: buildRestoreExecutor(plan) };
+}
 
-  if (!record) throw invalidBackupError('Invalid or expired restore confirmation token');
-
-  if (record.userId !== userId) {
-
-    const err = new Error('Restore confirmation token does not belong to this administrator');
-
-    err.status = 403;
-
-    throw err;
-
-  }
-
-  if (record.consumed || record.expiresAt <= Date.now()) {
-
-    restoreConfirmations.delete(token);
-
-    throw invalidBackupError('Invalid or expired restore confirmation token');
-
-  }
-
-  return record;
-
+async function consumeRestoreConfirmation(token, userId, expected = {}) {
+  const plan = await consumeRestoreConfirmationDb(token, userId, expected || {});
+  return { ...plan, execute: buildRestoreExecutor(plan) };
 }
 
 
@@ -2040,8 +2094,22 @@ async function prepareUploadRestore(req) {
 
   let replacedDir = null;
 
+  const stagingRoot = path.resolve(RESTORE_STAGING_ROOT);
+
   try {
 
+    assertSharedRestoreStorageConfigured();
+    assertRestoreRootsSafe();
+    const resolvedStage = path.dirname(path.resolve(upPath));
+    const stageRel = path.relative(stagingRoot, resolvedStage);
+    if (!isSafeConfiguredPath(upPath, stagingRoot)
+        || !stageRel || stageRel.includes(path.sep) || stageRel.startsWith('..') || path.isAbsolute(stageRel)
+        || !path.basename(resolvedStage).startsWith('restore-upload-')) {
+      const err = new Error('Restore upload path is not safe');
+      err.status = 400;
+      throw err;
+    }
+    stageDir = resolvedStage;
     const parsed = await readBackupFromUploadPath(upPath);
 
     const client = await pool.connect();
@@ -2058,21 +2126,19 @@ async function prepareUploadRestore(req) {
 
 
 
-    // Stage archive uploads and create a recovery base before any database or
+    // The per-upload staging directory already exists under the shared
 
-    // live-filesystem change. JSON-only restores use the same journal format
+    // RESTORE_STAGING_ROOT. Archive extraction writes under it before any
 
-    // even though they have no staged media files.
+    // database or live-filesystem change. JSON-only restores use the same
+
+    // journal format even though they have no staged media files.
 
     let stagedFiles = [];
 
-    stageDir = path.join(RESTORE_STAGING_ROOT, `restore-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`);
-
-    fs.mkdirSync(stageDir, { recursive: true, mode: 0o700 });
-
     if (parsed.isZip) {
 
-      stagedFiles = await stageFullZipUploads(upPath, parsed.password, stageDir);
+      stagedFiles = await stageFullZipUploads(upPath, parsed.password, stageDir, upPath);
 
     }
 
@@ -2080,439 +2146,7 @@ async function prepareUploadRestore(req) {
 
     req.__uploadCleaned = true; // Keep the staged upload file until confirmation or expiry.
 
-    const execute = async (lock) => {
-
-      let ownedLock = false;
-
-      if (!lock) {
-
-        lock = await acquireRestoreLock();
-
-        ownedLock = true;
-
-      }
-
-      try {
-
-        if (!(await lock.probe())) {
-
-          const err = new Error('Restore lock connection is not healthy before restore');
-
-          err.status = 503;
-
-          throw err;
-
-        }
-
-
-
-        const parsedAgain = await readBackupFromUploadPath(upPath);
-
-        const c2 = await pool.connect();
-
-        try { await validateRestoreBackupObject(parsedAgain.backup, c2); } finally { c2.release(); }
-
-
-
-        // Preserve files that will be replaced before promotion.
-
-        replacedDir = path.join(RESTORE_REPLACED_ROOT, `restore-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`);
-
-        fs.mkdirSync(replacedDir, { recursive: true, mode: 0o700 });
-
-        const replaced = parsedAgain.isZip ? backupExistingUploadFiles(stagedFiles, replacedDir) : [];
-
-        const restoreAttemptId = crypto.randomUUID();
-
-        const journal = {
-
-          status: 'staged',
-
-          createdAt: new Date().toISOString(),
-
-          stageDir,
-
-          replacedDir,
-
-          replaced,
-
-          promoted: [],
-
-          restoreAttemptId,
-
-          attemptId: restoreAttemptId,
-
-          ...(parsedAgain.isZip ? {} : { restoreKind: 'upload-json' }),
-
-        };
-
-        try {
-
-          writeRestoreJournal(stageDir, journal);
-
-        } catch (journalError) {
-
-          // No database or live-file change has started. Remove only the fresh
-
-          // recovery artifacts and fail before destructive work begins.
-
-          cleanupRestoreArtifacts(stageDir, replacedDir);
-
-          stageDir = null;
-
-          replacedDir = null;
-
-          const err = new Error('Restore journal could not be created. Restore was not started.');
-
-          err.status = 503;
-
-          err.cause = journalError;
-
-          err.restoreAttemptId = restoreAttemptId;
-
-          throw err;
-
-        }
-
-
-
-        // Database restore transaction first. Filesystem promotion happens only
-
-        // after a successful commit.
-
-        if (!(await lock.probe())) {
-
-          const err = new Error('Restore lock connection is not healthy before database restore');
-
-          err.status = 503;
-
-          throw err;
-
-        }
-
-        try {
-
-          await performRestore(parsedAgain.backup, { restoreAttemptId, restoreKind: 'upload', backupId: null });
-
-        } catch (restoreError) {
-
-          const commitOutcome = restoreError?.commitOutcome || 'unknown';
-
-          if (commitOutcome === 'unknown') {
-
-            journal.status = 'commit-outcome-unknown';
-
-            journal.restoreAttemptId = restoreAttemptId;
-
-            journal.attemptId = restoreAttemptId;
-
-            journal.recovery = {
-
-              dbMayBeRestored: true,
-
-              filesystemPromotionStarted: false,
-
-              action: 'Database commit outcome is unknown. Do not retry automatically. Reconcile using the durable restore attempt marker and inspect preserved artifacts.',
-
-            };
-
-            if (stageDir) {
-
-              try { writeRestoreJournal(stageDir, journal); }
-
-              catch (journalError) { console.error('[backup-restore] upload unknown-outcome journal write failed:', { attemptId: restoreAttemptId, stageDir, error: journalError?.message || String(journalError) }); }
-
-            }
-
-            const err = new Error('Database restore commit outcome is unknown. Operator verification and durable marker reconciliation are required.');
-
-            err.status = 503;
-
-            err.cause = restoreError;
-
-            err.restoreAttemptId = restoreAttemptId;
-
-            err.commitOutcome = 'unknown';
-
-            throw err;
-
-          }
-
-          journal.status = 'failed';
-
-          journal.error = restoreError?.message || String(restoreError);
-
-          if (stageDir) {
-
-            try { writeRestoreJournal(stageDir, journal); } catch (journalError) { console.error('[backup-restore] restore journal write failed:', { stageDir, error: journalError?.message || String(journalError) }); }
-
-          }
-
-          throw restoreError;
-
-        }
-
-
-
-        let restoredFiles = 0;
-
-        if (parsedAgain.isZip) {
-
-          // Record a durable database-committed state before any filesystem promotion.
-
-          journal.status = 'db-committed';
-
-          journal.dbCommittedAt = new Date().toISOString();
-
-          if (stageDir) {
-
-            try {
-
-              writeRestoreJournal(stageDir, journal);
-
-            } catch (journalError) {
-
-              journal.journalWriteError = journalError?.message || String(journalError);
-
-              journal.recovery = {
-
-                dbMayBeRestored: true,
-
-                filesystemPromotionStarted: false,
-
-                action: 'Database committed, but journal persistence failed. Inspect DB state and staged/replaced artifacts before any manual recovery.',
-
-              };
-
-              try { writeRestoreJournal(stageDir, journal); } catch (journalError) { console.error('[backup-restore] restore journal write failed:', { stageDir, error: journalError?.message || String(journalError) }); }
-
-              const err = new Error('Database restore committed, but the restore journal could not be persisted. Filesystem promotion did not start. Operator recovery is required.');
-
-              err.status = 503;
-
-              throw err;
-
-            }
-
-          }
-
-
-
-          // Critical boundary: DB committed. Do not promote if lock ownership is no longer healthy.
-
-          if (!(await lock.probe())) {
-
-            journal.status = 'failed-lock-lost-after-db-commit';
-
-            journal.error = 'Restore lock connection lost after database commit; filesystem promotion did not start';
-
-            journal.recovery = {
-
-              dbMayBeRestored: true,
-
-              filesystemPromotionStarted: false,
-
-              action: 'Inspect DB state and staged/replaced artifacts before any manual recovery.',
-
-            };
-
-            if (stageDir) writeRestoreJournal(stageDir, journal);
-
-            const err = new Error('Restore lock connection lost after database commit. Database may be restored but filesystem promotion did not start. Operator recovery is required.');
-
-            err.status = 503;
-
-            throw err;
-
-          }
-
-
-
-          journal.status = 'promoting';
-
-          if (stageDir) {
-
-            try {
-
-              writeRestoreJournal(stageDir, journal);
-
-            } catch (journalError) {
-
-              journal.journalWriteError = journalError?.message || String(journalError);
-
-              journal.recovery = {
-
-                dbMayBeRestored: true,
-
-                filesystemPromotionStarted: false,
-
-                action: 'Database committed, but promotion journal state could not be persisted. Inspect artifacts before any manual recovery.',
-
-              };
-
-              try { writeRestoreJournal(stageDir, journal); } catch (journalError) { console.error('[backup-restore] restore journal write failed:', { stageDir, error: journalError?.message || String(journalError) }); }
-
-              const err = new Error('Database restore committed, but the promotion journal state could not be persisted. Filesystem promotion did not start. Operator recovery is required.');
-
-              err.status = 503;
-
-              throw err;
-
-            }
-
-          }
-
-          try {
-
-            await promoteStagedUploads(stagedFiles, journal, stageDir, () => lock.probe());
-
-            journal.status = 'completed';
-
-            if (stageDir) writeRestoreJournal(stageDir, journal);
-
-          } catch (promoteError) {
-
-            const lockLost = !(lock.isHealthy());
-
-            journal.status = lockLost ? 'failed-lock-lost-during-promotion' : 'failed';
-
-            journal.promotionError = promoteError?.message || String(promoteError);
-
-            if (stageDir) writeRestoreJournal(stageDir, journal);
-
-            const rollbackErrors = await rollbackPromotedUploads(journal, () => lock.probe());
-
-            journal.rollbackErrors = rollbackErrors;
-
-            if (lockLost || rollbackErrors.some((x) => String(x).includes('lock connection lost during rollback'))) {
-
-              journal.status = 'failed-rollback-incomplete-lock-lost';
-
-              journal.recovery = {
-
-                dbMayBeRestored: true,
-
-                filesystemPromotionStarted: true,
-
-                rollbackCompleted: false,
-
-                action: 'Do not retry automatically. Inspect journal, replaced files, and live upload paths before manual recovery.',
-
-              };
-
-            } else {
-
-              journal.status = rollbackErrors.length ? 'failed-rollback-incomplete' : 'failed-rolled-back';
-
-              if (rollbackErrors.length) {
-
-                journal.recovery = {
-
-                  dbMayBeRestored: true,
-
-                  filesystemPromotionStarted: true,
-
-                  rollbackCompleted: false,
-
-                  action: 'Inspect journal and replaced files before manual recovery.',
-
-                };
-
-              }
-
-            }
-
-            if (stageDir) writeRestoreJournal(stageDir, journal);
-
-            // Leave stageDir, replacedDir, and journal for recovery.
-
-            throw promoteError;
-
-          }
-
-          restoredFiles = stagedFiles.length;
-
-        } else {
-
-          // JSON-only restore: DB transaction already committed inside performRestore.
-
-          if (!(await lock.probe())) {
-
-            journal.status = 'commit-outcome-unknown';
-
-            journal.recovery = {
-
-              dbMayBeRestored: true,
-
-              filesystemPromotionStarted: false,
-
-              action: 'Database restore completed, but restore lock health could not be confirmed. Do not retry automatically. Reconcile using the durable restore attempt marker and inspect preserved artifacts.',
-
-            };
-
-            try { writeRestoreJournal(stageDir, journal); }
-
-            catch (journalError) { console.error('[backup-restore] JSON restore lock-lost journal write failed:', { attemptId: restoreAttemptId, stageDir, error: journalError?.message || String(journalError) }); }
-
-            const err = new Error('Restore lock connection was lost after database restore. Operator verification is required.');
-
-            err.status = 503;
-
-            err.restoreAttemptId = restoreAttemptId;
-
-            err.commitOutcome = 'unknown';
-
-            throw err;
-
-          }
-
-          journal.status = 'completed';
-
-          journal.completedAt = new Date().toISOString();
-
-          try {
-
-            writeRestoreJournal(stageDir, journal);
-
-          } catch (journalError) {
-
-            console.error('[backup-restore] JSON restore completed-outcome journal write failed:', { attemptId: restoreAttemptId, stageDir, error: journalError?.message || String(journalError) });
-
-            const err = new Error('Database restore completed, but the restore journal could not record completion. Operator recovery is required.');
-
-            err.status = 503;
-
-            err.restoreAttemptId = restoreAttemptId;
-
-            throw err;
-
-          }
-
-        }
-
-
-
-        // Successful restore: remove staging and replaced-file backup artifacts.
-
-        if (stageDir) cleanupRestoreArtifacts(stageDir, replacedDir);
-
-        stageDir = null;
-
-        replacedDir = null;
-
-        safeUnlink(upPath);
-
-        return { restoredFiles, full: parsedAgain.isZip };
-
-      } finally {
-
-        if (ownedLock) await lock.release();
-
-      }
-
-    };
-
-    const confirmation = issueRestoreConfirmation({
+    const confirmation = await issueRestoreConfirmation({
 
       userId: req.user.id,
 
@@ -2522,9 +2156,11 @@ async function prepareUploadRestore(req) {
 
       stagingDir: stageDir,
 
+      replacedDir: replacedDir,
+
       originalName: req.file.originalname,
 
-      execute,
+      stagedFiles: stagedFiles,
 
     });
 
@@ -2532,13 +2168,11 @@ async function prepareUploadRestore(req) {
 
   } catch (e) {
 
-    if (stageDir) safeRm(stageDir);
+    if (stageDir && isSafeConfiguredPath(stageDir, path.resolve(RESTORE_STAGING_ROOT))) safeRm(stageDir);
 
-    if (replacedDir) safeRm(replacedDir);
+    if (replacedDir && isSafeConfiguredPath(replacedDir, path.resolve(RESTORE_REPLACED_ROOT))) safeRm(replacedDir);
 
-    safeUnlink(upPath);
-
-    req.__uploadCleaned = true;
+    if (upPath && isSafeConfiguredPath(upPath, stagingRoot)) safeUnlink(upPath);
 
     throw e;
 
@@ -2550,7 +2184,31 @@ async function prepareUploadRestore(req) {
 
 async function prepareByIdRestore(req, row) {
 
-  const filePath = path.join(BACKUP_DIR, row.filename);
+  assertRestoreRootsSafe();
+
+  const filename = String(row?.filename || '');
+
+  if (!filename || filename.includes('\0') || filename.includes('/') || filename.includes('\\') || path.isAbsolute(filename) || path.win32.isAbsolute(filename) || path.basename(filename) !== filename) {
+
+    const err = new Error('Backup filename is not safe');
+
+    err.status = 400;
+
+    throw err;
+
+  }
+
+  const filePath = path.join(BACKUP_DIR, filename);
+
+  if (!isSafeConfiguredPath(filePath, path.resolve(BACKUP_DIR))) {
+
+    const err = new Error('Backup file path is not safe');
+
+    err.status = 400;
+
+    throw err;
+
+  }
 
   if (!fs.existsSync(filePath)) {
 
@@ -2586,147 +2244,11 @@ async function prepareByIdRestore(req, row) {
 
   }
 
-  const execute = async (lock) => {
+  const byIdStageDir = path.join(RESTORE_STAGING_ROOT, `restore-byid-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`);
 
-    if (lock && !(await lock.probe())) {
+  fs.mkdirSync(byIdStageDir, { recursive: true, mode: 0o700 });
 
-      const err = new Error('Restore lock connection is not healthy before restore');
-
-      err.status = 503;
-
-      throw err;
-
-    }
-
-    const fresh = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-
-    const restoreAttemptId = crypto.randomUUID();
-
-    const byIdStageDir = path.join(RESTORE_STAGING_ROOT, restoreAttemptId);
-
-    const byIdJournal = {
-
-      status: 'staged',
-
-      createdAt: new Date().toISOString(),
-
-      restoreAttemptId,
-
-      attemptId: restoreAttemptId,
-
-      restoreKind: 'by-id',
-
-      backupId: row.id,
-
-      promoted: [],
-
-    };
-
-    try { writeRestoreJournal(byIdStageDir, byIdJournal); }
-
-    catch (journalError) { console.error('[backup-restore] by-id restore attempt journal write failed:', { attemptId: restoreAttemptId, backupId: row.id, error: journalError?.message || String(journalError) }); }
-
-    try {
-
-      await performRestore(fresh, { restoreAttemptId, restoreKind: 'by-id', backupId: row.id });
-
-    } catch (restoreError) {
-
-      if (restoreError?.commitOutcome === 'unknown') {
-
-        byIdJournal.status = 'commit-outcome-unknown';
-
-        byIdJournal.restoreAttemptId = restoreAttemptId;
-
-        byIdJournal.attemptId = restoreAttemptId;
-
-        byIdJournal.recovery = {
-
-          dbMayBeRestored: true,
-
-          filesystemPromotionStarted: false,
-
-          action: 'Database commit outcome is unknown. Do not retry automatically. Reconcile using the durable restore attempt marker and inspect preserved artifacts.',
-
-        };
-
-        try { writeRestoreJournal(byIdStageDir, byIdJournal); }
-
-        catch (journalError) { console.error('[backup-restore] by-id unknown-outcome journal write failed:', { attemptId: restoreAttemptId, backupId: row.id, error: journalError?.message || String(journalError) }); }
-
-        const err = new Error('Database restore commit outcome is unknown. Operator verification and durable marker reconciliation are required.');
-
-        err.status = 503;
-
-        err.cause = restoreError;
-
-        err.restoreAttemptId = restoreAttemptId;
-
-        err.commitOutcome = 'unknown';
-
-        throw err;
-
-      }
-
-      byIdJournal.status = 'failed';
-
-      byIdJournal.error = restoreError?.message || String(restoreError);
-
-      try { writeRestoreJournal(byIdStageDir, byIdJournal); }
-
-      catch (journalError) { console.error('[backup-restore] by-id failed-outcome journal write failed:', { attemptId: restoreAttemptId, backupId: row.id, error: journalError?.message || String(journalError) }); }
-
-      throw restoreError;
-
-    }
-
-    if (lock && !(await lock.probe())) {
-
-      // Database transaction may already be committed. By-ID restore performs no
-
-      // filesystem promotion, so no upload files were changed by this path.
-
-      byIdJournal.status = 'commit-outcome-unknown';
-
-      byIdJournal.recovery = {
-
-        dbMayBeRestored: true,
-
-        filesystemPromotionStarted: false,
-
-        action: 'Database commit outcome is unknown. Do not retry automatically. Reconcile using the durable restore attempt marker and inspect preserved artifacts.',
-
-      };
-
-      try { writeRestoreJournal(byIdStageDir, byIdJournal); }
-
-      catch (journalError) { console.error('[backup-restore] by-id lock-lost journal write failed:', { attemptId: restoreAttemptId, backupId: row.id, error: journalError?.message || String(journalError) }); }
-
-      const err = new Error('Restore lock connection was lost after database restore. The database transaction may already be committed; no filesystem promotion occurs for by-ID restore. Operator verification is required.');
-
-      err.status = 503;
-
-      err.restoreAttemptId = restoreAttemptId;
-
-      err.commitOutcome = 'unknown';
-
-      throw err;
-
-    }
-
-    byIdJournal.status = 'completed';
-
-    byIdJournal.completedAt = new Date().toISOString();
-
-    try { writeRestoreJournal(byIdStageDir, byIdJournal); }
-
-    catch (journalError) { console.error('[backup-restore] by-id completed journal write failed:', { attemptId: restoreAttemptId, backupId: row.id, error: journalError?.message || String(journalError) }); }
-
-    return { restoredFiles: 0, full: false };
-
-  };
-
-  return issueRestoreConfirmation({
+  return await issueRestoreConfirmation({
 
     userId: req.user.id,
 
@@ -2734,19 +2256,99 @@ async function prepareByIdRestore(req, row) {
 
     backupId: row.id,
 
-    execute,
+    stagingDir: byIdStageDir,
+
+    originalName: row.filename,
+
+    stagedFiles: [],
 
   });
 
 }
 
+async function executeByIdRestorePlan(plan, lock) {
+  const rowId = plan.backupId;
+  const filename = plan.originalName;
+  if (!rowId || !filename) throw invalidBackupError('Invalid restore confirmation');
+  validateRestorePlanPaths(plan);
+  const filePath = path.join(BACKUP_DIR, filename);
+  if (!fs.existsSync(filePath)) {
+    const err = new Error('Backup file missing');
+    err.status = 404;
+    throw err;
+  }
+  if (lock && !(await lock.probe())) {
+    const err = new Error('Restore lock connection is not healthy before restore');
+    err.status = 503;
+    throw err;
+  }
+  const fresh = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  const restoreAttemptId = crypto.randomUUID();
+  const byIdStageDir = plan.stagingDir || path.join(RESTORE_STAGING_ROOT, restoreAttemptId);
+  fs.mkdirSync(byIdStageDir, { recursive: true, mode: 0o700 });
+  const byIdJournal = {
+    status: 'staged',
+    createdAt: new Date().toISOString(),
+    restoreAttemptId,
+    attemptId: restoreAttemptId,
+    restoreKind: 'by-id',
+    backupId: rowId,
+    promoted: [],
+  };
+  try { writeRestoreJournal(byIdStageDir, byIdJournal); }
+  catch (journalError) { console.error('[backup-restore] by-id restore attempt journal write failed:', { attemptId: restoreAttemptId, backupId: rowId, error: journalError?.message || String(journalError) }); }
+  try {
+    await performRestore(fresh, { restoreAttemptId, restoreKind: 'by-id', backupId: rowId });
+  } catch (restoreError) {
+    if (restoreError?.commitOutcome === 'unknown') {
+      byIdJournal.status = 'commit-outcome-unknown';
+      byIdJournal.restoreAttemptId = restoreAttemptId;
+      byIdJournal.attemptId = restoreAttemptId;
+      byIdJournal.recovery = {
+        dbMayBeRestored: true,
+        filesystemPromotionStarted: false,
+        action: 'Database commit outcome is unknown. Do not retry automatically. Reconcile using the durable restore attempt marker and inspect preserved artifacts.',
+      };
+      try { writeRestoreJournal(byIdStageDir, byIdJournal); }
+      catch (journalError) { console.error('[backup-restore] by-id unknown-outcome journal write failed:', { attemptId: restoreAttemptId, backupId: rowId, error: journalError?.message || String(journalError) }); }
+      const err = new Error('Database restore commit outcome is unknown. Operator verification and durable marker reconciliation are required.');
+      err.status = 503;
+      err.cause = restoreError;
+      err.restoreAttemptId = restoreAttemptId;
+      err.commitOutcome = 'unknown';
+      throw err;
+    }
+    byIdJournal.status = 'failed';
+    byIdJournal.error = restoreError?.message || String(restoreError);
+    try { writeRestoreJournal(byIdStageDir, byIdJournal); }
+    catch (journalError) { console.error('[backup-restore] by-id failed-outcome journal write failed:', { attemptId: restoreAttemptId, backupId: rowId, error: journalError?.message || String(journalError) }); }
+    throw restoreError;
+  }
+  if (lock && !(await lock.probe())) {
+    byIdJournal.status = 'commit-outcome-unknown';
+    byIdJournal.recovery = {
+      dbMayBeRestored: true,
+      filesystemPromotionStarted: false,
+      action: 'Database commit outcome is unknown. Do not retry automatically. Reconcile using the durable restore attempt marker and inspect preserved artifacts.',
+    };
+    try { writeRestoreJournal(byIdStageDir, byIdJournal); }
+    catch (journalError) { console.error('[backup-restore] by-id lock-lost journal write failed:', { attemptId: restoreAttemptId, backupId: rowId, error: journalError?.message || String(journalError) }); }
+    const err = new Error('Restore lock connection was lost after database restore. The database transaction may already be committed; no filesystem promotion occurs for by-ID restore. Operator verification is required.');
+    err.status = 503;
+    err.restoreAttemptId = restoreAttemptId;
+    err.commitOutcome = 'unknown';
+    throw err;
+  }
+  byIdJournal.status = 'completed';
+  byIdJournal.completedAt = new Date().toISOString();
+  try { writeRestoreJournal(byIdStageDir, byIdJournal); }
+  catch (journalError) { console.error('[backup-restore] by-id completed journal write failed:', { attemptId: restoreAttemptId, backupId: rowId, error: journalError?.message || String(journalError) }); }
+  return { restoredFiles: 0, full: false };
+}
 
-
-async function confirmRestoreToken(req, token, confirmationText) {
+async function confirmRestoreToken(req, token, confirmationText, expected = {}) {
 
   const userId = req.user.id;
-
-  const record = getValidRestoreConfirmation(token, userId);
 
   if (confirmationText !== RESTORE_CONFIRMATION_PHRASE) {
 
@@ -2754,21 +2356,31 @@ async function confirmRestoreToken(req, token, confirmationText) {
 
   }
 
-  record.consumed = true;
-
-  restoreConfirmations.delete(token);
+  const record = await consumeRestoreConfirmation(token, userId, expected);
 
   try {
 
-    const result = await runRestoreWithLock((lock) => record.execute(lock));
+        const result = await runRestoreWithLock((lock) => record.execute(lock));
 
-    if (record.stagedPath) safeUnlink(record.stagedPath);
+    // cleanup staging/replaced dirs if not failed
+
+    const journal = record.stagingDir ? readRestoreJournal(record.stagingDir) : null;
+
+    const keepRecoveryArtifacts = journal && String(journal.status || '').startsWith('failed');
+
+    if (!keepRecoveryArtifacts) {
+
+      if (record.stagingDir) cleanupRestoreArtifacts(record.stagingDir, record.replacedDir);
+
+    }
 
     return result;
 
   } catch (e) {
 
-    if (record.stagedPath) safeUnlink(record.stagedPath);
+    // Failed or ambiguous restores retain the staging directory (including the
+
+    // uploaded input) for operator reconciliation and recovery inspection.
 
     throw e;
 
@@ -2826,7 +2438,7 @@ router.post('/restore', sweepUploadTempOnClose, upload.single('file'), verifyUpl
 
   try {
 
-    const result = await confirmRestoreToken(req, token, getConfirmationText(req.body || {}));
+    const result = await confirmRestoreToken(req, token, getConfirmationText(req.body || {}), { restoreKind: 'upload', backupId: null });
 
     await logActivity(req.user, 'restore_backup', 'backup', null, { file: req.file?.originalname || null, full: result.full, media_files: result.restoredFiles });
 
@@ -2837,7 +2449,6 @@ router.post('/restore', sweepUploadTempOnClose, upload.single('file'), verifyUpl
       : 'Backup restored successfully' });
 
   } catch (e) {
-
     return res.status(e.status || 400).json({
 
       error: e.message,
@@ -2888,7 +2499,7 @@ router.post('/restore/confirm', async (req, res) => {
 
   try {
 
-    const result = await confirmRestoreToken(req, token, getConfirmationText(req.body || {}));
+    const result = await confirmRestoreToken(req, token, getConfirmationText(req.body || {}), { restoreKind: 'upload', backupId: null });
 
     await logActivity(req.user, 'restore_backup', 'backup', null, { full: result.full, media_files: result.restoredFiles, confirmed: true });
 
@@ -2946,7 +2557,7 @@ router.post('/:id/restore', async (req, res) => {
 
   try {
 
-    const result =     await confirmRestoreToken(req, token, getConfirmationText(req.body || {}));
+    const result =     await confirmRestoreToken(req, token, getConfirmationText(req.body || {}), { restoreKind: 'by-id', backupId: row.id });
     await logActivity(req.user, 'restore_backup', 'backup', row.id, { file: row.filename, confirmed: true });
     return res.json({ ok: true, message: `Backup "${row.filename}" ပြန်လည်သွင်းပြီးပါပြီ` });
   } catch (e) {
@@ -2994,7 +2605,7 @@ router.post('/:id/restore/confirm', async (req, res) => {
 
   try {
 
-        await confirmRestoreToken(req, token, getConfirmationText(req.body || {}));
+        await confirmRestoreToken(req, token, getConfirmationText(req.body || {}), { restoreKind: 'by-id', backupId: row.id });
     await logActivity(req.user, 'restore_backup', 'backup', row.id, { file: row.filename, confirmed: true });
     return res.json({ ok: true, message: `Backup "${row.filename}" ပြန်လည်သွင်းပြီးပါပြီ` });
   } catch (e) {
@@ -3285,6 +2896,7 @@ export {
   prepareUploadRestore,
 
   getValidRestoreConfirmation,
+  consumeRestoreConfirmation,
 
   TABLES,
 
@@ -3327,5 +2939,441 @@ export {
 };
 
 
+
+async function executeUploadRestorePlan(plan, lock) {
+  const upPath = plan.stagedPath;
+  let stageDir = plan.stagingDir;
+  let replacedDir = plan.replacedDir;
+  const stagedFiles = Array.isArray(plan.stagedFiles) ? plan.stagedFiles : [];
+  validateRestorePlanPaths(plan);
+  let ownedLock = false;
+  if (!lock) {
+    lock = await acquireRestoreLock();
+    ownedLock = true;
+  }
+  try {
+
+        if (!(await lock.probe())) {
+
+          const err = new Error('Restore lock connection is not healthy before restore');
+
+          err.status = 503;
+
+          throw err;
+
+        }
+
+
+
+        validateRestorePlanPaths(plan);
+        const parsedAgain = await readBackupFromUploadPath(upPath);
+
+        const c2 = await pool.connect();
+
+        try { await validateRestoreBackupObject(parsedAgain.backup, c2); } finally { c2.release(); }
+
+
+
+        // Preserve files that will be replaced before promotion.
+
+        replacedDir = path.join(RESTORE_REPLACED_ROOT, `restore-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`);
+
+        fs.mkdirSync(replacedDir, { recursive: true, mode: 0o700 });
+
+        validateRestorePlanPaths({ ...plan, replacedDir });
+
+        const replaced = parsedAgain.isZip ? backupExistingUploadFiles(stagedFiles, replacedDir) : [];
+
+        const restoreAttemptId = crypto.randomUUID();
+
+        const journal = {
+
+          status: 'staged',
+
+          createdAt: new Date().toISOString(),
+
+          stageDir,
+
+          replacedDir,
+
+          replaced,
+
+          promoted: [],
+
+          restoreAttemptId,
+
+          attemptId: restoreAttemptId,
+
+          ...(parsedAgain.isZip ? {} : { restoreKind: 'upload-json' }),
+
+        };
+
+        try {
+
+          writeRestoreJournal(stageDir, journal);
+
+        } catch (journalError) {
+
+          // No database or live-file change has started. Remove only the fresh
+
+          // recovery artifacts and fail before destructive work begins.
+
+          cleanupRestoreArtifacts(stageDir, replacedDir);
+
+          stageDir = null;
+
+          replacedDir = null;
+
+          const err = new Error('Restore journal could not be created. Restore was not started.');
+
+          err.status = 503;
+
+          err.cause = journalError;
+
+          err.restoreAttemptId = restoreAttemptId;
+
+          throw err;
+
+        }
+
+
+
+        // Database restore transaction first. Filesystem promotion happens only
+
+        // after a successful commit.
+
+        if (!(await lock.probe())) {
+
+          const err = new Error('Restore lock connection is not healthy before database restore');
+
+          err.status = 503;
+
+          throw err;
+
+        }
+
+        try {
+
+          await performRestore(parsedAgain.backup, { restoreAttemptId, restoreKind: 'upload', backupId: null });
+
+        } catch (restoreError) {
+
+          const commitOutcome = restoreError?.commitOutcome || 'unknown';
+
+          if (commitOutcome === 'unknown') {
+
+            journal.status = 'commit-outcome-unknown';
+
+            journal.restoreAttemptId = restoreAttemptId;
+
+            journal.attemptId = restoreAttemptId;
+
+            journal.recovery = {
+
+              dbMayBeRestored: true,
+
+              filesystemPromotionStarted: false,
+
+              action: 'Database commit outcome is unknown. Do not retry automatically. Reconcile using the durable restore attempt marker and inspect preserved artifacts.',
+
+            };
+
+            if (stageDir) {
+
+              try { writeRestoreJournal(stageDir, journal); }
+
+              catch (journalError) { console.error('[backup-restore] upload unknown-outcome journal write failed:', { attemptId: restoreAttemptId, stageDir, error: journalError?.message || String(journalError) }); }
+
+            }
+
+            const err = new Error('Database restore commit outcome is unknown. Operator verification and durable marker reconciliation are required.');
+
+            err.status = 503;
+
+            err.cause = restoreError;
+
+            err.restoreAttemptId = restoreAttemptId;
+
+            err.commitOutcome = 'unknown';
+
+            throw err;
+
+          }
+
+          journal.status = 'failed';
+
+          journal.error = restoreError?.message || String(restoreError);
+
+          if (stageDir) {
+
+            try { writeRestoreJournal(stageDir, journal); } catch (journalError) { console.error('[backup-restore] restore journal write failed:', { stageDir, error: journalError?.message || String(journalError) }); }
+
+          }
+
+          throw restoreError;
+
+        }
+
+
+
+        let restoredFiles = 0;
+
+        if (parsedAgain.isZip) {
+
+          // Record a durable database-committed state before any filesystem promotion.
+
+          journal.status = 'db-committed';
+
+          journal.dbCommittedAt = new Date().toISOString();
+
+          if (stageDir) {
+
+            try {
+
+              writeRestoreJournal(stageDir, journal);
+
+            } catch (journalError) {
+
+              journal.journalWriteError = journalError?.message || String(journalError);
+
+              journal.recovery = {
+
+                dbMayBeRestored: true,
+
+                filesystemPromotionStarted: false,
+
+                action: 'Database committed, but journal persistence failed. Inspect DB state and staged/replaced artifacts before any manual recovery.',
+
+              };
+
+              try { writeRestoreJournal(stageDir, journal); } catch (journalError) { console.error('[backup-restore] restore journal write failed:', { stageDir, error: journalError?.message || String(journalError) }); }
+
+              const err = new Error('Database restore committed, but the restore journal could not be persisted. Filesystem promotion did not start. Operator recovery is required.');
+
+              err.status = 503;
+
+              throw err;
+
+            }
+
+          }
+
+
+
+          // Critical boundary: DB committed. Do not promote if lock ownership is no longer healthy.
+
+          if (!(await lock.probe())) {
+
+            journal.status = 'failed-lock-lost-after-db-commit';
+
+            journal.error = 'Restore lock connection lost after database commit; filesystem promotion did not start';
+
+            journal.recovery = {
+
+              dbMayBeRestored: true,
+
+              filesystemPromotionStarted: false,
+
+              action: 'Inspect DB state and staged/replaced artifacts before any manual recovery.',
+
+            };
+
+            if (stageDir) writeRestoreJournal(stageDir, journal);
+
+            const err = new Error('Restore lock connection lost after database commit. Database may be restored but filesystem promotion did not start. Operator recovery is required.');
+
+            err.status = 503;
+
+            throw err;
+
+          }
+
+
+
+          journal.status = 'promoting';
+
+          if (stageDir) {
+
+            try {
+
+              writeRestoreJournal(stageDir, journal);
+
+            } catch (journalError) {
+
+              journal.journalWriteError = journalError?.message || String(journalError);
+
+              journal.recovery = {
+
+                dbMayBeRestored: true,
+
+                filesystemPromotionStarted: false,
+
+                action: 'Database committed, but promotion journal state could not be persisted. Inspect artifacts before any manual recovery.',
+
+              };
+
+              try { writeRestoreJournal(stageDir, journal); } catch (journalError) { console.error('[backup-restore] restore journal write failed:', { stageDir, error: journalError?.message || String(journalError) }); }
+
+              const err = new Error('Database restore committed, but the promotion journal state could not be persisted. Filesystem promotion did not start. Operator recovery is required.');
+
+              err.status = 503;
+
+              throw err;
+
+            }
+
+          }
+
+          try {
+
+            validateRestorePlanPaths({ ...plan, replacedDir });
+
+            await promoteStagedUploads(stagedFiles, journal, stageDir, () => lock.probe());
+
+            journal.status = 'completed';
+
+            if (stageDir) writeRestoreJournal(stageDir, journal);
+
+          } catch (promoteError) {
+
+            const lockLost = !(lock.isHealthy());
+
+            journal.status = lockLost ? 'failed-lock-lost-during-promotion' : 'failed';
+
+            journal.promotionError = promoteError?.message || String(promoteError);
+
+            if (stageDir) writeRestoreJournal(stageDir, journal);
+
+            const rollbackErrors = await rollbackPromotedUploads(journal, () => lock.probe());
+
+            journal.rollbackErrors = rollbackErrors;
+
+            if (lockLost || rollbackErrors.some((x) => String(x).includes('lock connection lost during rollback'))) {
+
+              journal.status = 'failed-rollback-incomplete-lock-lost';
+
+              journal.recovery = {
+
+                dbMayBeRestored: true,
+
+                filesystemPromotionStarted: true,
+
+                rollbackCompleted: false,
+
+                action: 'Do not retry automatically. Inspect journal, replaced files, and live upload paths before manual recovery.',
+
+              };
+
+            } else {
+
+              journal.status = rollbackErrors.length ? 'failed-rollback-incomplete' : 'failed-rolled-back';
+
+              if (rollbackErrors.length) {
+
+                journal.recovery = {
+
+                  dbMayBeRestored: true,
+
+                  filesystemPromotionStarted: true,
+
+                  rollbackCompleted: false,
+
+                  action: 'Inspect journal and replaced files before manual recovery.',
+
+                };
+
+              }
+
+            }
+
+            if (stageDir) writeRestoreJournal(stageDir, journal);
+
+            // Leave stageDir, replacedDir, and journal for recovery.
+
+            throw promoteError;
+
+          }
+
+          restoredFiles = stagedFiles.length;
+
+        } else {
+
+          // JSON-only restore: DB transaction already committed inside performRestore.
+
+          if (!(await lock.probe())) {
+
+            journal.status = 'commit-outcome-unknown';
+
+            journal.recovery = {
+
+              dbMayBeRestored: true,
+
+              filesystemPromotionStarted: false,
+
+              action: 'Database restore completed, but restore lock health could not be confirmed. Do not retry automatically. Reconcile using the durable restore attempt marker and inspect preserved artifacts.',
+
+            };
+
+            try { writeRestoreJournal(stageDir, journal); }
+
+            catch (journalError) { console.error('[backup-restore] JSON restore lock-lost journal write failed:', { attemptId: restoreAttemptId, stageDir, error: journalError?.message || String(journalError) }); }
+
+            const err = new Error('Restore lock connection was lost after database restore. Operator verification is required.');
+
+            err.status = 503;
+
+            err.restoreAttemptId = restoreAttemptId;
+
+            err.commitOutcome = 'unknown';
+
+            throw err;
+
+          }
+
+          journal.status = 'completed';
+
+          journal.completedAt = new Date().toISOString();
+
+          try {
+
+            writeRestoreJournal(stageDir, journal);
+
+          } catch (journalError) {
+
+            console.error('[backup-restore] JSON restore completed-outcome journal write failed:', { attemptId: restoreAttemptId, stageDir, error: journalError?.message || String(journalError) });
+
+            const err = new Error('Database restore completed, but the restore journal could not record completion. Operator recovery is required.');
+
+            err.status = 503;
+
+            err.restoreAttemptId = restoreAttemptId;
+
+            throw err;
+
+          }
+
+        }
+
+
+
+        // Successful restore: remove staging and replaced-file backup artifacts.
+
+        validateRestorePlanPaths({ ...plan, replacedDir });
+
+        if (stageDir) cleanupRestoreArtifacts(stageDir, replacedDir);
+
+        stageDir = null;
+
+        replacedDir = null;
+
+        return { restoredFiles, full: parsedAgain.isZip };
+
+      } finally {
+
+        if (ownedLock) await lock.release();
+
+      }
+
+}
 
 export default router;

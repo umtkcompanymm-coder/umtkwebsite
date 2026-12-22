@@ -54,13 +54,14 @@ test('ကုဒ် ထဲ `uploads` လမ်း hardcode မ ကျန်ရ (p
   assert.deepEqual(offenders, [], 'uploads လမ်းကို lib/paths.js မှသာ ရယူရမည်');
 });
 
-test('index.js · upload.js · public.js · ai.js အားလုံး paths.js ကို သုံးသည် (wiring guard)', () => {
+test('index.js · upload.js · public.js · routes/ai/shared.js အားလုံး paths.js ကို သုံးသည် (wiring guard)', () => {
   const files = {
     'index.js': 'src/index.js',
     'middleware/upload.js': 'src/middleware/upload.js',
     // 🧩 R10 — `public.js` ကို `public/` သို့ ခွဲပြီး ⇒ `UPLOAD_DIR` သုံးသည့် ဖိုင် သစ်
     'routes/public/media.js': 'src/routes/public/media.js',
-    'routes/ai.js': 'src/routes/ai.js',
+    // 🧩 `routes/ai.js` သည် wrapper ဖြစ်ပြီး UPLOAD_DIR/paths.js ကို `routes/ai/shared.js` က ရယူသည်။
+    'routes/ai/shared.js': 'src/routes/ai/shared.js',
     'lib/tempArtifacts.js': 'src/lib/tempArtifacts.js',
   };
   for (const [label, rel] of Object.entries(files)) {

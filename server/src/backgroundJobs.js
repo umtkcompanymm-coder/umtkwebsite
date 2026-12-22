@@ -18,7 +18,7 @@ export function registerBackgroundJobs({ gate }) {
     return;
   }
   // Cloud Auto Backup — cloud ကိုပဲ (Telegram/MEGA) — server စတင်ပြီးနောက် ၅ မိနစ်မှ ပထမဆုံးအကြိမ်
-  startCloudAutoBackup({ wrap: gate('cloud-auto-backup', 20 * 60 * 60 * 1000) });
+  startCloudAutoBackup({ wrap: gate('cloud-auto-backup', 20 * 60 * 60 * 1000) }).catch((e) => { console.error('[cloud-backup] scheduler startup failed:', e?.message || String(e)); });
   // 🗂️ Temp artifact sweeper — backup ZIP / PDF / report temp များ crash ကြောင့် ကွက်ကျန်ခဲ့ပါက
   // boot ချိန် + ၃ နာရီတစ်ခါ အလိုအလျောက် ရှင်းသည် (uploads/ နှင့် DB ကို လုံးဝ မထိ)
   startTempSweeper({ wrap: gate('temp-sweeper', 150 * 60 * 1000) });

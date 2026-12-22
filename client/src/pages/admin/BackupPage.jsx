@@ -57,6 +57,9 @@ export default function BackupPage() {
   const [confirmRestore, setConfirmRestore] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState(null); // backup row → တိုက်ရိုက် restore (ဖိုင်ရွေးစရာမလို)
   const [ackRowRestore, setAckRowRestore] = useState(false);
+  // Package D two-step restore confirmation (token is kept in memory only)
+  const [restoreConfirmToken, setRestoreConfirmToken] = useState(null);
+  const [restoreConfirmText, setRestoreConfirmText] = useState('');
 
   // Zero Settings
   const [preview, setPreview] = useState(null); // { data: {label, desc, count}, ... }
@@ -140,34 +143,108 @@ export default function BackupPage() {
     } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
   };
 
-  const doRestore = async () => {
-    if (!restoreFile) return;
+  const clearRestoreConfirmation = useCallback(() => {
+    setRestoreConfirmToken(null);
+    setRestoreConfirmText('');
+  }, []);
+
+  const resetUploadRestore = useCallback(() => {
+    setConfirmRestore(false);
+    setRestoreFile(null);
+    clearRestoreConfirmation();
+  }, [clearRestoreConfirmation]);
+
+  const handleRestoreError = useCallback((e) => {
+    const status = e?.status;
+    const message = e?.message || t('Restore မအောင်ပါ');
+    toast(message, 'error');
+    if (status === 400 || status === 403 || status === 404 || status === 410) {
+      clearRestoreConfirmation();
+    }
+  }, [clearRestoreConfirmation, t, toast]);
+
+  const prepareUploadRestore = async () => {
+    if (!restoreFile || busy) return;
     const fd = new FormData();
     fd.append('file', restoreFile);
     setBusy(true);
     try {
       const res = await api.upload('/api/backup/restore', fd);
+      // Backward-compatible path if the backend does not require confirmation.
       toast(res.message || t('Restore ပြီးပါပြီ'));
-      setConfirmRestore(false);
-      setRestoreFile(null);
+      resetUploadRestore();
       load();
-    } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+    } catch (e) {
+      const token = e?.data?.confirmationToken;
+      if (e?.status === 409 && token) {
+        setRestoreConfirmToken(token);
+      } else {
+        handleRestoreError(e);
+      }
+    } finally { setBusy(false); }
   };
 
+  const confirmUploadRestore = async () => {
+    if (!restoreConfirmToken || restoreConfirmText !== 'RESTORE' || busy) return;
+    setBusy(true);
+    try {
+      const res = await api.post('/api/backup/restore/confirm', {
+        confirmationToken: restoreConfirmToken,
+        confirmationText: restoreConfirmText,
+      });
+      toast(res.message || t('Restore ပြီးပါပြီ'));
+      resetUploadRestore();
+      load();
+    } catch (e) {
+      handleRestoreError(e);
+    } finally { setBusy(false); }
+  };
+
+  const doRestore = prepareUploadRestore;
+
   // ---- Row Restore — backup စာရင်းထဲက ဖိုင်ကို တိုက်ရိုက် ပြန်သွင်းခြင်း (ဖိုင်ရွေးစရာမလို) ----
-  const doRowRestore = async () => {
-    if (!restoreTarget) return;
+  const prepareRowRestore = async () => {
+    if (!restoreTarget || !ackRowRestore || busy) return;
     setBusy(true);
     try {
       const res = await api.post(`/api/backup/${restoreTarget.id}/restore`);
+      // Backward-compatible path if the backend does not require confirmation.
       toast(res.message || t('Restore ပြီးပါပြီ'));
       setRestoreTarget(null);
       setAckRowRestore(false);
+      clearRestoreConfirmation();
       load();
-      // restore ပြီးနောက် user/ဆက်တင် ပြောင်းနိုင်သောကြောင့် login ပြန်ဝင်ရန် အကြံပြု
       setTimeout(() => toast(t('ဒေတာပြန်သွင်းပြီးပါပြီ — အချို့ဆက်တင်များ ပြောင်းလဲနိုင်ပါသည်။ Login ပြန်ဝင်ပါ')), 600);
-    } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+    } catch (e) {
+      const token = e?.data?.confirmationToken;
+      if (e?.status === 409 && token) {
+        setRestoreConfirmToken(token);
+      } else {
+        handleRestoreError(e);
+      }
+    } finally { setBusy(false); }
   };
+
+  const confirmRowRestore = async () => {
+    if (!restoreTarget || !restoreConfirmToken || restoreConfirmText !== 'RESTORE' || busy) return;
+    setBusy(true);
+    try {
+      const res = await api.post(`/api/backup/${restoreTarget.id}/restore/confirm`, {
+        confirmationToken: restoreConfirmToken,
+        confirmationText: restoreConfirmText,
+      });
+      toast(res.message || t('Restore ပြီးပါပြီ'));
+      setRestoreTarget(null);
+      setAckRowRestore(false);
+      clearRestoreConfirmation();
+      load();
+      setTimeout(() => toast(t('ဒေတာပြန်သွင်းပြီးပါပြီ — အချို့ဆက်တင်များ ပြောင်းလဲနိုင်ပါသည်။ Login ပြန်ဝင်ပါ')), 600);
+    } catch (e) {
+      handleRestoreError(e);
+    } finally { setBusy(false); }
+  };
+
+  const doRowRestore = prepareRowRestore;
 
   const del = async (b) => {
     if (!(await confirm({ title: t('Backup ဖျက်မည်'), message: `"${b.filename}" ကို ဖျက်မည်လား?`, danger: true, okText: t('ဖျက်မည်') }))) return;
@@ -494,19 +571,47 @@ export default function BackupPage() {
             <div className="card-title" style={{ color: 'var(--warning-readable)' }}>{t('Restore ပြန်လည်သွင်းရန် ⚠️')}</div>
             <p className="text-sm muted">{t('သတိထားပါ — Restore လုပ်ပါက လက်ရှိဒေတာအားလုံး အစားထိုးသွားမည်။ Backup JSON (သို့) Full ZIP ဖိုင်ကို ရွေးပါ။')}</p>
             <div className="text-xs muted" style={{ marginBottom: 8 }}>🔐 {t('Encrypted ZIP ဖြစ်ပါက admin စကားဝှက်ဖြင့် စနစ်က အလိုအလျောက် ဖွင့်ပေးမည်')}</div>
-            <input type="file" accept=".json,.zip" aria-label={t('Restore အတွက် .json/.zip ဖိုင်ရွေးရန်')} onChange={(e) => { setRestoreFile(e.target.files[0] || null); setConfirmRestore(false); }} />
+            <input type="file" accept=".json,.zip" aria-label={t('Restore အတွက် .json/.zip ဖိုင်ရွေးရန်')} onChange={(e) => { setRestoreFile(e.target.files[0] || null); setConfirmRestore(false); clearRestoreConfirmation(); }} />
             {restoreFile && !confirmRestore && (
-              <button className="btn btn-danger btn-block mt-3" onClick={() => setConfirmRestore(true)}>
-                Restore လုပ်ရန် နှိပ်ပါ — t('အစားထိုးမည်') ဟု အတည်ပြုရန်
+              <button className="btn btn-danger btn-block mt-3" onClick={() => { setConfirmRestore(true); clearRestoreConfirmation(); }}>
+                {t('Restore လုပ်ရန် နှိပ်ပါ — အစားထိုးမည် ဟု အတည်ပြုရန်')}
               </button>
             )}
             {restoreFile && confirmRestore && (
               <div className="mt-3">
-                <div className="text-sm bold mb-2" style={{ color: 'var(--danger-readable)' }}>အတည်ပြုခြင်း — {restoreFile.name} ဖြင့် လက်ရှိဒေတာအားလုံး အစားထိုးမည်။ ဆက်လုပ်မည်လား?</div>
-                <div className="row">
-                  <button className="btn btn-danger" onClick={doRestore} disabled={busy}><IconUpload />{t('ဟုတ်ကဲ့၊ Restore လုပ်မည်')}</button>
-                  <button className="btn btn-ghost" onClick={() => { setConfirmRestore(false); setRestoreFile(null); }}>{t('မလုပ်တော့ပါ')}</button>
-                </div>
+                <div className="text-sm bold mb-2" style={{ color: 'var(--danger-readable)' }}>{t('အတည်ပြုခြင်း — လက်ရှိဒေတာအားလုံး အစားထိုးမည်။ ဆက်လုပ်မည်လား?')} ({restoreFile.name})</div>
+                <div className="text-xs muted" style={{ marginBottom: 8 }}>{t('ဤလုပ်ဆောင်ချက်သည် လက်ရှိ database ဒေတာများကို backup အတိုင်း အစားထိုးမည်။')}</div>
+                {!restoreConfirmToken ? (
+                  <div className="row">
+                    <button className="btn btn-danger" onClick={prepareUploadRestore} disabled={busy}><IconUpload />{busy ? t('စစ်ဆေးနေသည်…') : t('Restore စတင်မည်')}</button>
+                    <button className="btn btn-ghost" disabled={busy} onClick={resetUploadRestore}>{t('မလုပ်တော့ပါ')}</button>
+                  </div>
+                ) : (
+                  <div className="col" style={{ gap: 10 }}>
+                    <div className="danger-box" style={{ background: 'rgba(220,38,38,.08)', border: '1px solid var(--danger)', borderRadius: 10, padding: '10px 14px' }}>
+                      <div className="text-sm bold" style={{ color: 'var(--danger-readable)' }}>{t('နောက်ဆုံး အတည်ပြုချက် လိုအပ်သည်')}</div>
+                      <div className="text-xs muted" style={{ marginTop: 6 }}>{t('ဆက်လုပ်ရန် RESTORE ဟု အတိအကျ ရိုက်ထည့်ပါ။ Token သက်တမ်းကုန်ပါက Restore ကို အစမှ ပြန်စပါ။')}</div>
+                    </div>
+                    <label className="field" style={{ marginBottom: 0 }}>
+                      <span className="text-xs muted">{t('အတည်ပြုစာသား')}</span>
+                      <input
+                        className="input"
+                        value={restoreConfirmText}
+                        onChange={(e) => setRestoreConfirmText(e.target.value)}
+                        placeholder="RESTORE"
+                        autoComplete="off"
+                        spellCheck={false}
+                        disabled={busy}
+                      />
+                    </label>
+                    <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                      <button className="btn btn-danger" onClick={confirmUploadRestore} disabled={busy || restoreConfirmText !== 'RESTORE'}>
+                        {busy ? t('ပြန်သွင်းနေသည်…') : <><IconUpload />{t('ဟုတ်ကဲ့၊ Restore လုပ်မည်')}</>}
+                      </button>
+                      <button className="btn btn-ghost" disabled={busy} onClick={resetUploadRestore}>{t('မလုပ်တော့ပါ')}</button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -560,7 +665,7 @@ export default function BackupPage() {
 
       {/* ---- Row Restore အတည်ပြု Modal (စာရင်းထဲက backup ကို တိုက်ရိုက် ပြန်သွင်း) ---- */}
       {restoreTarget && (
-        <div className="modal-backdrop" onClick={() => { setRestoreTarget(null); setAckRowRestore(false); }}>
+        <div className="modal-backdrop" onClick={() => { setRestoreTarget(null); setAckRowRestore(false); clearRestoreConfirmation(); }}>
           <div className="modal" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <span style={{ color: 'var(--danger-readable)', fontSize: 22 }}>⚠️</span>
@@ -577,16 +682,45 @@ export default function BackupPage() {
                   ဤ Backup ဖြင့် <b style={{ color: 'var(--danger-readable)' }}>{t('လက်ရှိဒေတာအားလုံး အစားထိုး')}</b> သွားမည်။ ဖိုင်ရွေးစရာမလိုဘဲ တိုက်ရိုက် ပြန်သွင်းမည်။
                 </div>
               </div>
-              <label className="row" style={{ gap: 8, marginTop: 12, cursor: 'pointer', alignItems: 'flex-start' }}>
-                <input type="checkbox" checked={ackRowRestore} onChange={(e) => setAckRowRestore(e.target.checked)} style={{ marginTop: 3, width: 16, height: 16, accentColor: 'var(--danger)' }} />
-                <span className="text-sm">{t('ကျွန်တော် နားလည်ပါသည် — လက်ရှိဒေတာအားလုံး ဤ Backup ဖြင့် အစားထိုးမည်')}</span>
-              </label>
+              {!restoreConfirmToken ? (
+                <>
+                  <label className="row" style={{ gap: 8, marginTop: 12, cursor: 'pointer', alignItems: 'flex-start' }}>
+                    <input type="checkbox" checked={ackRowRestore} onChange={(e) => setAckRowRestore(e.target.checked)} style={{ marginTop: 3, width: 16, height: 16, accentColor: 'var(--danger)' }} />
+                    <span className="text-sm">{t('ကျွန်တော် နားလည်ပါသည် — လက်ရှိဒေတာအားလုံး ဤ Backup ဖြင့် အစားထိုးမည်')}</span>
+                  </label>
+                </>
+              ) : (
+                <div className="col" style={{ gap: 10, marginTop: 12 }}>
+                  <div className="danger-box" style={{ background: 'rgba(220,38,38,.08)', border: '1px solid var(--danger)', borderRadius: 10, padding: '10px 14px' }}>
+                    <div className="text-sm bold" style={{ color: 'var(--danger-readable)' }}>{t('နောက်ဆုံး အတည်ပြုချက် လိုအပ်သည်')}</div>
+                    <div className="text-xs muted" style={{ marginTop: 6 }}>{t('ဆက်လုပ်ရန် RESTORE ဟု အတိအကျ ရိုက်ထည့်ပါ။ Token သက်တမ်းကုန်ပါက Restore ကို အစမှ ပြန်စပါ။')}</div>
+                  </div>
+                  <label className="field" style={{ marginBottom: 0 }}>
+                    <span className="text-xs muted">{t('အတည်ပြုစာသား')}</span>
+                    <input
+                      className="input"
+                      value={restoreConfirmText}
+                      onChange={(e) => setRestoreConfirmText(e.target.value)}
+                      placeholder="RESTORE"
+                      autoComplete="off"
+                      spellCheck={false}
+                      disabled={busy}
+                    />
+                  </label>
+                </div>
+              )}
             </div>
             <div className="modal-foot row" style={{ gap: 8, justifyContent: 'flex-end' }}>
-              <button className="btn btn-ghost" onClick={() => { setRestoreTarget(null); setAckRowRestore(false); }}>{t('မလုပ်တော့ပါ')}</button>
-              <button className="btn btn-danger" disabled={!ackRowRestore || busy} onClick={doRowRestore}>
-                {busy ? t('ပြန်သွင်းနေသည်…') : <><IconUpload />{t('ဟုတ်ကဲ့၊ Restore လုပ်မည်')}</>}
-              </button>
+              <button className="btn btn-ghost" disabled={busy} onClick={() => { setRestoreTarget(null); setAckRowRestore(false); clearRestoreConfirmation(); }}>{t('မလုပ်တော့ပါ')}</button>
+              {!restoreConfirmToken ? (
+                <button className="btn btn-danger" disabled={!ackRowRestore || busy} onClick={prepareRowRestore}>
+                  {busy ? t('စစ်ဆေးနေသည်…') : <><IconUpload />{t('ဟုတ်ကဲ့၊ Restore လုပ်မည်')}</>}
+                </button>
+              ) : (
+                <button className="btn btn-danger" disabled={busy || restoreConfirmText !== 'RESTORE'} onClick={confirmRowRestore}>
+                  {busy ? t('ပြန်သွင်းနေသည်…') : <><IconUpload />{t('ဟုတ်ကဲ့၊ Restore လုပ်မည်')}</>}
+                </button>
+              )}
             </div>
           </div>
         </div>

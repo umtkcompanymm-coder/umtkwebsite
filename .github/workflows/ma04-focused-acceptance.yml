@@ -63,11 +63,18 @@ jobs:
           test/backup-restore-recovery.test.js
           test/backup-restore-remediation.test.js
           test/backup-restore-crash-recovery.test.js
+          test/restore-confirmation-paths.test.js
 
       - name: Run focused isolated PostgreSQL MA-04 tests
         working-directory: server
         run: >-
-          node --test
+          node --test --test-concurrency=1
           test/backup-restore-postgres-commit-crash.test.js
           test/backup-restore-ma03-postgres.integration.test.js
           test/backup-restore-lock.test.js
+          test/restore-confirmation-db.test.js
+          test/backup-stream-integrity.test.js
+          test/cloud-scheduler-lifecycle.test.js
+          test/backup-cloud-claim.test.js
+          test/backup-cloud-timer-shutdown.test.js
+          test/cloud-split.test.js

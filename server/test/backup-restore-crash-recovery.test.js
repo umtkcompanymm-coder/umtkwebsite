@@ -7,6 +7,7 @@ import crypto from 'crypto';
 
 const backupMod = await import('../src/routes/backup.js');
 const dbMod = await import('../src/db.js');
+const { UPLOAD_DIR } = await import('../src/lib/paths.js');
 const {
   promoteStagedUploads,
   rollbackPromotedUploads,
@@ -71,7 +72,8 @@ function makeValidBackup() {
 
 test('promoteStagedUploads stops after lock loss and records completed files', async () => {
   const stageDir = fs.mkdtempSync(path.join(RESTORE_STAGING_ROOT, 'crash-stage-'));
-  const liveDir = fs.mkdtempSync(path.join(os.tmpdir(), 'crash-live-'));
+  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+  const liveDir = fs.mkdtempSync(path.join(UPLOAD_DIR, 'crash-live-'));
   const stageFileA = path.join(stageDir, 'a.txt');
   const stageFileB = path.join(stageDir, 'b.txt');
   fs.writeFileSync(stageFileA, 'file-a');

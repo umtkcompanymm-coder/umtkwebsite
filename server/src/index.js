@@ -221,6 +221,9 @@ if (READ_ONLY_STARTUP) {
 } else {
   ensureUploadDir(UPLOAD_DIR);
 }
+if (!process.env.UPLOAD_DIR && process.env.NODE_ENV === 'production') {
+  console.warn('[uploads] UPLOAD_DIR is not set; default server/uploads is instance-local and is not shared across instances. Set a shared UPLOAD_DIR for multi-instance deployments.');
+}
 // instance ၂ ခု ဖွင့်လျှင် `UPLOAD_DIR` ကို shared volume/NFS သို့ ညီညွတ်စွာ ထားရမည် —
 // boot log တွင် တကယ် သုံးနေသည့် လမ်းကို ပြသည် (မှားထားလျှင် ဖိုင် တစ်ဖက်တွင် မ ပေါ်)
 console.log(`[uploads] ${UPLOAD_DIR}${process.env.UPLOAD_DIR ? ' (UPLOAD_DIR env)' : ' (default)'}`);
@@ -246,9 +249,9 @@ import settingsRoutes from './routes/settings.js';
 import securityRoutes from './routes/security.js';
 import systemRoutes from './routes/system.js';
 import { ipBanGuard } from './lib/ipBans.js';
-import backupRoutes from './routes/backup.js';
+import backupRoutes, { inspectRestoreRecovery, stopCloudAutoBackupTimers } from './routes/backup.js';
 
-import { closeMega } from './lib/cloudBackup.js';
+import { closeMega, releaseIdleOwnedCloudClaims } from './lib/cloudBackup.js';
 // 🗄️ activity_logs retention — ကာလကျော် ကိုယ်ရေးမှတ်တမ်း ဖျက်ခြင်း (lib/retention.js)
 // 🔒 B3 — scheduler leader-lock + gate (instance ၂ ခု ဖွင့်လျှင် job တစ်ခုတည်း run စေရ)
 import { schedulerLock } from './lib/schedulerLock.js';
@@ -457,6 +460,15 @@ async function start() {
   } else {
     await warmRateLimitStore();
   }
+  // Package 5 — read-only restore recovery inspection at startup. Never blocks boot.
+  try {
+    const restoreRecoveryFindings = inspectRestoreRecovery({ source: 'startup' });
+    if (Array.isArray(restoreRecoveryFindings) && restoreRecoveryFindings.length > 0) {
+      console.warn(`[backup-restore] startup recovery findings: ${restoreRecoveryFindings.length}`);
+    }
+  } catch (e) {
+    console.error('[backup-restore] startup recovery inspection failed:', e?.message || e);
+  }
   // 🔒 B3 — leader-lock အခြေအနေကို boot log တွင် ပြသည် (ops က log မှ သိရန်)
   // · SINGLE_INSTANCE=1 → lock ပိတ် (instance ၁ ခုသာ ဖွင့်ရမည်)
   // · REDIS_URL မရှိ → memory mode (instance ၁ ခုသာ) — ယခင် အပြုအမူ အတိုင်း
@@ -486,6 +498,8 @@ async function start() {
   registerShutdownHandlers({
     closeMega,
     closeSharedBrowser: () => import('./lib/pdf-html.js').then((m) => m.closeSharedBrowser()),
+    stopCloudTimers: stopCloudAutoBackupTimers,
+    releaseCloudClaims: releaseIdleOwnedCloudClaims,
   });
 }
 start();

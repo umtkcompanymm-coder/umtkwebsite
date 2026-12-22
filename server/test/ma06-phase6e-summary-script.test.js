@@ -35,7 +35,7 @@ const EVIDENCE_PATH = '/tmp/ma06-evidence';
 
 const workflowText = fs.readFileSync(WORKFLOW_PATH, 'utf8');
 const workflow = yaml.load(workflowText);
-const job = workflow.jobs['ma06-phase6d-linux-validation'];
+const job = workflow.jobs['ma06-phase6e-linux-validation'];
 const steps = job.steps;
 const stepById = (id) => steps.find((s) => s.id === id);
 const summaryStep = stepById('final_summary');
@@ -389,7 +389,7 @@ test('workflow YAML parses and preserves manual-only, pinned-action, and concurr
   assert.equal(workflow.on?.pull_request, undefined);
   assert.equal(workflow.permissions?.contents, 'read');
   assert.equal(workflow.concurrency?.['cancel-in-progress'], false);
-  assert.match(workflow.concurrency?.group || '', /ma06-phase6d/);
+  assert.match(workflow.concurrency?.group || '', /ma06-phase6e/);
   assert.ok(summaryStep, 'final_summary step exists');
   assert.equal(summaryStep.if, 'always()');
   assert.ok(evidenceStep, 'evidence_collect step exists');

@@ -47,6 +47,9 @@ export const CLOUD_OUTCOME = {
 export const CLOUD_STATUS_ADVISORY_LOCK_KEY = 9137421; // fixed key for cloud_status row
 export const CLOUD_RECONCILE_ADVISORY_LOCK_KEY = 9137422; // fixed key for cloud claim/status reconciliation
 const CLAIM_LEASE_MS = 10 * 60 * 1000;
+// Process-instance identity prefix so shutdown only releases claims owned by this instance.
+export const CLOUD_OWNER_INSTANCE_ID = `${process.pid}:${crypto.randomUUID()}`;
+const activeProviderOperations = new Set();
 
 // 🔒 Advisory lock helpers use a dedicated standalone client. Pooled `query()`
 // may return a different connection for each statement, so a session lock taken
@@ -599,6 +602,23 @@ function deriveFinalFromProgress(progress, persisted = false) {
   }, progress.providers, persisted);
 }
 
+// An ambiguous claim whose final provider evidence was stored but whose status
+// persistence failed keeps { telegram, mega } entries without a progress plan.
+// Reconcile only when the stored aggregate is ambiguous and the attempt matches
+// the claim row, so raw/skipped results cannot be promoted accidentally.
+function deriveFinalFromStoredResult(stored, row) {
+  if (!stored || !stored.attempt_id) return null;
+  if (!statusMatchesAttempt(stored, row)) return null;
+  if (stored.kind === 'cloud_backup_progress') return deriveFinalFromProgress(stored);
+  if (stored.aggregate !== CLOUD_OUTCOME.CLOUD_AMBIGUOUS) return null;
+  if (!stored.telegram && !stored.mega) return null;
+  return deriveFinalFromProviders({
+    backup_id: stored.backup_id ?? null,
+    attempt_id: stored.attempt_id,
+    attempt_at: stored.attempt_at,
+  }, { telegram: stored.telegram, mega: stored.mega }, false);
+}
+
 function deriveFinalFromPersistedStatus(normalized) {
   if (!normalized) return null;
   return deriveFinalFromProviders({
@@ -803,6 +823,7 @@ export async function pushCloudFile(filePath, filename, size = null, options = {
     });
 
     // Durable "upload may have started" transition before any provider call.
+    activeProviderOperations.add(idempotencyKey);
     const started = await updateCloudBackupClaim(idempotencyKey, 'uploading', progress, null, ownerToken);
     if (started.ownershipLost) ownershipLost = true;
     if (!started.updated || ownershipLost) {
@@ -999,6 +1020,7 @@ export async function pushCloudFile(filePath, filename, size = null, options = {
     console.error('[cloud-backup] unexpected error during upload:', e.message);
     throw e;
   } finally {
+    activeProviderOperations.delete(idempotencyKey);
     if (leaseTimer) clearInterval(leaseTimer);
   }
 }
@@ -1298,7 +1320,7 @@ export async function reconcileCloudBackupClaims({ lookupMega = findMegaFile } =
             derived = deriveFinalFromPersistedStatus(normalized);
           }
           if (!derived) {
-            derived = deriveFinalFromProgress(progress);
+            derived = deriveFinalFromStoredResult(progress, row);
           }
           if (!derived) {
             derived = await tryRecoverWithMegaLookup(row, progress, lookupMega);
@@ -1367,7 +1389,7 @@ export async function acquireCloudBackupClaim(idempotencyKey, attemptId, backupI
   const key = idempotencyKey.trim();
   const now = new Date();
   const leaseExpires = new Date(now.getTime() + CLAIM_LEASE_MS);
-  const ownerToken = crypto.randomUUID();
+  const ownerToken = `${CLOUD_OWNER_INSTANCE_ID}:${crypto.randomUUID()}`;
 
   try {
     const inserted = await q1(
@@ -1503,6 +1525,34 @@ export async function updateCloudBackupClaim(idempotencyKey, status, result = nu
     console.error('[cloud-backup] claim update failed:', e.message);
     return { updated: false, ownershipLost: false, error: e.message };
   }
+}
+
+export async function releaseIdleOwnedCloudClaims() {
+  const summary = { released: 0, retained: 0, failed: 0, errors: [] };
+  try {
+    const rows = await query(
+      "SELECT idempotency_key, status, owner_token FROM cloud_backup_attempts WHERE owner_token LIKE $1 AND status IN ('claimed', 'uploading', 'ambiguous')",
+      [`${CLOUD_OWNER_INSTANCE_ID}:%`]
+    );
+    for (const row of rows?.rows || []) {
+      if (row.status !== 'claimed' || activeProviderOperations.has(row.idempotency_key)) {
+        // Uploading/ambiguous/in-flight work is retained for lease expiry and reconciliation.
+        summary.retained += 1;
+        continue;
+      }
+      const deleted = await q1(
+        "DELETE FROM cloud_backup_attempts WHERE idempotency_key = $1 AND owner_token = $2 AND status = 'claimed' RETURNING idempotency_key",
+        [row.idempotency_key, row.owner_token]
+      );
+      if (deleted) summary.released += 1;
+      else summary.retained += 1;
+    }
+  } catch (e) {
+    summary.failed += 1;
+    summary.errors.push(e?.message || String(e));
+    console.error('[cloud-backup] idle claim release failed:', e?.message || e);
+  }
+  return summary;
 }
 
 export async function renewCloudBackupClaim(idempotencyKey, ownerToken, leaseMs = CLAIM_LEASE_MS_EXPORTED) {

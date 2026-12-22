@@ -1376,5 +1376,13 @@ const EN = {
   'Desktop အသိပေးချက်': 'Desktop notification',
   'Website Live Chat — စာ အသစ်': 'Website Live Chat — new message',
   'Website Live Chat': 'Website Live Chat',
+  'Restore မအောင်ပါ': 'Restore failed',
+  'Restore လုပ်ရန် နှိပ်ပါ — အစားထိုးမည် ဟု အတည်ပြုရန်': 'Click to restore — confirm replacement',
+  'အတည်ပြုခြင်း — လက်ရှိဒေတာအားလုံး အစားထိုးမည်။ ဆက်လုပ်မည်လား?': 'Confirmation — all current data will be replaced. Continue?',
+  'ဤလုပ်ဆောင်ချက်သည် လက်ရှိ database ဒေတာများကို backup အတိုင်း အစားထိုးမည်။': 'This action will replace current database data with the backup.',
+  'Restore စတင်မည်': 'Start restore',
+  'နောက်ဆုံး အတည်ပြုချက် လိုအပ်သည်': 'Final confirmation required',
+  'ဆက်လုပ်ရန် RESTORE ဟု အတိအကျ ရိုက်ထည့်ပါ။ Token သက်တမ်းကုန်ပါက Restore ကို အစမှ ပြန်စပါ။': 'Type RESTORE exactly to continue. If the token expires, start the restore again.',
+  'အတည်ပြုစာသား': 'Confirmation text',
 };
 export default EN;
