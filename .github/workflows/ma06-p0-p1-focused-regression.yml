@@ -1,4 +1,4 @@
-name: MA-06 P0/P1 Focused Regression
+name: MA-06 P0 P1 Focused Regression
 
 on:
   push:
@@ -50,36 +50,15 @@ jobs:
         working-directory: server
         run: |
           set -euo pipefail
-          node --test --test-concurrency=1 \
-            test/backup-restore-outcome-accuracy.test.js \
-            test/deploy-p1-remediation.test.js
+          node --test --test-concurrency=1 test/backup-restore-outcome-accuracy.test.js test/deploy-p1-remediation.test.js
 
       - name: Shell syntax checks (bash -n)
         run: |
           set -euo pipefail
-          for f in \
-            deploy/backup-daily.sh \
-            deploy/setup.sh \
-            deploy/update.sh \
-            deploy/rollback.sh \
-            deploy/enable-instance2.sh \
-            deploy/two-instance-check.sh \
-            deploy/rotate-db-password.sh
-          do
-            bash -n "$f"
-            echo "OK: $f"
-          done
+          for f in deploy/backup-daily.sh deploy/setup.sh deploy/update.sh deploy/rollback.sh deploy/enable-instance2.sh deploy/two-instance-check.sh deploy/rotate-db-password.sh; do bash -n "$f" && echo "OK: $f"; done
 
       - name: Python compile checks (py_compile)
         run: |
           set -euo pipefail
-          for f in \
-            deploy/provision-zcom.py \
-            deploy/deploy-zcom.py \
-            deploy/update-zcom.py \
-            deploy/rollback-zcom.py
-          do
-            python3 -m py_compile "$f"
-            echo "OK: $f"
-          done
+          for f in deploy/provision-zcom.py deploy/deploy-zcom.py deploy/update-zcom.py deploy/rollback-zcom.py; do python3 -m py_compile "$f" && echo "OK: $f"; done
           rm -rf deploy/__pycache__
