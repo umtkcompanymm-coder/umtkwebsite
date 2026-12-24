@@ -1,0 +1,85 @@
+name: MA-06 P0/P1 Focused Regression
+
+on:
+  push:
+    branches: [ma06-phase6e-linux-validation]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  p0-p1-focused-regression:
+    name: P0/P1 focused regression and static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BACKUP_DIR: ${{ runner.temp }}/umtk-p0-p1-backup
+      RESTORE_STAGING_ROOT: ${{ runner.temp }}/umtk-p0-p1-staging
+      RESTORE_REPLACED_ROOT: ${{ runner.temp }}/umtk-p0-p1-replaced
+      UPLOAD_DIR: ${{ runner.temp }}/umtk-p0-p1-uploads
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Report tested commit SHA
+        run: |
+          set -euo pipefail
+          echo "Tested commit SHA: ${{ github.sha }}"
+          echo "Tested ref: ${{ github.ref }}"
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Run P0/P1 focused tests
+        working-directory: server
+        run: |
+          set -euo pipefail
+          node --test --test-concurrency=1 \
+            test/backup-restore-outcome-accuracy.test.js \
+            test/deploy-p1-remediation.test.js
+
+      - name: Shell syntax checks (bash -n)
+        run: |
+          set -euo pipefail
+          for f in \
+            deploy/backup-daily.sh \
+            deploy/setup.sh \
+            deploy/update.sh \
+            deploy/rollback.sh \
+            deploy/enable-instance2.sh \
+            deploy/two-instance-check.sh \
+            deploy/rotate-db-password.sh
+          do
+            bash -n "$f"
+            echo "OK: $f"
+          done
+
+      - name: Python compile checks (py_compile)
+        run: |
+          set -euo pipefail
+          for f in \
+            deploy/provision-zcom.py \
+            deploy/deploy-zcom.py \
+            deploy/update-zcom.py \
+            deploy/rollback-zcom.py
+          do
+            python3 -m py_compile "$f"
+            echo "OK: $f"
+          done
+          rm -rf deploy/__pycache__
