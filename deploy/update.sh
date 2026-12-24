@@ -44,6 +44,36 @@ if [[ ! -f "$BUNDLE" ]]; then
 fi
 if [[ ! -d "$APP_DIR/.git" ]]; then echo "❌ $APP_DIR is not a git repo — install first via setup.sh"; exit 1; fi
 
+# Node.js 24 preflight — deploy မစမီ runtime စစ်သည်
+NODE_BIN="${NODE_BIN:-/usr/bin/node}"
+if [[ ! -x "$NODE_BIN" ]]; then NODE_BIN="$(command -v node || true)"; fi
+NODE_MAJOR="$("$NODE_BIN" -v 2>/dev/null | tr -d 'v' | cut -d. -f1 || true)"
+if [[ -z "$NODE_MAJOR" || "$NODE_MAJOR" -lt 24 ]]; then
+  echo "❌ Node.js 24+ required before update; found: $("$NODE_BIN" -v 2>/dev/null || echo none)" >&2
+  exit 1
+fi
+
+# Ubuntu 24.04 + PostgreSQL 16 preflight — documented production target
+if [[ ! -r /etc/os-release ]]; then
+  echo "❌ Ubuntu 24.04 is required (cannot read /etc/os-release)" >&2
+  exit 1
+fi
+# shellcheck disable=SC1091
+. /etc/os-release
+if [[ "${ID:-}" != "ubuntu" || "${VERSION_ID:-}" != "24.04" ]]; then
+  echo "❌ Ubuntu 24.04 LTS is required; found: ${PRETTY_NAME:-unknown}" >&2
+  exit 1
+fi
+if ! command -v psql >/dev/null 2>&1; then
+  echo "❌ PostgreSQL 16 client (psql) is required before update" >&2
+  exit 1
+fi
+PG_MAJOR="$(psql --version 2>/dev/null | awk '{print $3}' | cut -d. -f1 || true)"
+if [[ "$PG_MAJOR" != "16" ]]; then
+  echo "❌ PostgreSQL 16 is required before update; found: $(psql --version 2>/dev/null || echo none)" >&2
+  exit 1
+fi
+
 cd "$APP_DIR"
 # bundle ရဲ့ commit hash ကို ကြိုတင် မှတ်သည် — pull/reset ပြီးနောက် server HEAD နှင့် ကိုက်ညီကြောင်း စစ်ရန်
 # branch နာမည်: **master** (repo တွင် ကျန်ရှိသည့် တစ်ခုတည်းသော branch) —
@@ -159,24 +189,33 @@ chown re-app:re-app "$APP_DIR/server/tmp" "$APP_DIR/server/backups" 2>/dev/null 
 echo "==> 7/7 restart app"
 # 🔁 Update တိုင်း app ကို **တကယ်** restart ဖြစ်ရမည် — restart ကျလျှင် `set -e` က deploy ကို
 #   7/7 တွင် abort စေသည် (site က ကုဒ်အောင်း အတိုင်း ကျန် — တစ်ဝက် တစ်ပြတ် မ ဖြစ်စေရ)။
-# 🔐 2026-10-29 — app သည် root မဟုတ်ဘဲ dedicated user `re-app` အောက်တွင် **systemd**
-#   (`re-app.service`) ဖြင့် run သည်။
-# 🧹 2026-11-20 — **PM2 ကို host မှ လုံးဝ ဖျက်ပြီး** (pm2-root/pm2-re-app unit · /root/.pm2 ·
-#   global `pm2` package) သဖြင့် **pm2 fallback branch ကို ဖယ်လိုက်သည်** — unit မ ရှိလျှင်
-#   pm2 ဖြင့် တိတ်တဆိတ် ဆက်မလုပ်ဘဲ **fail-closed ရပ်သည်** (host တိုင်းတွင် setup.sh က
-#   unit ကို ဖန်တီးသည်; ထို branch က 2026-10-29 မတိုင်မီ pm2-only install များအတွက်သာ ဖြစ်ခဲ့သည်)။
+# 🔐 2026-10-29 — app သည် root မဟုတ်ဘဲ dedicated user `re-app` အောက်တွင် systemd
+#   instance unit (`re-app@3001`) ဖြင့် run သည်။ systemd သည် တစ်ခုတည်းသော supported
+#   process manager ဖြစ်သည် — legacy process-manager fallback မ ရှိပါ။
 # ⚠️ `systemctl list-unit-files | grep -q` ကို **မသုံးရ** — `set -o pipefail` ရှိသဖြင့် grep က
 #   အစောင့်ထွက်သည်နှင့် systemctl သည် SIGPIPE ရ၍ pipeline status ≠ 0 ဖြစ်သည်။
 #   `systemctl cat` က pipe မလိုဘဲ unit ရှိ/မရှိ စစ်နိုင်သည် (pipefail နှင့် လုံခြုံသည်)။
-if ! systemctl cat re-app >/dev/null 2>&1; then
-  echo "❌ re-app.service မ ရှိ — deploy ရပ် (2026-11-20 တွင် PM2 fallback ကို ဖယ်ပြီး)"
-  echo "   → /etc/systemd/system/re-app.service ကို ပြန်တပ် (deploy/setup.sh) ပြီးမှ deploy ပြန်လုပ်"
+PRIMARY_UNIT="re-app@3001"
+if ! systemctl cat "$PRIMARY_UNIT" >/dev/null 2>&1; then
+  echo "❌ $PRIMARY_UNIT မ ရှိ — deploy ရပ်"
+  echo "   → deploy/setup.sh ဖြင့် /etc/systemd/system/re-app@.service နှင့် re-app@3001 ကို install/enable လုပ်ပြီးမှ deploy ပြန်လုပ်"
   exit 1
 fi
-if ! systemctl restart re-app; then
-  echo "   ⚠️ systemctl restart မအောင် — start ဖြင့် ပြန်စမ်းသည်"
-  systemctl start re-app
+# Unit template ကို repo version နှင့် တူညီအောင် refresh လုပ်သည် (systemd instance unit ကိုသာ သုံးသည်)
+if [[ -f "$APP_DIR/deploy/re-app@.service" ]]; then
+  install -m 644 "$APP_DIR/deploy/re-app@.service" /etc/systemd/system/re-app@.service
+  systemctl daemon-reload
 fi
+RESTART_UNITS=("$PRIMARY_UNIT")
+if systemctl is-enabled --quiet re-app@3002 2>/dev/null; then
+  RESTART_UNITS+=("re-app@3002")
+fi
+for unit in "${RESTART_UNITS[@]}"; do
+  if ! systemctl restart "$unit"; then
+    echo "   ⚠️ systemctl restart $unit မအောင် — start ဖြင့် ပြန်စမ်းသည်"
+    systemctl start "$unit"
+  fi
+done
 
 # restart ပြီးနောက် တကယ် အလုပ်လုပ်မလုပ် စစ်သည် (port 3001 · /api/health) —
 # "restart ပြီး" ဆိုရုံနှင့် မပြီး: .env မှား/lock ပြဿနာကြောင့် process တက်၍ ချက်ချင်း သေနိုင်သည်
@@ -187,9 +226,20 @@ for _i in $(seq 1 30); do
 done
 if [[ "$HEALTH_OK" -ne 1 ]]; then
   echo "❌ app restart ပြီးနောက် health မရ — အမှား အသေးစိတ်:"
-  journalctl -u re-app -n 40 --no-pager 2>/dev/null || true
+  journalctl -u "$PRIMARY_UNIT" -n 40 --no-pager 2>/dev/null || true
   echo "   → ဒေတာ မထိပါ · ကုဒ် ပြန်တင်ရန်: bash /root/rollback.sh --with-db --yes"
   exit 1
+fi
+if printf '%s\n' "${RESTART_UNITS[@]}" | grep -qx 're-app@3002'; then
+  HEALTH2_OK=0
+  for _i in $(seq 1 20); do
+    if curl -fsS --max-time 3 http://127.0.0.1:3002/api/health >/dev/null 2>&1; then HEALTH2_OK=1; break; fi
+    sleep 2
+  done
+  if [[ "$HEALTH2_OK" -ne 1 ]]; then
+    echo "❌ instance 3002 health မရ — journalctl -u re-app@3002 -n 40 --no-pager"
+    exit 1
+  fi
 fi
 echo "   ✓ app online — health OK (restart ပြီးပါပြီ)"
 
@@ -247,5 +297,5 @@ fi
 echo
 echo "✅ Update complete — https://umtkrealestate.com"
 echo "   Server code : $(git -C "$APP_DIR" rev-parse --short HEAD) ($(git -C "$APP_DIR" log -1 --format='%s' | cut -c1-60))"
-echo "   Logs:  journalctl -u re-app -f"
+echo "   Logs:  journalctl -u re-app@3001 -f"
 echo "   Rollback:  bash /root/rollback.sh --with-db --yes   (restore point: ${SNAP_ID:-—})"

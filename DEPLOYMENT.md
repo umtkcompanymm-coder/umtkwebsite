@@ -9,10 +9,10 @@
 | **Live Website** | `https://umtkrealestate.com` (HTTP → HTTPS auto-redirect) |
 | **Server** | z.com Private Hosting (CloudPanel) — Ubuntu 24.04 · IP `118.27.151.191` |
 | **App folder (server)** | `/opt/realestate` (client + server + deploy) |
-| **Process** | PM2 `re-app` (port 3001) — nginx reverse proxy (clp-nginx နှင့် အတူ) |
-| **DB** | PostgreSQL `realestate_db` (user `reapp`) — password က `/opt/realestate/server/.env` ထဲမှာ |
+| **Process** | systemd `re-app@3001` (port 3001, user `re-app`) — nginx reverse proxy (clp-nginx နှင့် အတူ) |
+| **DB** | PostgreSQL 16 `realestate_db` (user `reapp`) — unique password က `/opt/realestate/server/.env` နှင့် `/etc/umtk-realestate/backup.pgpass` (root:root 0600) ထဲမှာ |
 | **Uploads** | `/opt/realestate/server/uploads` (ဓာတ်ပုံ/ဗီဒီယို — git ထဲမပါ) |
-| **Backup** | နေ့စဉ် 02:30 → `/opt/realestate-backups` (DB dump + uploads, 14 ရက် သိမ်း) |
+| **Backup** | နေ့စဉ် 02:30 → `/opt/realestate-backups` (DB dump + uploads, 14 ရက်) — protected runner `/usr/local/sbin/umtk-realestate-backup` · `/etc/umtk-realestate/backup.pgpass` (root:root 0600) |
 
 ## ⚠️ အရေးကြီးဆုံး — သိထားရမယ့်အချက်
 
@@ -41,13 +41,13 @@ scp app-update.bundle root@118.27.151.191:/root/
 bash /root/update.sh
 ```
 
-`update.sh` က အလိုအလျောက်: bundle မှ code ယူ → server deps → DB schema (idempotent) → client build → `pm2 restart re-app` → **site live** ✅
+`update.sh` က အလိုအလျောက်: Ubuntu 24.04/PG16/Node 24 preflight → bundle မှ code ယူ → server deps → DB schema (idempotent) → client build → `systemctl restart re-app@3001` + health gate → **site live** ✅
 
 **Data safety:** DB + uploads ကို မထိပါ — code သာပြောင်းသည်။ ပြီးနောက် verify:
 
 ```bash
 curl -sk https://umtkrealestate.com/api/health   # {"ok":true} ရရမည်
-pm2 status                                        # re-app online
+systemctl status re-app@3001 --no-pager           # active (running)
 ```
 
 ### 🖱️ အလွယ်ဆုံး — Windows double-click updater (Codebuff/AI မလို)
@@ -83,22 +83,22 @@ python deploy/deploy-zcom.py --local-test C:/path/to/fake-server-repo
 
 ### 🍃 Server လုံးဝ မရှိသေးလျှင် — One-Click Provision (`deploy/provision-zcom.bat`)
 
-> **အခြေအနေ** — VPS အသစ် ဝယ်ထားပြီး ဘာမှ မရှိသေးသည် (PostgreSQL · Node · PM2 · nginx အကုန် မရှိ)။
+> **အခြေအနေ** — VPS အသစ် ဝယ်ထားပြီး ဘာမှ မရှိသေးသည် (PostgreSQL 16 · Node 24 · systemd · nginx အကုန် မရှိ)။
 > ထို အခြေအနေတွင် `deploy-zcom.bat` က အလုပ်မလုပ်ပါ — ၎င်းသည် server ပေါ်ရှိ git history ကို လိုသည်။
 
 1. **`deploy/provision-zcom.bat`** ကို **double-click**
 2. **Server IP** နှင့် **Root password** — နှစ်ခုသာ ရိုက်ရသည် (ကျန် အကုန် အလိုအလျောက်)
-3. ၁၀–၂၅ မိနစ် အတွင်း app တက်၏ · အဆုံးတွင် **PostgreSQL password ကို တစ်ကြိမ်သာ** ပြသည် (မှတ်ထားပါ)
+3. ၁၀–၂၅ မိနစ် အတွင်း app တက်၏ · PostgreSQL password ကို ဖန်တီး/ပြန်သုံးပြီး server/.env နှင့် protected credential file တွင် သိမ်းသည် — output တွင် မ ပြပါ
 
 အလိုအလျောက် ဖန်တီး/ပြင်ပေးသည့် အရာများ (လက်ဖြင့် ရိုက်ရန် လုံးဝ မလို):
 
 | အရာ | ဘယ်လို |
 |---|---|
 | ကုဒ် | local folder မှ **full bundle** ဆောက် → SFTP → server ပေါ် `git clone` (GitHub token မလို) |
-| PostgreSQL | role `reapp` + db `realestate_db` + **random password (24 လုံး)** |
+| PostgreSQL 16 | role `reapp` + db `realestate_db` + **unique random password** (output တွင် မ ပြရ; existing `.env` password ကို re-run တွင် ပြန်သုံး) |
 | `JWT_SECRET` | `openssl rand -hex 48` (မရှိလျှင် server မ တက် — `requireStrongSecret`) |
 | `SETTINGS_ENCRYPTION_KEY` | အလိုအလျောက် (settings secrets → AES-256-GCM) |
-| Node · Chromium deps · PM2 · nginx · daily backup cron | `setup.sh` (idempotent) |
+| Node.js 24 · Chromium deps · systemd `re-app@3001` · nginx · daily backup cron | `setup.sh` (idempotent) · `re-app@3002` disabled |
 | domain | server ပေါ် `SITE_URL` ရှိလျှင် ပြန်သုံး · မရှိလျှင် `umtkrealestate.com` |
 | SSL | DNS က ထို server IP ကို ညွှန်နေမှသာ certbot ကြိုးစား (best-effort) — မဟုတ်လျှင် ကျော် |
 
@@ -110,11 +110,12 @@ python deploy/deploy-zcom.py --local-test C:/path/to/fake-server-repo
 
 ### 🔁 Update တိုင်း restart ဖြစ်ကြောင်း အာမခံချက်
 
-`update.sh` က 6/6 တွင် `pm2 restart` ကို **မျက်ကန်း** မ ခေါ်တော့ပါ:
+`update.sh` က systemd instance unit ကိုသာ စီမံသည် — base `re-app.service` မ သုံးရ:
 
-- pm2 process မရှိတော့လျှင် → `pm2 start` (အသစ် စတင် + `pm2 startup`)
-- `pm2 restart` ကျလျှင် → `pm2 delete` + `pm2 start`
-- restart ပြီးနောက် `http://127.0.0.1:3001/api/health` ကို စက္ကန့် ၆၀ အထိ စောင့်စစ် — မရလျှင် `pm2 logs` ပြပြီး deploy ကို **ကျမှန်း** ပြ (site က ဟောင်းကုဒ်ဖြင့် ဆက်မ လည်ပတ်စေရ)
+- `PRIMARY_UNIT=re-app@3001` · `systemctl cat "$PRIMARY_UNIT"` မ ရှိလျှင် fail-closed ရပ် (legacy process-manager fallback မ ရှိ)
+- repo မှ `deploy/re-app@.service` ကို `/etc/systemd/system/re-app@.service` သို့ refresh + `systemctl daemon-reload`
+- `systemctl restart re-app@3001`; `re-app@3002` ကို enable ထားလျှင်သာ restart/health စစ်
+- restart ပြီးနောက် `http://127.0.0.1:3001/api/health` ကို စက္ကန့် ၆၀ အထိ စောင့်စစ် — မရလျှင် `journalctl -u re-app@3001 -n 40 --no-pager` ပြပြီး deploy ကို **ကျမှန်း** ပြ
 
 ### 📁 `deploy/` ထဲက ဖိုင် တစ်ခုချင်း — ဘယ်ဟာ တကယ် တင်လဲ
 
@@ -129,11 +130,11 @@ python deploy/deploy-zcom.py --local-test C:/path/to/fake-server-repo
 | `deploy/update-zcom.bat` | Windows (double-click) | ✔ (`update-zcom.py` ကို ခေါ်) | local git commit မှ bundle ဆောက်ပြီး တင် (client test အောင်‌ရမည်) |
 | `deploy/update-zcom.py` | Windows | ✔ **SFTP + SSH** | `--commit` ဖြင့် local commit → test → bundle → upload → verify + ကျရှုံးလျှင် rollback မေး |
 | `deploy/rollback-zcom.bat` · `rollback-zcom.py` | Windows | ✔ SSH (ကုဒ် တင် မဟုတ်၊ **ပြန်တင်**) | restore point စာရင်း → ရွေး → `rollback.sh` run |
-| `deploy/provision-zcom.bat` · `provision-zcom.py` | Windows (double-click) | ✔ **SFTP + SSH** | **ဗလာ server အတွက်** — full bundle → `setup.sh` → DB/Node/PM2/nginx/SSL · password ကို တစ်ကြိမ်သာ ပြ |
+| `deploy/provision-zcom.bat` · `provision-zcom.py` | Windows (double-click) | ✔ **SFTP + SSH** | **ဗလာ server အတွက်** — full bundle → `setup.sh` → PG16/Node 24/systemd/nginx/SSL · password ကို မ ပြ |
 | `deploy/update.sh` | server (`/root`) | ✘ — bundle လိုအပ် | bundle မှ code merge → deps → schema → client build → **restart + health gate** (မတက်လျှင် ရပ်) |
 | `deploy/rollback.sh` | server (`/root`) | ✘ | restore point သို့ code/DB/uploads ပြန်တင် |
 | `deploy/deploy-snapshot.sh` | server (`/root`) | ✘ (deployer က တင်ပေးသည်) | deploy မတိုင်မီ DB dump + uploads snapshot |
-| `deploy/setup.sh` | server (provision က တင်ပေးသည်) | ✘ — **bundle မှ `git clone`** (GITHUB_TOKEN / prompt လမ်းလည်း ရှိ) | PostgreSQL/Node/Chromium/PM2/nginx + random DB pass + JWT_SECRET စုံ install |
+| `deploy/setup.sh` | server (provision က တင်ပေးသည်) | ✘ — **bundle မှ `git clone`** (GITHUB_TOKEN / prompt လမ်းလည်း ရှိ) | Ubuntu 24.04/PG16/Node 24/Chromium/systemd `re-app@3001`/nginx + unique DB pass + JWT_SECRET + protected backup credentials |
 | `deploy/nginx-realestate.conf` · `install-chrome-deps.sh` | server | ✘ | config / Chrome libs |
 | `app-update.bundle` (root) | — | ✘ | deploy တစ်ခါ run ခဲ့သည့် ကျန်ဖိုင် (gitignored) — ဖျက်နိုင် |
 
@@ -158,11 +159,11 @@ python deploy/deploy-zcom.py --local-test C:/path/to/fake-server-repo
 ```bash
 # 1) ကုဒ် — bundle နည်း (provision driver က ဤအလုပ်ကို အလိုအလျောက် လုပ်သည်):
 #    server ပေါ်: bash /root/setup.sh --domain umtkrealestate.com --bundle /root/app-full.bundle --with-ssl
-# 2) setup script (PostgreSQL/Node/Chromium/PM2/nginx/SSL/backup အကုန်လုပ်ပေးသည်):
+# 2) setup script (Ubuntu 24.04/PG16/Node 24/Chromium/systemd/nginx/SSL/protected backup အကုန်လုပ်ပေးသည်):
 cd /opt/realestate && bash deploy/setup.sh --domain umtkrealestate.com --with-ssl
 ```
 
-- DB: `realestate_db` / user `reapp` / **password = random (auto)** — install အဆုံးတွင် တစ်ကြိမ်သာ ပြသည်။ ကိုယ်တိုင် သတ်မှတ်လိုလျှင် `--db-pass`။
+- DB: `realestate_db` / user `reapp` / **unique random password (auto)** — output/log တွင် မ ပြပါ; `/opt/realestate/server/.env` နှင့် `/etc/umtk-realestate/backup.pgpass` (root:root 0600) တွင် သိမ်းသည်။ Re-run တွင် existing `.env` password ကို ပြန်သုံးသည်။ Command-line password option မ ရှိပါ။
 - `JWT_SECRET` ကို setup.sh ကိုယ်တိုင် ဖန်တီးပေးသည် (မရှိလျှင် server က လုံးဝ မ တက်) — `.env.example` ထဲက placeholder ကို ရိုက်ထည့်ရန် မလို။
 - Setup ပြီးရင် admin login: `https://umtkrealestate.com/app` → `admin` / `admin123` → **password ချက်ချင်းပြောင်းပါ**။
 - အပြည့်အစုံ: [`docs/deploy-zcom.md`](docs/deploy-zcom.md) · nginx template: [`deploy/nginx-realestate.conf`](deploy/nginx-realestate.conf)
@@ -200,45 +201,31 @@ sudo certbot --nginx -d umtkrealestate.com -d www.umtkrealestate.com --redirect
 
 ---
 
-## 📋 PM2 Log Rotation
+## 📋 Logs — systemd journald (log rotation)
 
-PM2 logs သည် disk ပြည့်နေအောင် ကြီးလာနိုင်သည်။ Log rotation တပ်ရန်:
-
-```bash
-# pm2-logrotate ထည့်
-npm install -g pm2-logrotate
-pm2 install pm2-logrotate
-
-# Configuration
-pm2 set pm2-logrotate:max_size 10M        # 10MB ပြည့်လျှင် rotate
-pm2 set pm2-logrotate:retain 7             # 7 ဖိုင်သာ ထား
-pm2 set pm2-logrotate:compress true        # gzip ဖြင့် ဖိချ
-pm2 set pm2-logrotate:dateFormat YYYY-MM-DD_HH-mm-ss
-pm2 set pm2-logrotate:workerInterval 30    # 30 စက္ကန့်တိုင်း စစ်
-pm2 set pm2-logrotate:rotateInterval '0 0 * * *'  # နေ့စဉ် midnight
-```
-
-Logs ကြည့်ရန်:
+Process manager သည် systemd ဖြစ်သဖြင့် application log ကို `journalctl` ဖြင့် ဖတ်သည်:
 
 ```bash
-pm2 logs re-app --lines 100   # နောက်ဆုံး 100 line
-pm2 logs re-app --err         # error သာ
-pm2 monit                     # real-time monitoring (CPU/memory/logs)
+journalctl -u re-app@3001 -f                         # live logs
+journalctl -u re-app@3001 -n 200 --no-pager          # recent 200 lines
+journalctl -u re-app@3001 -p err --no-pager          # errors only
+journalctl -u re-app@3002 -n 200 --no-pager          # (enable ထားလျှင်)
 ```
 
----
+Systemd journal rotation ကို `/etc/systemd/journald.conf` (`SystemMaxUse=`, `MaxRetentionSec=`) ဖြင့် ချိန်ညှိပါ။ Application log ကို disk ပြည့်သည်အထိ မ ထားရ။
 
+## ⏪ Rollback
 ## ⏪ Rollback (Update မအောင်ဖြစ်လျှင်)
 
 `update.sh` က `--ff-only` merge သုံးသည် — conflict ဖြစ်လျှင် merge ပျက်ပြီး app က အဟောင်းအတိုင်း ဆက်အလုပ်လုပ်နေမည်။ သို့သော် update ပြီးပြီးချင်း site ပျက်နေလျှင်:
 
 ```bash
-# 1) PM2 status စစ်
-pm2 status                     # re-app online/errored?
-pm2 logs re-app --lines 50     # error ကြည့်
+# 1) systemd status စစ်
+systemctl status re-app@3001 --no-pager                     # re-app online/errored?
+journalctl -u re-app@3001 -n 50 --no-pager     # error ကြည့်
 
 # 2) App restart ကြိုးစား
-pm2 restart re-app
+systemctl restart re-app@3001
 
 # 3) Rollback — ဟောင်းသော commit ကို ပြန်သွား
 cd /opt/realestate
@@ -246,14 +233,14 @@ git log --oneline -10           # ဟောင်းသော commit hash ရှ
 git checkout <old-commit-hash>  # ဥပမာ git checkout abc1234
 cd server && npm install
 cd ../client && npm install && npm run build
-cd ../server && pm2 restart re-app
+cd ../server && systemctl restart re-app@3001
 
 # 4) အမှန်တကယ် rollback လိုလျှင် — bundle အဟောင်းဖြင့်
 git checkout master             # master ပြန်
 git reset --hard <old-commit>   # commit အဟောင်းသို့ ပြန်
 cd server && npm install
 cd ../client && npm install && npm run build
-cd ../server && pm2 restart re-app
+cd ../server && systemctl restart re-app@3001
 ```
 
 > ⚠️ Rollback သည် **code သာ** ပြန်ပြောင်းသည် — DB schema ပြောင်းထားလျှင် migration ပြန်ရန် လိုနိုင်သည်။ DB backup မှ ပြန်ဆည်းနည်းကို အောက်ပါ Disaster Recovery section တွင် ကြည့်ပါ။
@@ -261,6 +248,8 @@ cd ../server && pm2 restart re-app
 ---
 
 ## 🆘 Disaster Recovery (ဒေတာပျက်စီးမှု ပြန်ဆည်းခြင်း)
+
+> MA-04 operational backup/restore, ZIP password, cloud backup, and migration pre-deployment checks are in [docs/Deploy-Runbook.md](docs/Deploy-Runbook.md) §9–§14. Never apply migrations or delete recovery artifacts without resolving their state first.
 
 ### DB Backup မှ ပြန်ဆည်း
 
@@ -274,7 +263,7 @@ sudo -u postgres createdb -O reapp realestate_db
 pg_restore -U reapp -d realestate_db /opt/realestate-backups/db-2024-01-15.dump
 
 # App restart
-pm2 restart re-app
+systemctl restart re-app@3001
 ```
 
 ### Uploads ပြန်ဆည်း
@@ -297,7 +286,7 @@ pg_restore -U reapp -d realestate_db /opt/realestate-backups/db-LATEST.dump
 rsync -a /opt/realestate-backups/uploads/ /opt/realestate/server/uploads/
 
 # 4) App restart
-pm2 restart re-app
+systemctl restart re-app@3001
 ```
 
 ---
@@ -310,11 +299,20 @@ pm2 restart re-app
 | **Fail2ban** | `apt install fail2ban` — SSH brute-force ကာကွယ် |
 | **UFW Firewall** | `ufw allow 22,80,443/tcp && ufw enable` — port 3001 မဖွင့်ပါနှင့် |
 | **Auto-updates** | `apt install unattended-upgrades` — security patches အလိုအလျောက် |
-| **DB Password** | Default `UMTK@121317` ကို ပြောင်းပါ: `ALTER ROLE reapp WITH PASSWORD 'new-secure-password';` · `.env` ထဲပါ ပြောင်းပါ |
+| **DB Password** | Default `<DB_PASSWORD>` ကို ပြောင်းပါ: `ALTER ROLE reapp WITH PASSWORD 'new-secure-password';` · `.env` ထဲပါ ပြောင်းပါ |
 | **JWT_SECRET** | Default မသုံးပါနှင့် — random 64+ char သုံးပါ: `openssl rand -hex 48` |
 | **Admin Password** | `admin123` ကို ချက်ချင်းပြောင်းပါ |
 
 ---
+
+## 🔐 Protected backup credentials & host prerequisites (2026-12-24)
+
+- **Supported host:** Ubuntu 24.04 LTS · PostgreSQL 16 · Node.js 24. `setup.sh`, `update.sh`, `rollback.sh` က version မ ကိုက်လျှင် fail-closed ရပ်သည်။
+- **systemd only:** `re-app@3001` (primary 3001, user `re-app`) · `re-app@3002` disabled until `deploy/enable-instance2.sh` prerequisites pass. Base `re-app.service` မ ရှိ။
+- **Backup credential files:** `/etc/umtk-realestate/backup.pgpass` (root:root 0600) နှင့် `/etc/umtk-realestate/backup.conf` (root:root 0600, non-secret). Runner `/usr/local/sbin/umtk-realestate-backup` က ownership/permission/symlink စစ်ပြီး မ မှန်လျှင် fail-closed ရပ်။
+- **Cron:** `/etc/cron.d/realestate-backup` (root:root 0644) တွင် password/connection URL မ ပါ — runner ကိုသာ ခေါ်သည်။
+- **Rotation:** `bash deploy/rotate-db-password.sh` (dry-run default) ဖြင့် rotate လုပ်ပါ; password ကို command line/log/cron config တွင် မ ထည့်ရ။ Fixed default DB password ကို ဖယ်ထားပြီး install က unique password ဖန်တီးသည်။
+- **Multi-instance:** `re-app@3002` enable ရန် `REDIS_URL` + reachable Redis PING, `MULTI_INSTANCE=1` သို့ `RESTORE_REQUIRE_SHARED_STORAGE=1`, `SINGLE_INSTANCE` ပိတ်, absolute writable `UPLOAD_DIR`/`BACKUP_DIR`/`RESTORE_STAGING_ROOT`/`RESTORE_REPLACED_ROOT` လိုသည်။
 
 ## 📊 Disk Space Monitoring
 
@@ -360,7 +358,7 @@ EOF
 | Item | အခြေအနေ | စစ်/လုပ်ဆောင်ရန် |
 |---|---|---|
 | **HTTP → HTTPS redirect** | ✅ `setup.sh --with-ssl` (certbot `--redirect`) က စီစဉ်ပေးသည် — nginx template မှာ မပါ (certbot က ထည့်သည်) | `curl -sI http://umtkrealestate.com | grep -i location` → `https://...` ပြန်ရမည် |
-| **HSTS header** | ⚠️ helmet က secure request မှသာ `Strict-Transport-Security` ပြန်သည် — nginx နောက်ကွယ်မှာ **`TRUST_PROXY=true` မထားလျှင် header မထွက်** | 1) `server/.env` တွင် `TRUST_PROXY=true` ထည့် (nginx proxy ဖြစ်သောကြောင့် — rate-limit IP မှန်ရန်လည်း လို) · 2) `pm2 restart re-app` · 3) `curl -skI https://umtkrealestate.com | grep -i strict` → `max-age` ပါရမည် |
+| **HSTS header** | ⚠️ helmet က secure request မှသာ `Strict-Transport-Security` ပြန်သည် — nginx နောက်ကွယ်မှာ **`TRUST_PROXY=true` မထားလျှင် header မထွက်** | 1) `server/.env` တွင် `TRUST_PROXY=true` ထည့် (nginx proxy ဖြစ်သောကြောင့် — rate-limit IP မှန်ရန်လည်း လို) · 2) `systemctl restart re-app@3001` · 3) `curl -skI https://umtkrealestate.com | grep -i strict` → `max-age` ပါရမည် |
 | **TLS cert renew** | ✅ certbot auto-renewal timer (`--with-ssl` က ထည့်ပေး) | `systemctl list-timers \| grep certbot` · `sudo certbot renew --dry-run` |
 
 > ℹ️ `TRUST_PROXY` ကို deploy တိုင်း ထည့်ရန် မမေ့ပါနှင့် — HSTS header + rate-limit IP counting နှစ်ခုလုံး ဤ flag ပေါ် မူတည်သည်။
@@ -384,15 +382,15 @@ DEPLOYMENT.md ထဲမပါသေးသော `.env` options:
 
 ```bash
 # App status
-pm2 status                           # re-app online?
+systemctl status re-app@3001 --no-pager       # active (running)?
 curl -sk https://umtkrealestate.com/api/health   # {"ok":true}
 
 # Logs
-pm2 logs re-app --lines 50           # recent logs
-pm2 logs re-app --err                # errors only
+journalctl -u re-app@3001 -n 50 --no-pager           # recent logs
+journalctl -u re-app@3001 -p err --no-pager                # errors only
 
 # Restart
-pm2 restart re-app
+systemctl restart re-app@3001
 
 # Disk
  df -h /opt/realestate               # disk usage
@@ -411,18 +409,18 @@ ls -lh /opt/realestate-backups/db-*.dump | tail -5  # recent backups
 
 | ပြဿနာ | ဖြေရှင်းနည်း |
 |---|---|
-| Site 502 / down | `pm2 logs re-app --lines 50` · `pm2 restart re-app` · `curl http://localhost:3001/api/health` |
+| Site 502 / down | `journalctl -u re-app@3001 -n 50 --no-pager` · `systemctl restart re-app@3001` · `curl http://localhost:3001/api/health` |
 | `permission denied for schema public` | DB ပိုင်ရှင် မှားနေသည် — `ALTER DATABASE realestate_db OWNER TO reapp;` |
 | nginx site မလာ | vhost ဖိုင်နာမည် `.conf` ဖြစ်ရမည် (`/etc/nginx/sites-enabled/realestate.conf`) · `nginx -t && systemctl reload nginx` |
 | certbot က domain ကို 444 block ထည့်သည် | setup.sh ထဲမှာ auto-clean ပါပြီးသား — ကိုယ်တိုင်ဆိုလျှင် `default.conf` မှ certbot block ဖျက်ပါ |
 | Update ပြီးမှ site က အဟောင်းပြ | browser cache ရှင်းပါ · static assets hashed ဖြစ်လို့ refresh လုပ်ရုံနဲ့ ရတတ်သည် |
 | Disk space ပြည့် | `du -sh server/uploads/` · old uploads ဖျက် · backup ဖိုင်ရှင်း · `VACUUM FULL realestate_db;` |
-| PM2 app errored | `pm2 logs re-app --lines 100` · `.env` ထဲ DB password / JWT_SECRET စစ် · `pm2 restart re-app` |
+| systemd app failed | `journalctl -u re-app@3001 -n 100 --no-pager` · `.env` ထဲ DB password / JWT_SECRET စစ် · `systemctl restart re-app@3001` |
 | SSL certificate expired | `sudo certbot renew --dry-run` · `sudo certbot --nginx -d umtkrealestate.com -d www.umtkrealestate.com --redirect` |
 | Memory ပြည့် (PDF export) | 2GB RAM server: swap ထည့်: `fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile` |
-| PDF export က `Failed to launch the browser process: Code: 127 … libavahi-common.so.3 …` | Chrome system deps မရှိခြင်း — `apt-get install -y libavahi-common3 libavahi-client3 libnspr4 libatk1.0-0 libdrm2 libxkbcommon0` ပြီး `pm2 restart re-app` · နောက် deploy များမှာ `deploy/install-chrome-deps.sh` (update.sh ထဲ ပါပြီး) က ကိုယ်တိုင် ပြင်ပေးမည် |
+| PDF export က `Failed to launch the browser process: Code: 127 … libavahi-common.so.3 …` | Chrome system deps မရှိခြင်း — `apt-get install -y libavahi-common3 libavahi-client3 libnspr4 libatk1.0-0 libdrm2 libxkbcommon0` ပြီး `systemctl restart re-app@3001` · နောက် deploy များမှာ `deploy/install-chrome-deps.sh` (update.sh ထဲ ပါပြီး) က ကိုယ်တိုင် ပြင်ပေးမည် |
 | DB connection refused | PostgreSQL ရပ်နေ: `systemctl status postgresql` · `systemctl start postgresql` |
-| Port 3001 မရနိုင် | Process တစ်ခုခု သုံးနေ: `lsof -i :3001` · kill · `pm2 restart re-app` |
+| Port 3001 မရနိုင် | Process တစ်ခုခု သုံးနေ: `lsof -i :3001` · kill · `systemctl restart re-app@3001` |
 
 ---
 

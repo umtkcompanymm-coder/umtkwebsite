@@ -1873,7 +1873,7 @@ export async function performRestore(backup, restoreAttempt = null) {
 
     err.cause = e;
 
-    err.commitOutcome = commitAttempted ? 'unknown' : 'rolled-back';
+    err.commitOutcome = (commitAttempted || rollbackError) ? 'unknown' : 'rolled-back';
 
     if (attempt.id) err.restoreAttemptId = attempt.id;
 
@@ -2286,22 +2286,42 @@ async function executeByIdRestorePlan(plan, lock) {
   const restoreAttemptId = crypto.randomUUID();
   const byIdStageDir = plan.stagingDir || path.join(RESTORE_STAGING_ROOT, restoreAttemptId);
   fs.mkdirSync(byIdStageDir, { recursive: true, mode: 0o700 });
-  const byIdJournal = {
+    const byIdJournal = {
+
     status: 'staged',
+
+    databaseOutcome: 'unknown',
+
     createdAt: new Date().toISOString(),
+
     restoreAttemptId,
+
     attemptId: restoreAttemptId,
+
     restoreKind: 'by-id',
+
     backupId: rowId,
+
     promoted: [],
+
   };
   try { writeRestoreJournal(byIdStageDir, byIdJournal); }
   catch (journalError) { console.error('[backup-restore] by-id restore attempt journal write failed:', { attemptId: restoreAttemptId, backupId: rowId, error: journalError?.message || String(journalError) }); }
   try {
-    await performRestore(fresh, { restoreAttemptId, restoreKind: 'by-id', backupId: rowId });
+        await performRestore(fresh, { restoreAttemptId, restoreKind: 'by-id', backupId: rowId });
+
+    byIdJournal.databaseOutcome = 'committed';
+
+    byIdJournal.dbCommittedAt = new Date().toISOString();
+
   } catch (restoreError) {
+
     if (restoreError?.commitOutcome === 'unknown') {
+
       byIdJournal.status = 'commit-outcome-unknown';
+
+      byIdJournal.databaseOutcome = 'unknown';
+
       byIdJournal.restoreAttemptId = restoreAttemptId;
       byIdJournal.attemptId = restoreAttemptId;
       byIdJournal.recovery = {
@@ -2318,7 +2338,10 @@ async function executeByIdRestorePlan(plan, lock) {
       err.commitOutcome = 'unknown';
       throw err;
     }
-    byIdJournal.status = 'failed';
+        byIdJournal.status = 'failed';
+
+    byIdJournal.databaseOutcome = (restoreError?.commitOutcome === 'rolled-back') ? 'rolled-back' : 'unknown';
+
     byIdJournal.error = restoreError?.message || String(restoreError);
     try { writeRestoreJournal(byIdStageDir, byIdJournal); }
     catch (journalError) { console.error('[backup-restore] by-id failed-outcome journal write failed:', { attemptId: restoreAttemptId, backupId: rowId, error: journalError?.message || String(journalError) }); }
@@ -2623,66 +2646,89 @@ router.post('/:id/restore/confirm', async (req, res) => {
 
 // middleware already protects this route.
 
-const RECOVERY_GUIDANCE = {
-
-  'commit-outcome-unknown': 'Database commit outcome is unknown. Do not retry automatically. Reconcile using the durable restore attempt marker, then inspect preserved artifacts.',
-
-  'database-committed-promotion-not-started': 'Database committed but filesystem promotion did not start. Promote staged files manually after verification.',
-
-  'staged-database-not-confirmed': 'Staged artifacts exist but the database outcome is not confirmed. Verify database state before any action.',
-
-};
-
-
-
-function databaseOutcomeForState(state) {
-
-  if (state === 'commit-outcome-unknown') return 'unknown';
-
-  if (state === 'database-committed-promotion-not-started' || state === 'database-committed-promotion-not-started-lock-lost') return 'committed';
-
-  if (state === 'failed-rolled-back-artifacts-retained') return 'rolled-back';
-
-  if (state === 'failed' || state === 'failed-rolled-back-artifacts-retained') return 'rolled-back';
-
-  return null;
-
+function recoveryDatabaseOutcome(finding) {
+  const value = finding && typeof finding.databaseOutcome === 'string' ? finding.databaseOutcome : '';
+  return ['committed', 'rolled-back', 'unknown'].includes(value) ? value : 'unknown';
 }
 
+function recoveryFilesystemOutcome(finding) {
+  const value = finding && typeof finding.filesystemOutcome === 'string' ? finding.filesystemOutcome : '';
+  const known = [
+    'not-started',
+    'completed',
+    'promotion-failed-media-restored',
+    'promotion-failed-media-rollback-incomplete',
+    'promotion-failed-media-rollback-unknown',
+    'promotion-in-progress-or-interrupted',
+    'unknown',
+  ];
+  return known.includes(value) ? value : 'unknown';
+}
 
+function operatorReconciliationRequiredFor(databaseOutcome, filesystemOutcome) {
+  return !(
+    (databaseOutcome === 'committed' && filesystemOutcome === 'completed')
+    || (databaseOutcome === 'rolled-back' && filesystemOutcome === 'not-started')
+  );
+}
+
+function recoveryGuidance({ databaseOutcome, filesystemOutcome }) {
+  if (databaseOutcome === 'committed') {
+    if (filesystemOutcome === 'promotion-failed-media-restored') {
+      return 'Database restore committed, but media promotion failed and original media files were restored. Do not repeat the database restore automatically. Inspect preserved staging and replaced artifacts and determine whether media promotion needs operator action. Preserve evidence until reconciliation is complete.';
+    }
+    if (filesystemOutcome === 'promotion-failed-media-rollback-incomplete') {
+      return 'Database restore committed, but media promotion failed and filesystem rollback is incomplete. Do not repeat the database restore automatically. Inspect the journal, live upload files, and preserved staging and replaced artifacts before manual recovery. Preserve evidence until reconciliation is complete.';
+    }
+    if (filesystemOutcome === 'promotion-failed-media-rollback-unknown') {
+      return 'Database restore committed, but media promotion failed and the filesystem rollback result is not recorded. Do not repeat the database restore automatically. Inspect preserved staging and replaced artifacts and live upload files before manual recovery. Preserve evidence until reconciliation is complete.';
+    }
+    if (filesystemOutcome === 'promotion-in-progress-or-interrupted') {
+      return 'Database restore committed, but filesystem promotion was interrupted or is in progress. Do not repeat the database restore automatically. Inspect preserved staging and replaced artifacts and live upload files before manual recovery. Preserve evidence until reconciliation is complete.';
+    }
+    if (filesystemOutcome === 'not-started') {
+      return 'Database restore committed, but filesystem promotion did not start. Do not repeat the database restore automatically. Inspect preserved staging and replaced artifacts and promote staged files only after verification. Preserve evidence until reconciliation is complete.';
+    }
+    if (filesystemOutcome === 'completed') {
+      return 'Restore completed. Inspect retained recovery artifacts before cleanup.';
+    }
+  }
+  if (databaseOutcome === 'rolled-back') {
+    return 'Database transaction rolled back; filesystem promotion did not start. Inspect preserved artifacts before cleanup or retry.';
+  }
+  return 'Database commit outcome is unknown. Do not retry automatically. Reconcile using the durable restore attempt marker, then inspect preserved artifacts.';
+}
 
 function recoveryResponse(findings) {
-
-  return findings.map((f) => ({
-
-    recoveryId: f.recoveryId,
-
-    state: f.state,
-
-    createdAt: f.createdAt,
-
-    promotedCount: f.promotedCount,
-
-    rollbackErrorCount: f.rollbackErrorCount,
-
-    lockLost: f.lockLost,
-
-    legacy: f.legacy,
-
-    restoreAttemptId: f.restoreAttemptId || null,
-
-    restoreType: f.restoreType || null,
-
-    backupId: (f.backupId != null) ? f.backupId : null,
-
-    databaseOutcome: databaseOutcomeForState(f.state),
-
-    reconciliationStatus: (f.state === 'commit-outcome-unknown') ? 'pending' : 'not-applicable',
-
-    guidance: RECOVERY_GUIDANCE[f.state] || 'Inspect recovery artifacts and database state before taking action.',
-
-  }));
-
+  return findings.map((f) => {
+    const databaseOutcome = recoveryDatabaseOutcome(f);
+    const filesystemOutcome = recoveryFilesystemOutcome(f);
+    const originalMediaRestored = typeof f.originalMediaRestored === 'boolean' ? f.originalMediaRestored : null;
+    const stagingArtifactsRetained = f.stagingArtifactsRetained === true;
+    const replacedArtifactsRetained = f.replacedArtifactsRetained === true;
+    const operatorReconciliationRequired = operatorReconciliationRequiredFor(databaseOutcome, filesystemOutcome);
+    return {
+      recoveryId: f.recoveryId,
+      state: f.state,
+      createdAt: f.createdAt,
+      promotedCount: f.promotedCount,
+      rollbackErrorCount: f.rollbackErrorCount,
+      lockLost: f.lockLost,
+      legacy: f.legacy,
+      restoreAttemptId: f.restoreAttemptId || null,
+      restoreType: f.restoreType || null,
+      backupId: (f.backupId != null) ? f.backupId : null,
+      databaseOutcome,
+      databaseCommittedAt: typeof f.databaseCommittedAt === 'string' ? f.databaseCommittedAt : null,
+      filesystemOutcome,
+      originalMediaRestored,
+      stagingArtifactsRetained,
+      replacedArtifactsRetained,
+      reconciliationStatus: operatorReconciliationRequired ? 'pending' : 'not-applicable',
+      operatorReconciliationRequired,
+      guidance: recoveryGuidance({ databaseOutcome, filesystemOutcome }),
+    };
+  });
 }
 
 
@@ -2908,6 +2954,8 @@ export {
 
   classifyRestoreRecoveryJournal,
 
+  recoveryResponse,
+
   restoreJournalPath,
 
   writeRestoreJournal,
@@ -2990,6 +3038,8 @@ async function executeUploadRestorePlan(plan, lock) {
 
           status: 'staged',
 
+          databaseOutcome: 'unknown',
+
           createdAt: new Date().toISOString(),
 
           stageDir,
@@ -3064,6 +3114,8 @@ async function executeUploadRestorePlan(plan, lock) {
 
             journal.status = 'commit-outcome-unknown';
 
+            journal.databaseOutcome = 'unknown';
+
             journal.restoreAttemptId = restoreAttemptId;
 
             journal.attemptId = restoreAttemptId;
@@ -3102,6 +3154,8 @@ async function executeUploadRestorePlan(plan, lock) {
 
           journal.status = 'failed';
 
+          journal.databaseOutcome = (commitOutcome === 'rolled-back') ? 'rolled-back' : 'unknown';
+
           journal.error = restoreError?.message || String(restoreError);
 
           if (stageDir) {
@@ -3115,6 +3169,10 @@ async function executeUploadRestorePlan(plan, lock) {
         }
 
 
+
+        journal.databaseOutcome = 'committed';
+
+        journal.dbCommittedAt = new Date().toISOString();
 
         let restoredFiles = 0;
 

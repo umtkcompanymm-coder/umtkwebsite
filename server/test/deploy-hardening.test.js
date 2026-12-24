@@ -57,19 +57,23 @@ describe('nginx — static assets ကို တိုက်ရိုက် က�
   });
 });
 
-describe('pm2 / systemd — memory cap + log rotation', () => {
-  it('ecosystem.config.cjs တွင် max_memory_restart နှင့် instances: 1 ရှိရမည်', () => {
-    const eco = read('server/ecosystem.config.cjs');
-    assert.match(eco, /max_memory_restart:/);
-    assert.match(eco, /instances:\s*1,/);   // in-process schedulers ကြောင့် 1 သာ
-    assert.match(eco, /name:\s*'re-app'/);
+describe('systemd — single process manager + memory cap', () => {
+  it('setup.sh က re-app@3001 ကို install/enable လုပ်ရမည် (PM2 မ သုံးရ)', () => {
+    const sh = read('deploy/setup.sh');
+    assert.match(sh, /install -m 644 "\$APP_DIR\/deploy\/re-app@\.service" \/etc\/systemd\/system\/re-app@\.service/);
+    assert.match(sh, /systemctl enable --now re-app@3001/);
+    assert.match(sh, /id -u "\$APP_USER"|useradd[^\n]*re-app/);
+    assert.doesNotMatch(sh, /\bpm2\b/i);
+    assert.doesNotMatch(sh, /ecosystem\.config\.cjs/);
   });
 
-  it('setup.sh က ecosystem ဖြင့် ဖွင့်ပြီး log rotation ကို ချိန်ညှိရမည်', () => {
-    const sh = read('deploy/setup.sh');
-    assert.match(sh, /pm2-logrotate:max_size/);
-    assert.match(sh, /pm2-logrotate:retain/);
-    assert.match(sh, /ecosystem\.config\.cjs/);
+  it('systemd unit template က non-root user နှင့် instance port ကို သုံးရမည်', () => {
+    const unit = read('deploy/re-app@.service');
+    assert.match(unit, /^User=re-app$/m);
+    assert.match(unit, /^Group=re-app$/m);
+    assert.match(unit, /^WorkingDirectory=\/opt\/realestate\/server$/m);
+    assert.match(unit, /^Environment=PORT=%i$/m);
+    assert.match(unit, /^ExecStart=\/usr\/bin\/node src\/index\.js$/m);
   });
 
   it('systemd drop-in တွင် MemoryMax/High ရှိရမည် (host က systemd ဖြင့် run သည်)', () => {

@@ -4,7 +4,8 @@
 #
 # ဒီ script က "ဗလာ VPS" ကို app run နိုင်သည့် server ဖြစ်လာစေရန် အားလုံး လုပ်ပေးသည်။
 # အသုံးပြုသူ ရိုက်ထည့်ရမည်မှာ **SSH root password တစ်ခုတည်း** သာ —
-#   · PostgreSQL password  → အလိုအလျောက် random (တစ်ကြိမ်သာ ပြသည်)
+#   · PostgreSQL password  → setup.sh က server ပေါ်တွင် unique ဖန်တီး/ပြန်သုံးပြီး
+#     server/.env နှင့် /etc/umtk-realestate/backup.pgpass တွင် သိမ်းသည် (မ ပြရ)
 #   · JWT_SECRET           → အလိုအလျောက် (မရှိလျှင် server မ တက်)
 #   · SETTINGS_ENCRYPTION_KEY → အလိုအလျောက် (setup.sh)
 #   · domain / SSL         → server ပေါ် ရှိပြီးသား config ကို ပြန်သုံး · မရှိလျှင်
@@ -15,9 +16,9 @@
 #   [2/8] အခြေခံ package (git/rsync/curl/openssl) — bundle clone + setup.sh အတွက်
 #   [3/8] local ကုဒ်မှ full bundle ဆောက် (local git history မလိုပါ)
 #   [4/8] bundle + server scripts ကို SFTP ဖြင့် တင်
-#   [5/8] setup.sh run (PostgreSQL · Node · .env · build · PM2 · nginx · SSL)
-#   [6/8] app တကယ် တက်မတက် စစ် (pm2 status · /api/health · nginx -t)
-#   [7/8] ရလဒ် + password တစ်ကြိမ် ပြ
+#   [5/8] setup.sh run (Ubuntu 24.04/PG16/Node24 · .env · build · systemd · nginx · SSL)
+#   [6/8] app တကယ် တက်မတက် စစ် (systemctl is-active re-app@3001 · /api/health · nginx -t)
+#   [7/8] ရလဒ် (password ကို မ ပြပါ)
 #   [8/8] နောက်တစ်ကြိမ် update လုပ်ရန် လမ်းညွှန်
 #
 # လိုအပ်ချက်: python 3 + git (Windows မှာ Git for Windows) — paramiko မရှိလျှင်
@@ -34,10 +35,8 @@
 import argparse
 import getpass
 import os
-import secrets
 import shutil
 import socket
-import string
 import subprocess
 import sys
 import tempfile
@@ -195,12 +194,6 @@ def sftp_put_text(host, password, local_path, remote_path, tries=3):
     raise last
 
 
-def make_password(n=24):
-    """DB password — အက္ခရာ/ဂဏန်း သာ (URL-encode မလို · psql quote မလို)."""
-    alphabet = string.ascii_letters + string.digits
-    return "".join(secrets.choice(alphabet) for _ in range(n))
-
-
 def copy_tree_with_skips(src_root, dst_root):
     """local project → temp repo (build artifact / secret / node_modules ကြွင်း မကူး)."""
     copied = 0
@@ -282,8 +275,6 @@ def main():
     tmp = tempfile.mkdtemp(prefix="umtk-provision-")
     print(f"\n  temp work    : {tmp}")
     success = False
-    db_pass = ""            # အသုံးပြုသူထံ တစ်ကြိမ်သာ ပြမည့် password (အသစ် ဖန်တီးခဲ့မှ)
-    db_pass_fresh = False
     site_url = ""
     try:
         # ---------- [1/8] SSH + preflight ----------
@@ -311,17 +302,14 @@ def main():
                 client, f"test -d {APP_DIR}/.git && echo yes || echo no", timeout=30)
             already = installed.strip() == "yes"
 
-            # ရှိပြီးသား config (reuse — password/domain အသစ် မ ဖန်တီးရ)
+            # ရှိပြီးသား domain ကိုသာ ဖတ်သည် — DATABASE_URL/password ကို remote output မှ မ ဆွဲရ။
             _, envdump, _ = ssh_exec(
                 client,
-                f"test -f {APP_DIR}/server/.env && grep -E '^(SITE_URL|DATABASE_URL)=' {APP_DIR}/server/.env || true",
+                f"test -f {APP_DIR}/server/.env && grep -E '^SITE_URL=' {APP_DIR}/server/.env || true",
                 timeout=30)
-            existing_url = ""
             existing_site = ""
             for line in envdump.splitlines():
-                if line.startswith("DATABASE_URL="):
-                    existing_url = line.split("=", 1)[1].strip()
-                elif line.startswith("SITE_URL="):
+                if line.startswith("SITE_URL="):
                     existing_site = line.split("=", 1)[1].strip()
 
             _, health, _ = ssh_exec(
@@ -340,14 +328,9 @@ def main():
                 print("       → app ရှိပြီးသားသို့ မတက်ပါ/--force — **repair** အဖြစ် ဆက်လုပ်သည်")
                 print("         (.env ထဲက password/domain ကို မဖျက် · ရှိပြီးသားကို ပြန်သုံး)")
 
-            # ---- DB password: ရှိပြီးသား DATABASE_URL ရှိလျှင် မဖန်တီး (မပြောင်း) ----
-            if existing_url:
-                db_pass = ""
-                print("       → PostgreSQL password: ရှိပြီးသား .env အတိုင်း (အသစ် မ ဖန်တီး)")
-            else:
-                db_pass = make_password()
-                db_pass_fresh = True
-                print("       → PostgreSQL password: random အသစ် (အဆုံးတွင် တစ်ကြိမ် ပြမည်)")
+            # DB password ကို server ပေါ် setup.sh က unique ဖန်တီး/ပြန်သုံးပြီး server/.env နှင့်
+            # protected backup.pgpass တွင် သိမ်းသည် — ဤ driver က password ကို မ ဖန်တီး/မ ပြပါ။
+            print("       → PostgreSQL credentials: setup.sh generates/reuses a unique password on the server (not printed)")
 
             # ---- domain: --domain > existing SITE_URL > default ----
             domain = args.domain.strip()
@@ -407,12 +390,10 @@ def main():
         # ---------- [5/8] setup.sh ----------
         cmd = (f"chmod 755 /root/*.sh; bash /root/setup.sh --app-dir {APP_DIR} "
                f"--domain {domain} --bundle {REMOTE_BUNDLE}")
-        if db_pass:
-            cmd += f" --db-pass '{db_pass}'"
         if want_ssl:
             cmd += " --with-ssl"
         print("\n[5/8] Running setup.sh on server (10-25 min - do not close this window)...")
-        print(f"  $ {cmd.replace(db_pass, '***') if db_pass else cmd}")
+        print(f"  $ {cmd}")
         client = ssh_connect(host, password)
         try:
             code, out, err = ssh_exec(client, cmd, timeout=3000)
@@ -422,7 +403,7 @@ def main():
                 print("[stderr]", err[-2000:])
             if code != 0:
                 print("\n  [STOP] setup.sh က အပေါ်က အဆင့်တွင် ရပ်သွားသည် — အမှား စာသားကို ကြည့်ပါ")
-                print("         • app မ တက်လျှင်:  pm2 logs re-app --lines 50 --nostream")
+                print("         • app မ တက်လျှင်:  journalctl -u re-app@3001 -n 50 --no-pager")
                 print("         • ပြန်စမ်းရန်:  deploy/provision-zcom.bat (idempotent — .env မပျက်)")
                 sys.exit(1)
         finally:
@@ -432,9 +413,9 @@ def main():
         print("\n[6/8] Verifying the running app...")
         client = ssh_connect(host, password)
         try:
-            _, st, _ = ssh_exec(client, "pm2 jlist 2>/dev/null | head -c 20000", timeout=60)
-            online = '"name":"re-app"' in st.replace(" ", "") and '"status":"online"' in st.replace(" ", "")
-            print(f"       pm2 re-app : {'online ✓' if online else 'NOT online ✗'}")
+            _, st, _ = ssh_exec(client, "systemctl is-active re-app@3001 2>/dev/null || true", timeout=60)
+            online = st.strip() == "active"
+            print(f"       systemd re-app@3001 : {'active ✓' if online else 'NOT active ✗'}")
             _, hbody, _ = ssh_exec(
                 client, "curl -fsS --max-time 5 http://127.0.0.1:3001/api/health || echo HEALTH_FAIL",
                 timeout=45)
@@ -446,7 +427,7 @@ def main():
             print(f"       server code: {deployed.strip()[:12]} (local {local_commit[:12]})")
             if not (online and health_ok):
                 print("\n  [STOP] app တက်/health မ ရ — အမှား အသေးစိတ်:")
-                _, logs, _ = ssh_exec(client, "pm2 logs re-app --lines 40 --nostream 2>&1 | tail -40", timeout=90)
+                _, logs, _ = ssh_exec(client, "journalctl -u re-app@3001 -n 40 --no-pager 2>&1 | tail -40", timeout=90)
                 print(logs[-3000:])
                 sys.exit(1)
         finally:
@@ -458,13 +439,8 @@ def main():
         print("=" * 62)
         print(f"  Website     : {site_url}   (server ပေါ်: http://127.0.0.1:3001)")
         print(f"  Admin login : {site_url}/app")
-        if db_pass_fresh:
-            print("  ──────────────────────────────────────────────────────")
-            print(f"  🔑 PostgreSQL password (ဤတစ်ကြိမ်သာ ပြသည် — မှတ်ထားပါ): {db_pass}")
-            print("     server/.env → DATABASE_URL ထဲတွင် သိမ်းထားပြီး (URL-encoded)")
-            print("  ──────────────────────────────────────────────────────")
-        else:
-            print("  🔑 PostgreSQL password: ရှိပြီးသား server/.env အတိုင်း (အသစ် မ ဖန်တီး)")
+        print("  PostgreSQL  : password is stored only in server/.env and /etc/umtk-realestate/backup.pgpass (not printed)")
+        print("  Backup cron : /usr/local/sbin/umtk-realestate-backup (protected root-only credential file)")
         print(f"  Root login  : {SSH_USER}@{host} (သင်ရိုက်ထည့်သည့် password)")
         if not want_ssl:
             print("  ⚠️  SSL : မတပ်ရသေးပါ — DNS ပျံ့ပြီးမှ provision-zcom.bat ပြန် run (သို့)")

@@ -357,94 +357,136 @@ export function readJsonNoFollow(filePath) {
 
 
 
-export function rejectSymlinkFinding(recoveryId) {
+const KNOWN_DATABASE_OUTCOMES = new Set(['committed', 'rolled-back', 'unknown']);
+// Legacy statuses that can only exist after the database transaction committed.
+// Failed/rolled-back filesystem states are not in this list: without explicit
+// transaction metadata they must remain 'unknown', not guessed as committed or
+// rolled back.
+const LEGACY_POST_COMMIT_STATUSES = new Set([
+  'completed',
+  'db-committed',
+  'promoting',
+  'failed-lock-lost-after-db-commit',
+]);
 
-  return { recoveryId, state: 'rejected-symlink', createdAt: null, promotedCount: 0, rollbackErrorCount: 0, lockLost: false, legacy: true, restoreAttemptId: null, restoreType: null, backupId: null };
-
+function normalizeDatabaseOutcome(value) {
+  return (typeof value === 'string' && KNOWN_DATABASE_OUTCOMES.has(value)) ? value : null;
 }
 
+function validCommittedAt(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  return Number.isFinite(Date.parse(value)) ? value : null;
+}
 
+function recoveryArtifactsRetained(dirName, journal) {
+  let stagingArtifactsRetained = false;
+  let replacedArtifactsRetained = false;
+  try {
+    if (typeof dirName === 'string' && dirName) {
+      const stageDir = path.join(RESTORE_STAGING_ROOT, dirName);
+      const journalPath = `${stageDir}.json`;
+      if (isPathWithinConfiguredRoot(stageDir, RESTORE_STAGING_ROOT)) {
+        try { fs.lstatSync(stageDir); stagingArtifactsRetained = true; } catch {}
+        if (!stagingArtifactsRetained) {
+          try { fs.lstatSync(journalPath); stagingArtifactsRetained = true; } catch {}
+        }
+      }
+    }
+  } catch {}
+  try {
+    if (journal && typeof journal.replacedDir === 'string' && journal.replacedDir.trim()
+        && isPathWithinConfiguredRoot(journal.replacedDir, RESTORE_REPLACED_ROOT)) {
+      fs.lstatSync(journal.replacedDir);
+      replacedArtifactsRetained = true;
+    }
+  } catch {}
+  return { stagingArtifactsRetained, replacedArtifactsRetained };
+}
+
+export function rejectSymlinkFinding(recoveryId) {
+  const artifacts = recoveryArtifactsRetained(recoveryId, null);
+  return { recoveryId, state: 'rejected-symlink', createdAt: null, promotedCount: 0, rollbackErrorCount: 0, lockLost: false, legacy: true, restoreAttemptId: null, restoreType: null, backupId: null, databaseOutcome: 'unknown', databaseCommittedAt: null, filesystemOutcome: 'unknown', originalMediaRestored: null, ...artifacts };
+}
 
 export function safeRecoveryId(value) {
-
   const base = path.basename(String(value || ''));
-
   return base.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80) || 'unknown';
-
 }
 
-
-
 export function classifyRestoreRecoveryJournal(dirName, journal, parseError) {
-
   const recoveryId = safeRecoveryId(dirName);
-
+  const journalObject = (journal && typeof journal === 'object' && !Array.isArray(journal)) ? journal : null;
+  const artifacts = recoveryArtifactsRetained(dirName, journalObject);
+  const emptyMetadata = { databaseOutcome: 'unknown', databaseCommittedAt: null, filesystemOutcome: 'unknown', originalMediaRestored: null, ...artifacts };
   if (parseError) {
-
-    return { recoveryId, state: 'malformed-journal', createdAt: null, promotedCount: 0, rollbackErrorCount: 0, lockLost: false, legacy: true, restoreAttemptId: null, restoreType: null, backupId: null };
-
+    return { recoveryId, state: 'malformed-journal', createdAt: null, promotedCount: 0, rollbackErrorCount: 0, lockLost: false, legacy: true, restoreAttemptId: null, restoreType: null, backupId: null, ...emptyMetadata };
   }
-
   if (!journal || typeof journal !== 'object' || Array.isArray(journal)) {
-
-    return { recoveryId, state: 'malformed-journal', createdAt: null, promotedCount: 0, rollbackErrorCount: 0, lockLost: false, legacy: true, restoreAttemptId: null, restoreType: null, backupId: null };
-
+    return { recoveryId, state: 'malformed-journal', createdAt: null, promotedCount: 0, rollbackErrorCount: 0, lockLost: false, legacy: true, restoreAttemptId: null, restoreType: null, backupId: null, ...emptyMetadata };
   }
-
   if (!isPathWithinConfiguredRoot(journal.stageDir, RESTORE_STAGING_ROOT)
-
       || !isPathWithinConfiguredRoot(journal.replacedDir, RESTORE_REPLACED_ROOT)) {
-
-    return { recoveryId, state: 'invalid-journal-paths', createdAt: null, promotedCount: 0, rollbackErrorCount: 0, lockLost: false, legacy: true, restoreAttemptId: null, restoreType: null, backupId: null };
-
+    return { recoveryId, state: 'invalid-journal-paths', createdAt: null, promotedCount: 0, rollbackErrorCount: 0, lockLost: false, legacy: true, restoreAttemptId: null, restoreType: null, backupId: null, ...emptyMetadata };
   }
-
   const status = String(journal.status || '');
-
   const promotedCount = Array.isArray(journal.promoted) ? journal.promoted.length : 0;
-
   const rollbackErrorCount = Array.isArray(journal.rollbackErrors) ? journal.rollbackErrors.length : 0;
-
   const lockLost = status.includes('lock-lost');
-
   const createdAt = (typeof journal.createdAt === 'string') ? journal.createdAt : null;
-
   const legacy = status === '';
-
   const restoreAttemptId = (typeof journal.restoreAttemptId === 'string' && journal.restoreAttemptId) ? journal.restoreAttemptId : null;
-
   let state = 'unrecognized-journal-state';
-
   if (status === 'completed') state = 'completed-with-retained-artifacts';
-
   else if (status === 'staged') state = 'staged-database-not-confirmed';
-
   else if (status === 'db-committed') state = 'database-committed-promotion-not-started';
-
   else if (status === 'commit-outcome-unknown') state = 'commit-outcome-unknown';
-
   else if (status === 'promoting') state = 'promotion-interrupted-or-in-progress';
-
   else if (status === 'failed-lock-lost-after-db-commit') state = 'database-committed-promotion-not-started-lock-lost';
-
   else if (status === 'failed-lock-lost-during-promotion') state = 'promotion-interrupted-lock-lost';
-
   else if (status === 'failed-rollback-incomplete-lock-lost') state = 'rollback-incomplete-lock-lost';
-
   else if (status === 'failed-rollback-incomplete') state = 'rollback-incomplete';
-
   else if (status === 'failed-rolled-back') state = 'failed-rolled-back-artifacts-retained';
-
   else if (status === 'failed') state = 'failed';
-
   else if (status === '') state = 'legacy-journal-without-status';
-
   const restoreType = (typeof journal.restoreKind === 'string' && journal.restoreKind) ? journal.restoreKind : ((typeof journal.restoreType === 'string' && journal.restoreType) ? journal.restoreType : null);
-
   const backupId = (journal.backupId != null) ? journal.backupId : null;
 
-  return { recoveryId, state, createdAt, promotedCount, rollbackErrorCount, lockLost, legacy, restoreAttemptId, restoreType, backupId };
+  // Authoritative database outcome: explicit journal outcome first, then a
+  // recorded commit timestamp. Legacy failed states without this evidence stay
+  // unknown; filesystem rollback does not prove database rollback.
+  const databaseCommittedAt = validCommittedAt(journal.dbCommittedAt);
+  let databaseOutcome = normalizeDatabaseOutcome(journal.databaseOutcome);
+  if (!databaseOutcome) {
+    if (databaseCommittedAt) databaseOutcome = 'committed';
+    else if (LEGACY_POST_COMMIT_STATUSES.has(status)) databaseOutcome = 'committed';
+    else databaseOutcome = 'unknown';
+  }
 
+  let filesystemOutcome = 'unknown';
+  let originalMediaRestored = null;
+  if (state === 'completed-with-retained-artifacts') {
+    filesystemOutcome = 'completed';
+  } else if (state === 'database-committed-promotion-not-started'
+      || state === 'database-committed-promotion-not-started-lock-lost'
+      || state === 'staged-database-not-confirmed'
+      || state === 'commit-outcome-unknown') {
+    filesystemOutcome = 'not-started';
+  } else if (state === 'promotion-interrupted-or-in-progress'
+      || state === 'promotion-interrupted-lock-lost') {
+    filesystemOutcome = 'promotion-in-progress-or-interrupted';
+  } else if (state === 'rollback-incomplete-lock-lost' || state === 'rollback-incomplete') {
+    filesystemOutcome = 'promotion-failed-media-rollback-incomplete';
+    originalMediaRestored = false;
+  } else if (state === 'failed-rolled-back-artifacts-retained') {
+    filesystemOutcome = 'promotion-failed-media-restored';
+    originalMediaRestored = true;
+  } else if (state === 'failed') {
+    if (databaseOutcome === 'committed') filesystemOutcome = 'promotion-failed-media-rollback-unknown';
+    else if (databaseOutcome === 'rolled-back') filesystemOutcome = 'not-started';
+    else filesystemOutcome = 'unknown';
+  }
+
+  return { recoveryId, state, createdAt, promotedCount, rollbackErrorCount, lockLost, legacy, restoreAttemptId, restoreType, backupId, databaseOutcome, databaseCommittedAt, filesystemOutcome, originalMediaRestored, ...artifacts };
 }
 
 
@@ -545,7 +587,7 @@ export function inspectRestoreRecovery(options = {}) {
 
       try { stat = fs.lstatSync(fullPath); } catch {
 
-        findings.push({ recoveryId: safeRecoveryId(entry.name), state: 'unreadable-entry', createdAt: null, promotedCount: 0, rollbackErrorCount: 0, lockLost: false, legacy: true, restoreAttemptId: null, restoreType: null, backupId: null });
+        findings.push({ recoveryId: safeRecoveryId(entry.name), state: 'unreadable-entry', createdAt: null, promotedCount: 0, rollbackErrorCount: 0, lockLost: false, legacy: true, restoreAttemptId: null, restoreType: null, backupId: null, databaseOutcome: 'unknown', databaseCommittedAt: null, filesystemOutcome: 'unknown', originalMediaRestored: null, stagingArtifactsRetained: true, replacedArtifactsRetained: false });
 
         continue;
 
@@ -609,7 +651,7 @@ export function inspectRestoreRecovery(options = {}) {
 
       if (!journalExists) {
 
-        findings.push({ recoveryId: safeRecoveryId(dirName), state: 'orphaned-staging-directory', createdAt: null, promotedCount: 0, rollbackErrorCount: 0, lockLost: false, legacy: true, restoreAttemptId: null, restoreType: null, backupId: null });
+        findings.push({ recoveryId: safeRecoveryId(dirName), state: 'orphaned-staging-directory', createdAt: null, promotedCount: 0, rollbackErrorCount: 0, lockLost: false, legacy: true, restoreAttemptId: null, restoreType: null, backupId: null, databaseOutcome: 'unknown', databaseCommittedAt: null, filesystemOutcome: 'unknown', originalMediaRestored: null, stagingArtifactsRetained: true, replacedArtifactsRetained: false });
 
         continue;
 
@@ -661,7 +703,7 @@ export function inspectRestoreRecovery(options = {}) {
 
       const finding = parseError
 
-        ? { recoveryId: safeRecoveryId(base), state: 'malformed-journal', createdAt: null, promotedCount: 0, rollbackErrorCount: 0, lockLost: false, legacy: true }
+        ? { recoveryId: safeRecoveryId(base), state: 'malformed-journal', createdAt: null, promotedCount: 0, rollbackErrorCount: 0, lockLost: false, legacy: true, databaseOutcome: 'unknown', databaseCommittedAt: null, filesystemOutcome: 'unknown', originalMediaRestored: null, stagingArtifactsRetained: true, replacedArtifactsRetained: false }
 
         : classifyRestoreRecoveryJournal(base, journal, false);
 

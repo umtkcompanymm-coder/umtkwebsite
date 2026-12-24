@@ -387,7 +387,7 @@ def main():
             print(f"       … health not ready yet (attempt {attempt + 1}/6): {e}")
             time.sleep(5)
     if not healthy:
-        print("       [WARN] health check still failing after retries — check pm2 logs re-app")
+        print("       [WARN] health check still failing after retries — check journalctl -u re-app@3001 -n 80 --no-pager")
         if offer_rollback(host, password,
                           "health check ကျရှုံး — site မ တက်ပါ (server စတင်နေဆဲ ဖြစ်နိုင်)",
                           auto_rollback, default_choice="3"):

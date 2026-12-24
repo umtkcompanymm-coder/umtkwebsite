@@ -10,7 +10,7 @@
 #   [3] 'ROLLBACK' ဟု ရိုက်၍ အတည်ပြု (မ ရိုက်ဘဲ Enter/အခြား စာသား ရိုက်လျှင် **ဘာမှ မ လုပ်** —
 #       exit 0 · server ဘက် လုံးဝ မ ထိ · .bat က [FAIL] မ ပြ — ၂၀၂၆-၁၀-၀၇ တိုင်ချက်)
 #   [4] bash /root/rollback.sh ... ကို run (server ပေါ် အလိုအလျောက် safety
-#       snapshot ယူပြီး — code ပြန် ↔ DB/uploads ပြန် ↔ build ↔ pm2 ↔ health check)
+#       snapshot ယူပြီး — code ပြန် ↔ DB/uploads ပြန် ↔ build ↔ systemd ↔ health check)
 #   [5] server commit + site health ပြန်စစ် → ရလဒ် ပြ
 #
 # Usage (Windows — double-click rollback-zcom.bat, or):
@@ -344,7 +344,7 @@ def explain_no_points(info):
         prev_sha = "<prev-sha>"
     print(f"        cd {APP_DIR} && git log --oneline -5")
     print(f"        git reset --hard {prev_sha}")
-    print(f"        cd {APP_DIR}/client && npm run build && pm2 restart re-app")
+    print(f"        cd {APP_DIR}/client && npm run build && systemctl restart re-app@3001")
     print("      (ထိုနောက် deploy/update-zcom.bat ဖြင့် တစ်ကြိမ် deploy လုပ်လျှင် restore point ပါ ရောက်မည်)")
     print()
 
@@ -573,7 +573,7 @@ def main():
 
     # ---------- [3] rollback run ----------
     print(f"\n[3/5] rollback run — bash /root/rollback.sh --id {target['id']}{remote_flags} --yes")
-    print("       (code ပြန် · build · pm2 · health check — 2-6 min ကြာနိုင်သည်...)")
+    print("       (code ပြန် · build · systemd · health check — 2-6 min ကြာနိုင်သည်...)")
     try:
         rc, out, err = ssh_run(host, password,
                                f"bash /root/rollback.sh --id {target['id']}{remote_flags} --yes",
@@ -603,7 +603,7 @@ def main():
         print("\n[5/5] site health check...")
         healthy = health_ok()
         if not healthy:
-            print("       [WARN] health မ အောင် — pm2 logs re-app --lines 60 --nostream")
+            print("       [WARN] health မ အောင် — journalctl -u re-app@3001 -n 80 --no-pager")
 
     print("\n" + "=" * 60)
     if ok and (not do_verify or healthy):

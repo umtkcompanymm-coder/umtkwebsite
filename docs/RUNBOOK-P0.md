@@ -586,7 +586,7 @@ bash deploy/rotate-db-password.sh             # တကယ် (restart ပါ ပ
 bash /opt/realestate/deploy/enable-instance2.sh --rollback
 
 # A2 — bouncer ဖြတ်ခြင်း ရပ် (`.env` ကို 5432 ပြန်) → instance ၂ ခု restart
-cp /root/env-backup-pgbouncer-<stamp> /opt/realestate/server/.env && systemctl restart re-app re-app@3002
+cp /root/env-backup-pgbouncer-<stamp> /opt/realestate/server/.env && systemctl restart re-app@3001 re-app@3002
 
 # A4 — cron ဖျက် (ဖိုင်များ ကျန်သည်)
 rm -f /etc/cron.d/realestate-offsite-db
@@ -665,7 +665,7 @@ nginx failover — instance ၂ ခု ဖြင့် `https …/api/health` **
 
 ## ၆. ရင်းမြစ်
 
-- `deploy/setup.sh` (cron `realestate-backup` · systemd/pm2 · `/api/health` စစ်ချက်)
+- `deploy/setup.sh` (cron `realestate-backup` protected runner · systemd `re-app@3001` · `/api/health` စစ်ချက်)
 - `deploy/deploy-snapshot.sh` · `deploy/rollback.sh` (`--with-db` · `--with-uploads` · safety snapshot)
 - `deploy/re-app-limits.conf` (`MemoryHigh=1100M` · `MemoryMax=1250M`) · `deploy/re-app-restart.sh`
 - `server/src/routes/backup.js` (`cloudAutoConfig` · `rescheduleCloudAutoBackup` · `/restore` · `BACKUP_DIR`)

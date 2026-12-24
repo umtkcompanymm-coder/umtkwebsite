@@ -2,8 +2,8 @@
 # ============================================================
 # UMTK Real Estate — z.com Cloud VPS တစ်ခါနှိပ်ရုံ install script
 #
-# Target: Ubuntu 20.04 / 22.04 LTS (z.com Cloud VPS — Cloud Panel မှ
-#         ဖန်တီးထားသော VM) · root / sudo ဖြင့် run ပါ
+# Target: Ubuntu 24.04 LTS only · PostgreSQL 16 · Node.js 24 (z.com Cloud VPS)
+#         root / sudo ဖြင့် run ပါ
 #
 # Usage:
 #   sudo bash setup.sh                                   # အနည်းဆုံး
@@ -13,16 +13,16 @@
 # Options:
 #   --domain DOMAIN   Site domain (e.g. realestate.myanmar.com)
 #   --with-ssl        Let's Encrypt SSL တပ်ရန် (--domain လိုအပ် · DNS က VPS IP ကို ညွှန်ပြီးမှ)
-#   --db-pass PASS    PostgreSQL password (မထည့်လျှင် random ထုတ်ပေး၍ တစ်ကြိမ်သာ ပြသည်)
 #   --db-user USER    PostgreSQL role name (default: reapp)
 #   --db-name NAME    Database name (default: realestate_db)
 #   --app-dir DIR     App directory (default: /opt/realestate)
 #   --bundle FILE     ကုဒ် bundle (server ပေါ် ရောက်ပြီးသား ဖိုင်) — GitHub မှ ဆွဲရန် မလိုဘဲ
 #                     ထို bundle မှ clone သည် (provision-zcom.bat က ဤလမ်းဖြင့် တင်သည်)
 #
-# လိုအပ်သည်မှာ — SSH root password တစ်ခုတည်း။ DB password · JWT_SECRET ·
-# SETTINGS_ENCRYPTION_KEY ကို ဤ script ကိုယ်တိုင် ဖန်တီးပေးသည် (မရှိမဖြစ် —
-# JWT_SECRET မရှိလျှင် server က "requireStrongSecret" ဖြင့် လုံးဝ မ စတင်ပါ)။
+# လိုအပ်သည်မှာ — SSH root password တစ်ခုတည်း။ DB password ကို random ဖန်တီးပြီး
+# server/.env နှင့် /etc/umtk-realestate/backup.pgpass (root:root 0600) တွင် သိမ်းသည် —
+# command line/log/output တွင် မ ပြပါ။ JWT_SECRET · SETTINGS_ENCRYPTION_KEY ကိုလည်း
+# ဤ script ကိုယ်တိုင် ဖန်တီးပေးသည် (မရှိမဖြစ် — JWT_SECRET မရှိလျှင် server မ စတင်ပါ)။
 #
 # ပြန်ပြန် run လည်း ရသည် (idempotent — .env ထဲက ရှိပြီးသား custom values မပျက်)
 # ============================================================
@@ -35,22 +35,21 @@ APP_DIR="/opt/realestate"
 DOMAIN=""
 WITH_SSL=0
 BUNDLE_FILE=""
-DB_PASS=""             # မထည့်လျှင် အောက်တွင် random ဖန်တီးသည် (hard-code မရှိတော့ပါ)
+DB_PASS=""             # random ဖန်တီးသည် (hard-code မ ရှိ · output တွင် မ ပြရ)
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --domain)   DOMAIN="$2"; shift 2 ;;
     --with-ssl) WITH_SSL=1; shift ;;
-    --db-pass)  DB_PASS="$2"; shift 2 ;;
     --db-user)  DB_USER="$2"; shift 2 ;;
     --db-name)  DB_NAME="$2"; shift 2 ;;
     --app-dir)  APP_DIR="$2"; shift 2 ;;
     --bundle)   BUNDLE_FILE="$2"; shift 2 ;;
-    *) echo "Unknown option: $1"; exit 1 ;;
+    *) echo "Unknown option: $1 (command-line password option ကို မ လက်ခံပါ)"; exit 1 ;;
   esac
 done
 
-# 🔑 DB password — --db-pass မပေးလျှင် random (A-Z a-z 0-9 · 24 လုံး) ဖန်တီးသည်။
+# 🔑 DB password — random (A-Z a-z 0-9 · 24 လုံး) ဖန်တီးသည်။
 # `/dev/urandom | head -c` မသုံးရ — pipefail ရှိသဖြင့် tr က SIGPIPE (141) ဖြင့် သေပြီး
 # set -e က script တစ်ခုလုံးကို ရပ်သည် (fresh install မဖြစ်တော့သည့် bug)။
 DB_PASS_GENERATED=0
@@ -59,13 +58,27 @@ if [[ -z "$DB_PASS" ]]; then
   DB_PASS_GENERATED=1
 fi
 if [[ ${#DB_PASS} -lt 12 ]]; then
-  echo "❌ DB password သည် အနည်းဆုံး 12 လုံး ရှိရမည်"
+  echo "❌ DB password သည် အနည်းဆုံး 12 လုံး ရှိရမည"
   exit 1
 fi
 
 # ---------- Preflight ----------
 if [[ $EUID -ne 0 ]]; then
   echo "❌ Please run with sudo:  sudo bash setup.sh"
+  exit 1
+fi
+if [[ ! -r /etc/os-release ]]; then
+  echo "❌ Ubuntu 24.04 is required (cannot read /etc/os-release)" >&2
+  exit 1
+fi
+# shellcheck disable=SC1091
+. /etc/os-release
+if [[ "${ID:-}" != "ubuntu" || "${VERSION_ID:-}" != "24.04" ]]; then
+  echo "❌ Ubuntu 24.04 LTS is required; found: ${PRETTY_NAME:-unknown}" >&2
+  exit 1
+fi
+if [[ ! "$DB_USER" =~ ^[A-Za-z_][A-Za-z0-9_]*$ || ! "$DB_NAME" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+  echo "❌ DB_USER / DB_NAME must contain only letters, digits, and underscores" >&2
   exit 1
 fi
 # URL-encode (password ထဲက @ : / # ? & စသည်တို့ကြောင့် connection string မပျက်စေရန်)
@@ -83,12 +96,28 @@ urlencode() {
   s="${s// /%20}"
   printf '%s' "$s"
 }
-DB_PASS_ENC="$(urlencode "$DB_PASS")"
-if [[ $DB_PASS_GENERATED -eq 1 ]]; then
-  echo "🔑 PostgreSQL password (auto-generated · ဤတစ်ကြိမ်သာ ပြသည် — မှတ်ထားပါ): $DB_PASS"
-else
-  echo "ℹ️  PostgreSQL password for user '$DB_USER': $DB_PASS"
+urldecode() {
+  local s="$1"
+  s="${s//+/ }"
+  printf '%b' "${s//%/\\x}"
+}
+# ရှိပြီးသား server/.env ရှိလျှင် DATABASE_URL ထဲက password ကို ပြန်သုံးသည်
+# (re-run/repair တွင် DB password ကို တိတ်တဆိတ် မ ပြောင်းရ)။
+DB_PASS_FROM_ENV=0
+DB_PASS_ENC=""
+if [[ -f "$APP_DIR/server/.env" ]] && grep -qE '^[[:space:]]*DATABASE_URL=' "$APP_DIR/server/.env"; then
+  _existing_url="$(grep -m1 -E '^[[:space:]]*DATABASE_URL=' "$APP_DIR/server/.env" || true)"
+  if [[ "$_existing_url" =~ ^[[:space:]]*DATABASE_URL=postgres(ql)?://[^:]+:([^@]*)@ ]]; then
+    DB_PASS_ENC="${BASH_REMATCH[1]}"
+    DB_PASS="$(urldecode "$DB_PASS_ENC")"
+    DB_PASS_FROM_ENV=1
+    DB_PASS_GENERATED=0
+  fi
 fi
+if [[ -z "$DB_PASS_ENC" ]]; then
+  DB_PASS_ENC="$(urlencode "$DB_PASS")"
+fi
+echo "ℹ️  PostgreSQL credentials ကို server/.env နှင့် protected backup credential file တွင် သိမ်းမည် — တန်ဖိုးကို output တွင် မ ပြပါ"
 if [[ $WITH_SSL -eq 1 && -z "$DOMAIN" ]]; then
   if [[ -t 0 ]]; then
     read -rp "Domain name (for SSL): " DOMAIN
@@ -112,40 +141,68 @@ if [[ -d /www/server ]]; then
 fi
 
 # ---------- 1. System packages ----------
-log "1/11 — System packages (PostgreSQL, Nginx, Chromium libs for PDF)"
+log "1/11 — System packages (PostgreSQL 16, Nginx, Chromium libs for PDF)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
 # Headless Chromium (PDF export) system deps — libavahi-common.so.3 ကဲ့သို့ လိုအပ်သော
-# shared libraries အကုန် (Ubuntu 20.04–24.04 · t64 variant အပါအဝင် · idempotent) —
+# shared libraries အကုန် (Ubuntu 24.04 · t64 variant အပါအဝင် · idempotent) —
 # setup ရော update ရော တစ်နေရာတည်းမှ စီမံရန် helper script သုံးသည်
 # git — ကုဒ် clone/pull (bundle မှ clone လုပ်ရန်လည်း လိုသည်) · rsync — backup/restore
-if ! apt-get install -y --no-install-recommends postgresql postgresql-contrib nginx curl ca-certificates gnupg build-essential openssl rsync git; then
-  echo "⚠️  core packages install မအောင် — ဆက်လုပ်သည်"
+# PostgreSQL ကို 16 အတိအကျ install လုပ်သည် — distro-default / 17 ကို တိတ်တဆိတ် မ သုံးရ။
+if ! apt-get install -y --no-install-recommends postgresql-16 postgresql-client-16 postgresql-contrib-16 nginx curl ca-certificates gnupg build-essential openssl rsync git; then
+  echo "❌ PostgreSQL 16 and required packages must install on Ubuntu 24.04 — setup stopped" >&2
+  exit 1
+fi
+# Redis — single-instance တွင် မလိုအပ်သော်လည်း multi-instance အတွက် install လုပ်ထားသည်။
+# မ install နိုင်လျှင် single-instance setup ကို မ ရပ်ဘဲ သတိပေးသည်; instance ၂ script က Redis ကို မ ရှိလျှင် ရပ်မည်။
+if ! apt-get install -y --no-install-recommends redis-server; then
+  echo "⚠️  redis-server install မအောင် — single-instance ဆက်လုပ်သည်; multi-instance အတွက် Redis လိုသည်" >&2
+else
+  systemctl enable --now redis-server >/dev/null 2>&1 || true
 fi
 bash "$(dirname "$0")/install-chrome-deps.sh" || echo "⚠️  Chromium deps install မအောင် — PDF export ကျရှုံးနိုင်သည်"
 # CloudPanel (z.com Private Hosting တွင် တပ်ထားသော panel — https://<IP>:8443) သည်
 # system nginx ကိုပဲ သုံးသည် — ကျွန်တော်တို့ vhost နဲ့ အတူနေနိုင်လို့ ဘာမှ ရပ်စရာ မလို။
 
-# ---------- 2. Node.js 20 ----------
-log "2/11 — Node.js (20 LTS)"
-if ! command -v node >/dev/null 2>&1 || [[ "$(node -v | tr -d 'v' | cut -d. -f1)" -lt 18 ]]; then
-  curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+# ---------- 2. Node.js 24 ----------
+log "2/11 — Node.js (24 LTS)"
+NODE_MAJOR="$(node -v 2>/dev/null | tr -d 'v' | cut -d. -f1 || true)"
+if ! command -v node >/dev/null 2>&1 || [[ -z "$NODE_MAJOR" || "$NODE_MAJOR" -lt 24 ]]; then
+  curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
   apt-get install -y nodejs
+fi
+NODE_MAJOR="$(node -v 2>/dev/null | tr -d 'v' | cut -d. -f1 || true)"
+if [[ -z "$NODE_MAJOR" || "$NODE_MAJOR" -lt 24 ]]; then
+  echo "❌ Node.js 24 or newer is required; found: $(node -v 2>/dev/null || echo none)"
+  exit 1
 fi
 echo "Node: $(node -v) · npm: $(npm -v)"
 
-# ---------- 3. PostgreSQL role + database ----------
-log "3/11 — PostgreSQL start + role + database"
+# ---------- 3. PostgreSQL 16 role + database ----------
+log "3/11 — PostgreSQL 16 start + role + database"
 systemctl enable --now postgresql || service postgresql start
-sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='${DB_USER}'" | grep -q 1 || \
-  sudo -u postgres psql -c "CREATE ROLE ${DB_USER} LOGIN PASSWORD '${DB_PASS}'"
-# --db-pass ဖြင့် ကိုယ်တိုင် ပေးခဲ့လျှင် ရှိပြီးသား role ၏ password ကိုပါ ကိုက်ညီအောင် ပြောင်းသည်
-# (မဟုတ်လျှင် .env ထဲက password နှင့် DB ၏ password မကိုက်၍ "password authentication failed")
-if [[ $DB_PASS_GENERATED -eq 0 ]]; then
-  sudo -u postgres psql -c "ALTER ROLE ${DB_USER} WITH LOGIN PASSWORD '${DB_PASS}'" >/dev/null
+PG_MAJOR="$(psql --version 2>/dev/null | awk '{print $3}' | cut -d. -f1 || true)"
+if [[ "$PG_MAJOR" != "16" ]]; then
+  echo "❌ PostgreSQL 16 is required before setup continues; found: $(psql --version 2>/dev/null || echo none)" >&2
+  exit 1
 fi
-sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'" | grep -q 1 || \
+# Password ကို command line (ps -o) မ ပေါ်စေရ — SQL ကို stdin မှ ပို့သည်။
+SQL_PASS="${DB_PASS//\'/\'\'}"
+ROLE_EXISTS="$(sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='${DB_USER}'" 2>/dev/null | tr -d '[:space:]' || true)"
+if [[ "$ROLE_EXISTS" != "1" ]]; then
+  sudo -u postgres psql -v ON_ERROR_STOP=1 >/dev/null <<SQL
+CREATE ROLE ${DB_USER} LOGIN PASSWORD '${SQL_PASS}';
+SQL
+elif [[ "$DB_PASS_FROM_ENV" -ne 1 ]]; then
+  # ရှိပြီးသား role နှင့် .env မ ရှိသော repair run — generated password နှင့် ကိုက်ညီအောင် ပြောင်းသည်။
+  sudo -u postgres psql -v ON_ERROR_STOP=1 >/dev/null <<SQL
+ALTER ROLE ${DB_USER} WITH LOGIN PASSWORD '${SQL_PASS}';
+SQL
+fi
+DB_EXISTS="$(sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'" 2>/dev/null | tr -d '[:space:]' || true)"
+if [[ "$DB_EXISTS" != "1" ]]; then
   sudo -u postgres createdb -O "${DB_USER}" "${DB_NAME}"
+fi
 echo "✅ DB role '$DB_USER' + database '$DB_NAME' ready"
 
 # ---------- 4. App code ----------
@@ -175,7 +232,8 @@ fi
 # ---------- 5. server/.env ----------
 log "5/11 — server/.env (existing custom values မပျက်)"
 cd "$APP_DIR/server"
-[[ -f .env ]] || cp .env.example .env
+ENV_EXISTED=0
+if [[ -f .env ]]; then ENV_EXISTED=1; else cp .env.example .env; fi
 
 upsert_env() { # key value — sed | delimiter ဖြင့် (&/| ပါသော value မဖြစ်စေရန် သတိပြု)
   local key="$1" val="$2"
@@ -185,14 +243,9 @@ upsert_env() { # key value — sed | delimiter ဖြင့် (&/| ပါသေ
     echo "${key}=${val}" >> .env
   fi
 }
-# ⚠️ DATABASE_URL — ရှိပြီးသား .env ကို မလွှမ်းမိုးရ။ random password ဖြင့် အစားထိုးလိုက်လျှင်
-# DB ၏ role password နှင့် မကိုက်တော့ဘဲ app က "password authentication failed" ဖြင့် မတက်တော့သည့်
-# bug ဖြစ်သည် (setup.sh ကို repair/re-run လုပ်တိုင်း)။ --db-pass ကို ကိုယ်တိုင် ပေးမှသာ ပြောင်းသည်။
-if [[ $DB_PASS_GENERATED -eq 1 && -f .env ]] && grep -q '^DATABASE_URL=' .env; then
-  _existing_url="$(grep -m1 '^DATABASE_URL=' .env || true)"
-  if [[ "$_existing_url" =~ ^DATABASE_URL=postgres://[^:]+:([^@]*)@ ]]; then
-    DB_PASS_ENC="${BASH_REMATCH[1]}"
-  fi
+# ⚠️ DATABASE_URL — ရှိပြီးသား real .env ကို မ လွှမ်းမိုးရ။ fresh install (.env.example မှ ကူးထားသော
+# placeholder ပါ) တွင်သာ generated URL ကို ရေးသည်။ repair run တွင် existing password ကို ပြန်သုံးသည်။
+if [[ "$ENV_EXISTED" -eq 1 ]] && grep -qE '^[[:space:]]*DATABASE_URL=' .env; then
   log "   · DATABASE_URL ရှိပြီးသား — မထိ (ဟောင်း password ဖြင့်သာ ချိတ်သည်)"
 else
   upsert_env DATABASE_URL "postgres://${DB_USER}:${DB_PASS_ENC}@localhost:5432/${DB_NAME}"
@@ -246,35 +299,32 @@ cd "$APP_DIR/client"
 npm install --no-audit --no-fund
 npm run build
 
-# ---------- 9. Uploads dir ----------
-log "9/11 — server/uploads directory"
-mkdir -p "$APP_DIR/server/uploads"
-echo "✅ Uploads dir ready (media files များကို ဒီနေရာမှာ သိမ်းမည်)"
+# ---------- 9. App user + writable dirs ----------
+log "9/11 — re-app system user + uploads/backups/tmp directories"
+APP_USER="re-app"
+APP_GROUP="re-app"
+if ! getent group "$APP_GROUP" >/dev/null 2>&1; then groupadd --system "$APP_GROUP"; fi
+if ! id -u "$APP_USER" >/dev/null 2>&1; then
+  useradd --system --gid "$APP_GROUP" --home-dir "$APP_DIR" --no-create-home --shell /usr/sbin/nologin "$APP_USER"
+fi
+mkdir -p "$APP_DIR/server/uploads" "$APP_DIR/server/backups" "$APP_DIR/server/tmp"
+chown -R "$APP_USER:$APP_GROUP" "$APP_DIR/server/uploads" "$APP_DIR/server/backups" "$APP_DIR/server/tmp"
+chown "$APP_USER:$APP_GROUP" "$APP_DIR/server/.env"
+chmod 600 "$APP_DIR/server/.env"
+echo "✅ App user '${APP_USER}' + writable dirs ready (app ကို root အောက်တွင် မ run ပါ)"
 
-# ---------- 10. PM2 ----------
-log "10/11 — PM2 process manager (restart/reboot ဖြစ်တိုင်း အလိုအလျောက် ပြန်ဖွင့်)"
-if ! command -v pm2 >/dev/null 2>&1; then
-  npm install -g pm2
-fi
+# ---------- 10. systemd (single supported process manager) ----------
+log "10/11 — systemd instance unit re-app@3001 (user: re-app; instance 3002 disabled)"
 cd "$APP_DIR/server"
-# pm2 start ကို ပြန်ပြန် run လျှင် "script already launched" ဖြင့် ကျပြီး set -e က ရပ်သည် →
-# ရှိ/မရှိ စစ်ပြီး restart/start ကို ခွဲသည် (idempotent)
-# 📦 ecosystem.config.cjs — max_memory_restart (memory leak/spike ကာကွယ်) + restart policy
-if [[ -f ecosystem.config.cjs ]]; then
-  pm2 startOrReload ecosystem.config.cjs --update-env
-elif pm2 describe re-app >/dev/null 2>&1; then
-  pm2 restart re-app --update-env
-else
-  pm2 start src/index.js --name re-app
+UNIT_SRC="$APP_DIR/deploy/re-app@.service"
+if [[ ! -f "$UNIT_SRC" ]]; then
+  echo "❌ systemd unit template မ တွေ့ပါ: $UNIT_SRC" >&2
+  exit 1
 fi
-# 🔁 Log rotation — pm2 log ကို မကန့်သတ်ဘဲ ထားလျှင် disk တဖြည်းဖြည်း ပြည့်သည်
-pm2 install pm2-logrotate >/dev/null 2>&1 || echo "⚠️  pm2-logrotate မတင်နိုင် — နောက်မှ ကိုယ်တိုင်: pm2 install pm2-logrotate"
-pm2 set pm2-logrotate:max_size 20M >/dev/null 2>&1 || true
-pm2 set pm2-logrotate:retain 14 >/dev/null 2>&1 || true
-pm2 set pm2-logrotate:compress true >/dev/null 2>&1 || true
-pm2 save
-pm2 startup systemd -u root --hp /root >/dev/null 2>&1 || true
-systemctl enable pm2-root >/dev/null 2>&1 || true
+install -m 644 "$APP_DIR/deploy/re-app@.service" /etc/systemd/system/re-app@.service
+systemctl daemon-reload
+systemctl enable --now re-app@3001
+systemctl restart re-app@3001
 
 # app တကယ် တက်မတက် စစ် (port 3001 · /api/health) — မတက်လျှင် log ပြပြီး နောက်ဆုံးတွင် exit 1
 APP_HEALTHY=0
@@ -286,7 +336,7 @@ if [[ "$APP_HEALTHY" -eq 1 ]]; then
   echo "✅ app online — http://127.0.0.1:3001/api/health OK"
 else
   echo "❌ app မ တက်ပါ — အမှား အသေးစိတ်:"
-  pm2 logs re-app --lines 40 --nostream 2>/dev/null || true
+  journalctl -u re-app@3001 -n 40 --no-pager 2>/dev/null || true
 fi
 
 # ---------- 11. Nginx + SSL ----------
@@ -299,7 +349,7 @@ if [[ -n "$DOMAIN" ]]; then
 
   cat > /etc/nginx/sites-enabled/realestate <<EOF
 # 🚀 upstream — instance ၁ ခု (3001) · instance ၂ ခု လုပ်လျှင် 3002 လိုင်းကို ဖွင့်
-#  (deploy/re-app@.service + `systemctl enable --now re-app@3002`)
+#  (deploy/re-app@.service; instance 3002 ကို deploy/enable-instance2.sh က prerequisites စစ်ပြီးမှသာ ဖွင့်သည်)
 upstream re_app {
   server 127.0.0.1:3001 max_fails=3 fail_timeout=15s;
   # server 127.0.0.1:3002 max_fails=3 fail_timeout=15s;
@@ -360,7 +410,7 @@ server {
 }
 EOF
   echo "✅ Nginx vhost ရေးပြီး → /etc/nginx/sites-enabled/realestate (${DOMAIN})"
-  # test + reload — မအောင်လဲ app က PM2 (port 3001) တွင် အလုပ်လုပ်နေဦးမည် (သတိပေးချက်သာ)
+  # test + reload — မအောင်လဲ app က systemd re-app@3001 (port 3001) တွင် အလုပ်လုပ်နေဦးမည် (သတိပေးချက်သာ)
   if (command -v nginx >/dev/null 2>&1 && nginx -t >/dev/null 2>&1) || (command -v clp-nginx >/dev/null 2>&1 && clp-nginx -t >/dev/null 2>&1); then
     echo "✅ nginx config valid — reloading ${NGINX_SVC}"
     systemctl reload "$NGINX_SVC" 2>/dev/null || systemctl restart "$NGINX_SVC" 2>/dev/null || nginx -s reload >/dev/null 2>&1 || true
@@ -401,15 +451,55 @@ PY
   fi
 fi
 
-# ---------- Daily backup (pg_dump + uploads) ----------
-mkdir -p /opt/realestate-backups
-cat > /etc/cron.d/realestate-backup <<EOF
+# ---------- Daily backup (protected credential file + runner; password မ ပါ) ----------
+BACKUP_ROOT="/opt/realestate-backups"
+BACKUP_CRED_DIR="/etc/umtk-realestate"
+BACKUP_PGPASS_FILE="$BACKUP_CRED_DIR/backup.pgpass"
+BACKUP_CONFIG_FILE="$BACKUP_CRED_DIR/backup.conf"
+mkdir -p "$BACKUP_ROOT"
+install -d -m 700 -o root -g root "$BACKUP_CRED_DIR"
+# PostgreSQL password file — root:root 0600, field များကို pgpass rule အတိုင်း escape လုပ်သည်။
+pgpass_escape() {
+  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/:/\\:/g'
+}
+PGPASS_PASS_ESC="$(pgpass_escape "$DB_PASS")"
+PASS_TMP="$(mktemp "$BACKUP_CRED_DIR/.backup.pgpass.XXXXXX")"
+chmod 600 "$PASS_TMP"
+chown root:root "$PASS_TMP"
+printf 'localhost:5432:%s:%s:%s\n' "$DB_NAME" "$DB_USER" "$PGPASS_PASS_ESC" > "$PASS_TMP"
+mv -f "$PASS_TMP" "$BACKUP_PGPASS_FILE"
+chown root:root "$BACKUP_PGPASS_FILE"
+chmod 600 "$BACKUP_PGPASS_FILE"
+# Runner config — non-secret paths/user/db only; root:root 0600.
+CONF_TMP="$(mktemp "$BACKUP_CRED_DIR/.backup.conf.XXXXXX")"
+chmod 600 "$CONF_TMP"
+chown root:root "$CONF_TMP"
+{
+  printf 'BACKUP_DIR=%q\n' "$BACKUP_ROOT"
+  printf 'DB_HOST=%q\n' "localhost"
+  printf 'DB_PORT=%q\n' "5432"
+  printf 'DB_USER=%q\n' "$DB_USER"
+  printf 'DB_NAME=%q\n' "$DB_NAME"
+  printf 'UPLOAD_DIR=%q\n' "$APP_DIR/server/uploads"
+  printf 'BACKUP_PGPASS_FILE=%q\n' "$BACKUP_PGPASS_FILE"
+  printf 'RETENTION_DAYS=%q\n' "14"
+} > "$CONF_TMP"
+mv -f "$CONF_TMP" "$BACKUP_CONFIG_FILE"
+chown root:root "$BACKUP_CONFIG_FILE"
+chmod 600 "$BACKUP_CONFIG_FILE"
+# Daily backup runner — root-only; reads backup.conf + backup.pgpass and fails closed if unsafe.
+install -m 700 -o root -g root "$APP_DIR/deploy/backup-daily.sh" /usr/local/sbin/umtk-realestate-backup
+cat > /etc/cron.d/realestate-backup <<'EOF'
 # UMTK Real Estate — daily DB dump + uploads copy (keep 14 days)
-30 2 * * * root pg_dump "postgres://${DB_USER}:${DB_PASS_ENC}@localhost:5432/${DB_NAME}" -F c -f /opt/realestate-backups/db-\$(date +\%F).dump && # ⚠️ `db-*.dump*` — dump များကို gzip ချ်ထားလျှင် `.gz` ပါ ရှင်းရန် (`.dump` ဖြင့် သာ
-# စစ်လျှင် `.gz` များ မ ရှင်းဘဲ disk တဖြည်းဖြည်း ပြည့်သည် — 2026-11-25 တွင် တွေ့)
-find /opt/realestate-backups -name 'db-*.dump*' -mtime +14 -delete && rsync -a --delete "${APP_DIR}/server/uploads/" /opt/realestate-backups/uploads/
+# DB password ကို ဤ cron ဖိုင်/command line တွင် မ ရေးရ — root-only credential file မှ ဖတ်သည်။
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+MAILTO=""
+30 2 * * * root /usr/local/sbin/umtk-realestate-backup
 EOF
-echo "✅ Daily backup cron installed → /opt/realestate-backups"
+chown root:root /etc/cron.d/realestate-backup
+chmod 644 /etc/cron.d/realestate-backup
+echo "✅ Daily backup runner + protected credential file installed → ${BACKUP_ROOT}"
 
 # ---------- Done ----------
 log "🎉 Setup complete!"
@@ -418,8 +508,8 @@ echo "App dir:    ${APP_DIR}"
 echo "Website:    http://localhost:3001"
 [[ -n "$DOMAIN" ]] && echo "Public:     http://${DOMAIN}  (SSL: $([[ $WITH_SSL -eq 1 ]] && echo yes || echo no))"
 echo "Admin login:  /app  →  admin / admin123   (ပထမဆုံး login ပြီး password ချက်ချင်းပြောင်းပါ)"
-echo "Logs:         pm2 logs re-app"
-echo "Restart:      pm2 restart re-app"
+echo "Logs:         journalctl -u re-app@3001 -f"
+echo "Restart:      sudo systemctl restart re-app@3001"
 echo "DB backup:    /opt/realestate-backups (နေ့စဉ် 02:30)"
 echo "──────────────────────────────────────────────────"
 

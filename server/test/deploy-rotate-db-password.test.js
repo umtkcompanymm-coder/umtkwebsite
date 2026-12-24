@@ -28,11 +28,13 @@ describe('rotate-db-password.sh — ဖွဲ့စည်းမှု', () => {
     assert.match(src, /တန်ဖိုး မ print/);
   });
 
-  it('transaction အားလုံး — ALTER ROLE · .pgpass 600 · .env URL · cron', () => {
+  it('transaction အားလုံး — ALTER ROLE · backup.pgpass 600 · .env URL · protected runner cron', () => {
     assert.match(src, /ALTER ROLE/);
     assert.match(src, /chmod 600 "\$PGPASS_FILE"/);
     assert.match(src, /DATABASE_URL=/);
-    assert.match(src, /PGPASSFILE=\$PGPASS_FILE/);
+    assert.match(src, /\/usr\/local\/sbin\/umtk-realestate-backup/);
+    assert.match(src, /chown root:root "\$CRON_FILE"/);
+    assert.match(src, /chmod 644 "\$CRON_FILE"/);
   });
 
   // A2 PgBouncer ကို မ ပြင်လျှင် password လဲပြီးနောက် app ကျ — 2026-12-02 တွင် userlist

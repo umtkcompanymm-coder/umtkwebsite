@@ -31,15 +31,16 @@
 #   --keep N            safety snapshot သိမ်းမည့် အရေအတွက် (default 2)
 #   --allow-non-root    root မဟုတ်ဘဲ run (sandbox စမ်းသပ်ရန်သာ)
 #
-# Env override: APP_DIR · BACKUP_ROOT · PM2_NAME ('' = pm2 ကျော်) · HEALTH_URL
-#               SKIP_DEPS=1 · SKIP_BUILD=1 · SKIP_HEALTH=1
+# Env override: APP_DIR · BACKUP_ROOT · PRIMARY_UNIT · HEALTH_URL
+#               SKIP_DEPS=1 · SKIP_BUILD=1 · SKIP_HEALTH=1 · SKIP_APP_UNITS=1 (sandbox only)
 # ============================================================
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/realestate}"
 BACKUP_ROOT="${BACKUP_ROOT:-/opt/realestate-backups}"
 DEPLOY_DIR="${DEPLOY_DIR:-$BACKUP_ROOT/deploy}"
-PM2_NAME="${PM2_NAME-re-app}"                       # '' ပေးထားလျှင် pm2 လုံးဝ မထိ
+PRIMARY_UNIT="${PRIMARY_UNIT:-re-app@3001}"
+SKIP_APP_UNITS="${SKIP_APP_UNITS:-0}"            # 1 = sandbox/test only — systemd units ကို မ ထိ
 # `-` (colon မ ပါ) — HEALTH_URL='' ပေးလျှင် ကျော်သည် (default သို့ မ ပြန်ရောက်)
 HEALTH_URL="${HEALTH_URL-http://localhost:3001/api/health}"
 KEEP="${KEEP:-2}"
@@ -84,6 +85,29 @@ if [[ ${EUID:-1} -ne 0 && $ALLOW_NON_ROOT -ne 1 ]]; then
 fi
 [[ -d "$APP_DIR" ]] || die "$APP_DIR မရှိပါ"
 [[ -f "$APP_DIR/server/.env" ]] || warn "$APP_DIR/server/.env မတွေ့ — DATABASE_URL ကို env မှ ယူမည်"
+
+# Node.js 24 preflight — rollback မစမီ runtime စစ်သည်
+NODE_BIN="${NODE_BIN:-/usr/bin/node}"
+if [[ ! -x "$NODE_BIN" ]]; then NODE_BIN="$(command -v node || true)"; fi
+NODE_MAJOR="$("$NODE_BIN" -v 2>/dev/null | tr -d 'v' | cut -d. -f1 || true)"
+if [[ -z "$NODE_MAJOR" || "$NODE_MAJOR" -lt 24 ]]; then
+  die "Node.js 24+ required before rollback; found: $("$NODE_BIN" -v 2>/dev/null || echo none)"
+fi
+
+# Ubuntu 24.04 + PostgreSQL 16 preflight — documented production target
+check_host_prereqs() {
+  [[ -r /etc/os-release ]] || die "Ubuntu 24.04 is required (cannot read /etc/os-release)"
+  # shellcheck disable=SC1091
+  . /etc/os-release
+  [[ "${ID:-}" == "ubuntu" && "${VERSION_ID:-}" == "24.04" ]] \
+    || die "Ubuntu 24.04 LTS is required; found: ${PRETTY_NAME:-unknown}"
+  command -v psql >/dev/null 2>&1 || die "PostgreSQL 16 client (psql) is required before rollback"
+  local pg_major
+  pg_major="$(psql --version 2>/dev/null | awk '{print $3}' | cut -d. -f1 || true)"
+  [[ "$pg_major" == "16" ]] \
+    || die "PostgreSQL 16 is required before rollback; found: $(psql --version 2>/dev/null || echo none)"
+}
+check_host_prereqs
 
 # script ကို temp သို့ ကူးထားသည် — အောက်တွင် `git reset --hard` လုပ်ချိန်
 # APP_DIR အတွင်းက ဖိုင် ပြောင်း/ပျောက်သွားလျှင် run နေသော script မပျက်စေရ
@@ -221,14 +245,20 @@ else
 fi
 
 STOPPED=0
-restart_app() {
-  if [[ -z "$PM2_NAME" ]]; then return 0; fi
-  # 🔐 2026-10-29 — app သည် systemd (`re-app.service` · user `re-app`) အောက်တွင် run သည်
-  if systemctl list-unit-files 2>/dev/null | grep -q '^re-app\.service'; then
-    systemctl restart re-app >/dev/null 2>&1 || systemctl start re-app >/dev/null 2>&1 || true
-    return 0
+APP_UNITS=()
+if [[ "$SKIP_APP_UNITS" != "1" ]]; then
+  if systemctl cat "$PRIMARY_UNIT" >/dev/null 2>&1; then
+    APP_UNITS+=("$PRIMARY_UNIT")
   fi
-  if command -v pm2 >/dev/null 2>&1; then pm2 restart "$PM2_NAME" >/dev/null 2>&1 || pm2 start "$PM2_NAME" >/dev/null 2>&1 || true; fi
+  if systemctl cat re-app@3002 >/dev/null 2>&1 && { systemctl is-enabled --quiet re-app@3002 2>/dev/null || systemctl is-active --quiet re-app@3002 2>/dev/null; }; then
+    APP_UNITS+=("re-app@3002")
+  fi
+fi
+restart_app() {
+  [[ "${#APP_UNITS[@]}" -gt 0 ]] || return 0
+  for unit in "${APP_UNITS[@]}"; do
+    systemctl restart "$unit" >/dev/null 2>&1 || systemctl start "$unit" >/dev/null 2>&1 || true
+  done
 }
 
 on_error() {
@@ -237,20 +267,24 @@ on_error() {
   warn "rollback ကျရှုံးသည် (exit $rc) — app ကို ပြန်ဖွင့်ရန် ကြိုးစားနေသည်"
   [[ $STOPPED -eq 1 ]] && restart_app
   record_event rollback "${TARGET_ID}" failed "exit=$rc at line ${BASH_LINENO[0]:-?}"
-  warn "အခြေအနေ စစ်ရန်:  pm2 logs $PM2_NAME --lines 60 --nostream   ·   bash $SELF_HINT --list"
+  warn "အခြေအနေ စစ်ရန်:  journalctl -u $PRIMARY_UNIT -n 60 --no-pager   ·   bash $SELF_HINT --list"
   [[ -n "$SAFETY_ID" ]] && warn "မူလ အခြေအနေ ပြန်လိုလျှင်:  bash $SELF_HINT --id $SAFETY_ID --with-db --with-uploads --yes"
   exit $rc
 }
 trap on_error ERR
 
 # ---------- 4) app ရပ် (DB/uploads မပြောင်းနိုင်ရန်) ----------
-if [[ -n "$PM2_NAME" ]]; then
-  echo "==> 2/7 app ရပ် (systemd/pm2)"
-  if systemctl list-unit-files 2>/dev/null | grep -q '^re-app\.service'; then
-    if systemctl stop re-app >/dev/null 2>&1; then STOPPED=1; else warn "systemd stop မအောင်"; fi
-  elif command -v pm2 >/dev/null 2>&1; then pm2 stop "$PM2_NAME" >/dev/null 2>&1 || true; STOPPED=1; else warn "pm2 မရှိ — ကျော်"; fi
+if [[ "${#APP_UNITS[@]}" -gt 0 ]]; then
+  echo "==> 2/7 app ရပ် (systemd: ${APP_UNITS[*]})"
+  STOP_FAIL=0
+  for unit in "${APP_UNITS[@]}"; do
+    if systemctl stop "$unit" >/dev/null 2>&1; then STOPPED=1; else warn "systemd stop မအောင်: $unit"; STOP_FAIL=1; fi
+  done
+  [[ "$STOP_FAIL" -eq 0 ]] || die "instance unit ရပ်လို့ မ ရ — rollback ရပ်"
+elif [[ "$SKIP_APP_UNITS" == "1" ]]; then
+  echo "==> 2/7 app ရပ် — SKIP_APP_UNITS=1 (ကျော် · sandbox/test mode)"
 else
-  echo "==> 2/7 app ရပ် — PM2_NAME='' (ကျော် · sandbox/test mode)"
+  die "systemd instance unit ($PRIMARY_UNIT) မ တွေ့ပါ — deploy/setup.sh ဖြင့် install လုပ်ပါ"
 fi
 
 # ---------- 5) database ပြန်တင် ----------
@@ -343,18 +377,17 @@ else
 fi
 
 echo "==> 7/7 app ပြန်ဖွင့်"
-if [[ -n "$PM2_NAME" ]] && systemctl list-unit-files 2>/dev/null | grep -q '^re-app\.service'; then
-  systemctl restart re-app >/dev/null 2>&1 || systemctl start re-app >/dev/null 2>&1 \
-    || die "systemd ဖွင့် မရ — ကိုယ်တိုင် စစ်ပါ: journalctl -u re-app -n 40 --no-pager"
+if [[ "${#APP_UNITS[@]}" -gt 0 ]]; then
+  for unit in "${APP_UNITS[@]}"; do
+    systemctl restart "$unit" >/dev/null 2>&1 || systemctl start "$unit" >/dev/null 2>&1 \
+      || die "systemd ဖွင့် မရ ($unit) — ကိုယ်တိုင် စစ်ပါ: journalctl -u $unit -n 40 --no-pager"
+    echo "    ✓ $unit ပြန်ဖွင့်ပြီး (user: re-app)"
+  done
   STOPPED=0
-  echo "    ✓ re-app.service ပြန်ဖွင့်ပြီး (user: re-app)"
-elif [[ -n "$PM2_NAME" ]] && command -v pm2 >/dev/null 2>&1; then
-  pm2 restart "$PM2_NAME" >/dev/null 2>&1 || pm2 start "$PM2_NAME" >/dev/null 2>&1 || die "pm2 ဖွင့် မရ — ကိုယ်တိုင် စစ်ပါ: pm2 logs $PM2_NAME"
-  pm2 save >/dev/null 2>&1 || true
-  STOPPED=0
-  echo "    ✓ pm2 $PM2_NAME ပြန်ဖွင့်ပြီး"
+elif [[ "$SKIP_APP_UNITS" == "1" ]]; then
+  warn "systemd instance units ကျော် (SKIP_APP_UNITS=1)"
 else
-  warn "pm2/systemd ကျော် (PM2_NAME='' / မရှိ)"
+  die "systemd instance unit မ ရှိပါ — app ကို မ ပြန်ဖွင့်နိုင်"
 fi
 
 # ---------- 8) health check ----------
@@ -367,8 +400,8 @@ if [[ "${SKIP_HEALTH:-0}" != "1" && -n "$HEALTH_URL" ]]; then
       sleep 5
     done
     if [[ "$HEALTH" != "ok" ]]; then
-      if [[ -n "$PM2_NAME" ]]; then
-        warn "health check မအောင် ($HEALTH_URL) — journalctl -u re-app -n 60 --no-pager (သို့) pm2 logs $PM2_NAME --lines 60 --nostream"
+      if [[ "${#APP_UNITS[@]}" -gt 0 ]]; then
+        warn "health check မအောင် ($HEALTH_URL) — journalctl -u ${APP_UNITS[0]} -n 60 --no-pager"
       else
         warn "health check မအောင် ($HEALTH_URL)"
       fi

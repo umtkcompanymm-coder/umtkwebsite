@@ -450,6 +450,10 @@ test('crash after database commit is classified as operator recovery', () => {
     const found = findings.find((f) => f.recoveryId === id);
     assert.ok(found);
     assert.equal(found.state, 'database-committed-promotion-not-started');
+    assert.equal(found.databaseOutcome, 'committed');
+    assert.equal(found.filesystemOutcome, 'not-started');
+    assert.equal(found.originalMediaRestored, null);
+    assert.equal(found.stagingArtifactsRetained, true);
     assert.ok(fs.existsSync(stageDir));
     assert.equal(fs.readFileSync(path.join(stageDir, 'staged.txt'), 'utf8'), 'keep');
     assert.ok(fs.existsSync(journalPath));
@@ -470,6 +474,8 @@ test('legacy journal with missing optional properties is classified safely', () 
     const found = findings.find((f) => f.recoveryId === id);
     assert.ok(found);
     assert.equal(found.state, 'legacy-journal-without-status');
+    assert.equal(found.databaseOutcome, 'unknown');
+    assert.equal(found.filesystemOutcome, 'unknown');
     assert.equal(found.legacy, true);
     assert.equal(found.createdAt, null);
     assert.equal(found.promotedCount, 0);

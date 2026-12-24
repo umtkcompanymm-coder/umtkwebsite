@@ -11,9 +11,9 @@ APP=/opt/realestate
 ## 0️⃣ အရင်ဆုံး — App ရှင်သန်မှု
 
 ```bash
-pm2 status | grep re-app                          # 🟢 online
+systemctl is-active re-app@3001                     # 🟢 active
 curl -sk https://$DOMAIN/api/health               # {"ok":true,...}
-pm2 logs re-app --lines 200 --nostream | grep -iE "warn|error"   # warning များ ဖတ် (အောက်မှာ ဆက်စစ်)
+journalctl -u re-app@3001 -n 200 --no-pager | grep -iE "warn|error"   # warning များ ဖတ် (အောက်မှာ ဆက်စစ်)
 ```
 
 ## 1️⃣ Checklist #6 — Environment config
@@ -26,11 +26,11 @@ grep '^JWT_SECRET=' $APP/server/.env | wc -c      # ≥ 100 ရမည် (နည
 grep -E '^SITE_URL' $APP/server/.env              # https://$DOMAIN · https://www.$DOMAIN
 
 # SETTINGS_ENCRYPTION_KEY (M-5 + H-2) — 🔐 **မရှိလျှင် production server လုံးဝ မစတင်တော့ပါ** (fail-closed)
-#  ⚠️ deploy မတိုင်မီ ထည့်ထားရမည် — မဟုတ်လျှင် pm2 က boot မဝင် (exit 1)။ fresh install ဆိုလျှင် setup.sh က ဖန်တီးပြီးသား။
+#  ⚠️ deploy မတိုင်မီ ထည့်ထားရမည် — မဟုတ်လျှင် systemd service က boot မဝင် (exit 1)။ fresh install ဆိုလျှင် setup.sh က ဖန်တီးပြီးသား။
 grep -c '^SETTINGS_ENCRYPTION_KEY=' $APP/server/.env          # 1 ရမည် — 0 ဆိုလျှင် အောက်မှ key ဖြင့် ထည့်ပါ
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # key ဖန်တီး → .env ထဲ ထည့် (⚠️ တစ်ကြိမ် သတ်မှတ်ပြီး မပြောင်းပါနှင့်)
-pm2 restart re-app && sleep 5
-pm2 logs re-app --nostream --lines 300 | grep -iE "H-2|SETTINGS_ENCRYPTION_KEY"   # မည်သည့် စာလုံးမှ မထွက်ရမည်
+systemctl restart re-app@3001 && sleep 5
+journalctl -u re-app@3001 -n 300 --no-pager | grep -iE "H-2|SETTINGS_ENCRYPTION_KEY"   # မည်သည့် စာလုံးမှ မထွက်ရမည်
 cd $APP/server && npm run secrets:encrypt    # ဟောင်း plaintext secret များ စစ် — ✅ plaintext (0) ရမည်
 #  → key ထည့်ခြင်း + ဟောင်း secret ပြန်စာဝှက် + credential rotate အဆင့်များ: docs/H2-Secrets-Encryption-Key-Runbook.md
 
@@ -39,7 +39,7 @@ grep -E '^TURNSTILE_(SITE|SECRET)_KEY=' $APP/server/.env      # နှစ်ခ�
 grep '^VITE_TURNSTILE_SITE_KEY=' $APP/client/.env             # client build က ဤ var ဖြင့် တည်ဆောက်ရမည်
 ```
 
-**.env ပြင်ပြီးတိုင်း** → `pm2 restart re-app` · client env ပြောင်းလျှင် client ကို **build အသစ်** deploy ရမည်။
+**.env ပြင်ပြီးတိုင်း** → `systemctl restart re-app@3001` · client env ပြောင်းလျှင် client ကို **build အသစ်** deploy ရမည်။
 
 ## 2️⃣ Checklist #10 — HTTPS-only + HSTS
 
@@ -49,7 +49,7 @@ curl -sI http://$DOMAIN | head -3                 # HTTP/1.1 301 · Location: ht
 
 # HSTS header — ⚠️ TRUST_PROXY=true မထားလျှင် မထွက်ပါ (helmet က secure request မှသာ ပြန်သည်)
 grep '^TRUST_PROXY=' $APP/server/.env             # true ဖြစ်ရမည် (rate-limit IP မှန်ရန်လည်း လို)
-pm2 restart re-app                                # ပြောင်းလျှင် restart
+systemctl restart re-app@3001                     # ပြောင်းလျှင် restart
 curl -skI https://$DOMAIN | grep -i strict        # strict-transport-security: max-age=… ရမည်
 
 # လက်မှတ် auto-renewal (90 ရက်)

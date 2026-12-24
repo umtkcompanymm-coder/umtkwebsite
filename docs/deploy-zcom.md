@@ -11,14 +11,25 @@
 | အမျိုးအစား | လိုအပ်ချက် | မှတ်ချက် |
 |---|---|---|
 | **Service** | z.com **Cloud VPS** (Cloud Panel) | Private Hosting shared မရပါ |
-| **OS** | Ubuntu 20.04 / 22.04 / **24.04** LTS | Cloud Panel → VM template မှ ရွေး · 24.04 ကိုလဲ script က ထောက်ပံ့သည် |
+| **OS** | **Ubuntu 24.04 LTS** သာ | setup/update/rollback က Ubuntu 24.04 မ ဟုတ်လျှင် fail-closed ရပ်သည် |
 | **Spec** | 2 vCPU · **2GB RAM** (4GB ပိုကောင်း) · **40GB+ SSD** | PDF (Chromium) + PostgreSQL အတွက် |
-| **Software** | Node.js 20 · PostgreSQL 13+ · Nginx · PM2 | setup.sh က အလိုအလျောက် တပ်ပေးသည် |
+| **Software** | **Node.js 24** · **PostgreSQL 16** · Nginx · **systemd (`re-app@3001`)** | setup.sh က တပ်ပေးသည် · systemd သာ |
 | **Domain** | A record → VPS IP | SSL (Let's Encrypt) အတွက် လိုအပ် |
 | **Firewall** | port **22, 80, 443** သာ ဖွင့် | 3001 ကို ပြင်ပ မဖွင့်ပါနှင့် |
 | **aaPanel** (z.com Private Hosting တွင် preinstalled) | port **8888** (panel) · ၎င်း၏ nginx/php ကို script က အလိုအလျောက် ရပ်ပေးသည် | panel ကိုယ်တိုင် မပျက် |
 
 ---
+
+## 🏗️ Production Architecture — systemd-only (2026-12-24)
+
+- **Process manager:** `systemd` သာ။ Fresh setup က `/etc/systemd/system/re-app@.service` template နှင့် `re-app@3001` (port 3001, user `re-app`) ကို install/enable/start လုပ်သည်။ Base `re-app.service` မ ရှိပါ။ `update.sh` နှင့် `rollback.sh` က `re-app@3001` နှင့် enable ထားသော `re-app@3002` ကိုသာ စီမံသည်။
+- **Supported target:** Ubuntu 24.04 LTS · PostgreSQL 16 (`postgresql-16`/`postgresql-client-16`) · Node.js 24။ Setup/update/rollback က version မ ကိုက်လျှင် fail-closed ရပ်သည်။
+- **Single instance:** `re-app@3001` တစ်ခုတည်း။ Redis မ လိုပါ။ Setup က `redis-server` ကို optional install လုပ်သည်။
+- **Multi-instance (`re-app@3002`):** `bash deploy/enable-instance2.sh` က prerequisites အားလုံး မပြည့်လျှင် fail-closed ရပ်သည် — `REDIS_URL` + reachable Redis `PING`, `MULTI_INSTANCE=1` သို့ `RESTORE_REQUIRE_SHARED_STORAGE=1`, `SINGLE_INSTANCE` ပိတ်, နှင့် absolute writable shared roots လေးခု — `UPLOAD_DIR`, `BACKUP_DIR`, `RESTORE_STAGING_ROOT`, `RESTORE_REPLACED_ROOT`။ `re-app@3002` ကို လက်ဖြင့် enable မ လုပ်ရ။
+- **Credentials:** Install က unique random DB password ဖန်တီးသည် (သို့) ရှိပြီးသား `.env` ကို ပြန်သုံးသည်။ Password ကို output/log/command line တွင် မ ပြရ။ Fixed default password ကို ဖယ်ထားသည်။
+- **Backup credentials:** `/etc/umtk-realestate/backup.pgpass` (root:root · `0600`) နှင့် non-secret `/etc/umtk-realestate/backup.conf` (root:root · `0600`)။ `/etc/cron.d/realestate-backup` (root:root · `0644`) တွင် password/URL မ ပါဘဲ `/usr/local/sbin/umtk-realestate-backup` ကိုသာ ခေါ်သည်။ Runner က credential file မ ရှိ/ownership မ မှန်/permission ပို/symlink ဖြစ်လျှင် fail-closed ရပ်သည်။
+- **Credential rotation:** `bash deploy/rotate-db-password.sh` (default dry-run) ဖြင့် rotate လုပ်ပါ။ Password ကို shell history/command line/cron file/log တွင် မ ထည့်ရ။
+- **Restore outcome:** API က `databaseOutcome` (`committed`/`rolled-back`/`unknown`) နှင့် `filesystemOutcome` ကို သီးသန့် ပြသည်။ `databaseOutcome: committed` ဖြစ်လျှင် database restore ကို အလိုအလျောက် ထပ်မ run ရ — media/staging ကို operator က စစ်ပြီး ကိုက်ညီစေရမည်။
 
 ### 🖥️ Control Panel (aaPanel / CloudPanel)
 
@@ -27,13 +38,13 @@ z.com Private Hosting တွင် server management panel တစ်ခု prein
 - **အရေးမကြီးပါ** — နှစ်မျိုးလုံးသည် system **nginx ကိုပဲ သုံးသည်** (aaPanel မှလွဲ၍ — ၎င်း၏ ကိုယ်ပိုင် compiled nginx ကို port 80/443 တွင် ဖွင့်ထားတတ်သည်)။
 - **setup.sh က:** aaPanel တွေ့လျှင် ( `/www/server` ) ၎င်း၏ nginx/php-fpm ကို ရပ်ပေးသည် (port လွတ်ရန် — panel ကိုယ်တိုင် မပျက်) · CloudPanel တွေ့လျှင် ( `/usr/local/cloudpanel` ) ဘာမှ ရပ်စရာမလို — ကျွန်တော်တို့ vhost ကိုပဲ ထပ်တပ်သည်။
 - **Ubuntu 24.04** ကိုလဲ ထောက်ပံ့သည် (Chromium libs t64 variant fallback ပါ)။
-- **ရွေးချယ်စရာ (GUI နှင့် လုပ်ချင်သူ):** panel → Website/Site → Add Site (သို့) **Reverse Proxy** → target `http://127.0.0.1:3001` + SSL တပ်ပါ — ဒါပေမယ့် **setup.sh က ပိုလွယ်ပြီး ပိုစိတ်ချရသည်** (PostgreSQL/Node/PM2/backup အကုန်လုပ်ပေးသည်)
+- **ရွေးချယ်စရာ (GUI နှင့် လုပ်ချင်သူ):** panel → Website/Site → Add Site (သို့) **Reverse Proxy** → target `http://127.0.0.1:3001` + SSL တပ်ပါ — ဒါပေမယ့် **setup.sh က ပိုလွယ်ပြီး ပိုစိတ်ချရသည်** (PostgreSQL 16/Node 24/systemd/backup အကုန်လုပ်ပေးသည်)
 
 ---
 
 ## 1️⃣ Cloud Panel မှာ ပြင်ရမယ့်အရာ
 
-1. **VM ဖန်တီးပါ** — Cloud Panel → Server 생성 → OS: **Ubuntu 22.04 LTS** · Spec: 2 vCPU / 2GB RAM / 40GB SSD
+1. **VM ဖန်တီးပါ** — Cloud Panel → Server 생성 → OS: **Ubuntu 24.04 LTS** · Spec: 2 vCPU / 2GB RAM / 40GB SSD
 2. **SSH key / password** ရယူပါ — ပထမဆုံး SSH ဝင်ရန် လိုအပ်သည် (`ssh root@<VPS_IP>`)
 3. **Firewall** — port `22` (SSH), `80` (HTTP), `443` (HTTPS) ဖွင့်ပါ — **`3001` မဖွင့်ပါနဲ့** (Nginx ကသာ လှမ်းပို့မည်)
 4. **DNS** — သင့်ဒိုမိန်း provider မှာ A record တစ်ခု ထည့်ပါ: `yourdomain.com` + `www` → **VPS IP**
@@ -61,18 +72,18 @@ sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/heinzawkounibiz-bit
 
 **Script က ဘာတွေ လုပ်ပေးသလဲ (idempotent — ပြန်ပြန် run လဲ ရ):**
 
-1. PostgreSQL + Nginx + Chromium libs (PDF အတွက်) တပ်သည်
-2. Node.js 20 တပ်သည် (မရှိလျှင်)
-3. DB role + database (`reapp` / `realestate_db`) ဖန်တီးသည် — password `UMTK@121317` (default)
+1. Ubuntu 24.04/Preflight + PostgreSQL 16 packages (`postgresql-16`, client, contrib) + Nginx + Chromium libs (PDF) တပ်သည် · optional `redis-server`
+2. Node.js 24 တပ်ပြီး version ကို စစ်သည်
+3. DB role + database (`reapp` / `realestate_db`) — unique random password (သို့) ရှိပြီးသား `.env` password; password ကို output တွင် မ ပြပါ
 4. App code ကို `/opt/realestate` သို့ clone သည်
-5. `server/.env` ကို ဖန်တီး/ဖြည့်သည် — random JWT_SECRET + DB password
+5. `server/.env` ကို ဖန်တီး/ဖြည့်သည် — random JWT_SECRET + DB URL; re-run တွင် existing DB password ကို ပြန်သုံးသည်
 6. Server deps + headless Chromium (PDF) တပ်သည်
 7. `npm run setup` — schema + admin (`admin` / `admin123`) ဖန်တီးသည်
 8. Client (React) build လုပ်သည်
-9. `server/uploads/` ပြင်ဆင်သည် (media files)
-10. **PM2** ဖြင့် app ကို ဖွင့်ထားသည် — reboot ဖြစ်တိုင်း အလိုအလျောက် ပြန်ဖွင့်
+9. `re-app` system user + `/opt/realestate/server/uploads` ownership + `.env` `0600`
+10. **systemd** template + `re-app@3001` enable/start — reboot ဖြစ်တိုင်း အလိုအလျောက် ပြန်ဖွင့် · `re-app@3002` disabled
 11. **Nginx** reverse proxy + **Let's Encrypt SSL** (optional) တပ်သည်
-12. **နေ့စဉ် backup cron** — 02:30 တွင် DB dump + uploads copy → `/opt/realestate-backups` (14 ရက် သိမ်း)
+12. **နေ့စဉ် backup** — `/etc/umtk-realestate/backup.pgpass` (root:root 0600) + `backup.conf` + `/usr/local/sbin/umtk-realestate-backup`; cron `/etc/cron.d/realestate-backup` (02:30 · password မ ပါ) → `/opt/realestate-backups` (14 ရက်)
 
 ---
 
@@ -80,8 +91,8 @@ sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/heinzawkounibiz-bit
 
 ```bash
 # App အနေအထား
-pm2 status                        # re-app → online ဖြစ်ရမည်
-pm2 logs re-app --lines 30        # error ရှိ/မရှိ
+systemctl status re-app@3001 --no-pager   # active (running) ဖြစ်ရမည်
+journalctl -u re-app@3001 -n 30 --no-pager   # error ရှိ/မရှိ
 curl -s http://localhost:3001/api/health   # {"ok":true} ရရမည်
 
 # Website
@@ -97,23 +108,26 @@ curl -sI https://yourdomain.com | head -5   # 200 + nginx header
 ## 4️⃣ ကိုယ်တိုင် (manual) လုပ်ချင်သူများအတွက် — command တစ်ကြောင်းချင်း
 
 ```bash
-# 1) System
-sudo apt update && sudo apt install -y postgresql nginx curl build-essential openssl rsync
+# 1) System — Ubuntu 24.04 only + PostgreSQL 16
+sudo apt update && sudo apt install -y postgresql-16 postgresql-client-16 postgresql-contrib-16 nginx curl build-essential openssl rsync
 # Chromium libs (PDF — မဖြစ်မနေ):
 sudo apt install -y libnss3 libatk-bridge2.0-0 libx11-xcb1 libxcb1 libxcomposite1 libxcursor1 libxdamage1 libxfixes3 libxi6 libxrandr2 libxrender1 libasound2 libcups2 libgbm1 libpangocairo-1.0-0 libpango-1.0-0 libcairo2
 
-# 2) Node 20
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash - && sudo apt install -y nodejs
+# 2) Node 24
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash - && sudo apt install -y nodejs
+node -v   # v24.x or newer required
 
-# 3) PostgreSQL role + db
-sudo -u postgres psql -c "CREATE ROLE reapp LOGIN PASSWORD 'UMTK@121317';"
+# 3) PostgreSQL role + db — unique password ကို ကိုယ်တိုင် ဖန်တီးပြီး stdin ဖြင့်သာ ထည့်ပါ (command line တွင် password မ ထည့်ရ)
+sudo -u postgres psql <<'SQL'
+CREATE ROLE reapp LOGIN PASSWORD '<UNIQUE_GENERATED_PASSWORD>';
+SQL
 sudo -u postgres createdb -O reapp realestate_db
 
 # 4) App
 sudo git clone https://github.com/heinzawkounibiz-bit/realestatenewapp.git /opt/realestate
 cd /opt/realestate/server
 sudo cp .env.example .env
-# .env ဖွင့်ပြီး ပြင်ပါ (အောက်ပါ section ကြည့်)
+# .env ဖွင့်ပြီး ပြင်ပါ (အောက်ပါ section ကြည့်) — password ကို URL-encode လုပ်ပါ
 sudo npm install --no-audit --no-fund
 sudo npx puppeteer browsers install chrome
 sudo npm run setup
@@ -121,9 +135,12 @@ sudo npm run setup
 # 5) Client build
 cd ../client && sudo npm install --no-audit --no-fund && sudo npm run build
 
-# 6) PM2
-sudo npm i -g pm2
-cd ../server && sudo pm2 start src/index.js --name re-app && sudo pm2 save && sudo pm2 startup
+# 6) systemd instance unit (user: re-app; base re-app.service မ ရှိ)
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin re-app
+sudo install -m 644 /opt/realestate/deploy/re-app@.service /etc/systemd/system/re-app@.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now re-app@3001
+# re-app@3002 ကို လက်ဖြင့် enable မ လုပ်ရ — prerequisites အားလုံးပြည့်မှ deploy/enable-instance2.sh ကို run ပါ
 
 # 7) Nginx
 sudo cp /opt/realestate/deploy/nginx-realestate.conf /etc/nginx/sites-available/realestate
@@ -136,9 +153,12 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo apt install -y certbot python3-certbot-nginx
 sudo certbot --nginx -d yourdomain.com -d www.yourdomain.com --redirect
 
-# 9) Daily backup
-sudo mkdir -p /opt/realestate-backups
-echo "30 2 * * * root pg_dump postgres://reapp:UMTK%40121317@localhost:5432/realestate_db -F c -f /opt/realestate-backups/db-\$(date +\%F).dump && find /opt/realestate-backups -name 'db-*.dump' -mtime +14 -delete" | sudo tee /etc/cron.d/realestate-backup
+# 9) Daily backup — protected root-only credential files; cron တွင် password မ ပါရ
+sudo install -d -m 700 -o root -g root /etc/umtk-realestate
+# /etc/umtk-realestate/backup.pgpass (root:root 0600) — PostgreSQL pgpass format
+# /etc/umtk-realestate/backup.conf  (root:root 0600) — non-secret paths/user/db
+sudo install -m 700 -o root -g root /opt/realestate/deploy/backup-daily.sh /usr/local/sbin/umtk-realestate-backup
+# setup.sh က ဤဖိုင်များ + /etc/cron.d/realestate-backup (root:root 0644) ကို အလိုအလျောက် တပ်ပေးသည်
 ```
 
 ---
@@ -146,7 +166,7 @@ echo "30 2 * * * root pg_dump postgres://reapp:UMTK%40121317@localhost:5432/real
 ## 🔧 `server/.env` — ဘာတွေ ထည့်ရမလဲ
 
 ```env
-DATABASE_URL=postgres://reapp:UMTK%40121317@localhost:5432/realestate_db   # password ထဲက @ ကို %40 ဖြင့် encode (မလုပ်ရင် connection ပျက်)
+DATABASE_URL=postgres://reapp:<UNIQUE_GENERATED_PASSWORD_URLENCODED>@localhost:5432/realestate_db   # @ ကို %40 ဖြင့် encode; password ကို repo/log တွင် မ ရေးရ
 PORT=3001
 JWT_SECRET=<random 32+ chars>          # node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 SITE_URL=https://yourdomain.com
@@ -156,7 +176,9 @@ MAX_UPLOAD_MB=200
 MAX_DOC_MB=200                         # ⚠️ 50 မထားပါနှင့် — 100MB+ PDF ကို Admin တင်ခွင့်ရရန်
                                        # (50 ကျန်ခဲ့လျှင် "စာရွက်စာတမ်း ဖိုင် အရွယ်အစား ကန့်သတ်ချက် (50MB) ကျော်လွန်နေပါသည်" error တက်)
 # DB_SSL မလို — VPS ပေါ်က local PostgreSQL ဖြစ်လို့
-# REDIS_URL မလို — single instance ဆိုရင် in-memory rate limit နဲ့ ရတယ်
+# REDIS_URL — single instance (re-app@3001) တွင် မလို။ re-app@3002 enable ရန် REDIS_URL + reachable Redis PING လိုသည်။
+# Multi-instance: MULTI_INSTANCE=1 (သို့ RESTORE_REQUIRE_SHARED_STORAGE=1), SINGLE_INSTANCE ပိတ်,
+# နှင့် absolute writable UPLOAD_DIR / BACKUP_DIR / RESTORE_STAGING_ROOT / RESTORE_REPLACED_ROOT လိုသည်။
 # AUTO_SETUP=true — (optional) boot တိုင်း schema+admin ပြန်စစ် (Render အတွက်သာ လို)
 ```
 
@@ -179,11 +201,11 @@ MAX_DOC_MB=200                         # ⚠️ 50 မထားပါနှင�
 
 | ပြဿနာ | ဖြေရှင်းနည်း |
 |---|---|
-| `pm2 status` → errored | `pm2 logs re-app --lines 50` ကြည့်ပါ · အများဆုံး: `.env` ထဲ `DATABASE_URL` password မှား / JWT_SECRET တို |
+| `systemctl status re-app@3001` → failed | `journalctl -u re-app@3001 -n 80 --no-pager` ကြည့်ပါ · အများဆုံး: `.env` ထဲ `DATABASE_URL` password မှား / JWT_SECRET တို |
 | PDF မထွက် / စာမျက်နှာဖြူ | `sudo npx puppeteer browsers install chrome` run ပါ · Chromium libs တပ်ထားကြောင်း စစ်ပါ |
 | Login "များလွန်းသည်" | မိနစ် 15 စောင့်ပါ · `TRUST_PROXY=true` ရှိကြောင်း စစ်ပါ |
-| Site 502 | `pm2 status` (app ပွင့်နေလား) · `sudo systemctl status nginx` · `curl http://localhost:3001/api/health` |
-| Port 3001 မရနိုင် | Firewall မှာ 3001 ဖွင့်ထားလား စစ်ပါ — မဖွင့်သင့်ပါ (Nginx ကသာ လှမ်းပို့ရန်) |
+| Site 502 | `systemctl status re-app@3001` (app ပွင့်နေလား) · `sudo systemctl status nginx` · `curl http://localhost:3001/api/health` |
+| Port 3001 မရနိုင် | Firewall မှာ 3001 ဖွင့်ထားလား စစ်ပါ — မဖွင့်သင့်ပါ (Nginx ကသာ လှမ်းပို့ရန်) · `journalctl -u re-app@3001 -n 80 --no-pager` |
 | `.bat` ပေါ်ချိန် `'…' is not recognized as an internal or external command` | `deploy/*.bat` ထဲ ASCII မဟုတ်သော စာလုံး (မြန်မာ/emoji) ပါနေသည် — bat ထဲ မြန်မာ မထည့်ဘဲ driver `.py` မှာ ရွှေ့ပါ · `cd server && npm run test:guards` ဖြင့် စစ်ပါ |
 
 ---
@@ -206,11 +228,26 @@ scp app-update.bundle root@118.27.151.191:/root/
 bash /root/update.sh
 ```
 
-`deploy/update.sh` က: bundle မှ pull → server deps → DB schema (idempotent) → client build → `pm2 restart re-app` အကုန်လုပ်ပေးသည်။ (bundle နေရာ မတူလျှင် `bash /root/update.sh /path/to.bundle`)
+`deploy/update.sh` က: Ubuntu 24.04/PG16/Node 24 preflight → bundle မှ pull → server deps → DB schema (idempotent) → client build → systemd unit refresh → `systemctl restart re-app@3001` (နှင့် enable ထားသော `re-app@3002`) + health gate အကုန်လုပ်ပေးသည်။ (bundle နေရာ မတူလျှင် `bash /root/update.sh /path/to.bundle`)
 
 > အလွယ်ဆုံးနည်း: ဒီ project ထဲမှာ ကျွန်တော် (Codebuff) နဲ့ပဲ **"app update"** လို့ပြောရုံပဲ — bundle ဆောက် → server သို့ပို့ → rebuild → restart အကုန် လုပ်ပေးပါမယ်။
 
 ---
+
+## 🔐 Protected backup credentials & rotation (2026-12-24)
+
+- **Credential file:** `/etc/umtk-realestate/backup.pgpass` — `root:root`, mode `0600`, regular non-symlink file. PostgreSQL `pgpass` format (`host:port:db:user:password`). File မရှိ/ownership မ မှန်/permission ပို/symlink ဖြစ်လျှင် `/usr/local/sbin/umtk-realestate-backup` က fail-closed ရပ်သည်။
+- **Non-secret config:** `/etc/umtk-realestate/backup.conf` — `root:root`, mode `0600`; paths (`BACKUP_DIR`, `UPLOAD_DIR`), `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_NAME`, `BACKUP_PGPASS_FILE`, `RETENTION_DAYS` သာ ပါသည် — password မ ပါ။
+- **Cron:** `/etc/cron.d/realestate-backup` — `root:root`, mode `0644`; `30 2 * * * root /usr/local/sbin/umtk-realestate-backup` သာ ပါသည်။ Cron command line/environment တွင် `PGPASSWORD` သို့ password ပါ URL မ ထည့်ရ။
+- **Rotation:** `bash deploy/rotate-db-password.sh` (dry-run default) က password အသစ် → `ALTER ROLE` → `/etc/umtk-realestate/backup.pgpass` → PgBouncer userlist → `.env` → cron runner → restart/health စစ်သည်။ Password ကို terminal/log/chat တွင် မ ပြရ။
+- **Fixed default:** legacy fixed default DB password ကို docs/scripts မှ ဖယ်ထားပြီး install တိုင်း unique password ဖန်တီး/ပြန်သုံးသည်။
+
+## 🔁 Restore outcome semantics
+
+- `databaseOutcome`: `committed` (DB transaction အောင်မြင်) · `rolled-back` (confirmed rollback) · `unknown` (အတိအကျ မ သိ)။
+- `filesystemOutcome` ကို သီးသန့် ပြသည် — filesystem failure ကြောင့် database rollback ဟု မ ကောက်ချက်ချရ။
+- `databaseOutcome: committed` ဖြစ်လျှင် API guidance က database restore ကို အလိုအလျောက် ထပ်မ run ရန် သတိပေးသည်။ Media/staging/replaced artifacts ကို operator က စစ်ပြီး manually reconcile လုပ်ရမည်။
+- Legacy journal status များကို explicit `databaseOutcome` → `databaseCommittedAt` → post-commit statuses → `unknown` အစဉ်အတိုင်း ဖတ်သည်။
 
 ## 🛟 Pre-deploy Backup & One-Click Rollback (deploy ကျရှုံး ချက်ချင်း ပြန်တင်)
 
@@ -274,13 +311,13 @@ bash /root/rollback.sh --id <pre-rollback-id> --with-db --with-uploads --yes   #
 
 **တစ်ကြိမ် rollback လုပ်တိုင်း လုပ်ဆောင်သည့် အစီအစဉ်:**
 
-1. app ရပ် (`pm2 stop re-app`) — DB/uploads မပြောင်းနိုင်ရန်
+1. app ရပ် (`systemctl stop re-app@3001` နှင့် enable ထားသော `re-app@3002`) — DB/uploads မပြောင်းနိုင်ရန်
 2. **safety snapshot** (`kind=pre-rollback`) — ထို့ကြောင့် rollback ကိုယ်တိုင် မှားလျှင် **undo လုပ်နိုင်သည်** (summary တွင် command ပြ)
 3. *(mode)* `pg_restore --clean --if-exists --single-transaction` + **row count တိုက်စစ်** (မ ကိုက်လျှင် ရပ် — ကြားထဲ ရပ်မနေရ)
 4. *(mode)* `rsync -a --delete` ဖြင့် uploads ပြန်တင်
 5. `git reset --hard <target commit>` (update.sh နှင့် တူညီသော မူဝါဒ)
 6. `npm install` (root + server) → `client` build
-7. `pm2 restart re-app` + save → `http://localhost:3001/api/health` စစ် → `events.tsv` မှတ်
+7. `systemctl restart re-app@3001` (နှင့် enabled `re-app@3002`) → `http://localhost:3001/api/health` စစ် → `events.tsv` မှတ်
 
 > ⚠️ `--with-db` / `--with-uploads` သည် ထို restore point နောက်ပိုင်း ရေးထားသော ဒေတာ/ဖိုင်များကို **ဖျက်**သည်။ ထို့ကြောင့် mode `[1] code သာ` သည် အသုံးအများဆုံး (deploy bug ပြန်ပြင်) ဖြစ်သည်။
 
@@ -303,6 +340,7 @@ bash /root/rollback.sh --id <pre-rollback-id> --with-db --with-uploads --yes   #
 | `PRE_DEPLOY_KEEP` | 5 | သိမ်းမည့် restore point အရေအတွက် |
 | `BACKUP_ROOT` | `/opt/realestate-backups` | restore point နေရာ |
 | `SKIP_PRE_DEPLOY_BACKUP` | 0 | `1` = backup မ ယူဘဲ deploy (⚠️ rollback လုပ်ရင် DB မရ) |
-| `PM2_NAME=''` | `re-app` | pm2 မ ထိရ (test) |
+| `PRIMARY_UNIT` | `re-app@3001` | primary systemd instance unit |
+| `SKIP_APP_UNITS=1` | 0 | sandbox/test သာ — systemd units ကို မ ထိရ |
 | `SKIP_DEPS=1` / `SKIP_BUILD=1` | 0 | rollback စဉ် npm/build ကျော် (အလျင်မြန်ရန်) |
 | `SKIP_HEALTH=1` / `HEALTH_URL=''` | — | health check ကျော် |

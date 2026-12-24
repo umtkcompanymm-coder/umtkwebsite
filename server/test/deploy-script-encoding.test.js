@@ -459,13 +459,11 @@ describe('🍃 provision-zcom.py — ဗလာ server ကို password တစ�
     assert.match(src, /--bundle \{?REMOTE_BUNDLE\}?|--bundle \$?\{?REMOTE_BUNDLE/, 'setup.sh ကို --bundle ဖြင့် မ ခေါ်ပါ — server က GitHub မှ ဆွဲရန် ကြိုးစားမည်');
   });
 
-  it('ရှိပြီးသား DATABASE_URL ရှိလျှင် password အသစ် မ ဖန်တီးရ', () => {
-    assert.ok(funcBody(src, 'make_password'), 'make_password() (random DB password) မ တွေ့ပါ');
-    assert.match(
-      src,
-      /if existing_url:[\s\S]{0,200}db_pass = ""/,
-      'provision-zcom.py — .env ရှိပြီးသားဖြစ်လျှင်လည်း password အသစ် ဖန်တီးနေသည် → DB ချိတ်မ ရတော့ပါ'
-    );
+  it('provision driver က DB password ကို မ ဖန်တီး/မ ပြရ — setup.sh က server ပေါ်တွင် ကိုင်တွယ်သည်', () => {
+    assert.equal(funcBody(src, 'make_password'), '', 'provision-zcom.py — make_password() မ ကျန်ရ');
+    assert.doesNotMatch(src, /--db-pass/, 'provision-zcom.py — --db-pass option မ ပါရ');
+    assert.doesNotMatch(src, /db_pass_fresh|\{db_pass\}/, 'provision-zcom.py — DB password ကို မ print ရ');
+    assert.match(src, /systemctl is-active re-app@3001/, 'provision-zcom.py — systemd re-app@3001 verify မ ရှိပါ');
   });
 
   it('shell script များကို LF ဖြင့် တင်ရမည် (CRLF → bash ကျ)', () => {
@@ -512,8 +510,8 @@ describe('🍃 setup.sh — လက်ဖြင့် ရိုက်ထည့်
     );
   });
 
-  it('pm2 ကို idempotent ဖြင့် ခေါ်ပြီး health စစ်ရမည်', () => {
-    assert.match(setup, /pm2 describe re-app/, 'setup.sh — pm2 process ရှိ/မရှိ စစ်ခြင်း မ ရှိပါ (ပြန် run လျှင် "already launched" ဖြင့် ကျမည်)');
+  it('systemd re-app@3001 ကို enable/restart လုပ်ပြီး health စစ်ရမည်', () => {
+    assert.match(setup, /systemctl enable --now re-app@3001/, 'setup.sh — systemd re-app@3001 enable မ ရှိပါ');
     assert.match(setup, /\/api\/health/, 'setup.sh — app health check မ ရှိပါ (app မ တက်လျှင် အောင်မြင်သည်ဟု ထင်ရမည်)');
     assert.match(setup, /APP_HEALTHY/, 'setup.sh — health မရလျှင် exit 1 ပြုလုပ်သည့် လမ်း မ ရှိပါ');
   });
@@ -531,18 +529,17 @@ describe('🍃 setup.sh — လက်ဖြင့် ရိုက်ထည့်
 describe('🔁 update.sh — restart ကို အာမခံပြီး health မရလျှင် ကျရမည်', () => {
   const src = fs.readFileSync(path.join(DEPLOY_DIR, 'update.sh'), 'utf8');
 
-  // PM2 ကို 2026-11-20 host မှ လုံးဝ ဖျက်ပြီး (R14) ⇒ update.sh က systemd unit ကိုသာ သုံးရမည်။
-  // unit မ ရှိလျှင် fail-closed ရပ်ရမည် (pm2 ဖြင့် တိတ်တဆိတ် မ ဆက်ရ)။
-  it('pm2 ကို မ ခေါ်ရ — systemd unit ရှိ/မရှိ စစ်ပြီး fail-closed ရပ်', () => {
-    assert.doesNotMatch(src, /pm2/, 'update.sh — PM2 ဖျက်ပြီးဖြစ်သဖြင့် pm2 ခေါ်လျှင် deploy ကျမည်');
-    assert.match(src, /systemctl cat re-app/, 'update.sh — unit ရှိ/မရှိ စစ်ခြင်း မ ရှိပါ');
-    assert.match(src, /systemctl restart re-app/, 'update.sh — systemd restart မ ရှိပါ');
+  // systemd သည် တစ်ခုတည်းသော process manager — instance unit re-app@3001 ကိုသာ သုံးရမည်။
+  it('systemd instance unit ရှိ/မရှိ စစ်ပြီး restart လုပ်ရမည်', () => {
+    assert.doesNotMatch(src, /pm2/i, 'update.sh — PM2 မ သုံးရ');
+    assert.match(src, /systemctl cat "\$PRIMARY_UNIT"/, 'update.sh — unit ရှိ/မရှိ စစ်ခြင်း မ ရှိပါ');
+    assert.match(src, /systemctl restart "\$unit"/, 'update.sh — systemd restart မ ရှိပါ');
   });
 
   it('/api/health ကို စောင့်စစ်ပြီး မရလျှင် exit 1 ဖြစ်ရမည်', () => {
     assert.match(src, /\/api\/health/, 'update.sh — restart ပြီးနောက် health check မ ရှိပါ (process က ချက်ချင်း သေနိုင်သည်)');
     assert.match(src, /HEALTH_OK/, 'update.sh — health မရလျှင် ကျမှန်း ပြသည့် လမ်း မ ရှိပါ');
-    assert.match(src, /journalctl -u re-app -n/, 'update.sh — ကျလျှင် journalctl log ကို မ ပြပါ (အကြောင်းရင်း မ သိနိုင်');
+    assert.match(src, /journalctl -u "\$PRIMARY_UNIT" -n/, 'update.sh — ကျလျှင် journalctl log ကို မ ပြပါ (အကြောင်းရင်း မ သိနိုင်');
   });
 });
 

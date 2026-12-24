@@ -31,8 +31,8 @@ ok()  { printf '  ✅ %s\n' "$1"; }
 no()  { printf '  ❌ %s\n' "$1"; FAIL=$((FAIL + 1)); }
 hdr() { printf '\n== %s ==\n' "$1"; }
 
-unit_of() { # port → systemd unit (3001 = re-app · 3002 = re-app@3002)
-  if [ "$1" = "3001" ]; then echo "re-app"; else echo "re-app@$1"; fi
+unit_of() { # port → systemd instance unit (3001 = re-app@3001 · 3002 = re-app@3002)
+  echo "re-app@$1"
 }
 health() { curl -fsS --max-time 5 "http://127.0.0.1:$1/api/health" 2>/dev/null; }
 # nginx ကို စမ်းသည့် helper — port 80 သည် 301 (https redirect) ပြန်သဖြောင့်

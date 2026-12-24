@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # ============================================================
-#  🔑 UMTK — DB password rotate + cron credential ကို .pgpass သို့ ရွှေ့ (R4)
+#  🔑 UMTK — DB password rotate + protected backup credential (R4)
 # ------------------------------------------------------------
 #  ဘာကြောင့် — `/etc/cron.d/realestate-backup` တွင် DB password ကို URL ထဲ
 #  တိုက်ရိုက် ရေးထားသည် (root ဖတ်နိုင်သူ တိုင်း မြင်သည် · `ps`/cron log တွင်လည်း
-#  ပေါ်နိုင်)။ ထို့ကြောင့် — password အသစ် ဖန်တီး → `ALTER ROLE` → `~/.pgpass`
-#  (chmod 600) → **PgBouncer `userlist.txt` (640 + reload)** → cron က `PGPASSFILE` ဖြင့် ဖတ် →
+#  ပေါ်နိုင်)။ ထို့ကြောင့် — password အသစ် ဖန်တီး → `ALTER ROLE` →
+#  `/etc/umtk-realestate/backup.pgpass` (root:root 0600) → **PgBouncer `userlist.txt` (640 + reload)**
+#  → cron က protected backup runner `/usr/local/sbin/umtk-realestate-backup` ကို ခေါ် →
 #  app `.env` URL လဲ → restart → စစ်ဆေး (dump တစ်ချက် · 6432 · password အဟောင်း
 #  ငြင်းကြောင်း · health)။ PgBouncer ကို မ ပြင်လျှင် app က `fe_sendauth` ဖြင့် ကျမည်။
 #
@@ -25,12 +26,12 @@ set -euo pipefail
 APP_DIR="${APP_DIR:-/opt/realestate}"
 ENV_FILE="$APP_DIR/server/.env"
 CRON_FILE="${CRON_FILE:-/etc/cron.d/realestate-backup}"
-PGPASS_FILE="${PGPASS_FILE:-/root/.pgpass}"
+PGPASS_FILE="${PGPASS_FILE:-${BACKUP_PGPASS_FILE:-/etc/umtk-realestate/backup.pgpass}}"
 # A2 PgBouncer — app က 6432 ဖြင့် ချိတ်သဖြင့် userlist ကို မ ပြင်လျှင် password လဲပြီးနောက်
 # app ကျမည် (`fe_sendauth: no password supplied`) ⇒ ဤ script က userlist ပါ ပြင်သည်။
 PGBOUNCER_USERLIST="${PGBOUNCER_USERLIST:-/etc/pgbouncer/userlist.txt}"
 PGBOUNCER_SERVICE="${PGBOUNCER_SERVICE:-pgbouncer}"
-APP_SERVICE="${APP_SERVICE:-re-app}"
+PRIMARY_UNIT="${PRIMARY_UNIT:-re-app@3001}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3001/api/health}"
 DRY_RUN=0
 for a in "$@"; do
@@ -45,7 +46,7 @@ done
 command -v node >/dev/null || { echo "❌ node မ တွေ့ပါ"; exit 2; }
 
 # service unit က DATABASE_URL ကို ကိုယ်တိုင် သတ်မှတ်ထားလျှင် .env လဲ၍ အကျိုး မ ရ
-for u in "/etc/systemd/system/$APP_SERVICE.service" /etc/systemd/system/"$APP_SERVICE".service.d/*.conf; do
+for u in /etc/systemd/system/re-app@.service /etc/systemd/system/"$PRIMARY_UNIT".service.d/*.conf; do
   [ -f "$u" ] || continue
   if grep -qE '^\s*Environment=.*DATABASE_URL=' "$u"; then
     echo "❌ $u တွင် DATABASE_URL ကို ကိုယ်တိုင် သတ်မှတ်ထားသည် — .env လဲ၍ မ ရပါ။ ထို unit ကို အရင် ပြင်ပါ။"
@@ -142,21 +143,21 @@ node -e '
 ' "$ENV_FILE" "$NEW_URL"
 echo "✅ .env — DATABASE_URL လဲပြီ"
 
-# ၄။ cron — password မ ပါဘဲ PGPASSFILE ဖြင့်
+# ၄။ cron — password မ ပါဘဲ protected backup runner ဖြင့်
 if [ -f "$CRON_FILE" ]; then
   cp -a "$CRON_FILE" "/root/cron-backup-$STAMP"
   cat > "$CRON_FILE" <<CRON
 # UMTK Real Estate — daily DB dump + uploads copy (keep 14 days)
-# DB password ကို ဤဖိုင် တွင် မ ရေးရ — $PGPASS_FILE (chmod 600) မှ ဖတ်သည် (R4)
+# DB password ကို ဤ cron ဖိုင်/command line တွင် မ ရေးရ — root-only credential file မှ ဖတ်သည်။
 # တည်ဆောက်သူ — deploy/rotate-db-password.sh
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 MAILTO=""
-PGPASSFILE=$PGPASS_FILE
-30 2 * * * root pg_dump -h $CUR_HOST -p $CUR_PORT -U $CUR_USER -d $CUR_DB -F c -f /opt/realestate-backups/db-\$(date +\%F).dump && find /opt/realestate-backups -name 'db-*.dump*' -mtime +14 -delete && rsync -a --delete "$APP_DIR/server/uploads/" /opt/realestate-backups/uploads/
+30 2 * * * root /usr/local/sbin/umtk-realestate-backup
 CRON
-  chmod 600 "$CRON_FILE"
-  echo "✅ $CRON_FILE — password ဖယ်ပြီး PGPASSFILE သုံး"
+  chown root:root "$CRON_FILE"
+  chmod 644 "$CRON_FILE"
+  echo "✅ $CRON_FILE — password ဖယ်ပြီး protected backup runner သုံး"
 else
   echo "⚠ $CRON_FILE မ ရှိပါ — cron ကို မ ပြင်"
 fi
@@ -165,11 +166,14 @@ fi
 # ⚠️ instance ၂ (`re-app@3002`) က `.env` ကို process စတင် ချိန်တွင်သာ ဖတ်သည် ⇒ မ restart လျှင်
 # password အဟောင်းဖြင့် ဆက် ချိတ်၍ `SASL authentication failed` ဖြစ်သည် (2026-12-02 တွင် တကယ် မိ)။
 # ထို့ကြောင့် main unit နှင့် တွဲဖက် `re-app@*` instance အားလုံးကို restart လုပ်သည်။
-for u in $(systemctl list-units --plain --no-legend "${APP_SERVICE}@*" 2>/dev/null | awk '{print $1}'); do
+for u in $(systemctl list-units --plain --no-legend 're-app@*.service' 2>/dev/null | awk '{print $1}'); do
   echo "   ↻ instance — $u"
   systemctl restart "$u" || echo "⚠ $u restart မ အောင်"
 done
-systemctl restart "$APP_SERVICE"
+if systemctl cat "$PRIMARY_UNIT" >/dev/null 2>&1; then
+  echo "   ↻ primary — $PRIMARY_UNIT"
+  systemctl restart "$PRIMARY_UNIT" || echo "⚠ $PRIMARY_UNIT restart မ အောင်"
+fi
 ok=0
 for _ in $(seq 1 60); do
   if curl -fsS --max-time 3 "$HEALTH_URL" >/dev/null 2>&1; then ok=1; break; fi
@@ -177,7 +181,7 @@ for _ in $(seq 1 60); do
 done
 if [ "$ok" != 1 ]; then
   echo "❌ health မ ရ — /root/env-backup-$STAMP ဖြင့် ပြန်လှည့်ပါ"
-  journalctl -u "$APP_SERVICE" -n 30 --no-pager | tail -30
+  journalctl -u "$PRIMARY_UNIT" -n 30 --no-pager | tail -30
   exit 1
 fi
 echo "✅ health 200 — $(curl -fsS "$HEALTH_URL" | head -c 120)"

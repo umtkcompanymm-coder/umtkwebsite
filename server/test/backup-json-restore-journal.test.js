@@ -269,15 +269,59 @@ test('failed JSON-only restore retains failed journal and recovery artifacts', a
     assert.equal(fs.existsSync(journalPath), true);
     const journal = readRestoreJournal(record.stagingDir);
     assert.equal(journal.status, 'failed');
+    assert.equal(journal.databaseOutcome, 'rolled-back');
+    assert.equal(journal.dbCommittedAt, undefined);
     assert.equal(journal.restoreKind, 'upload-json');
     assert.ok(journal.restoreAttemptId);
     assert.match(String(journal.error), /Restore failed/);
     const finding = inspectRestoreRecovery({ source: 'test' }).find((f) => f.recoveryId === path.basename(record.stagingDir));
     assert.ok(finding, 'startup recovery must recognize failed JSON restore journal');
     assert.equal(finding.state, 'failed');
+    assert.equal(finding.databaseOutcome, 'rolled-back');
+    assert.equal(finding.filesystemOutcome, 'not-started');
     assert.equal(finding.restoreType, 'upload-json');
     assert.equal(finding.restoreAttemptId, journal.restoreAttemptId);
     assert.ok([...snapshotDir(RESTORE_REPLACED_ROOT)].some((n) => !replacedBefore.has(n)));
+  } finally {
+    executing = false;
+    queryHook = null;
+    patch.restore();
+    cleanupNewEntries(RESTORE_STAGING_ROOT, stagingBefore);
+    cleanupNewEntries(RESTORE_REPLACED_ROOT, replacedBefore);
+    fs.rmSync(ctx.uploadDir, { recursive: true, force: true });
+  }
+});
+
+test('JSON-only restore with failed ROLLBACK reports unknown database outcome', async () => {
+  const ctx = createContext();
+  const stagingBefore = snapshotDir(RESTORE_STAGING_ROOT);
+  const replacedBefore = snapshotDir(RESTORE_REPLACED_ROOT);
+  let record = null;
+  let journalPath = null;
+  queryHook = ({ upper, executing: active }) => {
+    if (active && upper.startsWith('DELETE FROM ')) throw new Error('boom-delete');
+    if (active && upper === 'ROLLBACK') throw new Error('rollback-failed');
+  };
+  const patch = patchPool();
+  try {
+    const confirmation = await prepareUploadRestore(ctx.req);
+    record = await getValidRestoreConfirmation(confirmation.confirmationToken, 1);
+    journalPath = restoreJournalPath(record.stagingDir);
+    executing = true;
+    await assert.rejects(
+      () => record.execute(makeLock()),
+      (err) => err?.status === 503 && err?.commitOutcome === 'unknown' && typeof err?.restoreAttemptId === 'string',
+    );
+    assert.equal(fs.existsSync(record.stagingDir), true);
+    assert.equal(fs.existsSync(journalPath), true);
+    const journal = readRestoreJournal(record.stagingDir);
+    assert.equal(journal.status, 'commit-outcome-unknown');
+    assert.equal(journal.databaseOutcome, 'unknown');
+    assert.equal(journal.dbCommittedAt, undefined);
+    const finding = inspectRestoreRecovery({ source: 'test' }).find((f) => f.recoveryId === path.basename(record.stagingDir));
+    assert.ok(finding);
+    assert.equal(finding.state, 'commit-outcome-unknown');
+    assert.equal(finding.databaseOutcome, 'unknown');
   } finally {
     executing = false;
     queryHook = null;
@@ -311,12 +355,16 @@ test('unknown JSON-only commit outcome retains recovery journal and attempt iden
     assert.equal(fs.existsSync(journalPath), true);
     const journal = readRestoreJournal(record.stagingDir);
     assert.equal(journal.status, 'commit-outcome-unknown');
+    assert.equal(journal.databaseOutcome, 'unknown');
+    assert.equal(journal.dbCommittedAt, undefined);
     assert.equal(journal.recovery?.dbMayBeRestored, true);
     assert.equal(journal.recovery?.filesystemPromotionStarted, false);
     assert.ok(journal.restoreAttemptId);
     const finding = inspectRestoreRecovery({ source: 'test' }).find((f) => f.recoveryId === path.basename(record.stagingDir));
     assert.ok(finding, 'startup recovery must recognize unknown JSON restore outcome');
     assert.equal(finding.state, 'commit-outcome-unknown');
+    assert.equal(finding.databaseOutcome, 'unknown');
+    assert.equal(finding.filesystemOutcome, 'not-started');
     assert.equal(finding.restoreType, 'upload-json');
     assert.equal(finding.restoreAttemptId, journal.restoreAttemptId);
   } finally {
@@ -349,6 +397,8 @@ test('JSON-only restore lock loss after DB commit marks outcome unknown and reta
     assert.equal(fs.existsSync(journalPath), true);
     const journal = readRestoreJournal(record.stagingDir);
     assert.equal(journal.status, 'commit-outcome-unknown');
+    assert.equal(journal.databaseOutcome, 'committed');
+    assert.ok(journal.dbCommittedAt);
     assert.equal(journal.restoreKind, 'upload-json');
     assert.equal(journal.recovery?.dbMayBeRestored, true);
     assert.equal(journal.recovery?.filesystemPromotionStarted, false);
@@ -356,6 +406,8 @@ test('JSON-only restore lock loss after DB commit marks outcome unknown and reta
     const finding = inspectRestoreRecovery({ source: 'test' }).find((f) => f.recoveryId === path.basename(record.stagingDir));
     assert.ok(finding, 'startup recovery must recognize lock-lost JSON restore');
     assert.equal(finding.state, 'commit-outcome-unknown');
+    assert.equal(finding.databaseOutcome, 'committed');
+    assert.equal(finding.filesystemOutcome, 'not-started');
     assert.equal(finding.restoreType, 'upload-json');
     assert.equal(finding.restoreAttemptId, journal.restoreAttemptId);
   } finally {
@@ -395,8 +447,11 @@ test('ZIP restore keeps its existing staged, db-committed, completed journal lif
     const result = await record.execute(lock);
     assert.deepEqual(result, { restoredFiles: 0, full: true });
     assert.equal(journalAtBegin?.status, 'staged');
+    assert.equal(journalAtBegin?.databaseOutcome, 'unknown');
     assert.equal(journalAtBegin?.restoreKind, undefined);
     assert.equal(journalAtPostCommitProbe?.status, 'db-committed');
+    assert.equal(journalAtPostCommitProbe?.databaseOutcome, 'committed');
+    assert.ok(journalAtPostCommitProbe?.dbCommittedAt);
     assert.equal(fs.existsSync(record.stagingDir), false);
     assert.equal(fs.existsSync(journalPath), false);
     assert.deepEqual([...snapshotDir(RESTORE_STAGING_ROOT)].filter((n) => !stagingBefore.has(n)), []);
@@ -441,6 +496,8 @@ test('ZIP restore revalidates persisted staged destinations immediately before p
     assert.equal(fs.existsSync(record.stagingDir), true);
     const journal = readRestoreJournal(record.stagingDir);
     assert.equal(journal.promoted.length, 0);
+    assert.equal(journal.databaseOutcome, 'committed');
+    assert.ok(journal.dbCommittedAt);
   } finally {
     executing = false;
     queryHook = null;

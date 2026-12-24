@@ -487,7 +487,7 @@ def main():
                 print(f"       … health not ready yet (attempt {attempt + 1}/6): {e}")
                 time.sleep(5)
         if not healthy:
-            print("       [WARN] health check still failing — check pm2 logs re-app")
+            print("       [WARN] health check still failing — check journalctl -u re-app@3001 -n 80 --no-pager")
 
         print("\n" + "=" * 60)
         print("  ✅ Update complete — https://umtkrealestate.com")
