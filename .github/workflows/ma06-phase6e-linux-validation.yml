@@ -108,7 +108,7 @@ jobs:
       # ------------------------------------------------------------------
       - name: Checkout
         id: checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4 pinned (SHA verified via GitHub API)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4 pinned (SHA verified via GitHub API)
 
       # ------------------------------------------------------------------
       # Phase 2 — Acquire and verify exact Node v24.24.0
