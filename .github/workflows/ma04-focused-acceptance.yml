@@ -35,7 +35,7 @@ jobs:
       SETTINGS_ENCRYPTION_KEY: ci-settings-key-0123456789abcdef0123456789
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node 24
         uses: actions/setup-node@v4
