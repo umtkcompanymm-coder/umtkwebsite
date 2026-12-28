@@ -87,7 +87,7 @@
     "@playwright/test": "^1.62.1",
     "autocannon": "^9.0.0",
     "axe-core": "^4.13.0",
-    "eslint": "^9.39.5",
+    "eslint": "^10.17.0",
     "lighthouse": "^13.4.1",
     "pdfjs-dist": "^6.2.108",
     "prettier": "^3.10.1"
