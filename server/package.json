@@ -52,7 +52,7 @@
     "@surgeapi/node": "0.54.0",
     "@zip.js/zip.js": "^2.8.57",
     "agentmail": "0.5.54",
-    "bcryptjs": "^2.4.3",
+    "bcryptjs": "^3.0.3",
     "compression": "^1.8.1",
     "cors": "^2.8.5",
     "dotenv": "^18.0.9",
