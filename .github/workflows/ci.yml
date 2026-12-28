@@ -38,7 +38,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Node 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           # jsdom 30 / undici 8 (client devDeps) require Node >= 22 — Node 20 crashes vitest workers
           node-version: 24
@@ -91,7 +91,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Node 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           # repo ရှိ အခြား job များနှင့် တူညီအောင် (dependencies မလိုပါ)
           node-version: 24
@@ -123,7 +123,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Node 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
 
@@ -150,7 +150,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Node 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
 
@@ -202,7 +202,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Node 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           # server deps (sharp/pdf-lib) prebuilt binaries require Node >= 22
           node-version: 24
@@ -264,7 +264,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Node 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           # server deps (sharp/pdf-lib) prebuilt binaries require Node >= 22
           node-version: 24
@@ -315,7 +315,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Node 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -382,7 +382,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Node 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
 
